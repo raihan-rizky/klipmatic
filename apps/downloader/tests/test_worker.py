@@ -60,13 +60,13 @@ def test_exception_tak_terduga_menjadi_INTERNAL_dan_dicoba_ulang(conn):
     assert row == ("queued", "INTERNAL")
 
 
-def test_tipe_tanpa_handler_gagal_terminal(conn):
+def test_type_without_registered_handler_stays_queued(conn):
     job_id = enqueue(conn, "ingest", {})
     run_once(conn, "w1", {})
     row = conn.execute(
         "select status, error_code from jobs where id = %s", (job_id,)
     ).fetchone()
-    assert row == ("failed", "INTERNAL")
+    assert row == ("queued", None)
 
 
 def test_default_handlers_register_thumbnail_preparation():

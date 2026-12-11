@@ -216,6 +216,7 @@ export function TimelinePreview({
             media,
             order: item.order,
             transform: item.transform,
+            fit: item.fit,
             opacity: 1,
             primary:
               item.trackType === 'video' &&
@@ -388,9 +389,9 @@ export function TimelinePreview({
             ref={canvasRef}
             width={spec.output.width}
             height={spec.output.height}
-            aria-label="Preview video vertikal"
+            aria-label={spec.output.width < spec.output.height ? 'Preview video vertikal' : spec.output.width > spec.output.height ? 'Preview video horizontal' : 'Preview video persegi'}
             className="max-h-[56vh] w-auto max-w-full rounded-lg bg-black shadow-2xl"
-            style={{ aspectRatio: '9 / 16' }}
+            style={{ aspectRatio: `${spec.output.width} / ${spec.output.height}` }}
           />
           <CanvasSelectionOverlay
             selection={canvasSelection}

@@ -1,0 +1,9 @@
+{
+  "name": "@klipmatic/hyperframes-renderer",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "bun build src/server.ts --target=node --outfile=dist/server.mjs --external hyperframes --external @hyperframes/player --external puppeteer-core", "start": "node dist/server.mjs", "typecheck": "tsc --noEmit" },
+  "dependencies": { "@klipmatic/hyperframes": "workspace:*", "hyperframes": "0.10.35", "@hyperframes/player": "0.10.35", "puppeteer-core": "25.10.0" },
+  "devDependencies": { "typescript": "^5.7.0", "vitest": "^2.1.0" }
+}

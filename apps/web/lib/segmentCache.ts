@@ -2,6 +2,13 @@
 
 const CACHE_NAME = 'klipmatic-segments-v1'
 
+async function optionalCacheRead<T>(work: Promise<T>): Promise<T | undefined> {
+  let timer: number | undefined
+  try {
+    return await Promise.race([work.catch(() => undefined), new Promise<undefined>(resolve => { timer = window.setTimeout(resolve, 1500) })])
+  } finally { window.clearTimeout(timer) }
+}
+
 export async function loadSegmentObjectUrl(
   clipId: string,
   signedUrl: string,
@@ -10,18 +17,17 @@ export async function loadSegmentObjectUrl(
     `${window.location.origin}/__klipmatic_cache__/segments/${encodeURIComponent(clipId)}`,
   )
   let response: Response | undefined
+  let cache: Cache | undefined
   if ('caches' in window) {
-    const cache = await caches.open(CACHE_NAME)
-    response = (await cache.match(cacheKey)) ?? undefined
-    if (!response) {
-      const network = await fetch(signedUrl)
-      if (!network.ok) throw new Error('Potongan video gagal diunduh dari storage.')
-      await cache.put(cacheKey, network.clone())
-      response = network
-    }
-  } else {
+    cache = await optionalCacheRead(caches.open(CACHE_NAME))
+    if (cache) response = await optionalCacheRead(cache.match(cacheKey))
+  }
+  const fromCache = Boolean(response)
+  if (!response) {
     response = await fetch(signedUrl)
   }
   if (!response.ok) throw new Error('Potongan video tidak tersedia.')
-  return URL.createObjectURL(await response.blob())
+  const blob = await response.blob()
+  if (cache && !fromCache) void cache.put(cacheKey, new Response(blob, { headers: { 'Content-Type': blob.type } })).catch(() => {})
+  return URL.createObjectURL(blob)
 }

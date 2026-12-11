@@ -156,6 +156,7 @@ export function createTimelineExporter(runtime: TimelineExportRuntime) {
             media,
             order: item.order,
             transform: item.transform,
+            fit: item.fit,
             opacity: 1,
             primary:
               item.trackType === 'video' &&
@@ -241,14 +242,19 @@ function createBrowserRuntime(): TimelineExportRuntime {
       }
       const blob = await response.blob()
       if (asset.mediaType === 'image') {
-        if (typeof createImageBitmap !== 'function') {
-          throw new Error('Browser ini belum bisa decode gambar untuk ekspor.')
+        const href = URL.createObjectURL(blob)
+        const image = new Image()
+        image.src = href
+        try {
+          await image.decode()
+        } catch {
+          URL.revokeObjectURL(href)
+          throw new Error(`${asset.name} tidak dapat dibaca sebagai gambar.`)
         }
-        const bitmap = await createImageBitmap(blob)
         return {
-          frameAt: async () => bitmap,
+          frameAt: async () => image,
           async *readAudio() {},
-          close: () => bitmap.close(),
+          close: () => URL.revokeObjectURL(href),
         }
       }
       const {
@@ -298,6 +304,7 @@ function createBrowserRuntime(): TimelineExportRuntime {
     async createOutput(spec) {
       const {
         AudioBufferSource,
+        canEncodeAudio,
         BufferTarget,
         CanvasSource,
         Mp4OutputFormat,
@@ -322,7 +329,7 @@ function createBrowserRuntime(): TimelineExportRuntime {
       })
       output.addVideoTrack(videoSource)
 
-      const hasAudio = !navigator.userAgent.includes('HeadlessChrome') && spec.timeline.tracks.some(
+      const hasAudio = spec.timeline.tracks.some(
         (track) =>
           track.type === 'audio' &&
           !track.hidden &&
@@ -330,13 +337,10 @@ function createBrowserRuntime(): TimelineExportRuntime {
       )
       let audioSource: InstanceType<typeof AudioBufferSource> | null = null
       if (hasAudio) {
-        try {
-          audioSource = new AudioBufferSource({ codec: 'aac', bitrate: 160_000 })
-        } catch {
-          // Chromium headless may not expose AAC encoding. Video-only export
-          // remains valid and is preferable to failing the entire export.
-          audioSource = null
+        if (!await canEncodeAudio('aac', { sampleRate: 48_000, numberOfChannels: 2, bitrate: 160_000 })) {
+          throw new Error('Browser ini belum bisa mengekspor audio AAC. Gunakan browser dengan dukungan AAC atau bisukan audio sebelum ekspor.')
         }
+        audioSource = new AudioBufferSource({ codec: 'aac', bitrate: 160_000 })
       }
       if (audioSource) output.addAudioTrack(audioSource)
       await output.start()

@@ -37,6 +37,7 @@ export function EditorHeader({
   exportSupported,
   exportReason,
   onExport,
+  generated = false,
 }: {
   title: string
   duration: number
@@ -48,6 +49,7 @@ export function EditorHeader({
   exportSupported: boolean
   exportReason: string | null
   onExport: () => void
+  generated?: boolean
 }) {
   return (
     <TooltipProvider delayDuration={200}>
@@ -72,9 +74,9 @@ export function EditorHeader({
               </Button>
             )}
             <Badge variant="muted">{duration.toFixed(1)} detik</Badge>
-            <Badge variant={timingPrecision === 'estimated' ? 'warning' : 'default'}>
+            {!generated && <Badge variant={timingPrecision === 'estimated' ? 'warning' : 'default'}>
               {timingPrecision === 'estimated' ? 'Timing estimasi' : 'Timing presisi'}
-            </Badge>
+            </Badge>}
             {!exportSupported ? (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -90,12 +92,12 @@ export function EditorHeader({
               aria-label={
                 exporting
                   ? `Mengekspor… ${Math.round(exportProgress * 100)}%`
-                  : 'Ekspor MP4'
+                  : generated ? 'Ekspor edit MP4' : 'Ekspor MP4'
               }
             >
               {exporting
                 ? `Mengekspor… ${Math.round(exportProgress * 100)}%`
-                : 'Ekspor MP4'}
+                : generated ? 'Ekspor edit MP4' : 'Ekspor MP4'}
             </Button>
           </div>
         </div>

@@ -29,6 +29,7 @@ export interface TimelineClip {
   sourceOut: number
   muted: boolean
   transform?: VisualTransform
+  fit?: 'contain'
 }
 
 export interface TimelineTrack<TClip = TimelineClip> {
@@ -194,6 +195,7 @@ export interface ActiveTimelineItem {
   order: number
   muted: boolean
   transform?: VisualTransform
+  fit?: 'contain'
   transitionParticipant?: boolean
 }
 

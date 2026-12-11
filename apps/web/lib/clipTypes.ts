@@ -17,7 +17,8 @@ export interface ClipEditorPayload {
   clip: {
     id: string
     projectId: string
-    candidateId: string
+    candidateId: string | null
+    originRevisionId?: string
     title: string
     durationSec: number
     renderStatus: 'draft' | 'rendering' | 'done' | 'failed'
@@ -33,4 +34,5 @@ export interface ClipEditorPayload {
     errorCode: string | null
   }
   assets: ResolvedMediaAsset[]
+  generatedRevisions?: Array<{ revisionId: string; number: number; assetId: string }>
 }

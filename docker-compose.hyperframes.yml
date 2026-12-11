@@ -1,0 +1,64 @@
+services:
+  web:
+    environment:
+      HYPERFRAMES_ENABLED: "true"
+      HYPERFRAMES_APP_ORIGIN: ${HYPERFRAMES_APP_ORIGIN:-http://localhost:3000}
+      HYPERFRAMES_PREVIEW_ORIGIN: ${HYPERFRAMES_PREVIEW_ORIGIN:-http://127.0.0.1:9021}
+      HYPERFRAMES_PREVIEW_SECRET: ${HYPERFRAMES_PREVIEW_SECRET:?Set a preview signing key of at least 32 characters}
+
+  hyperframes-worker:
+    build:
+      context: .
+      dockerfile: apps/hyperframes-worker/Dockerfile
+    init: true
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/klipmatic
+      R2_ENDPOINT: http://minio:9000
+      R2_ACCESS_KEY_ID: minioadmin
+      R2_SECRET_ACCESS_KEY: minioadmin
+      R2_BUCKET: klipmatic
+      HYPERFRAMES_RENDERER_URL: http://hyperframes-renderer:9020
+      HYPERFRAMES_APP_ORIGIN: ${HYPERFRAMES_APP_ORIGIN:-http://localhost:3000}
+      HYPERFRAMES_PREVIEW_ORIGIN: ${HYPERFRAMES_PREVIEW_ORIGIN:-http://127.0.0.1:9021}
+      HYPERFRAMES_PREVIEW_SECRET: ${HYPERFRAMES_PREVIEW_SECRET:?Set a preview signing key of at least 32 characters}
+    ports:
+      - "127.0.0.1:9021:9021"
+    networks: [default, hyperframes-render]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      minio:
+        condition: service_started
+      hyperframes-renderer:
+        condition: service_healthy
+    stop_grace_period: 10m
+
+  hyperframes-renderer:
+    build:
+      context: .
+      dockerfile: apps/hyperframes-renderer/Dockerfile
+    init: true
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:unconfined
+      - apparmor:unconfined
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=536870912
+    mem_limit: 1536m
+    cpus: 2
+    pids_limit: 256
+    networks: [hyperframes-render]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9020/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+networks:
+  hyperframes-render:
+    internal: true

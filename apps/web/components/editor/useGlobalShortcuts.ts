@@ -32,13 +32,15 @@ function shouldIgnore(event: KeyboardEvent): boolean {
   return target !== null && target.closest(EDITABLE_SELECTOR) !== null
 }
 
-export function useGlobalShortcuts(handlers: GlobalShortcutHandlers): void {
+export function useGlobalShortcuts(handlers: GlobalShortcutHandlers, enabled = true): void {
   const handlersRef = useRef(handlers)
   handlersRef.current = handlers
+  const enabledRef = useRef(enabled)
+  enabledRef.current = enabled
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (shouldIgnore(event)) return
+      if (!enabledRef.current || shouldIgnore(event)) return
       const call = handlersRef.current
       const modifier = event.ctrlKey || event.metaKey
       if (modifier && event.key.toLowerCase() === 'z') {

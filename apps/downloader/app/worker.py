@@ -39,7 +39,7 @@ def run_once(
     conn: psycopg.Connection, worker_id: str, handlers: dict[str, Handler]
 ) -> bool:
     """Memproses paling banyak satu job. True bila ada job yang diproses."""
-    job = claim_job(conn, worker_id)
+    job = claim_job(conn, worker_id, tuple(handlers))
     if job is None:
         return False
 
@@ -74,15 +74,18 @@ def run_once(
 
         emit(log, "job.handler.started")
         handler(conn, job)
-        complete_job(conn, job.id)
+        complete_job(conn, job.id, worker_id=worker_id, attempt=job.attempts)
         emit(log, "job.completed", duration_ms=elapsed_ms(started))
     except JobError as error:
+        conn.rollback()
         fail_job(
             conn,
             job.id,
             error.code,
             str(error),
             terminal=error.terminal,
+            worker_id=worker_id,
+            attempt=job.attempts,
         )
         terminal = error.terminal or job.attempts >= job.max_attempts
         if terminal:
@@ -104,7 +107,8 @@ def run_once(
                 duration_ms=elapsed_ms(started),
             )
     except Exception as error:  # noqa: BLE001 - last-resort worker boundary
-        fail_job(conn, job.id, "INTERNAL", str(error), terminal=False)
+        conn.rollback()
+        fail_job(conn, job.id, "INTERNAL", "The worker could not complete this job.", terminal=False, worker_id=worker_id, attempt=job.attempts)
         terminal = job.attempts >= job.max_attempts
         fields: dict[str, object] = {
             "error_code": "INTERNAL",
@@ -136,6 +140,7 @@ def default_handlers() -> dict[str, Handler]:
     from app.handlers.probe_asset import handle_probe_asset
     from app.handlers.render_previews import handle_render_previews
     from app.handlers.transcribe import handle_transcribe
+    from app.handlers.generate_hyperframes import handle_generate_hyperframes
 
     return {
         "ingest": handle_ingest,
@@ -145,6 +150,7 @@ def default_handlers() -> dict[str, Handler]:
         "fetch_segments": handle_fetch_segments,
         "probe_asset": handle_probe_asset,
         "render_previews": handle_render_previews,
+        "hyperframes_generate": handle_generate_hyperframes,
     }
 
 

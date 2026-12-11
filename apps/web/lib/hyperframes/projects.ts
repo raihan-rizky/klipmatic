@@ -1,0 +1,66 @@
+import type { Sql, TransactionSql } from 'postgres'
+import { HyperframeError, notFound, requireId } from './errors'
+import { reserveRequest, finishRequest } from './requests'
+import { validateDraft, requireVersion } from './validation'
+import type { HyperframeProjectDto, HyperframeDraft, HyperframeRevisionDto } from './types'
+
+export async function lockProject(tx: TransactionSql, userId: string, projectId: string) {
+  requireId(projectId)
+  const [row] = await tx`select h.*, p.title from hyperframe_projects h join projects p on p.id = h.project_id where p.id = ${projectId} and p.user_id = ${userId} for update of p, h`
+  if (!row) notFound()
+  return row
+}
+
+export async function createHyperframeProject(sql: Sql, userId: string, requestKey: string): Promise<{ projectId: string }> {
+  return sql.begin(async tx => {
+    await tx`insert into profiles (user_id) values (${userId}) on conflict (user_id) do nothing`
+    const request = await reserveRequest(tx, userId, requestKey, 'create', {})
+    if (request.result) return request.result
+    const [row] = await tx`insert into projects (user_id, kind, title) values (${userId}, 'hyperframes', 'Untitled motion') returning id`
+    const projectId = String(row!.id)
+    await tx`insert into hyperframe_projects (project_id) values (${projectId})`
+    const result = { projectId }
+    await finishRequest(tx, request.id, projectId, result)
+    return result
+  }) as Promise<{ projectId: string }>
+}
+
+export async function getHyperframeProject(sql: Sql, userId: string, projectId: string): Promise<HyperframeProjectDto> {
+  requireId(projectId)
+  const [row] = await sql`select h.*, p.title from hyperframe_projects h join projects p on p.id = h.project_id where p.id = ${projectId} and p.user_id = ${userId}`
+  if (!row) notFound()
+  const revisions = await sql`select r.*, cl.id as clip_id from hyperframe_revisions r left join clips cl on cl.origin_revision_id = r.id where r.project_id = ${projectId} order by r.number desc`
+  return {
+    id: projectId, title: String(row.title), draft: row.draft as HyperframeDraft, draftVersion: Number(row.draft_version),
+    activeRevisionId: row.active_revision_id as string | null, selectedRevisionId: row.selected_revision_id as string | null,
+    revisions: revisions.map(revision => {
+      const base = `/api/hyperframes/projects/${projectId}/revisions/${revision.id}`
+      return {
+        id: String(revision.id), number: Number(revision.number), input: revision.input as HyperframeDraft,
+        starterVersion: revision.starter?.version ?? null,
+        sourceStatus: revision.source_status, renderStatus: revision.render_status,
+        posterUrl: revision.source_status === 'ready' ? `${base}/poster` : null,
+        videoUrl: revision.render_status === 'ready' ? `${base}/video` : null,
+        downloadUrl: revision.render_status === 'ready' ? `${base}/download` : null,
+        clipId: revision.clip_id ?? null,
+        error: revision.error_code ? { code: String(revision.error_code), message: String(revision.error_message ?? 'This revision could not complete. Retry when you are ready.') } : null,
+        createdAt: new Date(revision.created_at).toISOString(),
+      } as HyperframeRevisionDto
+    }),
+  }
+}
+
+export async function saveHyperframeDraft(sql: Sql, userId: string, projectId: string, input: HyperframeDraft, expectedVersion: number): Promise<HyperframeProjectDto> {
+  const draft = validateDraft(input)
+  requireVersion(expectedVersion)
+  await sql.begin(async tx => {
+    const project = await lockProject(tx, userId, projectId)
+    if (project.draft_version !== expectedVersion) throw new HyperframeError('DRAFT_CONFLICT', 'This draft changed in another tab. Reload the saved draft before saving again.', 409)
+    if (draft.baseRevisionId) {
+      const [base] = await tx`select id from hyperframe_revisions where id = ${draft.baseRevisionId} and project_id = ${projectId} and source_status = 'ready'`
+      if (!base) throw new HyperframeError('BASE_NOT_READY', 'Choose a revision with validated source.')
+    }
+    await tx`update hyperframe_projects set draft = ${tx.json(JSON.parse(JSON.stringify(draft)))}, draft_version = draft_version + 1, updated_at = now() where project_id = ${projectId}`
+  })
+  return getHyperframeProject(sql, userId, projectId)
+}

@@ -13,6 +13,7 @@ import {
   touchProjectAssets,
 } from './mediaAssets'
 import { readR2Json, readR2JsonIfExists } from './r2'
+import { loadGeneratedClipEditor, loadGeneratedClipObject, updateGeneratedClip } from './hyperframes/editor'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const RENDER_STATUSES = ['draft', 'rendering', 'done', 'failed'] as const
@@ -104,6 +105,8 @@ export async function loadClipSegment(
   clipId: string,
 ): Promise<{ key: string; bytes: number; isFixture: boolean }> {
   if (!UUID_RE.test(clipId)) throw new ClipNotFoundError()
+  const generated = await loadGeneratedClipObject(sql, userId, clipId)
+  if (generated) return { key: generated.key, bytes: generated.bytes, isFixture: false }
   const [segment] = await sql`
     select ms.r2_key, ms.bytes, ms.is_fixture
       from clips cl
@@ -131,6 +134,8 @@ export async function loadClipPreview(
   clipId: string,
 ): Promise<ClipPreviewStatus> {
   if (!UUID_RE.test(clipId)) throw new ClipNotFoundError()
+  const generated = await loadGeneratedClipObject(sql, userId, clipId)
+  if (generated) return { clipId, status: 'ready', url: `/api/assets/${generated.assetId}/content`, jobId: null, errorCode: null, prerendered: true }
 
   const [row] = await sql`
     select cl.id,
@@ -145,7 +150,7 @@ export async function loadClipPreview(
       join clip_candidates c on c.id = cl.candidate_id
       join projects p on p.id = cl.project_id
       left join lateral (
-        select ms.id
+        select ms.id, ms.is_fixture
           from media_segments ms
          where ms.source_id = p.source_id
            and ms.start_sec = c.start_sec
@@ -207,6 +212,8 @@ export async function loadClipPreviewFile(
   clipId: string,
 ): Promise<{ key: string }> {
   if (!UUID_RE.test(clipId)) throw new ClipNotFoundError()
+  const generated = await loadGeneratedClipObject(sql, userId, clipId)
+  if (generated) return { key: generated.key }
   const [row] = await sql`
     select c.preview_r2_key
       from clips cl
@@ -303,6 +310,8 @@ export async function loadClipEditor(
   clipId: string,
 ): Promise<ClipEditorPayload> {
   if (!UUID_RE.test(clipId)) throw new ClipNotFoundError()
+  const generated = await loadGeneratedClipEditor(sql, userId, clipId)
+  if (generated) return generated
   const [row] = await sql`
     select cl.id, cl.project_id, cl.candidate_id, cl.edit_spec, cl.render_status,
            c.title, c.start_sec, c.end_sec, p.source_id,
@@ -467,6 +476,8 @@ export async function updateClip(
   input: { editSpec?: unknown; renderStatus?: unknown },
 ): Promise<{ editSpec: EditSpecV3; renderStatus: string }> {
   if (!UUID_RE.test(clipId)) throw new ClipNotFoundError()
+  const generated = await updateGeneratedClip(sql, userId, clipId, input)
+  if (generated) return generated
   const [owned] = await sql`
     select cl.id, cl.project_id, c.title, c.start_sec, c.end_sec,
            exists (

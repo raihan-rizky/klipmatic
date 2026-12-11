@@ -7,6 +7,7 @@ import psycopg
 
 from app.observability import elapsed_ms, emit
 from app.storage import Storage
+from app.queue import settle_hyperframe_failure
 
 log = logging.getLogger(__name__)
 
@@ -30,10 +31,13 @@ def reap_stale_jobs(conn: psycopg.Connection, older_than_sec: int = 300) -> int:
                    updated_at = now()
              where status = 'running'
                and locked_at < now() - make_interval(secs => %s)
-            returning id
+            returning id, type, payload, status
             """,
             (older_than_sec,),
         ).fetchall()
+        for row in rows:
+            if row[1] in ("hyperframes_generate", "hyperframes_render") and row[3] == "dead":
+                settle_hyperframe_failure(conn, row[2]["revision_id"], "WORKER_LOST", "The worker stopped. Retry this revision.")
         conn.commit()
     except Exception as error:
         emit(
@@ -67,6 +71,10 @@ def reap_expired_media_assets(
             select id, storage_key
               from media_assets
              where source = 'upload'
+               and not exists (
+                 select 1 from hyperframe_revision_inputs hri
+                  where hri.asset_id = media_assets.id and hri.snapshot_key is null and hri.hold_until > now()
+               )
                and status <> 'expired'
                and (
                  expires_at <= now()

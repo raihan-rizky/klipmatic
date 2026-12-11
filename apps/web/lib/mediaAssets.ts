@@ -199,7 +199,7 @@ export async function resolveProjectAssets(
          where ma.user_id = ${userId}
            and ma.project_id = ${projectId}
            and p.user_id = ${userId}
-           and ma.source = 'upload'
+           and ma.source in ('upload', 'hyperframes')
            and ma.id = any(${safeAssetIds}::uuid[])
          order by ma.created_at`
     : []
@@ -421,12 +421,12 @@ export async function loadAssetObject(
   assetId: string,
 ): Promise<{ key: string; mimeType: string; bytes: number; status: MediaAssetStatus }> {
   const [asset] = await sql`
-    select storage_key, mime_type, bytes, status
-      from media_assets
-     where id = ${assetId}
-       and user_id = ${userId}
-       and source = 'upload'
-       and status <> 'expired'`
+    select ma.storage_key, ma.mime_type, ma.bytes, ma.status
+      from media_assets ma join projects p on p.id = ma.project_id
+     where ma.id = ${assetId}
+       and ma.user_id = ${userId} and p.user_id = ${userId}
+       and ma.source in ('upload', 'hyperframes')
+       and ma.status <> 'expired'`
   if (!asset) throw new MediaAssetError('ASSET_NOT_FOUND', 'Media tidak ditemukan.')
   return {
     key: String(asset.storage_key),
@@ -446,22 +446,16 @@ export async function deleteProjectUpload(
   if (assetId.startsWith('builtin:')) {
     throw new MediaAssetError('ASSET_READ_ONLY', 'Media bawaan hanya dapat dibaca.')
   }
-  const [asset] = await sql`
-    select ma.storage_key
-      from media_assets ma
-      join projects p on p.id = ma.project_id
-     where ma.id = ${assetId}
-       and ma.project_id = ${projectId}
-       and ma.user_id = ${userId}
-       and p.user_id = ${userId}
-       and ma.source = 'upload'
-       and ma.status <> 'expired'`
-  if (!asset) throw new MediaAssetError('ASSET_NOT_FOUND', 'Media tidak ditemukan.')
-  await storage.delete(String(asset.storage_key))
-  await sql`
-    update media_assets
-       set status = 'expired', expires_at = now(), updated_at = now()
-     where id = ${assetId} and user_id = ${userId} and project_id = ${projectId}`
+  await sql.begin(async tx => {
+    const [project] = await tx`select id from projects where id = ${projectId} and user_id = ${userId} for update`
+    if (!project) throw new MediaAssetError('ASSET_NOT_FOUND', 'Project tidak ditemukan.')
+    const [asset] = await tx`select storage_key from media_assets where id = ${assetId} and project_id = ${projectId} and user_id = ${userId} and source = 'upload' and status <> 'expired' for update`
+    if (!asset) throw new MediaAssetError('ASSET_NOT_FOUND', 'Media tidak ditemukan.')
+    const [hold] = await tx`select id from hyperframe_revision_inputs where asset_id = ${assetId} and snapshot_key is null and hold_until > now() limit 1`
+    if (hold) throw new MediaAssetError('ASSET_READ_ONLY', 'This image is being copied into a revision. Try again after preparation finishes.')
+    await storage.delete(String(asset.storage_key))
+    await tx`update media_assets set status = 'expired', expires_at = now(), updated_at = now() where id = ${assetId}`
+  })
 }
 
 export async function resolveClipAssets(

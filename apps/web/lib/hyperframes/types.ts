@@ -1,0 +1,44 @@
+import { DEFAULT_OUTPUT, type OutputSettings } from '../../../../packages/hyperframes/src/contracts'
+
+export interface HyperframeDraft {
+  prompt: string
+  starterId: string | null
+  output: OutputSettings
+  assetIds: string[]
+  baseRevisionId: string | null
+}
+
+export const DEFAULT_DRAFT: HyperframeDraft = { prompt: '', starterId: null, output: DEFAULT_OUTPUT, assetIds: [], baseRevisionId: null }
+
+export interface HyperframeRevisionDto {
+  id: string
+  number: number
+  input: HyperframeDraft
+  starterVersion: string | null
+  sourceStatus: 'pending' | 'generating' | 'validating' | 'ready' | 'failed'
+  renderStatus: 'pending' | 'rendering' | 'ready' | 'failed'
+  posterUrl: string | null
+  videoUrl: string | null
+  downloadUrl: string | null
+  clipId: string | null
+  error: { code: string; message: string } | null
+  createdAt: string
+}
+
+export interface HyperframeProjectDto {
+  id: string
+  title: string
+  draft: HyperframeDraft
+  draftVersion: number
+  activeRevisionId: string | null
+  selectedRevisionId: string | null
+  revisions: HyperframeRevisionDto[]
+}
+
+export interface SubmitHyperframeInput {
+  draft: HyperframeDraft
+  expectedVersion: number
+  requestKey: string
+}
+
+export interface SubmittedRevision { revisionId: string; jobId: string }

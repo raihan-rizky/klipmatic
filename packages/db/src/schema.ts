@@ -2,6 +2,7 @@ import {
   bigint,
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -9,6 +10,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
@@ -137,14 +139,20 @@ export const projects = pgTable(
       .notNull()
       .references(() => profiles.userId, { onDelete: 'cascade' }),
     sourceId: uuid('source_id')
-      .notNull()
       .references(() => sources.id),
+    kind: text('kind').notNull().default('clipper'),
     title: text('title').notNull(),
     settings: jsonb('settings').notNull().default({}),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index('projects_user_idx').on(t.userId)],
+  (t) => [
+    index('projects_user_idx').on(t.userId),
+    check('projects_kind_chk', sql`${t.kind} in ('clipper','hyperframes')`),
+    check('projects_source_chk', sql`(${t.kind} = 'hyperframes' and ${t.sourceId} is null) or (${t.kind} = 'clipper' and ${t.sourceId} is not null)`),
+    unique('projects_id_kind_uniq').on(t.id, t.kind),
+    unique('projects_id_user_uniq').on(t.id, t.userId),
+  ],
 )
 
 export const clipCandidates = pgTable(
@@ -207,6 +215,7 @@ export const clips = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
     candidateId: uuid('candidate_id').references(() => clipCandidates.id),
+    originRevisionId: uuid('origin_revision_id'),
     editSpec: jsonb('edit_spec').notNull().default({}),
     renderStatus: text('render_status').notNull().default('draft'),
     outputR2Key: text('output_r2_key'),
@@ -219,6 +228,9 @@ export const clips = pgTable(
       'clips_render_status_chk',
       sql`${t.renderStatus} in ('draft','rendering','done','failed')`,
     ),
+    uniqueIndex('clips_origin_revision_uniq').on(t.originRevisionId).where(sql`origin_revision_id is not null`),
+    check('clips_hyperframe_origin_chk', sql`${t.originRevisionId} is null or ${t.candidateId} is null`),
+    foreignKey({ columns: [t.projectId, t.originRevisionId], foreignColumns: [hyperframeRevisions.projectId, hyperframeRevisions.id] }).onDelete('cascade'),
   ],
 )
 
@@ -236,6 +248,8 @@ export const mediaAssets = pgTable(
       onDelete: 'cascade',
     }),
     source: text('source').notNull(),
+    revisionId: uuid('revision_id'),
+    sha256: text('sha256'),
     mediaType: text('media_type').notNull(),
     status: text('status').notNull().default('uploading'),
     name: text('name').notNull(),
@@ -252,7 +266,8 @@ export const mediaAssets = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    check('media_assets_source_chk', sql`${t.source} in ('candidate','upload')`),
+    check('media_assets_source_chk', sql`${t.source} in ('candidate','upload','hyperframes')`),
+    check('media_assets_sha256_chk', sql`${t.sha256} is null or ${t.sha256} ~ '^[a-f0-9]{64}$'`),
     check('media_assets_type_chk', sql`${t.mediaType} in ('image','audio','video')`),
     check(
       'media_assets_status_chk',
@@ -272,6 +287,11 @@ export const mediaAssets = pgTable(
     ),
     uniqueIndex('media_assets_candidate_uniq').on(t.candidateClipId),
     uniqueIndex('media_assets_storage_key_uniq').on(t.storageKey),
+    unique('media_assets_project_id_uniq').on(t.projectId, t.id),
+    uniqueIndex('media_assets_revision_uniq').on(t.revisionId).where(sql`revision_id is not null`),
+    foreignKey({ columns: [t.projectId, t.userId], foreignColumns: [projects.id, projects.userId] }).onDelete('cascade'),
+    foreignKey({ columns: [t.projectId, t.revisionId], foreignColumns: [hyperframeRevisions.projectId, hyperframeRevisions.id] }).onDelete('cascade'),
+    check('media_assets_hyperframes_chk', sql`(${t.source} <> 'hyperframes' and ${t.revisionId} is null) or (${t.source} = 'hyperframes' and ${t.revisionId} is not null and ${t.projectId} is not null and ${t.userId} is not null and ${t.mediaType} = 'video' and ${t.storageKey} is not null and ${t.expiresAt} is null and ${t.candidateClipId} is null)`),
     index('media_assets_project_idx').on(t.projectId, t.status),
     index('media_assets_expiry_idx').on(t.status, t.expiresAt),
   ],
@@ -301,9 +321,125 @@ export const jobs = pgTable(
   (t) => [
     check(
       'jobs_type_chk',
-      sql`${t.type} in ('ingest','transcribe','analyze','prepare_thumbnails','fetch_segments','probe_asset','render_previews')`,
+      sql`${t.type} in ('ingest','transcribe','analyze','prepare_thumbnails','fetch_segments','probe_asset','render_previews','hyperframes_generate','hyperframes_render')`,
     ),
     check('jobs_status_chk', sql`${t.status} in ('queued','running','done','failed','dead')`),
+    check('jobs_hyperframe_payload_chk', sql`${t.type} not in ('hyperframes_generate','hyperframes_render') or (${t.payload}->>'revision_id' is not null and ${t.payload}->>'stage_key' is not null)`),
+    uniqueIndex('jobs_hyperframe_stage_uniq').on(t.type, sql`(${t.payload}->>'revision_id')`, sql`(${t.payload}->>'stage_key')`).where(sql`type in ('hyperframes_generate','hyperframes_render')`),
     index('jobs_pick_idx').on(t.status, t.runAfter, t.priority),
   ],
 )
+
+export const hyperframeProjects = pgTable('hyperframe_projects', {
+  projectId: uuid('project_id').primaryKey(),
+  kind: text('kind').notNull().default('hyperframes'),
+  draft: jsonb('draft').notNull().default({ prompt: '', starterId: null, output: { width: 1080, height: 1920, fps: 30, duration: 15 }, assetIds: [], baseRevisionId: null }),
+  draftVersion: integer('draft_version').notNull().default(0),
+  activeRevisionId: uuid('active_revision_id'),
+  selectedRevisionId: uuid('selected_revision_id'),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  foreignKey({ columns: [t.projectId, t.kind], foreignColumns: [projects.id, projects.kind] }).onDelete('cascade'),
+  check('hyperframe_projects_kind_chk', sql`${t.kind} = 'hyperframes'`),
+])
+
+export const hyperframeRevisions = pgTable('hyperframe_revisions', {
+  id: id(),
+  projectId: uuid('project_id').notNull().references(() => hyperframeProjects.projectId, { onDelete: 'cascade' }),
+  number: integer('number').notNull(),
+  parentRevisionId: uuid('parent_revision_id'),
+  retryOfRevisionId: uuid('retry_of_revision_id'),
+  input: jsonb('input').notNull(),
+  starter: jsonb('starter'),
+  resolvedStyle: jsonb('resolved_style'),
+  sourceStatus: text('source_status').notNull().default('pending'),
+  renderStatus: text('render_status').notNull().default('pending'),
+  repairAttempt: integer('repair_attempt').notNull().default(0),
+  candidateKey: text('candidate_key'),
+  candidateHash: text('candidate_hash'),
+  sourceKey: text('source_key'),
+  sourceHash: text('source_hash'),
+  posterKey: text('poster_key'),
+  videoKey: text('video_key'),
+  probe: jsonb('probe'),
+  runtimeVersion: text('runtime_version'),
+  provider: text('provider'),
+  model: text('model'),
+  errorCode: text('error_code'),
+  errorMessage: text('error_message'),
+  diagnostics: text('diagnostics'),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique('hyperframe_revisions_project_id_uniq').on(t.projectId, t.id),
+  unique('hyperframe_revisions_number_uniq').on(t.projectId, t.number),
+  foreignKey({ columns: [t.projectId, t.parentRevisionId], foreignColumns: [t.projectId, t.id] }),
+  foreignKey({ columns: [t.projectId, t.retryOfRevisionId], foreignColumns: [t.projectId, t.id] }),
+  check('hyperframe_revisions_number_chk', sql`${t.number} > 0`),
+  check('hyperframe_revisions_repair_chk', sql`${t.repairAttempt} between 0 and 1`),
+  check('hyperframe_revisions_source_status_chk', sql`${t.sourceStatus} in ('pending','generating','validating','ready','failed')`),
+  check('hyperframe_revisions_render_status_chk', sql`${t.renderStatus} in ('pending','rendering','ready','failed')`),
+  check('hyperframe_revisions_source_ready_chk', sql`${t.sourceStatus} <> 'ready' or (${t.sourceKey} is not null and ${t.sourceHash} is not null and ${t.posterKey} is not null)`),
+  check('hyperframe_revisions_render_ready_chk', sql`${t.renderStatus} <> 'ready' or (${t.sourceStatus} = 'ready' and ${t.videoKey} is not null and ${t.probe} is not null)`),
+])
+
+export const hyperframeGenerationRuns = pgTable('hyperframe_generation_runs', {
+  id: id(),
+  revisionId: uuid('revision_id').notNull().references(() => hyperframeRevisions.id, { onDelete: 'cascade' }),
+  attempt: integer('attempt').notNull(),
+  status: text('status').notNull().default('prepared'),
+  responseKey: text('response_key'),
+  responseHash: text('response_hash'),
+  promptVersion: text('prompt_version'),
+  inputHash: text('input_hash'),
+  usage: jsonb('usage'),
+  provider: text('provider'),
+  model: text('model'),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique('hyperframe_generation_runs_attempt_uniq').on(t.revisionId, t.attempt),
+  check('hyperframe_generation_runs_attempt_chk', sql`${t.attempt} between 0 and 1`),
+  check('hyperframe_generation_runs_status_chk', sql`${t.status} in ('prepared','dispatched','responded','failed')`),
+])
+
+export const hyperframeRevisionInputs = pgTable('hyperframe_revision_inputs', {
+  id: id(),
+  projectId: uuid('project_id').notNull(),
+  revisionId: uuid('revision_id').notNull(),
+  assetId: uuid('asset_id'),
+  path: text('path').notNull(),
+  mimeType: text('mime_type').notNull(),
+  snapshotKey: text('snapshot_key'),
+  sha256: text('sha256'),
+  bytes: bigint('bytes', { mode: 'number' }),
+  holdUntil: timestamp('hold_until', { withTimezone: true }).default(sql`now() + interval '2 hours'`),
+  createdAt: createdAt(),
+}, t => [
+  foreignKey({ columns: [t.projectId, t.revisionId], foreignColumns: [hyperframeRevisions.projectId, hyperframeRevisions.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.projectId, t.assetId], foreignColumns: [mediaAssets.projectId, mediaAssets.id] }),
+  unique('hyperframe_revision_inputs_path_uniq').on(t.revisionId, t.path),
+  unique('hyperframe_revision_inputs_asset_uniq').on(t.revisionId, t.assetId),
+  check('hyperframe_revision_inputs_mime_chk', sql`${t.mimeType} in ('image/png','image/jpeg','image/webp')`),
+  check('hyperframe_revision_inputs_snapshot_chk', sql`${t.snapshotKey} is null or (${t.sha256} is not null and ${t.bytes} > 0)`),
+  index('hyperframe_inputs_hold_idx').on(t.assetId, t.holdUntil).where(sql`snapshot_key is null`),
+])
+
+export const hyperframeRequests = pgTable('hyperframe_requests', {
+  id: id(),
+  userId: uuid('user_id').notNull().references(() => profiles.userId, { onDelete: 'cascade' }),
+  requestKey: uuid('request_key').notNull(),
+  action: text('action').notNull(),
+  payloadHash: text('payload_hash').notNull(),
+  projectId: uuid('project_id').references(() => projects.id, { onDelete: 'cascade' }),
+  result: jsonb('result'),
+  createdAt: createdAt(),
+}, t => [unique('hyperframe_requests_key_uniq').on(t.userId, t.requestKey)])
+
+export const hyperframeArtifactGc = pgTable('hyperframe_artifact_gc', {
+  objectKey: text('object_key').primaryKey(),
+  projectId: uuid('project_id').notNull(),
+  deleteAfter: timestamp('delete_after', { withTimezone: true }),
+  createdAt: createdAt(),
+}, t => [index('hyperframe_artifact_gc_due_idx').on(t.deleteAfter).where(sql`delete_after is not null`)])

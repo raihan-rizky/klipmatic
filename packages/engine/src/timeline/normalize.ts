@@ -251,6 +251,7 @@ function normalizeClipsV3(
       sourceIn,
       sourceOut,
       muted: clip.muted === true,
+      ...(trackType === 'video' && clip.fit === 'contain' ? { fit: 'contain' as const } : {}),
       ...(trackType === 'video'
         ? { transform: normalizeTransform(clip.transform) }
         : {}),

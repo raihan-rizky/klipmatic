@@ -68,6 +68,9 @@ services:
         if [ "$(psql -h postgres -U postgres -d klipmatic -tAc "select 1 from information_schema.columns where table_name = 'media_segments' and column_name = 'is_fixture'")" != "1" ]; then
           psql -v ON_ERROR_STOP=1 -h postgres -U postgres -d klipmatic -f /migrations/0005_segment_provenance.sql
         fi
+        if [ "$(psql -h postgres -U postgres -d klipmatic -tAc "select to_regclass('public.hyperframe_projects')")" != "hyperframe_projects" ]; then
+          psql -v ON_ERROR_STOP=1 -h postgres -U postgres -d klipmatic -1 -f /migrations/0006_hyperframes.sql
+        fi
 
   minio:
     image: minio/minio

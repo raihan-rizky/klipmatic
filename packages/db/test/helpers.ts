@@ -63,6 +63,9 @@ export async function freshDb() {
   await sql.unsafe(readFileSync(join(HERE, '../migrations/0001_media_assets.sql'), 'utf8'))
   await sql.unsafe(readFileSync(join(HERE, '../migrations/0002_candidate_previews.sql'), 'utf8'))
   await sql.unsafe(readFileSync(join(HERE, '../migrations/0003_candidate_preview_renders.sql'), 'utf8'))
+  await sql.unsafe(readFileSync(join(HERE, '../migrations/0004_source_provenance.sql'), 'utf8'))
+  await sql.unsafe(readFileSync(join(HERE, '../migrations/0005_segment_provenance.sql'), 'utf8'))
+  await sql.unsafe(readFileSync(join(HERE, '../migrations/0006_hyperframes.sql'), 'utf8'))
 
   await sql.unsafe(`
     grant select, insert, update, delete on all tables in schema public to authenticated;

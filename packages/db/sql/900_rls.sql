@@ -58,7 +58,31 @@ create policy clips_self on clips
                       where p.id = project_id and p.user_id = auth.uid()));
 
 create policy media_assets_self on media_assets
-  using (user_id = auth.uid()) with check (user_id = auth.uid());
+  using (user_id = auth.uid() and source <> 'hyperframes')
+  with check (user_id = auth.uid() and source <> 'hyperframes');
+create policy media_assets_generated_read on media_assets for select
+  using (source = 'hyperframes' and user_id = auth.uid() and exists (select 1 from projects p where p.id = project_id and p.user_id = auth.uid()));
 
 create policy jobs_self on jobs for select
   using (user_id = auth.uid());
+
+alter table hyperframe_projects enable row level security;
+alter table hyperframe_revisions enable row level security;
+alter table hyperframe_generation_runs enable row level security;
+alter table hyperframe_revision_inputs enable row level security;
+alter table hyperframe_requests enable row level security;
+alter table hyperframe_artifact_gc enable row level security;
+
+create policy hyperframe_projects_read on hyperframe_projects for select using (
+  exists (select 1 from projects p where p.id = project_id and p.user_id = auth.uid())
+);
+create policy hyperframe_revisions_read on hyperframe_revisions for select using (
+  exists (select 1 from projects p where p.id = project_id and p.user_id = auth.uid())
+);
+create policy hyperframe_inputs_read on hyperframe_revision_inputs for select using (
+  exists (select 1 from projects p where p.id = project_id and p.user_id = auth.uid())
+);
+create policy hyperframe_runs_read on hyperframe_generation_runs for select using (
+  exists (select 1 from hyperframe_revisions r join projects p on p.id = r.project_id where r.id = revision_id and p.user_id = auth.uid())
+);
+create policy hyperframe_requests_read on hyperframe_requests for select using (user_id = auth.uid());

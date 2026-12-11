@@ -1,0 +1,31 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import { StyleGallery } from '../components/hyperframes/StyleGallery'
+
+afterEach(cleanup)
+
+test('searches all starters, handles no matches, and applies the previewed choice', () => {
+  const apply = vi.fn()
+  render(<StyleGallery open value="blockframe" onApply={apply} onClose={() => {}} />)
+  expect(screen.getByText('13 dari 13 gaya')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Cari gaya'), { target: { value: 'no-such-style' } })
+  expect(screen.getByText('Gaya tidak ditemukan')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Cari gaya'), { target: { value: 'Cobalt' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Pilih Cobalt Grid' }))
+  expect(apply).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Gunakan Cobalt Grid' }))
+  expect(apply).toHaveBeenCalledWith('cobalt-grid')
+})
+
+test('supports category filtering, automatic style and Escape', () => {
+  const close = vi.fn()
+  const apply = vi.fn()
+  render(<StyleGallery open value={null} onApply={apply} onClose={close} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Playful' }))
+  expect(screen.getByText('2 dari 13 gaya')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Gunakan Auto dari prompt' }))
+  expect(apply).toHaveBeenCalledWith(null)
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+  expect(close).toHaveBeenCalled()
+})

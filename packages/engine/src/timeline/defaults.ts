@@ -80,7 +80,7 @@ export function createDefaultEditSpecV3(
     order,
     hidden: false,
     locked: false,
-    clips: [linkedClip(type)],
+    clips: (type === 'audio' && context.assets[context.candidateAssetId]?.hasAudio === false) || (type === 'caption' && !legacy.captions.enabled) ? [] : [linkedClip(type)],
   })
 
   return {
