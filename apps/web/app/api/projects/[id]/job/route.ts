@@ -10,6 +10,7 @@ export async function GET(
 ) {
   const { id: projectId } = await params
   const user = await currentAppUser()
+  if (!user) return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Silakan masuk dulu.' } }, { status: 401 })
 
   const rows = await sql`
     select j.id, j.type, j.status, j.progress, j.error_code

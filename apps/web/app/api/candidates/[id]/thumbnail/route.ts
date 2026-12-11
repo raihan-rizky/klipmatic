@@ -9,6 +9,7 @@ export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(
   '/api/candidates/[id]/thumbnail',
   async (_request, ctx, log) => {
   const user = await currentAppUser()
+  if (!user) return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Silakan masuk dulu.' } }, { status: 401 })
 
   try {
     const thumbnail = await loadCandidateThumbnail(sql, user.id, (await ctx.params).id)

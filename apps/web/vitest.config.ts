@@ -5,6 +5,7 @@ import { defineConfig } from 'vitest/config'
 const HERE = dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
+  test: { env: { ALLOW_GUEST_ACCESS: 'false' } },
   // Alias `@/` yang dipakai kode aplikasi harus dikenali juga saat tes,
   // karena modul yang diuji mengimpor lewat alias itu.
   resolve: { alias: { '@': resolve(HERE) } },

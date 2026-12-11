@@ -5,8 +5,8 @@ import { errorFields, withRequestLogging } from '@/lib/observability'
 import { signedR2Get } from '@/lib/r2'
 import { currentAppUser } from '@/lib/auth/currentUser'
 
-async function userId(): Promise<string> {
-  return (await currentAppUser()).id
+async function userId(): Promise<string | null> {
+  return (await currentAppUser())?.id ?? null
 }
 
 export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(

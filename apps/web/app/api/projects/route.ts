@@ -8,6 +8,7 @@ import { currentAppUser } from '@/lib/auth/currentUser'
 
 export const POST = withRequestLogging('/api/projects', async (req, _ctx, log) => {
   const user = await currentAppUser()
+  if (!user) return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Silakan masuk dulu.' } }, { status: 401 })
 
   let url: unknown
   try {

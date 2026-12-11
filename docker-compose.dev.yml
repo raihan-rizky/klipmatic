@@ -14,6 +14,7 @@ services:
     environment:
       <<: *outbound-proxy
       NODE_ENV: production
+      ALLOW_GUEST_ACCESS: 'true'
       PORT: 3000
       HOSTNAME: 0.0.0.0
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/klipmatic

@@ -17,6 +17,7 @@ export const POST = withRequestLogging<{
   params: Promise<{ id: string; assetId: string }>
 }>('/api/projects/[id]/assets/[assetId]/complete', async (_request, ctx, log) => {
   const user = await currentAppUser()
+  if (!user) return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Silakan masuk dulu.' } }, { status: 401 })
   const { id, assetId } = await ctx.params
   try {
     return NextResponse.json(

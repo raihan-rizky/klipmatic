@@ -4,6 +4,10 @@ import { GUEST_COOKIE } from '@/lib/auth/currentUser'
 import { supabaseCookieOptions } from '@/lib/supabase/config'
 
 export async function middleware(request: NextRequest) {
+  const newGuestId = process.env.ALLOW_GUEST_ACCESS === 'true' && !request.cookies.get(GUEST_COOKIE)?.value
+    ? crypto.randomUUID()
+    : null
+  if (newGuestId) request.cookies.set(GUEST_COOKIE, newGuestId)
   let response = NextResponse.next({ request })
 
   const supabase = createServerClient(
@@ -27,8 +31,8 @@ export async function middleware(request: NextRequest) {
   )
 
   await supabase.auth.getUser()
-  if (!request.cookies.get(GUEST_COOKIE)?.value) {
-    response.cookies.set(GUEST_COOKIE, crypto.randomUUID(), {
+  if (newGuestId) {
+    response.cookies.set(GUEST_COOKIE, newGuestId, {
       httpOnly: true,
       sameSite: 'lax',
       path: '/',

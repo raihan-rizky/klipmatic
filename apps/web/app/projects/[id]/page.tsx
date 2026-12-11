@@ -22,6 +22,9 @@ export default async function ProjectPage({
   const { job } = await searchParams
 
   const user = await currentAppUser()
+  if (!user) {
+    return <StatePanel title="Silakan masuk dulu." action={<Button asChild><Link href="/login"><LogIn className="mr-2 size-4" />Masuk</Link></Button>} />
+  }
 
   const [candidates, thumbnailJobStatus] = await Promise.all([
     listCandidates(sql, user.id, id),

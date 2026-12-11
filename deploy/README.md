@@ -35,6 +35,8 @@ The browser uses the public Supabase gateway. Server requests use
 Media uploads use the public signed URL, while server reads use the private MinIO
 endpoint. This also works on hosts without NAT loopback.
 
+Production requires login; the unsigned guest cookie is only enabled by
+`ALLOW_GUEST_ACCESS=true` in the development environment.
 Initial email/password signup confirms accounts immediately; SMTP is not configured.
 Configure an SMTP provider and set `GOTRUE_MAILER_AUTOCONFIRM=false` when email
 verification is required. Highlight analysis uses the user's API key from Settings,
