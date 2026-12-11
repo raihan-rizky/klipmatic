@@ -23,5 +23,5 @@ docker compose "${compose_args[@]}" build --print "${build_targets[@]}" > "$bake
 [[ -s "$bake_file" ]]
 for build_target in "${build_targets[@]}"; do
   docker buildx bake --allow=network.host --allow="fs.read=$PWD" \
-    -f "$bake_file" "$build_target"
+    --set "$build_target.network=host" -f "$bake_file" "$build_target"
 done
