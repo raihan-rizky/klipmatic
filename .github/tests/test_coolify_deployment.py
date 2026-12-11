@@ -1,0 +1,88 @@
+"""Run the deployment shell commands with a controlled SSH transport."""
+
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[2]
+TESTED_COMMIT = "a" * 40
+NEWER_COMMIT = "b" * 40
+BASH = shutil.which("bash") or r"C:\Program Files\Git\bin\bash.exe"
+
+
+def shell_path(path):
+    value = Path(path).resolve().as_posix()
+    return f"/{value[0].lower()}{value[2:]}" if os.name == "nt" else value
+
+
+def resolve_environment(value, context):
+    expression = re.fullmatch(r"\$\{\{\s*([\w.]+)\s*\}\}", value)
+    if not expression:
+        return value
+    resolved = context
+    for key in expression.group(1).split("."):
+        resolved = resolved[key]
+    return resolved
+
+
+class CoolifyDeploymentTests(unittest.TestCase):
+    def run_deployment(self, ssh_exit_code):
+        workflow_file = ROOT / ".github/workflows/coolify.yml"
+        self.assertTrue(workflow_file.is_file(), "Klipmatic needs its separate Coolify workflow")
+        workflow = yaml.load(workflow_file.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        deployment_step = next(
+            step for step in workflow["jobs"]["deploy"]["steps"]
+            if "DEPLOY_KEY" in step.get("env", {})
+        )
+        context = {
+            "github": {
+                "sha": NEWER_COMMIT,
+                "event": {"workflow_run": {"head_sha": TESTED_COMMIT}},
+            },
+            "secrets": {"VPS_DEPLOY_KEY": "test-key", "VPS_KNOWN_HOSTS": "test-known-host"},
+            "vars": {"VPS_HOST": "example.invalid", "VPS_PORT": "29922"},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            capture = Path(directory) / "submitted-commit"
+            environment = {
+                **os.environ,
+                **{key: resolve_environment(value, context) for key, value in deployment_step["env"].items()},
+                "RUNNER_TEMP": shell_path(directory),
+                "DEPLOY_CAPTURE_FILE": shell_path(capture),
+                "TEST_SSH_EXIT_CODE": str(ssh_exit_code),
+            }
+            transport = '''ssh() {
+                cat > "$DEPLOY_CAPTURE_FILE"
+                return "$TEST_SSH_EXIT_CODE"
+            }
+            '''
+            result = subprocess.run(
+                [BASH, "-c", transport + deployment_step["run"]],
+                cwd=directory, env=environment, capture_output=True, text=True, timeout=60,
+            )
+            submitted = capture.read_text(encoding="utf-8") if capture.exists() else None
+            credentials_remaining = list(Path(directory).glob("klipmatic-ssh.*"))
+            return result, submitted, credentials_remaining
+
+    def test_deploys_the_tested_commit_when_main_has_advanced(self):
+        result, submitted, credentials_remaining = self.run_deployment(0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(submitted, TESTED_COMMIT + "\n")
+        self.assertEqual(credentials_remaining, [])
+
+    def test_failed_remote_deployment_fails_the_job_and_removes_credentials(self):
+        result, submitted, credentials_remaining = self.run_deployment(23)
+        self.assertEqual(result.returncode, 23, result.stderr)
+        self.assertEqual(submitted, TESTED_COMMIT + "\n")
+        self.assertEqual(credentials_remaining, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
