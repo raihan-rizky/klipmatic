@@ -5,20 +5,22 @@ umask 077
 # Coolify's Compose v5 delegates builds to Bake. Grant the host networking
 # requested by this VPS explicitly, and build sequentially within its RAM limit.
 bake_dir=$(mktemp -d)
-bake_file="$bake_dir/compose.yaml"
+bake_file="$bake_dir/build.json"
 trap 'rm -f "$bake_file"; rmdir "$bake_dir"' EXIT
 compose_args=(-f "${1:-docker-compose.production.yml}" --project-directory "$PWD")
 if [[ -f /artifacts/build-time.env ]]; then
   compose_args+=(--env-file /artifacts/build-time.env)
 fi
-# Keep the resolved configuration (including credentials) outside build contexts.
-docker compose "${compose_args[@]}" config > "$bake_file"
 # Only services with a build context belong here. Optional arguments select
 # specific targets for a smoke build using another Compose file.
 build_targets=(postgres migrate supabase-gateway edge youtube-adapter web worker)
 if [[ $# -gt 1 ]]; then
   build_targets=("${@:2}")
 fi
+# Export only the build definition. Coolify adds a runtime env_file reference
+# before creating that file, so resolving the full runtime config would fail.
+docker compose "${compose_args[@]}" build --print "${build_targets[@]}" > "$bake_file"
+[[ -s "$bake_file" ]]
 for build_target in "${build_targets[@]}"; do
   docker buildx bake --allow=network.host --allow="fs.read=$PWD" \
     -f "$bake_file" "$build_target"

@@ -34,6 +34,9 @@ Coolify's separate host Nginx listener is installed from `coolify-nginx.conf` as
 `/etc/nginx/conf.d/klipmatic-coolify.conf`. It routes the dashboard, realtime
 WebSocket, and terminal WebSocket through one HTTPS hostname. Validate with
 `nginx -t` before reloading Nginx.
+The `source` Compose project uses `docker-compose.custom.yml` for Coolify's
+public websocket host and port: the Coolify HTTPS hostname on port 443. Reverb's
+backend remains `127.0.0.1:6001`; the published VPS ports remain 29900–29902.
 
 Set the interpolation variables in the application's Coolify environment settings.
 `APP_URL`, `SUPABASE_PUBLIC_URL`, and `R2_PUBLIC_ENDPOINT` are the external URLs.
