@@ -63,10 +63,17 @@ Configure an SMTP provider and set `GOTRUE_MAILER_AUTOCONFIRM=false` when email
 verification is required. Highlight analysis uses the user's API key from Settings,
 or optional operator `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` values.
 
-CI runs tests, type checking, and the web build on pushes and pull requests. A
-successful push to `main` deploys the exact tested commit through Coolify, waits
-for deployment completion, then checks the public database health endpoint.
-Pull requests never deploy. Repository secrets `VPS_DEPLOY_KEY` and
+CI runs tests, type checking, the web build, and deployment-command regression
+tests on pushes and pull requests. The separate **Klipmatic Coolify** workflow
+starts after CI succeeds for a push to `main` in this repository. It deploys the
+upstream CI run's exact commit through Coolify on `pos-vps`, waits for deployment
+completion, then checks the public database health endpoint. Pull requests,
+failed CI runs, and CI runs from other branches never deploy.
+
+Deployment retries use **Actions → Klipmatic Coolify → Re-run failed jobs**.
+The server rejects a tested commit if `main` has advanced, so retry the latest
+eligible run. SSH credentials are written to a private temporary directory and
+removed on both success and failure. Repository secrets `VPS_DEPLOY_KEY` and
 `VPS_KNOWN_HOSTS`, and variables `VPS_HOST`, `VPS_PORT`, and `APP_URL` are required.
 The SSH key only runs `/usr/local/bin/klipmatic-deploy`, installed from `trigger.py`.
 Its private API configuration is `/root/.config/klipmatic-deploy.json` on the VPS.

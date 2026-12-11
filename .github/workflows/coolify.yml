@@ -1,0 +1,55 @@
+name: Klipmatic Coolify
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: klipmatic-coolify-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.repository == 'raihan-rizky/klipmatic' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    steps:
+      - name: Deploy commit yang lulus CI ke Coolify
+        env:
+          DEPLOY_COMMIT: ${{ github.event.workflow_run.head_sha }}
+          DEPLOY_KEY: ${{ secrets.VPS_DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.VPS_HOST }}
+          DEPLOY_PORT: ${{ vars.VPS_PORT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          deploy_ssh_dir=$(mktemp -d "$RUNNER_TEMP/klipmatic-ssh.XXXXXX")
+          cleanup_deploy_ssh() {
+            rm -f "$deploy_ssh_dir/key" "$deploy_ssh_dir/known_hosts"
+            rmdir "$deploy_ssh_dir"
+          }
+          trap cleanup_deploy_ssh EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$deploy_ssh_dir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$deploy_ssh_dir/known_hosts"
+          printf '%s\n' "$DEPLOY_COMMIT" | ssh -T \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
+            -o "UserKnownHostsFile=$deploy_ssh_dir/known_hosts" \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=5 \
+            -i "$deploy_ssh_dir/key" -p "$DEPLOY_PORT" "root@$DEPLOY_HOST"
+      - name: Periksa kesehatan aplikasi publik
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: curl --fail --retry 5 --retry-delay 5 --max-time 20 "$APP_URL/api/health"
