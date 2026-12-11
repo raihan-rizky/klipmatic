@@ -22,6 +22,14 @@ fi
 docker compose "${compose_args[@]}" build --print "${build_targets[@]}" > "$bake_file"
 [[ -s "$bake_file" ]]
 for build_target in "${build_targets[@]}"; do
-  docker buildx bake --allow=network.host --allow="fs.read=$PWD" \
-    --set "$build_target.network=host" -f "$bake_file" "$build_target"
+  build_args=(--allow=network.host --allow="fs.read=$PWD"
+    --set "$build_target.network=host")
+  if [[ "$build_target" == web ]]; then
+    # The VPS's IPv6 path to npm stalls. Resolve a fresh IPv4 address for this
+    # build only; Bun still verifies TLS and the frozen lockfile's checksums.
+    npm_registry_ipv4=$(getent ahostsv4 registry.npmjs.org | awk 'NR == 1 {print $1}')
+    [[ -n "$npm_registry_ipv4" ]] || { echo 'Cannot resolve npm IPv4 address' >&2; exit 1; }
+    build_args+=(--set "$build_target.extra-hosts.registry.npmjs.org=$npm_registry_ipv4")
+  fi
+  docker buildx bake "${build_args[@]}" -f "$bake_file" "$build_target"
 done

@@ -78,6 +78,9 @@ permission on this VPS. The script resolves the build configuration into a
 private temporary file outside the build context, grants the requested network
 permission, and builds services sequentially to stay within the VPS RAM limit.
 Keep its target list in sync when adding another service with a build context.
+The VPS's IPv6 route to npm currently stalls. For the web build, the script
+resolves npm's current IPv4 address and supplies a build-only hostname mapping.
+TLS verification, the frozen lockfile, and package integrity checks remain enabled.
 
 The host retains its existing Nginx service. Coolify's automatic reverse proxy is
 disabled because services publish their assigned NAT ports directly. Docker keeps
