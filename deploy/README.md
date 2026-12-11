@@ -5,6 +5,12 @@ worker, PostgreSQL, Supabase Auth/PostgREST/Realtime, private media storage, and
 YouTube download helpers. Database, media, and transcription models use persistent
 Docker volumes. Sample-video fallback is disabled.
 
+MinIO server and client images are built from pinned official source commits in
+`deploy/minio/Dockerfile`. The old public `minio/minio:latest` and `minio/mc:latest`
+images are unavailable. The build includes the upstream licenses and removes Go
+compiler/module caches before saving each build layer. CI builds both targets
+and runs the existing storage tests against the resulting server.
+
 The Dahono HTTPS endpoints are:
 
 | Service | URL | Target port |

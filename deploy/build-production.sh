@@ -13,7 +13,7 @@ if [[ -f /artifacts/build-time.env ]]; then
 fi
 # Only services with a build context belong here. Optional arguments select
 # specific targets for a smoke build using another Compose file.
-build_targets=(postgres migrate supabase-gateway edge youtube-adapter web worker)
+build_targets=(postgres migrate supabase-gateway edge youtube-adapter minio storage-init web worker)
 if [[ $# -gt 1 ]]; then
   build_targets=("${@:2}")
 fi
