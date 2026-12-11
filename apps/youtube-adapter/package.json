@@ -2,5 +2,6 @@
   "name": "klipmatic-youtube-adapter",
   "private": true,
   "type": "module",
-  "dependencies": { "youtubei.js": "^14.0.0" }
+  "scripts": { "test": "node --test test/*.test.js" },
+  "dependencies": { "undici": "^6.29.2", "youtubei.js": "^14.0.0" }
 }

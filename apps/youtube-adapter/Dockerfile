@@ -2,5 +2,5 @@ FROM node:22-bookworm-slim
 WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev
-COPY server.js ./
+COPY server.js proxy.js ./
 CMD ["node", "server.js"]

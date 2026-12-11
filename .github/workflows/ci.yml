@@ -52,6 +52,7 @@ jobs:
           bun-version: latest
       - run: bun install --frozen-lockfile
       - run: bun run test
+      - run: bun run --cwd=apps/youtube-adapter test
       - run: bun run typecheck
       - run: bun run build
 
@@ -71,3 +72,31 @@ jobs:
       # Tes storage melewatkan dirinya sendiri karena R2_ENDPOINT tidak diset.
       # Itu disengaja: menyalakan MinIO di CI menambah waktu tanpa menutup
       # risiko yang belum ditutup tes lain.
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    steps:
+      - name: Deploy tested commit through Coolify
+        env:
+          DEPLOY_KEY: ${{ secrets.VPS_DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.VPS_HOST }}
+          DEPLOY_PORT: ${{ vars.VPS_PORT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_KEY" > "$HOME/.ssh/klipmatic_deploy"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          printf '%s\n' "$GITHUB_SHA" | ssh -T \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=5 \
+            -i "$HOME/.ssh/klipmatic_deploy" -p "$DEPLOY_PORT" "root@$DEPLOY_HOST"
+      - name: Verify public application health
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: curl --fail --retry 5 --retry-delay 5 --max-time 20 "$APP_URL/api/health"

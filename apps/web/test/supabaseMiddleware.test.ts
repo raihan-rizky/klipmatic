@@ -45,6 +45,7 @@ const { config, middleware } = await import('../middleware')
 
 test('copies refreshed Supabase cookies to the outgoing middleware response', async () => {
   const requestCookies = {
+    get: vi.fn(() => undefined),
     getAll: vi.fn(() => [{ name: 'sb-test-auth-token', value: 'old-token' }]),
     set: vi.fn(),
   }
@@ -57,7 +58,13 @@ test('copies refreshed Supabase cookies to the outgoing middleware response', as
     'rotated-token',
     { path: '/', httpOnly: true },
   )
-  expect(config.matcher).toEqual([
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
-  ])
+})
+
+test('health and static requests skip authentication, while application requests retain it', () => {
+  const matches = new RegExp(`^${config.matcher[0]}$`)
+  expect(matches.test('/api/health')).toBe(false)
+  expect(matches.test('/_next/static/chunk.js')).toBe(false)
+  expect(matches.test('/poster.jpg')).toBe(false)
+  expect(matches.test('/login')).toBe(true)
+  expect(matches.test('/api/projects')).toBe(true)
 })

@@ -1,6 +1,6 @@
 FROM denoland/deno:bin-2.9.4 AS deno
 
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 
 COPY --from=deno /deno /usr/local/bin/deno
 
@@ -13,9 +13,9 @@ RUN apt-get update -qq \
 WORKDIR /work/apps/downloader
 
 COPY apps/downloader/pyproject.toml apps/downloader/uv.lock ./
-RUN uv sync --locked --no-dev
+RUN uv sync --locked --no-dev --no-cache
 
 COPY apps/downloader/app ./app
-RUN uv run python -c "from app.face_focus import _create_detector; _create_detector().close()"
+RUN uv run --no-sync python -c "from app.face_focus import _create_detector; _create_detector().close()"
 
-CMD ["uv", "run", "python", "-m", "app.worker"]
+CMD ["uv", "run", "--no-sync", "python", "-m", "app.worker"]
