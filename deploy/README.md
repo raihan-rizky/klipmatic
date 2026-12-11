@@ -5,7 +5,14 @@ worker, PostgreSQL, Supabase Auth/PostgREST/Realtime, private media storage, and
 YouTube download helpers. Database, media, and transcription models use persistent
 Docker volumes. Sample-video fallback is disabled.
 
-The initial pos-vps endpoints are:
+The Dahono HTTPS endpoints are:
+
+| Service | URL | Target port |
+| --- | --- | --- |
+| Klipmatic, Supabase, and media uploads | https://klipmatic-199.abyte.my.id | 29906 |
+| Coolify, live logs, and terminal | https://coolify-klipmatic-199.abyte.my.id | 29907 |
+
+The original IP endpoints remain available:
 
 | Service | URL |
 | --- | --- |
@@ -16,6 +23,17 @@ The initial pos-vps endpoints are:
 
 The VPS provider forwards ports 29900–29999. Coolify realtime and terminal use
 29901 and 29902. Keep SSH inside the VPS on port 22 (public port 29922).
+Use HTTPS for the browser editor and export APIs. Dahono terminates TLS and
+forwards to the target ports above. The application's `edge` service routes
+`/auth/v1`, `/rest/v1`, and `/realtime/v1` to Supabase and `/klipmatic/` to MinIO,
+preserving the original Host and path for signed uploads. All other paths go to
+the web application. Set all three public URL variables below to the Klipmatic
+HTTPS origin.
+
+Coolify's separate host Nginx listener is installed from `coolify-nginx.conf` as
+`/etc/nginx/conf.d/klipmatic-coolify.conf`. It routes the dashboard, realtime
+WebSocket, and terminal WebSocket through one HTTPS hostname. Validate with
+`nginx -t` before reloading Nginx.
 
 Set the interpolation variables in the application's Coolify environment settings.
 `APP_URL`, `SUPABASE_PUBLIC_URL`, and `R2_PUBLIC_ENDPOINT` are the external URLs.
@@ -50,6 +68,13 @@ Pull requests never deploy. Repository secrets `VPS_DEPLOY_KEY` and
 The SSH key only runs `/usr/local/bin/klipmatic-deploy`, installed from `trigger.py`.
 Its private API configuration is `/root/.config/klipmatic-deploy.json` on the VPS.
 It does not grant GitHub Actions an interactive shell.
+
+Set Coolify's custom Compose build command to `bash deploy/build-production.sh`.
+Its Compose v5 helper delegates builds to Bake, which needs explicit host-network
+permission on this VPS. The script resolves the build configuration into a
+private temporary file outside the build context, grants the requested network
+permission, and builds services sequentially to stay within the VPS RAM limit.
+Keep its target list in sync when adding another service with a build context.
 
 The host retains its existing Nginx service. Coolify's automatic reverse proxy is
 disabled because services publish their assigned NAT ports directly. Docker keeps
