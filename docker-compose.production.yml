@@ -16,6 +16,7 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      network: host
       args:
         NEXT_PUBLIC_APP_URL: ${APP_URL}
         NEXT_PUBLIC_SUPABASE_URL: ${SUPABASE_PUBLIC_URL}
@@ -211,6 +212,7 @@ services:
     build:
       context: .
       dockerfile: apps/downloader/Dockerfile
+      network: host
     restart: unless-stopped
     init: true
     environment:
@@ -240,7 +242,9 @@ services:
     stop_grace_period: 60s
 
   youtube-adapter:
-    build: ./apps/youtube-adapter
+    build:
+      context: ./apps/youtube-adapter
+      network: host
     restart: unless-stopped
     init: true
     environment:

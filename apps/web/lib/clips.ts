@@ -145,7 +145,7 @@ export async function loadClipPreview(
       join clip_candidates c on c.id = cl.candidate_id
       join projects p on p.id = cl.project_id
       left join lateral (
-        select ms.id
+        select ms.id, ms.is_fixture
           from media_segments ms
          where ms.source_id = p.source_id
            and ms.start_sec = c.start_sec

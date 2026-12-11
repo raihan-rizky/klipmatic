@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 export default async function ClipPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await currentAppUser()
   if (!user) {
-    return <StatePanel title="Silakan masuk dulu." action={<Button asChild><Link href="/login"><LogIn className="mr-2 size-4" />Masuk</Link></Button>} />
+    return <StatePanel title="Silakan masuk dulu." description="Masuk ke akun untuk membuka editor klip ini." action={<Button asChild><Link href="/login"><LogIn className="mr-2 size-4" />Masuk</Link></Button>} />
   }
   return <ClipEditor clipId={(await params).id} />
 }

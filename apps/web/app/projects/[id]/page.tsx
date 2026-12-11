@@ -23,7 +23,7 @@ export default async function ProjectPage({
 
   const user = await currentAppUser()
   if (!user) {
-    return <StatePanel title="Silakan masuk dulu." action={<Button asChild><Link href="/login"><LogIn className="mr-2 size-4" />Masuk</Link></Button>} />
+    return <StatePanel title="Silakan masuk dulu." description="Masuk ke akun untuk melihat kandidat klip proyek ini." action={<Button asChild><Link href="/login"><LogIn className="mr-2 size-4" />Masuk</Link></Button>} />
   }
 
   const [candidates, thumbnailJobStatus] = await Promise.all([

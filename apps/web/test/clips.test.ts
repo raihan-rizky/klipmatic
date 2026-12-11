@@ -238,6 +238,7 @@ test('proxy hanya membuka segment milik user yang login', async () => {
   await expect(loadClipSegment(sql, alice, clipId)).resolves.toEqual({
     key: 'segments/p2.mp4',
     bytes: 1234,
+    isFixture: false,
   })
   await expect(loadClipSegment(sql, bob, clipId)).rejects.toBeInstanceOf(
     ClipNotFoundError,
