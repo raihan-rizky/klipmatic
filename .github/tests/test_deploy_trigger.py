@@ -21,6 +21,10 @@ class TriggerTests(unittest.TestCase):
         request = self.request()
         self.assertEqual(trigger.read_request(io.StringIO(json.dumps(request))), request)
 
+    def test_accepts_opaque_registry_token_formats_without_shell_interpolation(self):
+        request = self.request(registry_token='v2.ABCdef123-456+789/opaque=token')
+        self.assertEqual(trigger.read_request(io.StringIO(json.dumps(request))), request)
+
     def test_rejects_commands_unexpected_fields_and_malformed_credentials(self):
         for changes in ({'commit': 'main; touch /tmp/bad'}, {'registry_user': '--config'},
                         {'registry_token': 'token\nother'}, {'image': 'untrusted/image'}):

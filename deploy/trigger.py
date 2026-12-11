@@ -18,11 +18,13 @@ DEPENDENCIES = ('supabase/gotrue:v2.199.0', 'postgrest/postgrest:v14.18',
 
 def read_request(stream):
     try:
-        request = json.loads(stream.readline(16385))
+        request = json.loads(stream.readline(32769))
     except (ValueError, TypeError):
         raise SystemExit('Expected a JSON deployment request on stdin') from None
     patterns = {'commit': r'[0-9a-f]{40}', 'registry_user': r'[A-Za-z0-9][A-Za-z0-9_\[\]-]{0,99}',
-                'registry_token': r'[A-Za-z0-9_]{20,4096}'}
+                # Treat registry credentials as opaque, printable tokens. Newer
+                # GitHub token formats can contain punctuation and are not SHAs.
+                'registry_token': r'[!-~]{20,8192}'}
     if not isinstance(request, dict) or set(request) != set(patterns):
         raise SystemExit('Invalid deployment request fields')
     for key, pattern in patterns.items():
