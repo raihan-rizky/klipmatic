@@ -1,6 +1,7 @@
 """Run the deployment shell commands with a controlled SSH transport."""
 
 import os
+import json
 from pathlib import Path
 import re
 import shutil
@@ -44,9 +45,10 @@ class CoolifyDeploymentTests(unittest.TestCase):
         context = {
             "github": {
                 "sha": NEWER_COMMIT,
+                "actor": "deployment-test",
                 "event": {"workflow_run": {"head_sha": TESTED_COMMIT}},
             },
-            "secrets": {"VPS_DEPLOY_KEY": "test-key", "VPS_KNOWN_HOSTS": "test-known-host"},
+            "secrets": {"VPS_DEPLOY_KEY": "test-key", "VPS_KNOWN_HOSTS": "test-known-host", "GITHUB_TOKEN": "test_registry_token_123456789"},
             "vars": {"VPS_HOST": "example.invalid", "VPS_PORT": "29922"},
         }
         with tempfile.TemporaryDirectory() as directory:
@@ -63,6 +65,8 @@ class CoolifyDeploymentTests(unittest.TestCase):
                 return "$TEST_SSH_EXIT_CODE"
             }
             '''
+            if os.name == "nt":
+                transport += 'python3() { python "$@"; }\n'
             result = subprocess.run(
                 [BASH, "-c", transport + deployment_step["run"]],
                 cwd=directory, env=environment, capture_output=True, text=True, timeout=60,
@@ -74,13 +78,14 @@ class CoolifyDeploymentTests(unittest.TestCase):
     def test_deploys_the_tested_commit_when_main_has_advanced(self):
         result, submitted, credentials_remaining = self.run_deployment(0)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(submitted, TESTED_COMMIT + "\n")
+        self.assertEqual(json.loads(submitted), {"commit": TESTED_COMMIT, "registry_user": "deployment-test", "registry_token": "test_registry_token_123456789"})
+        self.assertNotIn("test_registry_token_123456789", result.stdout + result.stderr)
         self.assertEqual(credentials_remaining, [])
 
     def test_failed_remote_deployment_fails_the_job_and_removes_credentials(self):
         result, submitted, credentials_remaining = self.run_deployment(23)
         self.assertEqual(result.returncode, 23, result.stderr)
-        self.assertEqual(submitted, TESTED_COMMIT + "\n")
+        self.assertEqual(json.loads(submitted)["commit"], TESTED_COMMIT)
         self.assertEqual(credentials_remaining, [])
 
 

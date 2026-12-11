@@ -1,0 +1,45 @@
+# Build inputs are separate from production secrets and runtime configuration.
+services:
+  edge:
+    image: ghcr.io/raihan-rizky/klipmatic/edge:${IMAGE_TAG:-local}
+    build: ./deploy/edge
+  web:
+    image: ghcr.io/raihan-rizky/klipmatic/web:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_APP_URL: ${APP_URL:-http://localhost:3000}
+        NEXT_PUBLIC_SUPABASE_URL: ${APP_URL:-http://localhost:3000}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
+  postgres:
+    image: ghcr.io/raihan-rizky/klipmatic/postgres:${IMAGE_TAG:-local}
+    build: ./deploy/postgres
+  migrate:
+    image: ghcr.io/raihan-rizky/klipmatic/migrate:${IMAGE_TAG:-local}
+    build:
+      context: packages/db
+      dockerfile: Dockerfile.production
+  supabase-gateway:
+    image: ghcr.io/raihan-rizky/klipmatic/supabase-gateway:${IMAGE_TAG:-local}
+    build: ./deploy/supabase-gateway
+  minio:
+    image: ghcr.io/raihan-rizky/klipmatic/minio:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: deploy/minio/Dockerfile
+      target: server
+  storage-init:
+    image: ghcr.io/raihan-rizky/klipmatic/storage-init:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: deploy/minio/Dockerfile
+      target: client
+  worker:
+    image: ghcr.io/raihan-rizky/klipmatic/worker:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: apps/downloader/Dockerfile
+  youtube-adapter:
+    image: ghcr.io/raihan-rizky/klipmatic/youtube-adapter:${IMAGE_TAG:-local}
+    build: ./apps/youtube-adapter

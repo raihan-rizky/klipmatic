@@ -7,13 +7,13 @@ umask 077
 bake_dir=$(mktemp -d)
 bake_file="$bake_dir/build.json"
 trap 'rm -f "$bake_file"; rmdir "$bake_dir"' EXIT
-compose_args=(-f "${1:-docker-compose.production.yml}" --project-directory "$PWD")
+compose_args=(-f "${1:-docker-compose.build.yml}" --project-directory "$PWD")
 if [[ -f /artifacts/build-time.env ]]; then
   compose_args+=(--env-file /artifacts/build-time.env)
 fi
 # Only services with a build context belong here. Optional arguments select
 # specific targets for a smoke build using another Compose file.
-build_targets=(postgres migrate supabase-gateway edge youtube-adapter web worker)
+build_targets=(postgres migrate supabase-gateway edge youtube-adapter minio storage-init web worker)
 if [[ $# -gt 1 ]]; then
   build_targets=("${@:2}")
 fi

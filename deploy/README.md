@@ -5,6 +5,12 @@ worker, PostgreSQL, Supabase Auth/PostgREST/Realtime, private media storage, and
 YouTube download helpers. Database, media, and transcription models use persistent
 Docker volumes. Sample-video fallback is disabled.
 
+MinIO server and client images are built from pinned official source commits in
+`deploy/minio/Dockerfile`. The old public `minio/minio:latest` and `minio/mc:latest`
+images are unavailable. The build includes the upstream licenses and removes Go
+compiler/module caches before saving each build layer. CI builds both targets
+and runs the existing storage tests against the resulting server.
+
 The Dahono HTTPS endpoints are:
 
 | Service | URL | Target port |
@@ -65,29 +71,36 @@ or optional operator `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` values.
 
 CI runs tests, type checking, the web build, and deployment-command regression
 tests on pushes and pull requests. The separate **Klipmatic Coolify** workflow
-starts after CI succeeds for a push to `main` in this repository. It deploys the
-upstream CI run's exact commit through Coolify on `pos-vps`, waits for deployment
+starts after CI succeeds for a push to `main` in this repository. It builds nine
+production images on GitHub runners from `docker-compose.build.yml`, publishes
+them to GHCR with the tested commit as their tag, and deploys that same commit
+through Coolify on `pos-vps`. It waits for deployment
 completion, then checks the public database health endpoint. Pull requests,
 failed CI runs, and CI runs from other branches never deploy.
 
 Deployment retries use **Actions → Klipmatic Coolify → Re-run failed jobs**.
 The server rejects a tested commit if `main` has advanced, so retry the latest
 eligible run. SSH credentials are written to a private temporary directory and
-removed on both success and failure. Repository secrets `VPS_DEPLOY_KEY` and
-`VPS_KNOWN_HOSTS`, and variables `VPS_HOST`, `VPS_PORT`, and `APP_URL` are required.
+removed on both success and failure. Repository secrets `VPS_DEPLOY_KEY`,
+`VPS_KNOWN_HOSTS`, and `SUPABASE_ANON_KEY`, and variables `VPS_HOST`, `VPS_PORT`, and
+`APP_URL` are required. Only the public Supabase anon key and public URL enter
+the web image. Runtime secrets and CLIProxy credentials never enter builds.
 The SSH key only runs `/usr/local/bin/klipmatic-deploy`, installed from `trigger.py`.
 Its private API configuration is `/root/.config/klipmatic-deploy.json` on the VPS.
 It does not grant GitHub Actions an interactive shell.
 
-Set Coolify's custom Compose build command to `bash deploy/build-production.sh`.
-Its Compose v5 helper delegates builds to Bake, which needs explicit host-network
-permission on this VPS. The script resolves the build configuration into a
-private temporary file outside the build context, grants the requested network
-permission, and builds services sequentially to stay within the VPS RAM limit.
-Keep its target list in sync when adding another service with a build context.
-The VPS's IPv6 route to npm currently stalls. For the web build, the script
-resolves npm's current IPv4 address and supplies a build-only hostname mapping.
-TLS verification, the frozen lockfile, and package integrity checks remain enabled.
+The deploy command receives the tested SHA and a short-lived GitHub Actions
+registry token over SSH stdin. It pulls the fixed application image names,
+checks their revision labels, removes temporary registry credentials, and sets
+Coolify's `IMAGE_TAG`. Production Compose contains image references only. The
+trigger sets the custom build command to `true` and the custom start command to
+`docker compose --project-name <application-uuid> up -d --no-build --pull never`.
+All dependency images are also pulled before deployment. This avoids retaining
+compiler layers and build caches on the 25 GB VPS. Keep the trigger's service
+and dependency lists in sync with production Compose when adding a service.
+
+`build-production.sh` remains available for local image smoke builds and the CI
+storage test. It reads `docker-compose.build.yml`; it is no longer run on the VPS.
 
 The host retains its existing Nginx service. Coolify's automatic reverse proxy is
 disabled because services publish their assigned NAT ports directly. Docker keeps
