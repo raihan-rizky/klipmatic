@@ -6,11 +6,13 @@ import { Server, RequestError } from 'proxy-chain';
 
 // Only stable, secret-free categories cross the runtime boundary.
 export class SessionError extends Error {
-  constructor(category, httpStatus = null) {
+  constructor(category, httpStatus = null, retryAfterEpochMs = null) {
     super(category);
     this.name = 'SessionError';
     this.category = category;
     this.httpStatus = httpStatus;
+    this.retryAfterEpochMs = typeof retryAfterEpochMs === 'number' && Number.isFinite(retryAfterEpochMs)
+      && retryAfterEpochMs > 0 ? retryAfterEpochMs : null;
   }
 }
 

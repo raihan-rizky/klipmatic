@@ -11,9 +11,11 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
+from app.errors import JobError
 from app.observability import elapsed_ms, emit
 from app.providers.transcription import TranscriptResult, Word, cache_model
-from app.subprocesses import run_command
+from app.source_errors import classify_source_error
+from app.source_provider import source_command
 
 log = logging.getLogger(__name__)
 
@@ -183,23 +185,18 @@ def fetch_youtube_caption(
     duration_sec: int,
     workdir: Path,
     *,
+    session,
     env: Mapping[str, str] | None = None,
 ) -> TranscriptResult | None:
-    """Mengambil caption manual/otomatis lewat yt-dlp, lalu memvalidasinya.
-
-    Semua kegagalan di jalur ini menjadi cache miss yang aman. Audio pipeline
-    tetap menjadi fallback dan akan menerjemahkan error yt-dlp ke JobError
-    seperti sebelumnya.
-    """
+    """Fetch validated captions in this attempt; restrictions are not retried."""
     languages = preferred_languages(env)
     prefix = "youtube-caption"
     workdir.mkdir(parents=True, exist_ok=True)
     output = workdir / f"{prefix}.%(ext)s"
     started = time.monotonic()
     try:
-        proc = run_command(
+        proc = source_command(
             [
-                "yt-dlp",
                 "--skip-download",
                 "--no-playlist",
                 "--no-warnings",
@@ -213,11 +210,16 @@ def fetch_youtube_caption(
                 str(output),
                 url,
             ],
-            tool="yt-dlp",
+            session=session,
             operation="fetch_caption",
             timeout_sec=300,
         )
-    except (OSError, subprocess.TimeoutExpired) as error:
+    except (OSError, subprocess.TimeoutExpired, JobError) as error:
+        if isinstance(error, JobError) and (
+            error.terminal or error.http_status == 429
+            or error.reason not in {'SOURCE_TIMEOUT', 'SOURCE_HTTP', 'SOURCE_NETWORK', 'EXTRACTOR'}
+        ):
+            raise
         emit(
             log,
             "provider.request.failed",
@@ -234,13 +236,18 @@ def fetch_youtube_caption(
         )
         return None
     if proc.returncode != 0:
+        error = classify_source_error(proc.stderr)
+        if error.terminal or error.http_status == 429:
+            raise error
         emit(
             log,
             "provider.request.failed",
             level=logging.INFO,
             provider="youtube_caption",
             operation="fetch_caption",
-            error_code="UNAVAILABLE",
+            error_code=error.code,
+            reason=error.reason,
+            http_status=error.http_status,
             status_code=proc.returncode,
             duration_ms=elapsed_ms(started),
         )

@@ -3,11 +3,13 @@ from __future__ import annotations
 import logging
 import subprocess
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from types import TracebackType
 from typing import Self
 
+from app.errors import JobError
 from app.observability import elapsed_ms, emit
+from app.session_resources import process_identity, stop_owned
 
 log = logging.getLogger(__name__)
 
@@ -77,14 +79,36 @@ def run_command(
     tool: str,
     operation: str,
     timeout_sec: int,
+    env: Mapping[str, str] | None = None,
+    session=None,
 ) -> subprocess.CompletedProcess[str]:
     with SubprocessSpan(tool, operation, timeout_sec) as span:
+        if session is not None:
+            timeout = session.operation_timeout(timeout_sec)
+            try:
+                process = subprocess.Popen(list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                           text=True, env=env, start_new_session=True)
+            except OSError:
+                raise JobError('INTERNAL', 'The source tool is unavailable.', True, reason='BROWSER_CONFIG') from None
+            session.register_process(process)
+            try:
+                stdout, stderr = process.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                identity = process_identity(process.pid)
+                if identity is not None:
+                    stop_owned([identity])
+                process.communicate(timeout=2)
+                raise JobError('INTERNAL', 'Source processing timed out.', reason='SOURCE_TIMEOUT') from None
+            session.check_active()
+            span.finish(process.returncode)
+            return subprocess.CompletedProcess(list(args), process.returncode, stdout, stderr)
         proc = subprocess.run(
             list(args),
             capture_output=True,
             text=True,
             timeout=timeout_sec,
             check=False,
+            env=env,
         )
         span.finish(proc.returncode)
         return proc

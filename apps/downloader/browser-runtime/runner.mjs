@@ -74,7 +74,7 @@ try {
       } else throw new SessionError('PROTOCOL');
     } catch (error) {
       const safe = error instanceof SessionError ? error : new SessionError('PROTOCOL');
-      write({ id, error: { category: safe.category, httpStatus: safe.httpStatus } });
+      write({ id, error: { category: safe.category, httpStatus: safe.httpStatus, retryAfterEpochMs: safe.retryAfterEpochMs } });
     }
   }
 } finally {

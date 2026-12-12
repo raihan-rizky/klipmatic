@@ -4,7 +4,6 @@ import time
 from pathlib import Path
 
 import pytest
-
 from app.browser_protocol import BrowserRunner, SessionRequest
 from app.errors import JobError, StaleAttempt
 
@@ -66,5 +65,20 @@ def test_cancel_before_spawn_prevents_late_browser_launch(tmp_path):
             runner.start(request(), tmp_path/'profile', timeout_sec=3, on_event=lambda *_: None)
         assert error.value.reason == 'SESSION_CANCELLED'
         assert not (tmp_path/'profile').exists()
+    finally:
+        runner.cancel()
+
+
+@pytest.mark.parametrize('mode,status,reason', [('metadata-failure',403,'SOURCE_HTTP'), ('metadata-rate-limit',429,'RATE_LIMIT')])
+def test_metadata_source_failure_keeps_http_category_across_ipc(tmp_path, mode, status, reason):
+    runner = BrowserRunner(command=[sys.executable, str(FIXTURE), mode])
+    handle = runner.start(request(), tmp_path/'profile', timeout_sec=3, on_event=lambda *_: None)
+    try:
+        with pytest.raises(JobError) as error:
+            handle.metadata(request().url)
+        assert error.value.code == 'SOURCE_BLOCKED'
+        assert error.value.reason == reason and error.value.http_status == status
+        if status == 429:
+            assert error.value.retry_after is not None and error.value.retry_after.timestamp() >= time.time()+590
     finally:
         runner.cancel()

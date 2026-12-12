@@ -108,7 +108,7 @@ def discover_owned(profile: Path, seeds: list[ProcessIdentity]) -> list[ProcessI
         if process_identity(ident.pid) != ident:
             continue
         records[ident.pid] = (ident, parent)
-        def argument(name):
+        def argument(name, argv=argv):
             inline = next((a[len(name)+1:] for a in argv if a.startswith(name+'=')), None)
             if inline is not None:
                 return inline
@@ -187,7 +187,7 @@ def tree_bytes(path: Path) -> int:
         for name in files:
             try:
                 total += (Path(base)/name).lstat().st_size
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 pass
     return total
 
@@ -200,7 +200,7 @@ def check_resources(limits: SessionLimits, manifest: SessionManifest):
             try:
                 fields = Path(f'/proc/{item.pid}/statm').read_text().split()
                 rss += int(fields[1]) * os.sysconf('SC_PAGE_SIZE')
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 pass
     if (available_disk(limits.disk_path or limits.root) < limits.reserve_bytes
             or tree_bytes(manifest.directory/'profile') > limits.profile_bytes

@@ -11,17 +11,25 @@ import sys
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from app.errors import JobError
 from app.session_resources import discover_owned, process_identity, stop_owned
+from app.source_errors import http_error
 
 _CATEGORIES = frozenset({'PROTOCOL', 'BROWSER_CONFIG', 'PROXY_CONFIG', 'PROXY_AUTH', 'PROXY_UNAVAILABLE',
     'BROWSER_UNAVAILABLE', 'BROWSER_TIMEOUT', 'BROWSER_CLEANUP', 'SESSION_EXPIRED', 'SESSION_CANCELLED', 'UNSUPPORTED_PLATFORM'})
 
 
 def session_error(reason, http_status=None):
+    if reason == 'SOURCE_HTTP' and type(http_status) is int and 100 <= http_status <= 599:
+        return http_error(http_status)
+    if reason == 'EXTRACTOR':
+        return JobError('INTERNAL', 'Source extraction did not complete.', reason='EXTRACTOR')
+    if reason == 'SOURCE_UNSUPPORTED':
+        return JobError('SOURCE_UNSUPPORTED', 'This source is not supported.', True, reason='SOURCE_UNSUPPORTED')
     reason = reason if reason in _CATEGORIES else 'PROTOCOL'
     status = http_status if type(http_status) is int and 100 <= http_status <= 599 else None
     return JobError('INTERNAL', 'The source session could not complete.',
@@ -46,7 +54,7 @@ class SessionRequest:
 
 
 class SessionReady:
-    __slots__ = ('proxy_url', 'cookie_file', 'user_agent', 'egress_fingerprint', 'expires_at', 'extractor_args')
+    __slots__ = ('cookie_file', 'egress_fingerprint', 'expires_at', 'extractor_args', 'proxy_url', 'user_agent')
 
     def __init__(self, proxy_url, cookie_file, user_agent, egress_fingerprint, expires_at, extractor_args):
         self.proxy_url, self.cookie_file, self.user_agent = proxy_url, Path(cookie_file), user_agent
@@ -102,8 +110,8 @@ class BrowserHandle:
                 try:
                     frame = json.loads(line)
                     if not isinstance(frame, dict):
-                        raise ValueError()
-                except (ValueError, UnicodeDecodeError):
+                        raise TypeError()
+                except (TypeError, ValueError, UnicodeDecodeError):
                     self._publish(session_error('PROTOCOL'))
                     return
                 self._publish(frame)
@@ -155,7 +163,14 @@ class BrowserHandle:
                     error = frame['error']
                     if not isinstance(error, dict):
                         raise session_error('PROTOCOL')
-                    raise session_error(error.get('category'), error.get('httpStatus'))
+                    failure = session_error(error.get('category'), error.get('httpStatus'))
+                    after = error.get('retryAfterEpochMs')
+                    if type(after) in (int, float) and math.isfinite(after) and after > 0:
+                        try:
+                            failure.retry_after = datetime.fromtimestamp(after/1000, timezone.utc)
+                        except (ValueError, OverflowError, OSError):
+                            raise session_error('PROTOCOL') from None
+                    raise failure
                 elif isinstance(frame.get('result'), dict):
                     return frame['result']
                 else:

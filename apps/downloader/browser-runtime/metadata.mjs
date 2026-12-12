@@ -2,6 +2,12 @@ import { Innertube } from 'youtubei.js';
 import { fetch, ProxyAgent } from 'undici';
 import { SessionError } from './proxy.mjs';
 
+export function sourceHttpError(response, now = Date.now()) {
+  const value = response.headers.get('retry-after')?.trim();
+  const after = value && /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value ?? '');
+  return new SessionError('SOURCE_HTTP', response.status, Number.isFinite(after) ? after : null);
+}
+
 export function metadataFromInfo(info) {
   const video = info.basic_info ?? {};
   return {
@@ -27,7 +33,7 @@ export async function createMetadataClient(ready, cookieHeader) {
     if (timeoutMs <= 0) throw new SessionError('SESSION_EXPIRED');
     const response = await fetch(target, { ...init, headers, dispatcher,
       signal: AbortSignal.timeout(timeoutMs), redirect: 'error' });
-    if ([403, 429].includes(response.status)) throw new SessionError('SOURCE_HTTP', response.status);
+    if (response.status >= 400) throw sourceHttpError(response);
     return response;
   };
   try {

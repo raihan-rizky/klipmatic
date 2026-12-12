@@ -3,7 +3,6 @@ import logging
 import subprocess
 
 import pytest
-
 from app.providers.youtube_captions import (
     caption_first_enabled,
     fetch_youtube_caption,
@@ -79,7 +78,7 @@ def test_caption_ditolak_bila_katanya_terlalu_sedikit():
     assert result is None
 
 
-def test_fetch_memilih_bahasa_sesuai_prioritas(tmp_path, monkeypatch):
+def test_fetch_memilih_bahasa_sesuai_prioritas(tmp_path, monkeypatch, provider_session):
     seen: list[str] = []
 
     def fake_run(args, **kwargs):
@@ -90,11 +89,12 @@ def test_fetch_memilih_bahasa_sesuai_prioritas(tmp_path, monkeypatch):
             json.dump(_body(), file)
         return subprocess.CompletedProcess(args, 0, "", "")
 
-    monkeypatch.setattr("app.providers.youtube_captions.subprocess.run", fake_run)
+    monkeypatch.setattr("app.providers.youtube_captions.source_command", fake_run)
     result = fetch_youtube_caption(
         "https://youtu.be/x",
         60,
         tmp_path,
+        session=provider_session,
         env=_env(YOUTUBE_CAPTION_LANGS="id,en"),
     )
 
@@ -105,20 +105,20 @@ def test_fetch_memilih_bahasa_sesuai_prioritas(tmp_path, monkeypatch):
     assert "--write-auto-subs" in seen
 
 
-def test_fetch_tanpa_file_caption_mengembalikan_none(tmp_path, monkeypatch):
+def test_fetch_tanpa_file_caption_mengembalikan_none(tmp_path, monkeypatch, provider_session):
     monkeypatch.setattr(
-        "app.providers.youtube_captions.subprocess.run",
+        "app.providers.youtube_captions.source_command",
         lambda args, **kwargs: subprocess.CompletedProcess(args, 0, "", ""),
     )
-    assert fetch_youtube_caption("https://youtu.be/x", 60, tmp_path, env=_env()) is None
+    assert fetch_youtube_caption("https://youtu.be/x", 60, tmp_path, session=provider_session, env=_env()) is None
 
 
-def test_fetch_timeout_mengembalikan_none_agar_audio_jadi_fallback(tmp_path, monkeypatch):
+def test_fetch_timeout_mengembalikan_none_agar_audio_jadi_fallback(tmp_path, monkeypatch, provider_session):
     def timeout(*args, **kwargs):
         raise subprocess.TimeoutExpired("yt-dlp", 300)
 
-    monkeypatch.setattr("app.providers.youtube_captions.subprocess.run", timeout)
-    assert fetch_youtube_caption("https://youtu.be/x", 60, tmp_path, env=_env()) is None
+    monkeypatch.setattr("app.providers.youtube_captions.source_command", timeout)
+    assert fetch_youtube_caption("https://youtu.be/x", 60, tmp_path, session=provider_session, env=_env()) is None
 
 
 @pytest.mark.parametrize("raw,expected", [("false", False), ("0", False), ("true", True)])
@@ -130,16 +130,16 @@ def test_daftar_bahasa_dapat_dikonfigurasi():
     assert preferred_languages({"YOUTUBE_CAPTION_LANGS": "id,en-US"}) == ("id", "en-US")
 
 
-def test_fetch_logs_safe_provider_outcome(tmp_path, monkeypatch, caplog):
+def test_fetch_logs_safe_provider_outcome(tmp_path, monkeypatch, caplog, provider_session):
     caplog.set_level(logging.INFO)
     monkeypatch.setattr(
-        "app.providers.youtube_captions.subprocess.run",
+        "app.providers.youtube_captions.source_command",
         lambda args, **kwargs: subprocess.CompletedProcess(args, 1, "", "private"),
     )
 
     assert (
         fetch_youtube_caption(
-            "https://youtu.be/private?token=secret", 60, tmp_path, env=_env()
+            "https://youtu.be/private?token=secret", 60, tmp_path, session=provider_session, env=_env()
         )
         is None
     )
@@ -150,6 +150,6 @@ def test_fetch_logs_safe_provider_outcome(tmp_path, monkeypatch, caplog):
         if getattr(record, "event_name", None) == "provider.request.failed"
     )
     assert record.event_fields["provider"] == "youtube_caption"
-    assert record.event_fields["error_code"] == "UNAVAILABLE"
+    assert record.event_fields["error_code"] == "INTERNAL"
     assert "token=secret" not in caplog.text
     assert "private" not in caplog.text

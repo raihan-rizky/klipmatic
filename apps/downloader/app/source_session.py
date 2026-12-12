@@ -13,11 +13,19 @@ from pathlib import Path
 import psycopg
 
 from app.browser_protocol import BrowserRunner, SessionRequest, session_error
-from app.observability import emit
 from app.errors import JobError, StaleAttempt
 from app.job_execution import excluded_egress, record_egress, record_phase
-from app.session_resources import (SessionLimits, SessionManifest, check_resources,
-    cleanup_owned_session, ensure_capacity, process_identity, reap_abandoned_sessions, stop_owned)
+from app.observability import emit
+from app.session_resources import (
+    SessionLimits,
+    SessionManifest,
+    check_resources,
+    cleanup_owned_session,
+    ensure_capacity,
+    process_identity,
+    reap_abandoned_sessions,
+    stop_owned,
+)
 
 _slot = threading.BoundedSemaphore(1)
 _pending_cleanup: list[SessionManifest] = []
@@ -25,8 +33,19 @@ log = logging.getLogger(__name__)
 
 
 class DownloadContext:
-    __slots__ = ('_request', '_ready', '_handle', '_runner', '_manifest', '_deadline', '_failure',
-                 '_closed', '_source_closed', '_lock', '_children')
+    __slots__ = (
+        '_children',
+        '_closed',
+        '_deadline',
+        '_failure',
+        '_handle',
+        '_lock',
+        '_manifest',
+        '_ready',
+        '_request',
+        '_runner',
+        '_source_closed',
+    )
 
     def __init__(self, request, runner, manifest):
         self._request, self._runner, self._manifest = request, runner, manifest
@@ -107,6 +126,8 @@ class DownloadContext:
         try:
             with self._lock:
                 self.check_active()
+                if identity is None and process.poll() is not None:
+                    return
                 if identity is None or identity.group != process.pid or identity.session != process.pid:
                     raise session_error('BROWSER_CONFIG')
                 self._children.append(process)
@@ -169,10 +190,10 @@ def source_session(request: SessionRequest, *, runner: BrowserRunner, limits: Se
                     if time.monotonic()-last >= limits.heartbeat_sec:
                         last = time.monotonic()
                         heartbeat()
-            except BaseException as error:
+            except BaseException as error:  # noqa: BLE001 - propagate supervisor failures to the owner
                 try:
                     context._cancel(error)
-                except BaseException:
+                except BaseException:  # noqa: BLE001 - preserve the original supervised failure
                     emit(log, 'source.cleanup.failed', reason='BROWSER_CLEANUP')
 
         monitor = threading.Thread(target=supervise, name='source-session-supervisor', daemon=True)

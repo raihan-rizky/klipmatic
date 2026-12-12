@@ -8,8 +8,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-
-import app.ytdlp as ytdlp
+from app import ytdlp
 from app.errors import JobError
 from app.handlers.fetch_segments import SEGMENT_TTL_DAYS, handle_fetch_segments
 from app.providers.transcription import TranscriptResult, Word
@@ -544,47 +543,30 @@ def test_provider_precision_gagal_tetap_mempublikasikan_segmen_estimasi(conn, de
     deps["storage"].put_bytes.assert_not_called()
 
 
-def test_download_section_meminta_rentang_dan_codec_yang_didekode_browser(tmp_path, monkeypatch):
-    dest = tmp_path / "seg.mp4"
-    captured: dict[str, list[str]] = {}
-
-    def fake_run(args: list[str]):
-        captured["args"] = args
-        dest.write_bytes(b"mp4 palsu")
-        return subprocess.CompletedProcess(args, 0, "", "")
-
-    monkeypatch.setattr(ytdlp, "_run", fake_run)
-    assert ytdlp.download_section("https://youtu.be/x", 10.5, 42.25, dest) == dest
-
-    args = captured["args"]
-    assert args[0] == "yt-dlp"
-    assert args[args.index("--download-sections") + 1] == "*10.500-42.250"
-    assert "--force-keyframes-at-cuts" in args
-    fmt = args[args.index("-f") + 1]
-    # H.264 sampai 1080p: WebCodecs mendekodenya secara hardware di semua
-    # platform, sehingga P2 tidak perlu transcode di server.
-    assert "avc1" in fmt
-    assert "1080" in fmt
-    assert args[-1] == "https://youtu.be/x"
+def test_download_section_meminta_rentang_dan_codec_yang_didekode_browser(media_origin):
+    state, session = media_origin, media_origin.session
+    dest = session.staging_dir / 'seg.mp4'
+    assert ytdlp.download_section(state.url, .25, 1.5, dest, session=session) == dest
+    probe = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_name:format=duration',
+                            '-of', 'json', str(dest)], capture_output=True, text=True, check=True, timeout=10)
+    data = json.loads(probe.stdout)
+    assert {stream['codec_name'] for stream in data['streams']} == {'h264', 'aac'}
+    assert 1.1 < float(data['format']['duration']) < 1.5
+    assert state.proxy_closed
 
 
-def test_download_section_menerjemahkan_error_yt_dlp(tmp_path, monkeypatch):
-    def fake_run(args: list[str]):
-        return subprocess.CompletedProcess(
-            args, 1, "", "ERROR: Video unavailable. This video is private"
-        )
-
-    monkeypatch.setattr(ytdlp, "_run", fake_run)
+def test_download_section_menerjemahkan_error_yt_dlp(media_origin):
+    media_origin.metadata_status = 404
     with pytest.raises(JobError) as e:
-        ytdlp.download_section("https://youtu.be/x", 0, 5, tmp_path / "seg.mp4")
+        ytdlp.download_section(media_origin.url, 0, 1, media_origin.session.staging_dir/'seg.mp4', session=media_origin.session)
     assert e.value.code == "SOURCE_UNAVAILABLE"
     assert e.value.terminal is True
 
 
-def test_download_section_gagal_bila_berkas_tidak_terbentuk(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        ytdlp, "_run", lambda args: subprocess.CompletedProcess(args, 0, "", "")
-    )
+def test_download_section_gagal_bila_berkas_tidak_terbentuk(media_origin):
+    media_origin.empty_media = True
+    dest = media_origin.session.staging_dir/'seg.mp4'
     with pytest.raises(JobError) as e:
-        ytdlp.download_section("https://youtu.be/x", 0, 5, tmp_path / "seg.mp4")
+        ytdlp.download_section(media_origin.url, 0, 1, dest, session=media_origin.session)
     assert e.value.code == "INTERNAL"
+    assert not dest.exists()

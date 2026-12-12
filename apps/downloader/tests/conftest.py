@@ -4,6 +4,8 @@ from pathlib import Path
 import psycopg
 import pytest
 
+pytest_plugins = ['tests.source_http_fixture']
+
 TEST_DB_URL = os.environ.get(
     "TEST_DATABASE_URL",
     "postgresql://postgres:postgres@localhost:55432/klipmatic",
@@ -26,3 +28,16 @@ def conn():
 
 def new_conn():
     return psycopg.connect(TEST_DB_URL)
+
+
+@pytest.fixture
+def provider_session(tmp_path):
+    from app.browser_protocol import SessionRequest
+    from app.session_resources import SessionLimits
+    from app.source_session import source_session
+
+    from tests.browser_fakes import FakeRunner
+    limits = SessionLimits(root=tmp_path/'sessions', disk_path=Path('/work'), min_memory_bytes=0)
+    with source_session(SessionRequest('fixture', 1, 'worker', 'https://youtu.be/dQw4w9WgXcQ', ()),
+                        runner=FakeRunner(), limits=limits, heartbeat=lambda: None, observe=lambda *_: None) as session:
+        yield session

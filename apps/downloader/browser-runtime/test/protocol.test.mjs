@@ -74,3 +74,21 @@ for (const stop of ['SIGTERM', 'EOF']) test(`${stop} cancels pending bootstrap a
   assert.equal(cleaned, true);
   assert.equal(signals.listenerCount('SIGTERM'), 0);
 });
+
+test('metadata retry deadline survives the private protocol', async () => {
+  const { runProtocol } = await import('../runner.mjs');
+  const { SessionError } = await import('../proxy.mjs');
+  const input = new PassThrough(), output = new PassThrough(), signals = new EventEmitter();
+  let received = '';
+  output.on('data', chunk => { received += chunk; });
+  const running = runProtocol({ input, output, signals, start: async () => ({
+    ready: {}, close: async () => {},
+    metadata: async () => { throw new SessionError('SOURCE_HTTP', 429, 1200000); },
+  }) });
+  input.end(JSON.stringify({ id: 1, action: 'start', payload: {} }) + '\n'
+    + JSON.stringify({ id: 2, action: 'metadata', payload: {} }) + '\n');
+  await running;
+  const frame = received.trim().split('\n').map(JSON.parse).find(item => item.id === 2);
+  assert.equal(frame.error.httpStatus, 429);
+  assert.equal(frame.error.retryAfterEpochMs, 1200000);
+});

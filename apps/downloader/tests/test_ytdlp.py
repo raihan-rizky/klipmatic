@@ -1,10 +1,8 @@
 import json
 import logging
-import subprocess
 from pathlib import Path
 
 import pytest
-
 from app import ytdlp
 from app.errors import JobError
 from app.ytdlp import SourceMeta, classify_ytdlp_error, parse_meta
@@ -51,7 +49,7 @@ def test_parse_meta_menolak_durasi_tidak_diketahui():
             True,
         ),
         ("ERROR: Sign in to confirm your age", "SOURCE_AGE_RESTRICTED", True),
-        ("ERROR: Unable to extract player response", "SOURCE_BLOCKED", False),
+        ("ERROR: Unable to extract player response", "INTERNAL", False),
         ("ERROR: sesuatu yang belum pernah terjadi", "INTERNAL", False),
     ],
 )
@@ -66,18 +64,9 @@ def test_pesan_error_tidak_membocorkan_stderr_mentah_ke_kode():
     assert err.code == "INTERNAL"
 
 
-def test_probe_emits_safe_subprocess_events(monkeypatch, caplog):
+def test_probe_emits_safe_subprocess_events(media_origin, caplog):
     caplog.set_level(logging.INFO)
-    body = (FIXTURES / "ytdlp_youtube_ok.json").read_text(encoding="utf-8")
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        lambda *_args, **_kwargs: subprocess.CompletedProcess(
-            ["yt-dlp", "https://example.test/?token=secret"], 0, body, ""
-        ),
-    )
-
-    ytdlp.probe("https://example.test/?token=secret")
+    ytdlp.probe(media_origin.url+'?token=secret', session=media_origin.session)
 
     events = [
         (record.event_name, record.event_fields)

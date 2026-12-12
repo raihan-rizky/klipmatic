@@ -4,9 +4,14 @@ import sys
 from dataclasses import replace
 
 import pytest
-
 from app.errors import JobError
-from app.session_resources import SessionLimits, SessionManifest, cleanup_owned_session, process_identity, reap_abandoned_sessions
+from app.session_resources import (
+    SessionLimits,
+    SessionManifest,
+    cleanup_owned_session,
+    process_identity,
+    reap_abandoned_sessions,
+)
 
 
 def test_cleanup_rejects_symlink_escape_and_reused_pid(tmp_path):
@@ -51,3 +56,22 @@ def test_invalid_supervision_intervals_cannot_disable_deadline(tmp_path):
         SessionLimits(root=tmp_path, heartbeat_sec=16)
     with pytest.raises(ValueError):
         SessionLimits(root=tmp_path, bootstrap_sec=121)
+
+
+def test_process_exiting_between_identity_and_rss_read_is_normal(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from app.session_resources import check_resources
+    original = Path.read_text
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)
+    manifest = SessionManifest(tmp_path, process_identity(os.getpid()), [process_identity(child.pid)])
+    def read(path, *args, **kwargs):
+        if str(path) == f'/proc/{child.pid}/statm':
+            raise ProcessLookupError('Exited during RSS sampling')
+        return original(path, *args, **kwargs)
+    monkeypatch.setattr(Path, 'read_text', read)
+    try:
+        check_resources(SessionLimits(root=tmp_path, disk_path=Path('/work'), min_memory_bytes=0), manifest)
+    finally:
+        child.terminate()
+        child.wait(timeout=3)

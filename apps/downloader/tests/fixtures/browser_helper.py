@@ -35,7 +35,12 @@ else:
     for line in sys.stdin:
         frame = json.loads(line)
         if frame['action'] == 'metadata':
-            print(json.dumps({'id': frame['id'], 'result': {'durationSec': 120, 'title': 'fixture'}}), flush=True)
+            if mode in ('metadata-failure', 'metadata-rate-limit'):
+                print(json.dumps({'id': frame['id'], 'error': {'category': 'SOURCE_HTTP',
+                    'httpStatus': 429 if mode == 'metadata-rate-limit' else 403,
+                    'retryAfterEpochMs': (time.time()+600)*1000 if mode == 'metadata-rate-limit' else None}}), flush=True)
+            else:
+                print(json.dumps({'id': frame['id'], 'result': {'durationSec': 120, 'title': 'fixture'}}), flush=True)
         elif frame['action'] == 'close':
             close()
 close()

@@ -1,0 +1,195 @@
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timezone
+from email.utils import format_datetime
+
+import pytest
+from app import ytdlp
+from app.errors import JobError
+from app.subprocesses import run_command
+
+
+@pytest.mark.parametrize('text,code,reason,status,terminal', [
+    ('HTTP Error 407: Proxy Authentication Required', 'INTERNAL', 'PROXY_AUTH', 407, True),
+    ('Unable to extract player response', 'INTERNAL', 'EXTRACTOR', None, False),
+    ('PO Token required for this format', 'INTERNAL', 'EXTRACTOR', None, False),
+    ('HTTP Error 403: Forbidden', 'SOURCE_BLOCKED', 'SOURCE_HTTP', 403, False),
+    ('HTTP Error 429: Too Many Requests', 'SOURCE_BLOCKED', 'RATE_LIMIT', 429, False),
+    ('Video unavailable. This video is private', 'SOURCE_UNAVAILABLE', 'SOURCE_UNAVAILABLE', None, True),
+    ('Sign in to confirm your age', 'SOURCE_AGE_RESTRICTED', 'SOURCE_RESTRICTED', None, True),
+    ('Not made this video available in your country', 'SOURCE_GEOBLOCKED', 'SOURCE_RESTRICTED', None, True),
+])
+def test_proxy_auth_and_extractor_failures_have_safe_specific_categories(text, code, reason, status, terminal):
+    error = ytdlp.classify_ytdlp_error(text + ' https://private.invalid/?token=do-not-log')
+    assert (error.code, error.reason, error.http_status, error.terminal) == (code, reason, status, terminal)
+    assert 'private.invalid' not in str(error) and 'do-not-log' not in str(error)
+
+
+@pytest.mark.parametrize('value', ['600', 'Sat, 01 Jan 2050 00:00:00 GMT'])
+def test_rate_limit_preserves_delta_or_date_retry_after(value):
+    before = datetime.now(timezone.utc)
+    error = ytdlp.classify_ytdlp_error('HTTP Error 429: Too Many Requests\nRetry-After: ' + value)
+    assert error.retry_after is not None
+    if value == '600':
+        assert 599 <= (error.retry_after-before).total_seconds() <= 602
+    else:
+        assert format_datetime(error.retry_after, usegmt=True) == value
+
+
+def test_subprocess_environment_is_explicit_and_pipes_are_drained(tmp_path):
+    before = dict(os.environ)
+    result = run_command([sys.executable, '-c',
+        "import os,sys,json; sys.stderr.write('private-stderr'*100000); print(json.dumps(os.environ.get('TRANSPORT_TEST')))"],
+        tool='fixture', operation='pipe_drain', timeout_sec=10,
+        env={**os.environ, 'TRANSPORT_TEST': 'per-attempt'})
+    assert result.returncode == 0 and json.loads(result.stdout) == 'per-attempt'
+    assert len(result.stderr) > 100000 and dict(os.environ) == before
+
+
+def test_metadata_fallback_uses_this_attempt_not_global_adapter(monkeypatch):
+    from app.providers.youtube_adapter import fetch_metadata
+    class Session:
+        def metadata_fetch(self, url):
+            assert url == 'https://youtu.be/dQw4w9WgXcQ'
+            return {'title': 'Current attempt', 'duration_sec': 30, 'availability': 'public', 'channel': 'fixture'}
+    monkeypatch.setenv('YOUTUBE_ADAPTER_URL', 'http://127.0.0.1:1')
+    result = fetch_metadata('https://youtu.be/dQw4w9WgXcQ', session=Session())
+    assert result.title == 'Current attempt' and result.duration_sec == 30
+
+
+def test_metadata_caption_and_resolution_share_identity_then_audio_is_direct(media_origin, monkeypatch, caplog):
+    from app.providers.youtube_captions import fetch_youtube_caption
+    state, session = media_origin, media_origin.session
+    monkeypatch.setenv('ALL_PROXY', 'http://127.0.0.1:1')
+    monkeypatch.setenv('NO_PROXY', '*')
+    before = dict(os.environ)
+    assert ytdlp.probe(state.url, session=session).duration_sec == 3
+    caption = fetch_youtube_caption(state.url, 3, session.staging_dir/'captions', session=session,
+                                    env={'YOUTUBE_CAPTION_MIN_WORDS': '1', 'YOUTUBE_CAPTION_MIN_COVERAGE': '0.1'})
+    assert caption is not None
+    media = ytdlp.resolve_media(state.url, kind='audio', session=session)
+    assert not [call for call in state.calls if call['path'].endswith(('.webm', '.mp4'))]
+    assert 'private-cookie' not in repr(media) and state.direct not in repr(media)
+    session.close_source()
+    output = ytdlp.download_audio(state.url, session.staging_dir/'audio.webm', lambda _: None, session=session, media=media)
+    assert output.stat().st_size > 1000 and state.proxy_closed
+    source_calls = [call for call in state.calls if call['path'].startswith('/watch') or call['path'] == '/caption']
+    media_calls = [call for call in state.calls if call['path'] == '/audio.webm']
+    assert source_calls and all(call['egress'] == 'a'*64 for call in source_calls)
+    assert media_calls and all(call['egress'] is None and call['proxy_closed'] for call in media_calls)
+    assert all(call['ua'] == session.user_agent and 'session=private-cookie' in (call['cookie'] or '') for call in state.calls)
+    assert dict(os.environ) == before and 'private-cookie' not in caplog.text
+
+
+def test_two_sections_use_one_resolution_and_only_direct_media(media_origin):
+    state, session = media_origin, media_origin.session
+    media = ytdlp.resolve_media(state.url, kind='video', session=session)
+    session.close_source()
+    for index, (start, end) in enumerate(((.25, 1.25), (1.5, 2.5))):
+        output = ytdlp.download_section(state.url, start, end, session.staging_dir/f'clip-{index}.mp4', session=session, media=media)
+        result = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'json', str(output)],
+                                capture_output=True, text=True, check=True, timeout=10)
+        assert .8 < float(json.loads(result.stdout)['format']['duration']) < 1.3
+    assert len([call for call in state.calls if call['path'].startswith('/watch')]) == 1
+    assert all(call['egress'] is None and call['proxy_closed'] for call in state.calls if call['path'].endswith(('.webm', '.mp4')))
+
+
+@pytest.mark.parametrize('status', [403, 429])
+def test_media_rejection_does_not_reextract_or_use_proxy_fallback(media_origin, status):
+    state, session = media_origin, media_origin.session
+    media = ytdlp.resolve_media(state.url, kind='audio', session=session)
+    session.close_source()
+    state.media_status, state.retry_after = status, '600'
+    with pytest.raises(JobError) as error:
+        ytdlp.download_audio(state.url, session.staging_dir/'failed.webm', lambda _: None, session=session, media=media)
+    assert error.value.http_status == status, repr(error.value.__context__)
+    assert error.value.reason == ('RATE_LIMIT' if status == 429 else 'SOURCE_HTTP')
+    assert error.value.retry_after is not None
+    assert len([call for call in state.calls if call['path'].startswith('/watch')]) == 1
+    assert len([call for call in state.calls if call['path'] == '/audio.webm']) == 1
+    assert not (session.staging_dir/'failed.webm').exists()
+
+
+def test_supervised_command_drains_both_pipes_and_sanitizes_timeout(media_origin):
+    session = media_origin.session
+    result = run_command([sys.executable, '-c', "import sys; sys.stderr.write('x'*1000000); print('ready')"],
+                         tool='fixture', operation='drain', timeout_sec=5, session=session, env=dict(os.environ))
+    assert result.stdout.strip() == 'ready' and len(result.stderr) == 1000000
+    with pytest.raises(JobError) as error:
+        run_command([sys.executable, '-c', "import time; time.sleep(60)", 'private-token'],
+                    tool='fixture', operation='timeout', timeout_sec=.1, session=session, env=dict(os.environ))
+    assert error.value.reason == 'SOURCE_TIMEOUT' and 'private-token' not in str(error.value)
+
+
+def test_process_finishing_before_registration_is_not_a_configuration_failure(media_origin):
+    process = subprocess.Popen([sys.executable, '-c', 'pass'], start_new_session=True)
+    process.wait(timeout=3)
+    media_origin.session.register_process(process)
+
+
+def test_transcript_transport_uses_session_proxy_cookies_and_user_agent(media_origin, monkeypatch):
+    from app.providers.youtube_transcript_api import _client
+    monkeypatch.setenv('HTTPS_PROXY', 'http://127.0.0.1:1')
+    monkeypatch.setenv('NO_PROXY', '*')
+    _client_instance, transport = _client(media_origin.session)
+    try:
+        response = transport.get(media_origin.url)
+        assert response.status_code == 200
+        call = media_origin.calls[-1]
+        assert call['egress'] == 'a'*64 and call['ua'] == media_origin.session.user_agent
+        assert call['cookie'] == 'session=private-cookie'
+    finally:
+        transport.close()
+
+
+def test_transcript_rejects_sparse_or_nonmonotonic_data(media_origin):
+    from types import SimpleNamespace
+
+    from app.providers.youtube_transcript_api import fetch_youtube_transcript
+    class Client:
+        def fetch(self, *_args, **_kwargs):
+            return SimpleNamespace(language_code='id', snippets=[
+                SimpleNamespace(text='three words here', start=200, duration=10),
+                SimpleNamespace(text='negative duration ignored', start=1, duration=-1),
+            ])
+    assert fetch_youtube_transcript('https://youtu.be/dQw4w9WgXcQ', 300, session=media_origin.session,
+                client=Client(), env={'YOUTUBE_TRANSCRIPT_MIN_WORDS': '1'}) is None
+
+
+def test_source_extractor_does_not_multiply_retries_and_keeps_retry_after(media_origin):
+    media_origin.metadata_status, media_origin.retry_after = 429, '600'
+    before = datetime.now(timezone.utc)
+    with pytest.raises(JobError) as error:
+        ytdlp.probe(media_origin.url, session=media_origin.session)
+    assert error.value.http_status == 429 and error.value.reason == 'RATE_LIMIT'
+    assert len(media_origin.calls) == 1
+    assert error.value.retry_after is not None
+    assert (error.value.retry_after-before).total_seconds() >= 599
+
+
+def test_metadata_fallback_preserves_a_longer_upstream_retry_directive():
+    from app.providers.youtube_adapter import fetch_metadata
+    upstream = JobError('SOURCE_BLOCKED', reason='RATE_LIMIT', http_status=429,
+                        retry_after=datetime(2050, 1, 1, tzinfo=timezone.utc))
+    class Session:
+        def metadata_fetch(self, _):
+            raise upstream
+    with pytest.raises(JobError) as error:
+        fetch_metadata('https://youtu.be/dQw4w9WgXcQ', session=Session())
+    assert error.value.retry_after == datetime(2050, 1, 1, tzinfo=timezone.utc)
+
+
+def test_rate_limited_probe_does_not_try_another_provider(media_origin, monkeypatch):
+    media_origin.metadata_status, media_origin.retry_after = 429, '600'
+    fallback_calls = []
+    def metadata_fetch(self, url):
+        fallback_calls.append(url)
+        return {'title': 'fallback', 'duration_sec': 3, 'availability': 'public'}
+    monkeypatch.setattr(type(media_origin.session), 'metadata_fetch', metadata_fetch)
+    with pytest.raises(JobError) as error:
+        ytdlp.probe_with_fallback(media_origin.url, session=media_origin.session)
+    assert error.value.http_status == 429 and error.value.retry_after is not None
+    assert fallback_calls == []
+    assert len(media_origin.calls) == 1

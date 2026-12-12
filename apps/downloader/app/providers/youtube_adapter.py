@@ -1,28 +1,20 @@
 from __future__ import annotations
 
-import os
-from typing import Any
-
-import httpx
-
-from app.ytdlp import SourceMeta
+from app.errors import JobError
+from app.ytdlp import SourceMeta, parse_meta
 
 
-def fetch_metadata(url: str) -> SourceMeta | None:
-    base = os.getenv("YOUTUBE_ADAPTER_URL", "").strip()
-    if not base:
-        return None
+def fetch_metadata(url: str, *, session) -> SourceMeta | None:
+    """Use the metadata client owned by this attempt's MCP browser session."""
     try:
-        response = httpx.post(f"{base.rstrip('/')}/metadata", json={"url": url}, timeout=30)
-        response.raise_for_status()
-        body: dict[str, Any] = response.json()
-        return SourceMeta(
-            title=body.get("title") or "YouTube video",
-            channel=body.get("channel"),
-            duration_sec=int(body.get("duration_sec") or 60),
-            thumbnail_url=body.get("thumbnail_url"),
-            availability="public",
-            provider="youtubei.js",
-        )
-    except (httpx.HTTPError, ValueError, TypeError):
+        body = session.metadata_fetch(url)
+        parsed = parse_meta({**body, 'duration': body.get('duration_sec'), 'uploader': body.get('channel'),
+                             'thumbnail': body.get('thumbnail_url')})
+        return SourceMeta(title=parsed.title, channel=parsed.channel, duration_sec=parsed.duration_sec,
+                          thumbnail_url=parsed.thumbnail_url, availability=parsed.availability, provider='youtubei.js')
+    except JobError as error:
+        if error.reason in {'EXTRACTOR', 'SOURCE_HTTP'}:
+            return None
+        raise
+    except (ValueError, TypeError):
         return None

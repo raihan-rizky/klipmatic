@@ -1,0 +1,70 @@
+"""Isolated pinned yt-dlp invocation with safe, structured HTTP failures."""
+from __future__ import annotations
+
+import json
+import sys
+
+import yt_dlp
+from yt_dlp.globals import plugin_dirs
+
+from app.source_errors import classify_source_error, http_error
+
+
+class QuietLogger:
+    def debug(self, *_):
+        pass
+
+    def warning(self, *_):
+        pass
+
+    def error(self, *_):
+        pass
+
+
+def failure_record(error):
+    pending, seen = [error], set()
+    while pending and len(seen) < 24:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        response = getattr(current, 'response', None)
+        status = getattr(current, 'status', None) or getattr(current, 'code', None)
+        headers = getattr(response, 'headers', None) or getattr(current, 'headers', None)
+        if type(status) is int and 100 <= status <= 599:
+            return http_error(status, headers.get('Retry-After') if headers is not None else None)
+        pending.extend(getattr(current, name, None) for name in ('cause', '__cause__', '__context__'))
+        original = getattr(current, 'exc_info', None)
+        if isinstance(original, tuple) and len(original) >= 2:
+            pending.append(original[1])
+    return classify_source_error(str(error))
+
+
+def main(argv=None):
+    try:
+        parsed = yt_dlp.parse_options(argv)
+        if len(parsed.urls) != 1:
+            raise ValueError('Exactly one source is required')
+        plugin_dirs.value = parsed.options.plugin_dirs
+        if plugin_dirs.value:
+            yt_dlp._load_all_plugins()
+        options = {**parsed.ydl_opts, 'dump_single_json': False, 'forcejson': False,
+                   'logger': QuietLogger(), 'quiet': True, 'no_warnings': True,
+                   'cachedir': False, 'skip_download': True, 'ignoreerrors': False}
+        with yt_dlp.YoutubeDL(options) as extractor:
+            captions = bool(options.get('writesubtitles') or options.get('writeautomaticsub'))
+            data = extractor.extract_info(parsed.urls[0], download=captions)
+            if not isinstance(data, dict):
+                raise TypeError('No source result')
+            print(json.dumps(extractor.sanitize_info(data)))
+        return 0
+    except Exception as error:  # noqa: BLE001 - redact errors at the subprocess boundary
+        failure = failure_record(error)
+        print(json.dumps({'code': failure.code, 'reason': failure.reason, 'terminal': failure.terminal,
+                          'http_status': failure.http_status,
+                          'retry_after': failure.retry_after.isoformat() if failure.retry_after else None}), file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

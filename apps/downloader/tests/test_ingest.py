@@ -3,7 +3,6 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-
 from app.errors import JobError
 from app.handlers.ingest import handle_ingest
 from app.providers.transcription import TranscriptResult, Word
@@ -295,6 +294,7 @@ def test_kegagalan_tidak_merantai_ke_transcribe(conn, deps):
     deps["probe"] = lambda url: (_ for _ in ()).throw(
         JobError("SOURCE_BLOCKED", "diblokir", terminal=False)
     )
+    deps["transcript_fallback_fn"] = lambda *_args, **_kwargs: None
 
     with pytest.raises(JobError):
         handle_ingest(conn, _job(conn, s, p, u), **deps)
