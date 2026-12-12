@@ -16,6 +16,7 @@ vi.mock('@/lib/db', () => ({
     return infra.sql
   },
 }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }))
 vi.mock('@/lib/supabase/server', () => ({
   supabaseServer: async () => ({
     auth: { getUser: async () => ({ data: { user: infra.user } }) },
@@ -240,6 +241,12 @@ test.each([
 })
 
 describe('projectViewState', () => {
+  test.each(['queued','running','failed','dead'] as const)('shows %s pipeline recovery alongside existing candidates', pipelineJobStatus => {
+    expect(projectViewState({hasActiveJob:false,candidateCount:3,pipelineJobStatus})).toBe('progress')
+  })
+  test('completed empty pipeline does not keep reloading the progress view', () => {
+    expect(projectViewState({hasActiveJob:true,candidateCount:0,pipelineJobStatus:'done'})).toBe('no-job')
+  })
   test('kandidat sudah ada: progress tidak ditampilkan lagi', () => {
     expect(projectViewState({ hasActiveJob: true, candidateCount: 3 })).toBe('results')
     expect(projectViewState({ hasActiveJob: false, candidateCount: 3 })).toBe('results')

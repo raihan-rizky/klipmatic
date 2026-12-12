@@ -1,0 +1,31 @@
+{
+  "transport": "Chrome DevTools MCP 1.16.0",
+  "fixture": "actual JobProgress + application CSS; synthetic API; no database/auth service",
+  "checks": {
+    "terminal": {
+      "stopped": true,
+      "noActiveLabel": true,
+      "retryVisible": true,
+      "getCount": 1,
+      "noPolling": true,
+      "refreshes": 0
+    },
+    "manual": {
+      "preparing": true,
+      "posts": 1
+    },
+    "queued": {
+      "label": "Mencoba ulang (2/3) · 60 detik lagi",
+      "canRetry": false
+    },
+    "done": {
+      "label": "Selesai",
+      "counts": {
+        "gets": 1,
+        "posts": 0,
+        "refreshes": 1
+      }
+    }
+  },
+  "passed": true
+}

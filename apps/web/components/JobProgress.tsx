@@ -1,45 +1,59 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Check, Circle, CircleAlert, LoaderCircle } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Button } from '@/components/ui/button'
+import type { PublicJob } from '@/lib/projectJobs'
 import { cn } from '@/lib/utils'
 import { type JobState, progressLabel } from './jobProgressLabel'
 
 type PipelineJob = JobState & {
   id: string
-  type: 'ingest' | 'transcribe' | 'analyze' | 'prepare_thumbnails'
+  type: PublicJob['type']
 }
 
-const PIPELINE_TYPES = ['ingest', 'transcribe', 'analyze', 'prepare_thumbnails'] as const
+const PIPELINE_TYPES = ['ingest', 'transcribe', 'analyze', 'prepare_thumbnails', 'render_previews'] as const
 
 export function JobProgress({ projectId }: { projectId: string }) {
   const [job, setJob] = useState<PipelineJob | null>(null)
   const [pollError, setPollError] = useState<string | null>(null)
   const [initialLoadDone, setInitialLoadDone] = useState(false)
+  const [watchVersion, setWatchVersion] = useState(0)
+  const [retrying, setRetrying] = useState(false)
+  const [retryError, setRetryError] = useState<string | null>(null)
+  const [now, setNow] = useState(Date.now())
+  const clock = useRef({server:Date.now(),tick:performance.now()})
+  const refreshed = useRef(new Set<string>())
+  const retryInFlight = useRef(false)
+  const refreshResults = useRouter().refresh
+
+  useEffect(() => {
+    if (job?.status !== 'queued') return
+    const timer = window.setInterval(() => setNow(clock.current.server+performance.now()-clock.current.tick),1000)
+    return () => window.clearInterval(timer)
+  }, [job?.status])
 
   useEffect(() => {
     let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
 
     async function refreshJob() {
       try {
         const response = await fetch(`/api/projects/${projectId}/job`, { cache: 'no-store' })
         if (!response.ok) throw new Error(`JOB_STATUS_${response.status}`)
-        const body = await response.json() as {
-          job?: {
-            id: string
-            type: PipelineJob['type']
-            status: JobState['status']
-            progress: number
-            error_code: string | null
-          } | null
-        }
+        const body = await response.json() as {job:PublicJob|null;server_time:string}
         const latest = body.job
         if (!active) return
         setInitialLoadDone(true)
         setPollError(null)
+        const serverTime=Date.parse(body.server_time)
+        clock.current={server:Number.isFinite(serverTime)?serverTime:Date.now(),tick:performance.now()}
+        setNow(clock.current.server)
         if (!latest) {
           setPollError('Status proses belum tersedia. Muat ulang halaman untuk mencoba lagi.')
           return
@@ -51,31 +65,56 @@ export function JobProgress({ projectId }: { projectId: string }) {
           status: latest.status,
           progress: latest.progress,
           errorCode: latest.error_code,
+          attempts:latest.attempts,
+          maxAttempts:latest.max_attempts,
+          runAfter:latest.run_after,
+          phase:latest.phase,
+          reason:latest.reason,
+          canRetry:latest.can_retry,
         })
 
-        if (
-          latest.type === 'prepare_thumbnails' &&
-          (latest.status === 'done' || latest.status === 'failed' || latest.status === 'dead')
-        ) {
-          window.location.reload()
+        if (latest.status==='done' && !refreshed.current.has(latest.id)) {
+          refreshed.current.add(latest.id)
+          refreshResults()
         }
-      } catch (error) {
-        console.error('status job gagal dimuat', error)
+        if (latest.status==='queued' || latest.status==='running') timer=setTimeout(refreshJob,3000)
+      } catch {
         if (active) {
           setInitialLoadDone(true)
           setPollError('Status proses gagal dimuat. Muat ulang halaman untuk mencoba lagi.')
+          timer=setTimeout(refreshJob,3000)
         }
       }
     }
 
     void refreshJob()
-    const poll = window.setInterval(() => void refreshJob(), 3000)
 
     return () => {
       active = false
-      window.clearInterval(poll)
+      clearTimeout(timer)
     }
-  }, [projectId])
+  }, [projectId, watchVersion, refreshResults])
+
+  async function retry() {
+    if (!job?.canRetry || retryInFlight.current) return
+    retryInFlight.current=true
+    setRetrying(true)
+    setRetryError(null)
+    try {
+      const response=await fetch(`/api/projects/${projectId}/retry`,{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jobId:job.id}),
+      })
+      if (!response.ok) {
+        setRetryError(response.status===409 ? 'Tahap proyek sudah berubah. Status diperbarui.' : 'Permintaan belum berhasil. Coba lagi.')
+      }
+      if (response.ok || response.status===409) setWatchVersion(value=>value+1)
+    } catch {
+      setRetryError('Koneksi terputus. Coba lagi.')
+    } finally {
+      retryInFlight.current=false
+      setRetrying(false)
+    }
+  }
 
   if (!job && !initialLoadDone) {
     return (
@@ -103,7 +142,7 @@ export function JobProgress({ projectId }: { projectId: string }) {
   }
 
   const failed = job.status === 'failed' || job.status === 'dead'
-  const currentIndex = PIPELINE_TYPES.indexOf(job.type)
+  const currentIndex = Math.min(3,PIPELINE_TYPES.indexOf(job.type))
   const labels = ['Ambil video', 'Transkripsi', 'Cari highlight', 'Siapkan preview']
 
   return (
@@ -112,10 +151,10 @@ export function JobProgress({ projectId }: { projectId: string }) {
         <div className="flex items-center justify-between gap-4">
           <div>
             <p className="text-xs font-black uppercase tracking-[0.16em] text-primary">
-              Pipeline aktif
+              {failed ? 'Proses terhenti' : job.status==='done' ? 'Pipeline selesai' : 'Pipeline aktif'}
             </p>
             <p role="status" className={cn('mt-1 font-bold', failed && 'text-danger')}>
-              {progressLabel(job)}
+              {progressLabel(job,now)}
             </p>
           </div>
           {!failed && (
@@ -123,6 +162,15 @@ export function JobProgress({ projectId }: { projectId: string }) {
           )}
         </div>
         {!failed && <Progress className="mt-4" value={job.progress} aria-label="Progress pipeline" />}
+        {pollError && <p role="alert" className="mt-3 text-sm text-danger">{pollError}</p>}
+        {retryError && <p role="alert" className="mt-3 text-sm text-danger">{retryError}</p>}
+        {failed && <div className="mt-4 flex gap-3">
+          {job.canRetry ? <Button onClick={() => void retry()} disabled={retrying}>
+            {retrying ? 'Menyiapkan ulang…' : 'Coba lagi'}
+          </Button> : ['BYOK_INVALID','LLM_BAD_OUTPUT'].includes(job.errorCode ?? '') ?
+            <Button asChild variant="secondary"><Link href="/settings/keys">Buka Pengaturan API Key</Link></Button> :
+            <Button asChild variant="secondary"><Link href="/">Video baru</Link></Button>}
+        </div>}
 
         <ol className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {labels.map((label, index) => {

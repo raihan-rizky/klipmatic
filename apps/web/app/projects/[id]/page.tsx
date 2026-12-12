@@ -10,6 +10,7 @@ import { latestThumbnailJobStatus, listCandidates, projectViewState } from '@/li
 import { sql } from '@/lib/db'
 import { errorFields, writeEvent } from '@/lib/observability'
 import { currentAppUser } from '@/lib/auth/currentUser'
+import { getProjectJob } from '@/lib/projectJobs'
 import { HyperframeWorkspace } from '@/components/hyperframes/HyperframeWorkspace'
 import { getHyperframeProject } from '@/lib/hyperframes/projects'
 
@@ -34,9 +35,10 @@ export default async function ProjectPage({
     ? await sql`select kind from projects where id = ${id} and user_id = ${user.id}` : []
   if (project?.kind === 'hyperframes') return <HyperframeWorkspace initialProject={await getHyperframeProject(sql, user.id, id)} generationEnabled={process.env.HYPERFRAMES_ENABLED === 'true'} />
 
-  const [candidates, thumbnailJobStatus] = await Promise.all([
+  const [candidates, thumbnailJobStatus, pipelineJob] = await Promise.all([
     listCandidates(sql, user.id, id),
     latestThumbnailJobStatus(sql, user.id, id),
+    project?.kind === 'clipper' ? getProjectJob(sql, user.id, id) : Promise.resolve(null),
   ]).catch((error) => {
     writeEvent('ERROR', 'page.project.failed', {
       project_id: id,
@@ -48,6 +50,7 @@ export default async function ProjectPage({
     hasActiveJob: Boolean(job),
     candidateCount: candidates.length,
     thumbnailJobStatus,
+    pipelineJobStatus: pipelineJob?.status,
   })
 
   return (

@@ -188,7 +188,7 @@ Setiap task mempunyai satu siklus tes gagal → implementasi → tes lulus → c
 - `handle_ingest(conn,job,*,session_factory=source_session,...) -> None` mempertahankan dependency injection yang ada; callable provider menerima keyword `session` Task 4.
 - Buat request dari job dan `excluded_egress` Task 2, serta callbacks record/heartbeat berpagar. Semua akhir sukses pipeline memakai `finish_pipeline_job` Task 2 dengan tipe/payload tahap berikutnya yang saat ini digunakan.
 
-- [ ] **Step 1 — Tulis tes gagal.** Gunakan DB disposable, browser fakes Task 3, storage stub yang menyimpan bytes, dan provider stub dengan skenario eksplisit:
+- [x] **Step 1 — Tulis tes gagal.** Gunakan DB disposable, browser fakes Task 3, storage stub yang menyimpan bytes, dan provider stub dengan skenario eksplisit:
   ```python
   # test_audio_403_then_fresh_session_success_same_project
   assert claimed_attempts == [1, 2]
@@ -200,10 +200,10 @@ Setiap task mempunyai satu siklus tes gagal → implementasi → tes lulus → c
   assert called_providers == ['caption', 'transcript', 'audio']
   ```
   Tambahkan valid transcript menghentikan audio, transcript invalid meneruskan audio, audio 403 tidak mengulang provider yang sudah dicoba dalam attempt yang sama, metadata unavailable terminal tidak ditutupi fallback, dan fixture tetap false. Source unlisted tetap privat; metadata fallback tidak menebak public/durasi 60 detik.
-- [ ] **Step 2 — Jalankan RED.** `uv run --locked pytest tests/test_ingest_retry.py tests/test_ingest.py -q`.
-- [ ] **Step 3 — Implementasikan flow.** Validasi ownership/cache sebelum membuka browser. Cache sumber siap yang menunjuk source sendiri juga harus memulihkan crash tanpa unduh ulang. Untuk cache miss, buka sesi sebelum probe pertama; urutan caption → transcript → audio dicoba paling banyak sekali per provider/attempt dan tetap di satu sesi. Validasi transcript dengan durasi/timing/coverage yang tersedia; simpan provenance dan metadata sebenarnya. Tutup sesi sebelum enqueue/STT. Akhiri ingest/transcribe/analyze memakai kelanjutan atomik; hilangkan `enqueue` terpisah pada jalur sukses tersebut. Source yang gagal sementara tidak menjadi cache siap. Bawa semua error ke pemilik retry antrean, tanpa recursive handler atau nested job baru. Sesuaikan fixture handler yang dahulu membentuk Job tanpa worker_id agar membuat dan mengklaim job tes sungguhan; jangan melemahkan fencing produksi demi fixture lama.
-- [ ] **Step 4 — Jalankan GREEN.** Ulangi tes ingest dan `uv run --locked pytest tests/test_transcribe_handler.py tests/test_analyze_handler.py tests/test_pipeline_queue.py -q`. Crash sebelum/sesudah finalisasi menghasilkan paling banyak satu kelanjutan dan tidak mengulang biaya yang hasilnya sudah valid.
-- [ ] **Step 5 — Commit terarah.** `fix: recover blocked ingestion with fresh sessions and bounded fallback`.
+- [x] **Step 2 — Jalankan RED.** `uv run --locked pytest tests/test_ingest_retry.py tests/test_ingest.py -q`.
+- [x] **Step 3 — Implementasikan flow.** Validasi ownership/cache sebelum membuka browser. Cache sumber siap yang menunjuk source sendiri juga harus memulihkan crash tanpa unduh ulang. Untuk cache miss, buka sesi sebelum probe pertama; urutan caption → transcript → audio dicoba paling banyak sekali per provider/attempt dan tetap di satu sesi. Validasi transcript dengan durasi/timing/coverage yang tersedia; simpan provenance dan metadata sebenarnya. Tutup sesi sebelum enqueue/STT. Akhiri ingest/transcribe/analyze memakai kelanjutan atomik; hilangkan `enqueue` terpisah pada jalur sukses tersebut. Source yang gagal sementara tidak menjadi cache siap. Bawa semua error ke pemilik retry antrean, tanpa recursive handler atau nested job baru. Sesuaikan fixture handler yang dahulu membentuk Job tanpa worker_id agar membuat dan mengklaim job tes sungguhan; jangan melemahkan fencing produksi demi fixture lama.
+- [x] **Step 4 — Jalankan GREEN.** Ulangi tes ingest dan `uv run --locked pytest tests/test_transcribe_handler.py tests/test_analyze_handler.py tests/test_pipeline_queue.py -q`. Crash sebelum/sesudah finalisasi menghasilkan paling banyak satu kelanjutan dan tidak mengulang biaya yang hasilnya sudah valid.
+- [x] **Step 5 — Commit terarah.** `fix: recover blocked ingestion with fresh sessions and bounded fallback`.
 
 ### Task 6: Terapkan sesi dan retry pada segmen, thumbnail, dan preview
 
@@ -211,7 +211,7 @@ Setiap task mempunyai satu siklus tes gagal → implementasi → tes lulus → c
 
 **Interfaces:** handler mempertahankan signature publik dan menambah `session_factory` seperti Task 5; semua `download_section(url,start,end,dest,*,session)` memakai Task 4. Satu sesi dipakai per attempt/video batch; cache siap tidak membuka sesi.
 
-- [ ] **Step 1 — Tulis tes gagal.**
+- [x] **Step 1 — Tulis tes gagal.**
   ```python
   # test_partial_batch_retry_preserves_completed_candidate
   assert ready_candidate_download_calls == 1
@@ -223,10 +223,10 @@ Setiap task mempunyai satu siklus tes gagal → implementasi → tes lulus → c
   assert job_status == 'dead' and blocked_candidate_status == 'failed'
   ```
   Tambahkan semua item cached, TTL habis di tengah batch, stale worker saat upload selesai, dan rentang waktu invalid tidak membuka browser. Simulasikan sumber yang transkripnya tersedia tetapi media tetap 403.
-- [ ] **Step 2 — Jalankan RED.** `uv run --locked pytest tests/test_fetch_segments.py tests/test_prepare_thumbnails.py tests/test_render_previews.py -q`.
-- [ ] **Step 3 — Implementasikan resume batch.** Lewati item dengan hasil ready yang masih valid, simpan keberhasilan per item secara idempoten dan berpagar, serta kumpulkan kegagalan. Setelah item lain selesai, lempar satu error retryable apabila ada kegagalan sementara; pada attempt berikutnya hanya kerjakan item yang belum siap. Kegagalan permanen tetap tercatat dan tidak memicu rotasi berulang. Batas akhir retry meninggalkan status item yang jujur. Jangan menghapus key hasil sukses ketika memulai ulang batch. Gunakan dua fase: ambil rentang yang belum tersedia dalam satu sesi, tutup browser, lalu render/crop/STT file lokal dan hapus staging yang sudah selesai. Periksa kebutuhan staging sebelum membuka sesi dan pantau selama download; jika quota tidak cukup, laporkan RESOURCE_LIMIT, jangan membuat sub-batch dengan lease tambahan yang melewati anggaran. Klaim siap hanya setelah file nyata lolos pemeriksaan format/durasi dan berhasil disimpan.
-- [ ] **Step 4 — Jalankan GREEN.** Ulangi tiga suite dan tes lifecycle; pastikan return handler tidak membuat worker menandai batch yang masih memiliki kegagalan sebagai sukses penuh.
-- [ ] **Step 5 — Commit terarah.** `fix: resume media batches without losing completed previews`.
+- [x] **Step 2 — Jalankan RED.** `uv run --locked pytest tests/test_fetch_segments.py tests/test_prepare_thumbnails.py tests/test_render_previews.py -q`.
+- [x] **Step 3 — Implementasikan resume batch.** Lewati item dengan hasil ready yang masih valid, simpan keberhasilan per item secara idempoten dan berpagar, serta kumpulkan kegagalan. Setelah item lain selesai, lempar satu error retryable apabila ada kegagalan sementara; pada attempt berikutnya hanya kerjakan item yang belum siap. Kegagalan permanen tetap tercatat dan tidak memicu rotasi berulang. Batas akhir retry meninggalkan status item yang jujur. Jangan menghapus key hasil sukses ketika memulai ulang batch. Gunakan dua fase: ambil rentang yang belum tersedia dalam satu sesi, tutup browser, lalu render/crop/STT file lokal dan hapus staging yang sudah selesai. Periksa kebutuhan staging sebelum membuka sesi dan pantau selama download; jika quota tidak cukup, laporkan RESOURCE_LIMIT, jangan membuat sub-batch dengan lease tambahan yang melewati anggaran. Klaim siap hanya setelah file nyata lolos pemeriksaan format/durasi dan berhasil disimpan.
+- [x] **Step 4 — Jalankan GREEN.** Ulangi tiga suite dan tes lifecycle; pastikan return handler tidak membuat worker menandai batch yang masih memiliki kegagalan sebagai sukses penuh.
+- [x] **Step 5 — Commit terarah.** `fix: resume media batches without losing completed previews`.
 
 ### Task 7: Tampilkan status retry yang jujur dan sediakan pemulihan manual
 
@@ -238,7 +238,7 @@ Setiap task mempunyai satu siklus tes gagal → implementasi → tes lulus → c
 - `progressLabel(job:JobState, nowMs:number=Date.now()):string`; field baru JobState bersifat opsional untuk caller lama: `attempts`, `maxAttempts`, `runAfter`, `phase`, `reason`, `canRetry`. Komponen memetakan snake_case API ke camelCase internal secara eksplisit.
 - `POST /api/projects/[id]/retry` menerima `{jobId:string}` saja. Payload/type/owner job baru disalin di server dari job sah, tidak diterima dari klien. Return 201 untuk dibuat, 200 untuk job pengganti aktif yang sudah ada; 401 tanpa auth, 404 proyek bukan milik user/tipe bukan clipper, 409 job bukan terminal retryable atau tahap sudah maju.
 
-- [ ] **Step 1 — Tulis tes gagal.**
+- [x] **Step 1 — Tulis tes gagal.**
   ```ts
   // retry_double_click_creates_one_replacement
   expect(new Set(responses.map(r => r.jobId)).size).toBe(1);
@@ -252,10 +252,10 @@ Setiap task mempunyai satu siklus tes gagal → implementasi → tes lulus → c
   expect(reload).not.toHaveBeenCalled();
   ```
   Tambahkan old-tab retry setelah analyze selesai, count 2/3 dan run_after 60/300 detik, clock skew klien, 401, kategori terminal, dan serialization yang mengecualikan execution metadata privat, error_msg, cookie, credential, serta signed URL. Uji job lama `dead/SOURCE_BLOCKED` dengan execution_meta kosong: can_retry tetap true berdasarkan kode stabil, sehingga proyek pada screenshot dapat dipulihkan setelah update. Metadata kosong bukan alasan mengizinkan retry untuk semua kegagalan INTERNAL.
-- [ ] **Step 2 — Jalankan RED.** `bun run test apps/web/test/projectJobRoutes.test.ts apps/web/test/projectJobRetry.test.ts apps/web/test/jobProgress.test.ts apps/web/test/JobProgress.test.tsx`.
-- [ ] **Step 3 — Implementasikan transaksi/API/copy.** Lock project dan failed job dalam transaksi; periksa `user_id`, `kind='clipper'`, tipe pipeline, status, kategori, dan kemajuan job lebih baru. Gunakan unique `retry_of`; lookup replacement sebelum membuat baru. Replacement memiliki attempts 0/max 3, proyek/source yang sama, dan history parent utuh. API tidak SELECT `*`. UI menampilkan **Menyiapkan video**, **Mencoba ulang (2/3)** dengan countdown, serta **Proses terhenti** dan **Coba lagi** untuk transient exhausted. Disable tombol saat POST; permanent/config failure mendapat tindakan sumber/pengaturan yang sesuai. Hentikan polling pada terminal, reload sukses maksimal sekali; hapus reload otomatis pada `prepare_thumbnails failed/dead`. Error sementara hanya menjanjikan retry jika ada run_after dan anggaran tersisa. `progressLabel` menerima parameter waktu tersuntik untuk tes; pertahankan kompatibilitas caller lama lewat field opsional/default.
-- [ ] **Step 4 — Jalankan GREEN.** Ulangi tes focused dan `bun run typecheck`. React test memakai jsdom sesuai pola repo. Verifikasi visual fungsional melalui MCP pada app pengembangan: menunggu retry, sukses, dan terminal tampil sesuai status server; tidak perlu redesign halaman.
-- [ ] **Step 5 — Commit terarah.** `feat: expose bounded retry progress and safe project recovery`.
+- [x] **Step 2 — Jalankan RED.** `bun run test apps/web/test/projectJobRoutes.test.ts apps/web/test/projectJobRetry.test.ts apps/web/test/jobProgress.test.ts apps/web/test/JobProgress.test.tsx`.
+- [x] **Step 3 — Implementasikan transaksi/API/copy.** Lock project dan failed job dalam transaksi; periksa `user_id`, `kind='clipper'`, tipe pipeline, status, kategori, dan kemajuan job lebih baru. Gunakan unique `retry_of`; lookup replacement sebelum membuat baru. Replacement memiliki attempts 0/max 3, proyek/source yang sama, dan history parent utuh. API tidak SELECT `*`. UI menampilkan **Menyiapkan video**, **Mencoba ulang (2/3)** dengan countdown, serta **Proses terhenti** dan **Coba lagi** untuk transient exhausted. Disable tombol saat POST; permanent/config failure mendapat tindakan sumber/pengaturan yang sesuai. Hentikan polling pada terminal, reload sukses maksimal sekali; hapus reload otomatis pada `prepare_thumbnails failed/dead`. Error sementara hanya menjanjikan retry jika ada run_after dan anggaran tersisa. `progressLabel` menerima parameter waktu tersuntik untuk tes; pertahankan kompatibilitas caller lama lewat field opsional/default.
+- [x] **Step 4 — Jalankan GREEN.** Ulangi tes focused dan `bun run typecheck`. React test memakai jsdom sesuai pola repo. Verifikasi visual fungsional melalui MCP pada app pengembangan: menunggu retry, sukses, dan terminal tampil sesuai status server; tidak perlu redesign halaman.
+- [x] **Step 5 — Commit terarah.** `feat: expose bounded retry progress and safe project recovery`.
 
 ### Task 8: Verifikasi gabungan, integrasikan CI, dan siapkan rollout
 

@@ -168,7 +168,10 @@ export function projectViewState(args: {
   hasActiveJob: boolean
   candidateCount: number
   thumbnailJobStatus?: PipelineJobStatus | null
+  pipelineJobStatus?: PipelineJobStatus | null
 }): ProjectViewState {
+  if (args.pipelineJobStatus === 'done') return args.candidateCount > 0 ? 'results' : 'no-job'
+  if (args.pipelineJobStatus) return 'progress'
   if (args.thumbnailJobStatus === 'queued' || args.thumbnailJobStatus === 'running') {
     return 'progress'
   }
