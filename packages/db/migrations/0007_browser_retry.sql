@@ -1,3 +1,10 @@
+-- Immutable objects prevent a stale upload from overwriting a newer caption.
+alter table clips add column precision_transcript_key text;
+alter table clips add constraint clips_precision_transcript_key_chk check (
+  precision_transcript_key is null or
+  precision_transcript_key ~ ('^clip-transcripts/' || id::text || '/[a-f0-9]{64}[.]json$')
+);
+
 alter table jobs add column execution_meta jsonb not null default '{}';
 alter table jobs add column continuation_of uuid references jobs(id);
 alter table jobs add column retry_of uuid references jobs(id);

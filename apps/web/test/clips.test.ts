@@ -272,6 +272,28 @@ test('precision transcript clip mengalahkan timestamp estimasi sumber', async ()
 })
 
 describe('update edit spec', () => {
+  test('editor reads the immutable precision pointer for its own clip', async () => {
+    const key = `clip-transcripts/${clipId}/${'a'.repeat(64)}.json`
+    await sql`update clips set precision_transcript_key=${key} where id=${clipId}`
+    r2.optionalJson.mockImplementationOnce(async (requested?: string) => requested === key ? {
+      timing_precision: 'word', words: [{ text: 'fenced', start: .1, end: .7 }],
+    } : null)
+    try {
+      const payload = await loadClipEditor(sql, alice, clipId)
+      expect(payload.words).toEqual([{ text: 'fenced', start: .1, end: .7 }])
+    } finally {
+      await sql`update clips set precision_transcript_key=null where id=${clipId}`
+    }
+  })
+
+  test('database rejects cross-clip and malformed precision pointers', async () => {
+    for (const key of [`clip-transcripts/${candidateId}/${'a'.repeat(64)}.json`,
+      `clip-transcripts/${clipId}/../../private.json`, `clip-transcripts/${clipId}/a.json`]) {
+      await expect(sql`update clips set precision_transcript_key=${key} where id=${clipId}`)
+        .rejects.toMatchObject({ code: '23514' })
+    }
+  })
+
   test('editor migrates stored v1 into normalized v3', async () => {
     await sql`
       update clips

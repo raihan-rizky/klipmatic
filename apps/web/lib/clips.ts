@@ -313,7 +313,7 @@ export async function loadClipEditor(
   const generated = await loadGeneratedClipEditor(sql, userId, clipId)
   if (generated) return generated
   const [row] = await sql`
-    select cl.id, cl.project_id, cl.candidate_id, cl.edit_spec, cl.render_status,
+    select cl.id, cl.project_id, cl.candidate_id, cl.edit_spec, cl.render_status, cl.precision_transcript_key,
            c.title, c.start_sec, c.end_sec, p.source_id,
            (
              select ms.r2_key from media_segments ms
@@ -404,9 +404,13 @@ export async function loadClipEditor(
   // Transcript baru dibaca setelah media siap agar polling tidak men-download
   // JSON R2 yang sama berulang kali.
   if (row.transcript_key && segmentKey) {
-    const refined = await readR2JsonIfExists<TranscriptBody>(
-      `clip-transcripts/${clipId}.json`,
-    )
+    const ownClipId = String(row.id).toLowerCase()
+    const pointer = row.precision_transcript_key
+    const key = pointer == null
+      ? `clip-transcripts/${ownClipId}.json`
+      : typeof pointer === 'string' && new RegExp(`^clip-transcripts/${ownClipId}/[a-f0-9]{64}[.]json$`).test(pointer)
+        ? pointer : null
+    const refined = key ? await readR2JsonIfExists<TranscriptBody>(key) : null
     const transcript =
       refined ?? (await readR2Json<TranscriptBody>(row.transcript_key as string))
     timingPrecision = transcript.timing_precision === 'estimated' ? 'estimated' : 'word'

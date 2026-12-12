@@ -219,6 +219,7 @@ export const clips = pgTable(
     editSpec: jsonb('edit_spec').notNull().default({}),
     renderStatus: text('render_status').notNull().default('draft'),
     outputR2Key: text('output_r2_key'),
+    precisionTranscriptKey: text('precision_transcript_key'),
     durationSec: numeric('duration_sec', { precision: 10, scale: 3 }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -230,6 +231,7 @@ export const clips = pgTable(
     ),
     uniqueIndex('clips_origin_revision_uniq').on(t.originRevisionId).where(sql`origin_revision_id is not null`),
     check('clips_hyperframe_origin_chk', sql`${t.originRevisionId} is null or ${t.candidateId} is null`),
+    check('clips_precision_transcript_key_chk', sql`${t.precisionTranscriptKey} is null or ${t.precisionTranscriptKey} ~ ('^clip-transcripts/' || ${t.id}::text || '/[a-f0-9]{64}[.]json$')`),
     foreignKey({ columns: [t.projectId, t.originRevisionId], foreignColumns: [hyperframeRevisions.projectId, hyperframeRevisions.id] }).onDelete('cascade'),
   ],
 )

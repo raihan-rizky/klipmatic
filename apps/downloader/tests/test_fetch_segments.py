@@ -9,10 +9,12 @@ from unittest.mock import MagicMock
 
 import pytest
 from app import ytdlp
-from app.errors import JobError
+from app.errors import JobError, StaleAttempt
 from app.handlers.fetch_segments import SEGMENT_TTL_DAYS, handle_fetch_segments
 from app.providers.transcription import TranscriptResult, Word
-from app.queue import Job, enqueue
+from app.queue import Job
+
+from tests.pipeline_fakes import batch_options, claimed_job
 
 
 def _source(conn) -> str:
@@ -75,8 +77,7 @@ def _job(
     payload = {"source_id": sid, "project_id": pid, "ranges": ranges}
     if clip_id:
         payload["clip_id"] = clip_id
-    job_id = enqueue(conn, "fetch_segments", payload, user_id=uid, project_id=pid)
-    return Job(job_id, "fetch_segments", payload, 1, 3, pid, uid)
+    return claimed_job(conn, "fetch_segments", payload, user_id=uid, project_id=pid)
 
 
 def _clip_dengan_caption_estimasi(conn, sid: str, pid: str) -> str:
@@ -130,13 +131,14 @@ def deps(tmp_path):
     storage.put_bytes.side_effect = lambda key, body, content_type: uploaded.add(key)
     calls = []
 
-    def download(url, start, end, dest: Path):
+    def download(url, start, end, dest: Path, **kwargs):
         calls.append((start, end))
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(b"video palsu")
         return dest
 
-    return {"storage": storage, "download": download, "workdir": tmp_path, "_calls": calls}
+    return {"storage": storage, "download": download, "workdir": tmp_path, "_calls": calls,
+            **batch_options(tmp_path)}
 
 
 def _clean(deps: dict) -> dict:
@@ -288,7 +290,7 @@ def test_rentang_yang_beda_pecahan_detik_tidak_berbagi_berkas_sementara(conn, de
     pid, uid = _project(conn, sid)
     tujuan: list[Path] = []
 
-    def unduh_tanpa_menimpa(url, start, end, dest: Path):
+    def unduh_tanpa_menimpa(url, start, end, dest: Path, **kwargs):
         # Perilaku bawaan yt-dlp: berkas yang sudah ada dibiarkan apa adanya.
         tujuan.append(dest)
         if not dest.exists():
@@ -452,6 +454,8 @@ def test_source_privat_milik_sendiri_tetap_diunduh(conn, deps):
     sid = _source(conn)
     pid, uid = _project(conn, sid)
     milik_sendiri = _private_source(conn, uid)
+    conn.execute('update projects set source_id=%s where id=%s', (milik_sendiri, pid))
+    conn.commit()
 
     handle_fetch_segments(
         conn,
@@ -486,7 +490,7 @@ def test_caption_estimasi_dipresisikan_hanya_untuk_segmen_terpilih(conn, deps):
     )
     transcribe = MagicMock(return_value=result)
 
-    def extract_audio(segment: Path, audio: Path) -> Path:
+    def extract_audio(segment: Path, audio: Path, **kwargs) -> Path:
         assert segment.read_bytes() == b"video palsu"
         audio.write_bytes(b"audio")
         return audio
@@ -508,7 +512,9 @@ def test_caption_estimasi_dipresisikan_hanya_untuk_segmen_terpilih(conn, deps):
 
     assert transcribe.call_args.args[1] == 70
     key, body, content_type = deps["storage"].put_bytes.call_args.args
-    assert key == f"clip-transcripts/{clip_id}.json"
+    import hashlib
+    assert key == f"clip-transcripts/{clip_id}/{hashlib.sha256(body).hexdigest()}.json"
+    assert conn.execute('select precision_transcript_key from clips where id=%s', (clip_id,)).fetchone() == (key,)
     assert content_type == "application/json"
     saved = json.loads(body)
     assert saved["timing_precision"] == "word"
@@ -536,11 +542,58 @@ def test_provider_precision_gagal_tetap_mempublikasikan_segmen_estimasi(conn, de
         transcribe=MagicMock(
             side_effect=JobError("TRANSCRIBE_FAILED", "provider down", terminal=False)
         ),
-        extract_audio=lambda _segment, audio: audio.write_bytes(b"audio") or audio,
+        extract_audio=lambda _segment, audio, **kwargs: audio.write_bytes(b"audio") or audio,
     )
 
     assert len(_segments(conn, sid)) == 1
     deps["storage"].put_bytes.assert_not_called()
+
+
+@pytest.mark.parametrize('value', [float('nan'), float('inf'), -float('inf'), None, 'bad'])
+def test_nonfinite_ranges_do_not_allocate_session(conn, deps, value):
+    sid = _source(conn)
+    pid, uid = _project(conn, sid)
+    # JSON cannot carry nonfinite numbers; test the untrusted handler boundary.
+    from dataclasses import replace
+    job = _job(conn, sid, pid, uid, [{'start_sec': 0, 'end_sec': 2}])
+    job = replace(job, payload={**job.payload, 'ranges': [{'start_sec': value, 'end_sec': 2}]})
+    with pytest.raises(JobError) as error:
+        handle_fetch_segments(conn, job, **_clean(deps))
+    assert error.value.terminal
+    assert not deps['session_factory'].sessions
+
+
+def test_precision_upload_from_stale_worker_cannot_replace_pointer(conn, deps):
+    sid = _source(conn)
+    pid, uid = _project(conn, sid)
+    clip_id = _clip_dengan_caption_estimasi(conn, sid, pid)
+    job = _job(conn, sid, pid, uid, [{'start_sec': 10, 'end_sec': 80}], clip_id=clip_id)
+    deps['storage'].get_bytes.return_value = b'{"timing_precision":"estimated"}'
+    result = TranscriptResult(language='id', text='hello', words=[Word('hello', 0, 1)],
+        provider='deepinfra', model='whisper', cost_usd=0)
+
+    def reclaim(key, body, content_type):
+        conn.execute("update jobs set attempts=2,locked_by='replacement' where id=%s", (job.id,))
+        conn.commit()
+
+    deps['storage'].put_bytes.side_effect = reclaim
+    with pytest.raises(StaleAttempt):
+        handle_fetch_segments(conn, job, **_clean(deps), transcribe=lambda *args: result,
+            extract_audio=lambda src, dest, **kwargs: dest.write_bytes(b'audio'))
+    conn.rollback()
+    assert conn.execute('select precision_transcript_key from clips where id=%s', (clip_id,)).fetchone() == (None,)
+    assert _segments(conn, sid) == []
+
+
+def test_clip_range_mismatch_rejected_before_source_or_precision_work(conn, deps):
+    sid = _source(conn)
+    pid, uid = _project(conn, sid)
+    clip_id = _clip_dengan_caption_estimasi(conn, sid, pid)
+    job = _job(conn, sid, pid, uid, [{'start_sec': 0, 'end_sec': 3}], clip_id=clip_id)
+    with pytest.raises(JobError) as error:
+        handle_fetch_segments(conn, job, **_clean(deps))
+    assert error.value.terminal
+    assert not deps['session_factory'].sessions
 
 
 def test_download_section_meminta_rentang_dan_codec_yang_didekode_browser(media_origin):

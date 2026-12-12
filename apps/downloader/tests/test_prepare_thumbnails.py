@@ -2,11 +2,12 @@ import logging
 from pathlib import Path
 from unittest.mock import MagicMock
 
-import pytest
-
 import app.handlers.prepare_thumbnails as thumbnails
+import pytest
 from app.errors import JobError
-from app.queue import Job, enqueue
+from app.queue import Job
+
+from tests.pipeline_fakes import batch_options, claimed_job
 
 
 def setup_project_with_candidates(conn, count: int):
@@ -43,11 +44,10 @@ def setup_project_with_candidates(conn, count: int):
 
 def thumbnail_job(conn, uid: str, sid: str, pid: str) -> Job:
     payload = {"source_id": sid, "project_id": pid}
-    job_id = enqueue(conn, "prepare_thumbnails", payload, user_id=uid, project_id=pid)
-    return Job(job_id, "prepare_thumbnails", payload, 1, 3, pid, uid)
+    return claimed_job(conn, 'prepare_thumbnails', payload, user_id=uid, project_id=pid)
 
 
-def fake_extract(_src: Path, dest: Path) -> Path:
+def fake_extract(_src: Path, dest: Path, **kwargs) -> Path:
     dest.write_bytes(b"webp")
     return dest
 
@@ -62,7 +62,7 @@ def test_handler_prepares_only_ranked_top_ten(conn, tmp_path):
     downloaded = []
     storage = MagicMock()
 
-    def fake_download(_url, start, end, dest):
+    def fake_download(_url, start, end, dest, **kwargs):
         downloaded.append((start, end))
         dest.write_bytes(b"video")
         return dest
@@ -74,6 +74,7 @@ def test_handler_prepares_only_ranked_top_ten(conn, tmp_path):
         download=fake_download,
         extract=fake_extract,
         workdir=tmp_path,
+        **batch_options(tmp_path),
     )
     rows = conn.execute(
         "select thumbnail_status from clip_candidates where project_id=%s "
@@ -87,12 +88,12 @@ def test_handler_prepares_only_ranked_top_ten(conn, tmp_path):
     assert all(call.args[2] == "image/webp" for call in storage.put_file.call_args_list)
 
 
-def test_one_thumbnail_failure_does_not_fail_batch(conn, tmp_path, caplog):
+def test_one_thumbnail_failure_preserves_success_and_retries_job(conn, tmp_path, caplog):
     caplog.set_level(logging.INFO)
     uid, sid, pid, _ = setup_project_with_candidates(conn, count=2)
     calls = 0
 
-    def flaky_download(_url, _start, _end, dest):
+    def flaky_download(_url, _start, _end, dest, **kwargs):
         nonlocal calls
         calls += 1
         if calls == 1:
@@ -100,14 +101,12 @@ def test_one_thumbnail_failure_does_not_fail_batch(conn, tmp_path, caplog):
         dest.write_bytes(b"video")
         return dest
 
-    thumbnails.handle_prepare_thumbnails(
-        conn,
-        thumbnail_job(conn, uid, sid, pid),
-        storage=MagicMock(),
-        download=flaky_download,
-        extract=fake_extract,
-        workdir=tmp_path,
-    )
+    with pytest.raises(JobError):
+        thumbnails.handle_prepare_thumbnails(
+            conn, thumbnail_job(conn, uid, sid, pid), storage=MagicMock(),
+            download=flaky_download, extract=fake_extract, workdir=tmp_path,
+            **batch_options(tmp_path),
+        )
     states = [
         row[0]
         for row in conn.execute(

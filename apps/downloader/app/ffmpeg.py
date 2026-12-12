@@ -34,7 +34,7 @@ def _positive_float(value: object) -> float | None:
     return number if number > 0 else None
 
 
-def probe_media(path: Path) -> MediaProbe:
+def probe_media(path: Path, *, session=None) -> MediaProbe:
     """Read trusted media metadata with ffprobe, never from upload headers."""
     proc = run_command(
         [
@@ -50,6 +50,8 @@ def probe_media(path: Path) -> MediaProbe:
         tool="ffprobe",
         operation="probe_media",
         timeout_sec=60,
+        session=session,
+        env=direct_env(os.environ),
     )
     if proc.returncode != 0:
         raise JobError("ASSET_INVALID", f"ffprobe gagal: {proc.stderr[-500:]}", terminal=True)
@@ -122,7 +124,7 @@ def extract_audio(src: Path, dest: Path, *, session=None) -> Path:
     return dest
 
 
-def extract_thumbnail(src: Path, dest: Path) -> Path:
+def extract_thumbnail(src: Path, dest: Path, *, session=None) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
     proc = run_command(
         [
@@ -143,6 +145,8 @@ def extract_thumbnail(src: Path, dest: Path) -> Path:
         tool="ffmpeg",
         operation="extract_thumbnail",
         timeout_sec=120,
+        session=session,
+        env=direct_env(os.environ),
     )
     if proc.returncode != 0 or not dest.exists():
         raise JobError("INTERNAL", f"thumbnail ffmpeg gagal: {proc.stderr[-500:]}")
@@ -164,6 +168,7 @@ def crop_vertical(
     *,
     width: int = 720,
     height: int = 1280,
+    session=None,
 ) -> Path:
     """Crop sumber ke jendela 9:16 berpusat pada focus_x, lalu scale ke resolusi target.
 
@@ -198,6 +203,8 @@ def crop_vertical(
         tool="ffmpeg",
         operation="crop_vertical",
         timeout_sec=600,
+        session=session,
+        env=direct_env(os.environ),
     )
     if proc.returncode != 0 or not dest.exists():
         raise JobError("INTERNAL", f"ffmpeg crop gagal: {proc.stderr[-500:]}")

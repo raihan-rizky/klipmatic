@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 from app.job_execution import excluded_egress, record_egress
 from app.queue import claim_job, enqueue
+from app.session_resources import SessionLimits
 
 from tests.conftest import new_conn
 
@@ -47,7 +48,7 @@ class SessionFactory:
         self.root, self.sessions = root, []
 
     @contextmanager
-    def __call__(self, conn, job, url):
+    def __call__(self, conn, job, url, **options):
         with tempfile.TemporaryDirectory(dir=self.root, prefix='pipeline-session-') as path:
             directory = Path(path)
             profile, staging = directory/'profile', directory/'staging'
@@ -70,3 +71,13 @@ class SessionFactory:
             finally:
                 session.close_source()
                 session.closed = True
+
+
+def batch_options(root):
+    def verify(path, *, kind, expected_duration=None, session=None):
+        assert path.is_file() and path.stat().st_size > 0
+        assert session is None or session.source_closed
+
+    return {'session_factory': SessionFactory(root),
+        'resolve_media': lambda *args, **kwargs: object(), 'verify': verify,
+        'limits': SessionLimits(root=root/'sessions', disk_path=Path('/work'), min_memory_bytes=0)}
