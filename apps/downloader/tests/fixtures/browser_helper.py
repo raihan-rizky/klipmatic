@@ -1,0 +1,41 @@
+"""Bounded JSONL process fixture; no browser or external network."""
+import json
+import signal
+import sys
+import time
+from pathlib import Path
+
+start = json.loads(sys.stdin.readline())
+profile = Path(start['payload']['profileDir'])
+profile.mkdir()
+(profile/'cookies.txt').write_text('private-cookie')
+
+def close(*_):
+    (profile.parent/'fixture-closed').write_text('closed')
+    raise SystemExit(0)
+
+signal.signal(signal.SIGTERM, close)
+sys.stderr.write('private-password' * 10000)
+sys.stderr.flush()
+mode = sys.argv[1]
+if mode == 'bad':
+    print('private-password invalid-frame', flush=True)
+    time.sleep(60)
+elif mode == 'stall':
+    time.sleep(60)
+else:
+    print(json.dumps({'id': start['id'], 'event': 'lease_verified', 'data': {'egressFingerprint': 'a'*64}}), flush=True)
+    ack = json.loads(sys.stdin.readline())
+    assert ack['action'] == 'event_ack'
+    print(json.dumps({'id': start['id'], 'result': {
+        'proxyUrl': 'http://127.0.0.1:43210', 'cookieFile': str(profile/'cookies.txt'),
+        'userAgent': 'private-agent', 'egressFingerprint': 'a'*64,
+        'expiresAt': (time.time()+1800)*1000, 'extractorArgs': [],
+    }}), flush=True)
+    for line in sys.stdin:
+        frame = json.loads(line)
+        if frame['action'] == 'metadata':
+            print(json.dumps({'id': frame['id'], 'result': {'durationSec': 120, 'title': 'fixture'}}), flush=True)
+        elif frame['action'] == 'close':
+            close()
+close()

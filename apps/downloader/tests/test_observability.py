@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+
 import io
 import json
 import logging
@@ -14,6 +15,16 @@ from app.observability import (
     reset_context,
     reset_progress_milestones,
 )
+
+
+def test_source_phase_diagnostics_exclude_private_session_data():
+    from app.observability import sanitize_fields
+    assert sanitize_fields({
+        'phase': 'resolving', 'reason': 'HTTP_BLOCKED', 'http_status': 403,
+        'egressFingerprint': 'a'*64, 'cookie': 'private-cookie',
+        'proxy_url': 'http://user:private-password@proxy.invalid:8080',
+        'signed_url': 'https://media.invalid/file?token=private-token',
+    }) == {'phase': 'resolving', 'reason': 'HTTP_BLOCKED', 'http_status': 403}
 
 
 def test_json_event_contains_context_and_drops_unsafe_fields():

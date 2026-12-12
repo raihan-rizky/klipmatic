@@ -8,6 +8,27 @@ import { test } from 'node:test';
 import { PassThrough } from 'node:stream';
 import { EventEmitter } from 'node:events';
 
+test('source bootstrap waits for the supervisor to persist the verified lease', async t => {
+  const { runProtocol } = await import('../runner.mjs');
+  const input = new PassThrough(), output = new PassThrough(), signals = new EventEmitter();
+  let prepared = false, announce;
+  const event = new Promise(resolve => { announce = resolve; });
+  output.on('data', chunk => { if (String(chunk).includes('lease_verified')) announce(); });
+  const running = runProtocol({ input, output, signals, start: async (_, options) => {
+    await options.onEvent('lease_verified', { egressFingerprint: 'a'.repeat(64) });
+    prepared = true;
+    return { ready: {}, close: async () => {} };
+  } });
+  t.after(async () => { input.end(); await running; });
+  input.write(JSON.stringify({ id: 1, action: 'start', payload: { requireLeaseAck: true, deadlineEpochMs: Date.now() + 10000 } }) + '\n');
+  await event;
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(prepared, false);
+  input.write(JSON.stringify({ id: 1, action: 'event_ack', event: 'lease_verified' }) + '\n');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(prepared, true);
+});
+
 test('protocol redacts upstream credentials on failure and rejects invalid actions', async t => {
   const root = await mkdtemp(join(tmpdir(), 'klipmatic-protocol-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));

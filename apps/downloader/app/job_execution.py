@@ -63,6 +63,9 @@ def record_egress(conn: psycopg.Connection, job: Job, fingerprint: str) -> None:
         conn.execute('''insert into download_session_state(job_id,worker_id,fingerprints) values (%s,%s,%s::jsonb)
             on conflict(job_id) do update set worker_id=excluded.worker_id,
             fingerprints=excluded.fingerprints,updated_at=clock_timestamp()''', (job.id, job.worker_id, json.dumps(history)))
+        conn.execute('''insert into download_worker_state(worker_id,fingerprint) values (%s,%s)
+            on conflict(worker_id) do update set fingerprint=excluded.fingerprint,updated_at=clock_timestamp()''',
+            (job.worker_id, fingerprint))
         conn.commit()
     except BaseException:
         conn.rollback()
@@ -72,7 +75,6 @@ def record_egress(conn: psycopg.Connection, job: Job, fingerprint: str) -> None:
 def excluded_egress(conn: psycopg.Connection, job: Job) -> tuple[str, ...]:
     # The current job history and last lease allocated by this worker survive restarts.
     rows = conn.execute('''select fingerprints from download_session_state where job_id=%s
-        union all (select jsonb_build_array(fingerprints->-1) from download_session_state
-        where worker_id=%s and jsonb_array_length(fingerprints)>0 order by updated_at desc,job_id desc limit 1)''',
+        union all select jsonb_build_array(fingerprint) from download_worker_state where worker_id=%s''',
         (job.id, job.worker_id)).fetchall()
     return tuple(dict.fromkeys(fp for row in rows for fp in row[0]))

@@ -355,6 +355,12 @@ export const downloadSessionState = pgTable('download_session_state', {
     and not jsonb_path_exists(${t.fingerprints}, '$[*] ? (@.type() != "string" || !(@ like_regex "^[a-f0-9]{64}$"))')`),
 ]).enableRLS()
 
+export const downloadWorkerState = pgTable('download_worker_state', {
+  workerId: text('worker_id').primaryKey(),
+  fingerprint: text('fingerprint').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [check('download_worker_state_fingerprint_check', sql`${t.fingerprint} ~ '^[a-f0-9]{64}$'`)]).enableRLS()
+
 export const hyperframeProjects = pgTable('hyperframe_projects', {
   projectId: uuid('project_id').primaryKey(),
   kind: text('kind').notNull().default('hyperframes'),

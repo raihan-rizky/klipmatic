@@ -8,6 +8,7 @@ export async function runProtocol({ input = process.stdin, output = process.stdo
   signals = process, start = startSession } = {}) {
 const lines = createInterface({ input, crlfDelay: Infinity });
 let session, controller, stopping = false, inputEnded = false;
+let pendingAck;
 const write = frame => output.write(JSON.stringify(frame) + '\n');
 const shutdown = async () => {
   controller?.abort();
@@ -16,6 +17,14 @@ const shutdown = async () => {
 };
 const stop = () => { stopping = true; controller?.abort(); lines.close(); input.pause(); };
 const end = () => { inputEnded = true; controller?.abort(); };
+const acknowledge = line => {
+  if (line.length > 64 * 1024 || !pendingAck) return;
+  try {
+    const frame = JSON.parse(line);
+    if (frame.id === pendingAck.id && frame.action === 'event_ack' && frame.event === 'lease_verified') pendingAck.resolve();
+  } catch {}
+};
+lines.on('line', acknowledge);
 lines.once('close', end);
 for (const signal of ['SIGTERM', 'SIGINT']) signals.once(signal, stop);
 
@@ -28,13 +37,34 @@ try {
       const request = JSON.parse(line);
       if (!Number.isSafeInteger(request.id)) throw new SessionError('PROTOCOL');
       id = request.id;
+      if (request.action === 'event_ack') continue;
       if (request.action === 'start') {
         if (session) throw new SessionError('PROTOCOL');
         controller = new AbortController();
         if (inputEnded) controller.abort();
         session = await start(request.payload, {
           signal: controller.signal,
-          onEvent: (event, data) => write({ id, event, data }),
+          onEvent: async (event, data) => {
+            if (!request.payload?.requireLeaseAck || event !== 'lease_verified') {
+              write({ id, event, data }); return;
+            }
+            let timer, cancel;
+            try {
+              await new Promise((resolve, reject) => {
+                pendingAck = { id, resolve };
+                cancel = () => reject(new SessionError('SESSION_CANCELLED'));
+                controller.signal.addEventListener('abort', cancel, { once: true });
+                timer = setTimeout(() => reject(new SessionError('BROWSER_TIMEOUT')),
+                  Math.max(1, Math.min(120000, request.payload.deadlineEpochMs - Date.now())));
+                write({ id, event, data });
+                if (controller.signal.aborted) cancel();
+              });
+            } finally {
+              clearTimeout(timer);
+              controller.signal.removeEventListener('abort', cancel);
+              pendingAck = undefined;
+            }
+          },
         });
         write({ id, result: session.ready });
       } else if (request.action === 'metadata' && session) {
@@ -50,6 +80,7 @@ try {
 } finally {
   for (const signal of ['SIGTERM', 'SIGINT']) signals.removeListener(signal, stop);
   lines.removeListener('close', end);
+  lines.removeListener('line', acknowledge);
   lines.close();
   await shutdown();
 }

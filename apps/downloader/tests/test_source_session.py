@@ -1,0 +1,235 @@
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from app.browser_protocol import SessionRequest
+from app.errors import JobError, StaleAttempt
+from app.session_resources import SessionLimits
+from app.source_session import source_session
+from tests.browser_fakes import FakeRunner
+
+
+def limits(tmp_path, **kwargs):
+    return SessionLimits(root=tmp_path / 'sessions', disk_path=Path('/work'), min_memory_bytes=0,
+                         heartbeat_sec=.05, poll_sec=.01, **kwargs)
+
+
+def request():
+    return SessionRequest('job', 1, 'worker', 'https://youtu.be/example', ())
+
+
+def test_heartbeat_during_bootstrap_and_direct_transfer(tmp_path):
+    runner = FakeRunner(delay=.2)
+    beats = []
+    with source_session(request(), runner=runner, limits=limits(tmp_path),
+                        heartbeat=lambda: beats.append(time.monotonic()), observe=lambda *_: None) as session:
+        assert session.metadata_fetch(request().url)['duration'] == 120
+        session.close_source()
+        assert runner.all_closed
+        # Transfer remains supervised after the source browser/relay are closed.
+        time.sleep(.2)
+        session.check_active()
+        with pytest.raises(JobError):
+            session.metadata_fetch(request().url)
+    assert len(beats) >= 4
+    assert max(b-a for a,b in zip(beats, beats[1:])) < 15
+    assert not session.staging_dir.exists()
+
+
+def test_bootstrap_deadline_closes_every_owned_process(tmp_path):
+    runner = FakeRunner(delay=10)
+    started = time.monotonic()
+    with pytest.raises(JobError) as error:
+        with source_session(request(), runner=runner, limits=limits(tmp_path, bootstrap_sec=.15),
+                            heartbeat=lambda: None, observe=lambda *_: None):
+            pytest.fail('Timed-out bootstrap yielded a session')
+    assert error.value.reason == 'BROWSER_TIMEOUT'
+    assert time.monotonic() - started < 2 and runner.all_closed
+
+
+def test_one_browser_slot_and_cleanup_on_exception(tmp_path):
+    active, maximum = 0, 0
+    guard = threading.Lock()
+    failures = []
+
+    def work(index):
+        nonlocal active, maximum
+        runner = FakeRunner()
+        try:
+            with source_session(replace(request(), job_id=str(index)), runner=runner, limits=limits(tmp_path),
+                                heartbeat=lambda: None, observe=lambda *_: None):
+                with guard:
+                    active += 1
+                    maximum = max(maximum, active)
+                time.sleep(.1)
+                with guard:
+                    active -= 1
+                raise ValueError('handler failure')
+        except ValueError:
+            pass
+        except BaseException as error:
+            failures.append(error)
+        assert runner.all_closed
+
+    threads = [threading.Thread(target=work, args=(i,)) for i in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5)
+    assert not failures and maximum == 1 and all(not t.is_alive() for t in threads)
+    assert not list((tmp_path/'sessions').glob('session-*'))
+
+
+def test_expired_lease_terminates_direct_media_subprocess(tmp_path):
+    runner = FakeRunner(lifetime=60.15)
+    child = None
+    try:
+        with pytest.raises(JobError) as error:
+            with source_session(request(), runner=runner, limits=limits(tmp_path), heartbeat=lambda: None,
+                                observe=lambda *_: None) as session:
+                session.close_source()
+                child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)
+                session.register_process(child)
+                child.wait(timeout=3)
+                session.check_active()
+        assert error.value.reason == 'SESSION_EXPIRED'
+        assert child.poll() is not None
+    finally:
+        if child and child.poll() is None:
+            child.kill()
+            child.wait()
+
+
+def test_stale_heartbeat_cancels_session(tmp_path):
+    runner = FakeRunner()
+    count = 0
+
+    def beat():
+        nonlocal count
+        count += 1
+        if count >= 2:
+            raise StaleAttempt('Lease lost')
+
+    with pytest.raises(StaleAttempt):
+        with source_session(request(), runner=runner, limits=limits(tmp_path), heartbeat=beat,
+                            observe=lambda *_: None):
+            time.sleep(.2)
+    assert runner.all_closed
+
+
+def test_no_browser_starts_when_disk_reserve_is_unavailable(tmp_path, monkeypatch):
+    import app.session_resources as resources
+    monkeypatch.setattr(resources, 'available_disk', lambda _: 1)
+    runner = FakeRunner()
+    with pytest.raises(JobError) as error:
+        with source_session(request(), runner=runner, limits=limits(tmp_path), heartbeat=lambda: None,
+                            observe=lambda *_: None):
+            pytest.fail('Started without reserve')
+    assert error.value.code == 'RESOURCE_LIMIT' and not runner.requests
+
+
+def test_profile_and_staging_quota_cancel_the_session(tmp_path):
+    runner = FakeRunner()
+    with pytest.raises(JobError) as error:
+        with source_session(request(), runner=runner, limits=limits(tmp_path, staging_bytes=16),
+                            heartbeat=lambda: None, observe=lambda *_: None) as session:
+            (session.staging_dir/'oversized').write_bytes(b'x' * 17)
+            time.sleep(.1)
+            session.check_active()
+    assert error.value.code == 'RESOURCE_LIMIT' and runner.all_closed
+
+
+def test_source_context_is_not_serializable_and_repr_has_no_secrets(tmp_path):
+    import json
+    runner = FakeRunner()
+    with source_session(request(), runner=runner, limits=limits(tmp_path), heartbeat=lambda: None,
+                        observe=lambda *_: None) as session:
+        assert 'session-agent' not in repr(session) and '43210' not in repr(session)
+        assert 'a' * 64 not in repr(session)
+        with pytest.raises(TypeError):
+            json.dumps(session)
+
+
+def test_cancelled_session_reaps_child_spawned_during_cancellation(tmp_path):
+    with source_session(request(), runner=FakeRunner(), limits=limits(tmp_path),
+                        heartbeat=lambda: None, observe=lambda *_: None) as session:
+        pass
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)
+    try:
+        with pytest.raises(JobError):
+            session.register_process(child)
+        assert child.poll() is not None
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+
+
+def test_recreated_supervisor_remembers_last_worker_egress_after_reclaim(conn):
+    from app.job_execution import excluded_egress, record_egress
+    from app.queue import claim_job, enqueue
+    from tests.conftest import new_conn
+
+    enqueue(conn, 'ingest', {})
+    first = claim_job(conn, 'worker-a')
+    record_egress(conn, first, 'a'*64)
+    conn.execute("update jobs set status='queued',locked_by=null where id=%s", (first.id,))
+    conn.commit()
+    reclaimed = claim_job(conn, 'worker-b')
+    record_egress(conn, reclaimed, 'b'*64)
+    enqueue(conn, 'ingest', {})
+    second = claim_job(conn, 'worker-a')
+    with new_conn() as restarted:
+        restored = SessionRequest(second.id, second.attempts, second.worker_id, request().url, excluded_egress(restarted, second))
+    assert 'a'*64 in restored.excluded_egress
+
+
+def test_cleanup_failure_blocks_new_browser_until_owned_session_is_reaped(tmp_path, monkeypatch):
+    import importlib
+    module = importlib.import_module('app.source_session')
+    cleanup = module.cleanup_owned_session
+
+    def unavailable(*_):
+        raise JobError('INTERNAL', 'Cleanup unavailable.', reason='BROWSER_CLEANUP')
+
+    monkeypatch.setattr(module, 'cleanup_owned_session', unavailable)
+    with pytest.raises(JobError):
+        with source_session(request(), runner=FakeRunner(), limits=limits(tmp_path),
+                            heartbeat=lambda: None, observe=lambda *_: None):
+            pass
+
+
+    next_runner = FakeRunner()
+    with pytest.raises(JobError):
+        with source_session(request(), runner=next_runner, limits=limits(tmp_path),
+                            heartbeat=lambda: None, observe=lambda *_: None):
+            pass
+    try:
+        assert not next_runner.requests
+    finally:
+        monkeypatch.setattr(module, 'cleanup_owned_session', cleanup)
+        with source_session(request(), runner=FakeRunner(), limits=limits(tmp_path),
+                            heartbeat=lambda: None, observe=lambda *_: None):
+            pass
+
+
+def test_job_bridge_heartbeats_without_committing_handler_transaction(conn, tmp_path):
+    from app.queue import claim_job, enqueue
+    from app.source_session import job_source_session
+
+    enqueue(conn, 'ingest', {})
+    job = claim_job(conn, 'owner')
+    conn.execute("update jobs set locked_at=now()-interval '1 minute' where id=%s", (job.id,))
+    conn.commit()
+    conn.execute('create temp table session_sentinel(value int) on commit drop')
+    with job_source_session(conn, job, request().url, runner=FakeRunner(delay=.12), limits=limits(tmp_path)) as session:
+        session.close_source()
+        time.sleep(.12)
+    assert conn.execute("select to_regclass('pg_temp.session_sentinel')").fetchone()[0] is not None
+    assert conn.execute("select locked_at>now()-interval '10 seconds' from jobs where id=%s", (job.id,)).fetchone()[0]
+    assert conn.execute('select fingerprints from download_session_state where job_id=%s', (job.id,)).fetchone()[0] == ['a'*64]

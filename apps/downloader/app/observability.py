@@ -23,6 +23,9 @@ _milestones: contextvars.ContextVar[frozenset[int]] = contextvars.ContextVar(
 )
 
 _SAFE_FIELD_KEYS = {
+    'phase',
+    'reason',
+    'http_status',
     "worker_id",
     "job_id",
     "job_type",

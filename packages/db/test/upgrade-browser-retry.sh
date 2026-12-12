@@ -35,7 +35,9 @@ do $$ begin
   assert (select count(*) from jobs)=1;
   assert to_regclass('public.hyperframe_projects') is not null;
   assert not has_table_privilege('authenticated','download_session_state','SELECT');
+  assert not has_table_privilege('authenticated','download_worker_state','SELECT');
   assert not exists(select 1 from pg_publication_tables where tablename='download_session_state');
+  assert not exists(select 1 from pg_publication_tables where tablename='download_worker_state');
   assert exists(select 1 from pg_publication_tables where tablename='jobs' and pubname='supabase_realtime');
 end $$;
 insert into download_session_state(job_id,worker_id,fingerprints) values('00000000-0000-4000-8000-000000000004','fixture',jsonb_build_array(repeat('a',64)));

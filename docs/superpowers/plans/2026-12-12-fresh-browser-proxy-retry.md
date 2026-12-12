@@ -136,7 +136,7 @@ Setiap task mempunyai satu siklus tes gagal → implementasi → tes lulus → c
 - `DownloadContext` menyediakan `proxy_url`, `cookie_file`, `user_agent`, `egress_fingerprint`, `expires_at`, `extractor_args`, `metadata_fetch(url)->dict`; field sensitif dikecualikan dari repr/serialization/log.
 - `session_resources.py`: `SessionLimits` memuat angka spec dan budget terukur Task 1; `ensure_capacity(limits)->None`, `cleanup_owned_session(root:Path,manifest:SessionManifest)->None`. Test doubles di `browser_fakes.py` meniru BrowserRunner/BrowserHandle, merekam request/close, dan dapat memicu timeout/crash/clock advance.
 
-- [ ] **Step 1 — Tulis tes gagal.**
+- [x] **Step 1 — Tulis tes gagal.**
   ```python
   # test_heartbeat_during_bootstrap_and_media
   assert max(gaps_between_heartbeats) <= 15
@@ -148,10 +148,10 @@ Setiap task mempunyai satu siklus tes gagal → implementasi → tes lulus → c
   assert unrelated_file.exists() and unrelated_process_alive
   ```
   Tambahkan test fingerprint exclude tersedia setelah proses supervisor dibuat ulang, TTL habis membatalkan subprocess, stale heartbeat menghentikan kerja lama, browser tertutup sebelum STT, dan resource reserve 1 GiB dilanggar menghasilkan `RESOURCE_LIMIT` sebelum browser diluncurkan.
-- [ ] **Step 2 — Jalankan RED.** `uv run --locked pytest tests/test_browser_protocol.py tests/test_source_session.py tests/test_session_resources.py -q`.
-- [ ] **Step 3 — Implementasikan supervisor.** Gunakan helper Task 1 lewat stdin/stdout privat dan context manager `finally`. Gunakan monotonic deadline, heartbeat dengan koneksi khusus (tidak membagikan transaksi koneksi handler lintas thread), satu semaphore sesi worker, process group milik percobaan, dan manifest PID + waktu mulai untuk cleanup. Bootstrap 120 detik termasuk alokasi lease; deadline download `min(existing_operation_timeout, remaining_lease_seconds - 60)` dengan margin 60 detik sebagai keputusan implementasi. Tolak sisa TTL nonpositif. Pantau budget staging/profile/RSS Task 1 dan cadangan disk selama unduhan. Startup membersihkan hanya manifest sesi yang tidak aktif di root sesi terkonfigurasi setelah pemeriksaan canonical path/identitas proses; tidak menjalankan penghapusan cache global. `observe` memanggil record Task 2 untuk phase/egress; callback yang gagal karena fencing membatalkan sesi.
-- [ ] **Step 4 — Jalankan GREEN.** Ulangi tes focused lalu `uv run --locked pytest tests/test_observability.py tests/test_observability_integration.py -q`; output PASS, tanpa password, cookie, proxy URI berautentikasi, atau signed URL pada log/protocol diagnostics.
-- [ ] **Step 5 — Commit terarah.** `feat: supervise per-attempt browser sessions and cleanup`.
+- [x] **Step 2 — Jalankan RED.** `uv run --locked pytest tests/test_browser_protocol.py tests/test_source_session.py tests/test_session_resources.py -q`.
+- [x] **Step 3 — Implementasikan supervisor.** Gunakan helper Task 1 lewat stdin/stdout privat dan context manager `finally`. Gunakan monotonic deadline, heartbeat dengan koneksi khusus (tidak membagikan transaksi koneksi handler lintas thread), satu semaphore sesi worker, process group milik percobaan, dan manifest PID + waktu mulai untuk cleanup. Bootstrap 120 detik termasuk alokasi lease; deadline download `min(existing_operation_timeout, remaining_lease_seconds - 60)` dengan margin 60 detik sebagai keputusan implementasi. Tolak sisa TTL nonpositif. Pantau budget staging/profile/RSS Task 1 dan cadangan disk selama unduhan. Startup membersihkan hanya manifest sesi yang tidak aktif di root sesi terkonfigurasi setelah pemeriksaan canonical path/identitas proses; tidak menjalankan penghapusan cache global. `observe` memanggil record Task 2 untuk phase/egress; callback yang gagal karena fencing membatalkan sesi.
+- [x] **Step 4 — Jalankan GREEN.** Ulangi tes focused lalu `uv run --locked pytest tests/test_observability.py tests/test_observability_integration.py -q`; output PASS, tanpa password, cookie, proxy URI berautentikasi, atau signed URL pada log/protocol diagnostics.
+- [x] **Step 5 — Commit terarah.** `feat: supervise per-attempt browser sessions and cleanup`.
 
 ### Task 4: Terapkan identitas sesi yang sama pada semua provider media
 

@@ -10,11 +10,14 @@ test('private egress stays unreadable even with generic browser table grants', a
   const userId = await makeUser(sql, 'private-egress@test.id')
   const [job] = await sql`insert into jobs (type,payload,user_id) values ('ingest','{}',${userId}) returning id`
   await sql`insert into download_session_state (job_id,worker_id,fingerprints) values (${job!.id},'worker',${sql.json(['a'.repeat(64)])})`
+  await sql`insert into download_worker_state (worker_id,fingerprint) values ('worker',${'a'.repeat(64)})`
   expect(await asUser(sql, userId, tx => tx`select * from download_session_state`)).toEqual([])
+  expect(await asUser(sql, userId, tx => tx`select * from download_worker_state`)).toEqual([])
   const [publicJob] = await asUser(sql, userId, tx => tx`select * from jobs where id=${job!.id}`)
   expect(publicJob!.execution_meta).toEqual({})
   expect(JSON.stringify(publicJob)).not.toContain('a'.repeat(64))
   expect(await sql`select * from pg_publication_tables where tablename='download_session_state'`).toHaveLength(0)
+  expect(await sql`select * from pg_publication_tables where tablename='download_worker_state'`).toHaveLength(0)
   await expect(asUser(sql, userId, tx => tx`insert into download_session_state (job_id,worker_id) values (${job!.id},'attacker')`)).rejects.toThrow(/row-level security/)
 })
 

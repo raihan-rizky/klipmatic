@@ -25,11 +25,22 @@ create table download_session_state (
   )
 );
 create index download_session_worker_idx on download_session_state(worker_id, updated_at desc);
+-- A job may move to another worker. Its mutable owner cannot represent the
+-- previous worker's last lease, so retain one independent private snapshot.
+create table download_worker_state (
+  worker_id text primary key,
+  fingerprint text not null check (fingerprint ~ '^[a-f0-9]{64}$'),
+  updated_at timestamptz not null default clock_timestamp()
+);
+alter table download_worker_state enable row level security;
+alter table download_worker_state force row level security;
+revoke all on download_worker_state from public;
 alter table download_session_state enable row level security;
 alter table download_session_state force row level security;
 revoke all on download_session_state from public;
 do $$ begin
   if exists (select 1 from pg_roles where rolname='authenticated') then
     revoke all on download_session_state from authenticated;
+    revoke all on download_worker_state from authenticated;
   end if;
 end $$;
