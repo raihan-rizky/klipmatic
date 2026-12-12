@@ -14,6 +14,7 @@ export function hyperframeRoute(handler: (request: Request, path: string[], user
         if (origin && origin !== appOrigin) throw new HyperframeError('ORIGIN_DENIED', 'Kirim permintaan dari halaman project.', 403)
       }
       const user = await currentAppUser()
+      if (!user) throw new HyperframeError('UNAUTHORIZED', 'Silakan masuk dulu.', 401)
       const { path = [] } = await context.params
       const response = await handler(request, path, user.id)
       response.headers.set('Cache-Control', 'private, no-store')

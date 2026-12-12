@@ -10,6 +10,8 @@ Each submission freezes its prompt, starter guidance, output settings and image 
 
 Apply `packages/db/migrations/0006_hyperframes.sql` after migrations 0000 through 0005, then apply the updated `packages/db/sql/900_rls.sql` wherever RLS is enabled. The development migration service includes 0006. Use a transaction when applying this migration manually.
 
+The production migration runner applies new numbered migrations once and refreshes row-security policies transactionally on each run. Reapplying the policy file is safe; it is required when upgrading an existing installation to include the new Hyperframes tables and generated-media ownership rules.
+
 The Python worker handles `hyperframes_generate`; the Node worker handles only `hyperframes_render`. Both use the existing PostgreSQL queue. Generation uses existing `LLM_*`, then legacy `NEBIUS_*`, then the owner's encrypted BYOK settings. It needs `DATABASE_URL`, R2 credentials and the offline font manifest. Never pass provider, database or storage credentials to the renderer.
 
 Set these values on the web process:

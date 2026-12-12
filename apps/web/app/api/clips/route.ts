@@ -6,6 +6,7 @@ import { currentAppUser } from '@/lib/auth/currentUser'
 
 export const POST = withRequestLogging('/api/clips', async (req, _ctx, log) => {
   const user = await currentAppUser()
+  if (!user) return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Silakan masuk dulu.' } }, { status: 401 })
   const body = (await req.json().catch(() => null)) as { candidateId?: unknown } | null
   try {
     const result = await createClipFromCandidate(

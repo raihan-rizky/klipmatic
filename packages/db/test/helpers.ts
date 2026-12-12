@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import postgres from 'postgres'
@@ -59,13 +59,9 @@ export async function freshDb() {
     grant usage on schema public to authenticated;
   `)
 
-  await sql.unsafe(readFileSync(join(HERE, '../migrations/0000_init.sql'), 'utf8'))
-  await sql.unsafe(readFileSync(join(HERE, '../migrations/0001_media_assets.sql'), 'utf8'))
-  await sql.unsafe(readFileSync(join(HERE, '../migrations/0002_candidate_previews.sql'), 'utf8'))
-  await sql.unsafe(readFileSync(join(HERE, '../migrations/0003_candidate_preview_renders.sql'), 'utf8'))
-  await sql.unsafe(readFileSync(join(HERE, '../migrations/0004_source_provenance.sql'), 'utf8'))
-  await sql.unsafe(readFileSync(join(HERE, '../migrations/0005_segment_provenance.sql'), 'utf8'))
-  await sql.unsafe(readFileSync(join(HERE, '../migrations/0006_hyperframes.sql'), 'utf8'))
+  for (const name of readdirSync(join(HERE, '../migrations')).filter((name) => name.endsWith('.sql')).sort()) {
+    await sql.unsafe(readFileSync(join(HERE, '../migrations', name), 'utf8'))
+  }
 
   await sql.unsafe(`
     grant select, insert, update, delete on all tables in schema public to authenticated;

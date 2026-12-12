@@ -26,6 +26,9 @@ export default async function ProjectPage({
   const { job } = await searchParams
 
   const user = await currentAppUser()
+  if (!user) {
+    return <StatePanel title="Silakan masuk dulu." description="Masuk ke akun untuk melihat kandidat klip proyek ini." action={<Button asChild><Link href="/login"><LogIn className="mr-2 size-4" />Masuk</Link></Button>} />
+  }
 
   const [project] = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
     ? await sql`select kind from projects where id = ${id} and user_id = ${user.id}` : []

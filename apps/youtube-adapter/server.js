@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { Innertube } from 'youtubei.js';
+import './proxy.js';
 
 const port = Number(process.env.PORT || 8787);
 let clientPromise;

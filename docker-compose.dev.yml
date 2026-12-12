@@ -1,3 +1,8 @@
+x-outbound-proxy: &outbound-proxy
+  HTTP_PROXY: ${HTTP_PROXY:-}
+  HTTPS_PROXY: ${HTTPS_PROXY:-${HTTP_PROXY:-}}
+  NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,::1,postgres,minio,cobalt,youtube-adapter,bgutil-pot,host.docker.internal}
+
 services:
   web:
     build:
@@ -7,7 +12,9 @@ services:
     restart: unless-stopped
     init: true
     environment:
+      <<: *outbound-proxy
       NODE_ENV: production
+      ALLOW_GUEST_ACCESS: 'true'
       PORT: 3000
       HOSTNAME: 0.0.0.0
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/klipmatic
@@ -95,7 +102,8 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/klipmatic
+      <<: *outbound-proxy
+      DATABASE_URL: ${WORKER_DATABASE_URL:-${DATABASE_URL}}
       R2_ENDPOINT: http://minio:9000
       R2_ACCESS_KEY_ID: minioadmin
       R2_SECRET_ACCESS_KEY: minioadmin
@@ -143,6 +151,7 @@ services:
     restart: unless-stopped
     init: true
     environment:
+      <<: *outbound-proxy
       API_URL: http://cobalt:9000/
       API_AUTH_REQUIRED: "false"
 
@@ -153,6 +162,7 @@ services:
     restart: unless-stopped
     init: true
     environment:
+      <<: *outbound-proxy
       PORT: 8787
 
 volumes:

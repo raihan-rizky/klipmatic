@@ -18,8 +18,8 @@ const STATUS_BY_CODE = {
   ASSET_READ_ONLY: 409,
 } as const
 
-async function userId(): Promise<string> {
-  return (await currentAppUser()).id
+async function userId(): Promise<string | null> {
+  return (await currentAppUser())?.id ?? null
 }
 
 function unauthorized() {

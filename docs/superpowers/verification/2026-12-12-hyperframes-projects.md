@@ -2,7 +2,9 @@
 
 Date: 2026-12-12, Asia/Jakarta. Branch: `codex/hyperframes-projects`.
 
-The approved workspace, 13 optional starters, revision workflow, isolated source preview, original MP4 delivery and independent timeline editing are implemented. This report distinguishes actual rendering from model generation. Every successful video below used a labeled, trusted composition fixture. A live provider-to-video run remains pending because the available local configuration has no LLM/NEBIUS key and the test owner has no BYOK key. The real UI correctly reports that prerequisite. No deployment, push or merge was performed.
+This is the initial feature verification record. Subsequent integration with the newer `main`, corrected baseline tests and production migration checks are recorded in [main integration verification](2026-12-12-hyperframes-main-integration.md). Build results and cleanup statements below describe the initial feature checkpoint.
+
+The approved workspace, 13 optional starters, revision workflow, isolated source preview, original MP4 delivery and independent timeline editing are implemented. This report distinguishes actual rendering from model generation. Every successful video below used a labeled, trusted composition fixture. A live provider-to-video run remains pending because the available local configuration has no LLM/NEBIUS key and the test owner has no BYOK key. The real UI correctly reports that prerequisite. No deployment, push or merge had been performed at this initial checkpoint.
 
 The cold coordinator Docker build was stopped after registry downloads repeatedly stalled, including very small packages. Its Dockerfile now installs only production dependencies for the worker/render workspaces. The same compiled coordinator and pinned vendor/font files were built into a disposable Node 24 image and exercised on the authorized `pos-vps`. This verifies the Linux runtime; it is not a claim that the cold dependency-install build completed.
 

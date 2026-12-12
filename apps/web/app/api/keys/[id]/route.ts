@@ -9,6 +9,7 @@ export const DELETE = withRequestLogging<{ params: Promise<{ id: string }> }>(
   '/api/keys/[id]',
   async (_req, ctx, log) => {
   const user = await currentAppUser()
+  if (!user) return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Silakan masuk dulu.' } }, { status: 401 })
 
   const { id } = await ctx.params
   try {

@@ -1,0 +1,94 @@
+name: Klipmatic Coolify
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: klipmatic-coolify-production
+  cancel-in-progress: false
+
+jobs:
+  images:
+    if: >-
+      github.repository == 'raihan-rizky/klipmatic' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [postgres, migrate, supabase-gateway, edge, minio, storage-init, youtube-adapter, web, worker]
+    env:
+      IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
+      APP_URL: ${{ vars.APP_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish tested image
+        env:
+          BUILD_SERVICE: ${{ matrix.service }}
+        run: |
+          docker buildx bake -f docker-compose.build.yml "$BUILD_SERVICE" --push \
+            --set '*.platform=linux/amd64' \
+            --set '*.labels.org.opencontainers.image.source=https://github.com/raihan-rizky/klipmatic' \
+            --set "*.labels.org.opencontainers.image.revision=$IMAGE_TAG"
+
+  deploy:
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Deploy commit yang lulus CI ke Coolify
+        env:
+          DEPLOY_COMMIT: ${{ github.event.workflow_run.head_sha }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEPLOY_KEY: ${{ secrets.VPS_DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.VPS_HOST }}
+          DEPLOY_PORT: ${{ vars.VPS_PORT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          deploy_ssh_dir=$(mktemp -d "$RUNNER_TEMP/klipmatic-ssh.XXXXXX")
+          cleanup_deploy_ssh() {
+            rm -f "$deploy_ssh_dir/key" "$deploy_ssh_dir/known_hosts"
+            rmdir "$deploy_ssh_dir"
+          }
+          trap cleanup_deploy_ssh EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$deploy_ssh_dir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$deploy_ssh_dir/known_hosts"
+          python3 -c 'import json,os; print(json.dumps({"commit":os.environ["DEPLOY_COMMIT"],"registry_user":os.environ["REGISTRY_USER"],"registry_token":os.environ["REGISTRY_TOKEN"]}))' | ssh -T \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
+            -o "UserKnownHostsFile=$deploy_ssh_dir/known_hosts" \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=5 \
+            -i "$deploy_ssh_dir/key" -p "$DEPLOY_PORT" "root@$DEPLOY_HOST"
+      - name: Periksa kesehatan aplikasi publik
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: curl --fail --retry 5 --retry-delay 5 --max-time 20 "$APP_URL/api/health"

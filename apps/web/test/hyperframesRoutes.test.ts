@@ -9,8 +9,17 @@ vi.mock('../lib/hyperframes/revisions', () => ({ submitHyperframeRevision: vi.fn
 import { POST, PATCH } from '../app/api/hyperframes/projects/[[...path]]/route'
 import { createHyperframeProject, saveHyperframeDraft } from '../lib/hyperframes/projects'
 import { HyperframeError } from '../lib/hyperframes/errors'
+import { currentAppUser } from '../lib/auth/currentUser'
 
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs() })
+
+test('signed-out users cannot create a Hyperframes project', async () => {
+  vi.mocked(currentAppUser).mockResolvedValueOnce(null)
+  const response = await POST(new Request('http://localhost/api/hyperframes/projects', { method: 'POST', body: JSON.stringify({ requestKey: randomUUID() }) }), { params: Promise.resolve({}) })
+  expect(response.status).toBe(401)
+  expect((await response.json()).error.code).toBe('UNAUTHORIZED')
+  expect(createHyperframeProject).not.toHaveBeenCalled()
+})
 
 test('mutations accept the configured public app origin behind a proxy', async () => {
   vi.stubEnv('HYPERFRAMES_APP_ORIGIN', 'http://127.0.0.1:3107')

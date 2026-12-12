@@ -83,11 +83,34 @@ Jalankan worker dari terminal lain:
 ```powershell
 Set-Location apps/downloader
 uv sync
-uv run python -m app.worker
+uv run --env-file ../../.env python -m app.worker
 ```
 
 Web tersedia di `http://localhost:3000`, PostgreSQL di port `55432`, dan
 console MinIO di `http://localhost:9001`.
+
+## Default proxy CLIProxy
+
+Isi `HTTP_PROXY` dan `HTTPS_PROXY` di `.env` dengan URL HTTP dari dashboard
+[CLIProxy Using Set-Up](https://dash.cliproxy.com/cli/traffic-use), dalam format
+`http://USERNAME:PASSWORD@HOST:PORT`. URL-encode username dan password bila
+mengandung karakter khusus. `.env` diabaikan Git; credential tidak boleh
+disimpan di `.env.example` atau variabel `NEXT_PUBLIC_*`.
+
+Worker memakai konfigurasi ini untuk yt-dlp (metadata, audio, segmen, caption),
+YouTube Transcript API, dan request HTTP keluar lainnya. Docker Compose juga
+meneruskannya ke web, Cobalt, dan youtube-adapter. `NO_PROXY` menjaga koneksi ke
+localhost, database, MinIO, serta layanan internal tetap langsung. Saat
+menjalankan worker di host, gunakan perintah `uv run --env-file` di atas.
+
+Setelah mengubah `.env`, jalankan ulang worker host atau recreate container:
+
+```powershell
+docker compose -f docker-compose.dev.yml up -d --build web worker youtube-adapter cobalt
+```
+
+Kosongkan kedua variabel proxy untuk kembali ke koneksi langsung. Penggunaan
+proxy mengikuti kuota trafik akun CLIProxy; cache dan caption-first tetap aktif.
 
 ## Structured logging
 
@@ -122,6 +145,7 @@ sebagai `error_class=PostgresError error_code=42703`, bukan query dan parameter.
 
 ```powershell
 bun run test
+bun run --cwd=apps/youtube-adapter test
 bun run typecheck
 bun run build
 Set-Location apps/downloader

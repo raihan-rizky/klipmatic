@@ -8,10 +8,12 @@ import {
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
-function client(): S3Client {
+function client(publicEndpoint = false): S3Client {
   return new S3Client({
     region: 'auto',
-    endpoint: process.env.R2_ENDPOINT,
+    endpoint: publicEndpoint
+      ? process.env.R2_PUBLIC_ENDPOINT || process.env.R2_ENDPOINT
+      : process.env.R2_ENDPOINT,
     forcePathStyle: true,
     credentials: {
       accessKeyId: process.env.R2_ACCESS_KEY_ID!,
@@ -34,7 +36,7 @@ export async function signedR2Put(
   expiresIn = 900,
 ): Promise<string> {
   return getSignedUrl(
-    client(),
+    client(true),
     new PutObjectCommand({
       Bucket: process.env.R2_BUCKET!,
       Key: key,

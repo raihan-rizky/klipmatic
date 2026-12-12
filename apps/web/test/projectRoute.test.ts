@@ -2,6 +2,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 
 const deps = vi.hoisted(() => ({
   create: vi.fn(),
+  sql: vi.fn().mockResolvedValue([]),
   user: { id: 'user-1' } as { id: string } | null,
 }))
 
@@ -11,7 +12,7 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }))
 vi.mock('@/lib/createProject', () => ({ createProjectFromUrl: deps.create }))
-vi.mock('@/lib/db', () => ({ sql: {} }))
+vi.mock('@/lib/db', () => ({ sql: deps.sql }))
 
 import { POST } from '../app/api/projects/route'
 

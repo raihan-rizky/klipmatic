@@ -5,8 +5,8 @@ import { messageFor } from '@/lib/errorMessages'
 import { errorFields, withRequestLogging } from '@/lib/observability'
 import { currentAppUser } from '@/lib/auth/currentUser'
 
-async function currentUserId(): Promise<string> {
-  return (await currentAppUser()).id
+async function currentUserId(): Promise<string | null> {
+  return (await currentAppUser())?.id ?? null
 }
 
 function unauthorized() {

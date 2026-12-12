@@ -1,0 +1,273 @@
+x-proxy: &proxy
+  HTTP_PROXY: ${HTTP_PROXY:-}
+  HTTPS_PROXY: ${HTTPS_PROXY:-}
+  NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,::1,postgres,minio,auth,rest,realtime,supabase-gateway,youtube-adapter,bgutil-pot}
+
+x-app: &app
+  DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
+  BYOK_MASTER_KEY: ${BYOK_MASTER_KEY}
+  R2_ENDPOINT: http://minio:9000
+  R2_ACCESS_KEY_ID: ${MINIO_ACCESS_KEY}
+  R2_SECRET_ACCESS_KEY: ${MINIO_SECRET_KEY}
+  R2_BUCKET: klipmatic
+
+services:
+  edge:
+    image: ghcr.io/raihan-rizky/klipmatic/edge:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
+    restart: unless-stopped
+    ports:
+      - '${EDGE_PORT:-29906}:80'
+    depends_on:
+      web:
+        condition: service_healthy
+      supabase-gateway:
+        condition: service_started
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, --quiet, --spider, 'http://127.0.0.1/healthz']
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  web:
+    image: ghcr.io/raihan-rizky/klipmatic/web:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
+    restart: unless-stopped
+    init: true
+    environment:
+      <<: [*proxy, *app]
+      NEXT_PUBLIC_APP_URL: ${APP_URL}
+      NEXT_PUBLIC_SUPABASE_URL: ${SUPABASE_PUBLIC_URL}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
+      SUPABASE_INTERNAL_URL: http://supabase-gateway
+      ALLOW_GUEST_ACCESS: 'false'
+      R2_PUBLIC_ENDPOINT: ${R2_PUBLIC_ENDPOINT}
+    ports:
+      - '${WEB_PORT:-29903}:3000'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
+      supabase-gateway:
+        condition: service_started
+    healthcheck:
+      test: [CMD, bun, -e, "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  postgres:
+    image: ghcr.io/raihan-rizky/klipmatic/postgres:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+      JWT_EXP: 3600
+    volumes:
+      - database:/var/lib/postgresql/data
+      - database-config:/etc/postgresql-custom
+    command: [postgres, -c, config_file=/etc/postgresql/postgresql.conf, -c, max_connections=100, -c, shared_buffers=128MB]
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -h, localhost]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    image: ghcr.io/raihan-rizky/klipmatic/migrate:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
+    restart: 'no'
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: postgres
+    depends_on:
+      auth:
+        condition: service_healthy
+
+  auth:
+    image: supabase/gotrue:v2.199.0
+    restart: unless-stopped
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      API_EXTERNAL_URL: ${SUPABASE_PUBLIC_URL}
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      GOTRUE_DB_MAX_POOL_SIZE: 5
+      GOTRUE_SITE_URL: ${APP_URL}
+      GOTRUE_URI_ALLOW_LIST: ${APP_URL}/auth/callback
+      GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      GOTRUE_JWT_EXP: 3600
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true'
+      GOTRUE_EXTERNAL_PHONE_ENABLED: 'false'
+      GOTRUE_MAILER_AUTOCONFIRM: 'true'
+      GOTRUE_DISABLE_SIGNUP: 'false'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, --no-verbose, --tries=1, --spider, 'http://localhost:9999/health']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  rest:
+    image: postgrest/postgrest:v14.18
+    restart: unless-stopped
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      PGRST_ADMIN_SERVER_PORT: 3001
+      PGRST_ADMIN_SERVER_HOST: localhost
+      PGRST_DB_POOL: 5
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, postgrest, --ready]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  realtime:
+    image: supabase/realtime:v2.177.1
+    hostname: realtime-dev.supabase-realtime
+    restart: unless-stopped
+    environment:
+      PORT: 4000
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: supabase_admin
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: postgres
+      DB_AFTER_CONNECT_QUERY: SET search_path TO _realtime
+      DB_ENC_KEY: ${REALTIME_DB_ENC_KEY}
+      API_JWT_SECRET: ${JWT_SECRET}
+      SECRET_KEY_BASE: ${REALTIME_SECRET_KEY_BASE}
+      METRICS_JWT_SECRET: ${JWT_SECRET}
+      RELEASE_COOKIE: ${REALTIME_RELEASE_COOKIE}
+      ERL_AFLAGS: -proto_dist inet_tcp
+      GEN_RPC_SOCKET_IP: 127.0.0.1
+      CLUSTER_STRATEGIES: ''
+      RLIMIT_NOFILE: '10000'
+      APP_NAME: realtime
+      SEED_SELF_HOST: 'true'
+      RUN_JANITOR: 'true'
+      DISABLE_HEALTHCHECK_LOGGING: 'true'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD-SHELL, 'curl -fsS -o /dev/null -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" http://localhost:4000/api/tenants/realtime-dev/health']
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  supabase-gateway:
+    image: ghcr.io/raihan-rizky/klipmatic/supabase-gateway:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
+    restart: unless-stopped
+    ports:
+      - '${SUPABASE_PORT:-29905}:80'
+    depends_on:
+      auth:
+        condition: service_healthy
+      rest:
+        condition: service_healthy
+      realtime:
+        condition: service_started
+
+  minio:
+    image: ghcr.io/raihan-rizky/klipmatic/minio:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
+    restart: unless-stopped
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${APP_URL}
+    volumes:
+      - media:/data
+    ports:
+      - '${STORAGE_PORT:-29904}:9000'
+    healthcheck:
+      test: [CMD, curl, -f, 'http://localhost:9000/minio/health/live']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  storage-init:
+    image: ghcr.io/raihan-rizky/klipmatic/storage-init:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
+    restart: 'no'
+    environment:
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - 'mc alias set local http://minio:9000 "$$MINIO_ACCESS_KEY" "$$MINIO_SECRET_KEY" >/dev/null; mc mb --ignore-existing local/klipmatic'
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  worker:
+    image: ghcr.io/raihan-rizky/klipmatic/worker:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
+    restart: unless-stopped
+    init: true
+    environment:
+      <<: [*proxy, *app]
+      LOG_FORMAT: json
+      WORKER_ID: coolify-worker-1
+      TRANSCRIBE_PROVIDERS: ''
+      GUEST_FALLBACK_ON_SOURCE_BLOCKED: 'false'
+      HF_HOME: /cache/huggingface
+      YOUTUBE_CAPTION_FIRST: 'true'
+      YOUTUBE_ADAPTER_URL: http://youtube-adapter:8787
+      YTDLP_EXTRACTOR_ARGS: youtubepot-bgutilhttp:base_url=http://bgutil-pot:4416
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+    volumes:
+      - model-cache:/cache
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
+      youtube-adapter:
+        condition: service_started
+      bgutil-pot:
+        condition: service_started
+    stop_grace_period: 60s
+
+  youtube-adapter:
+    image: ghcr.io/raihan-rizky/klipmatic/youtube-adapter:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
+    restart: unless-stopped
+    init: true
+    environment:
+      <<: *proxy
+      PORT: 8787
+
+  bgutil-pot:
+    image: brainicism/bgutil-ytdlp-pot-provider:latest
+    restart: unless-stopped
+    init: true
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${APP_NETWORK_SUBNET:-172.25.0.0/24}
+
+volumes:
+  database:
+  database-config:
+  media:
+  model-cache:

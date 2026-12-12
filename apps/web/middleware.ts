@@ -1,14 +1,20 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { GUEST_COOKIE } from '@/lib/auth/currentUser'
+import { supabaseCookieOptions } from '@/lib/supabase/config'
 
 export async function middleware(request: NextRequest) {
+  const newGuestId = process.env.ALLOW_GUEST_ACCESS === 'true' && !request.cookies.get(GUEST_COOKIE)?.value
+    ? crypto.randomUUID()
+    : null
+  if (newGuestId) request.cookies.set(GUEST_COOKIE, newGuestId)
   let response = NextResponse.next({ request })
 
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      cookieOptions: supabaseCookieOptions,
       cookies: {
         getAll() {
           return request.cookies.getAll()
@@ -25,8 +31,8 @@ export async function middleware(request: NextRequest) {
   )
 
   await supabase.auth.getUser()
-  if (!request.cookies.get(GUEST_COOKIE)?.value) {
-    response.cookies.set(GUEST_COOKIE, crypto.randomUUID(), {
+  if (newGuestId) {
+    response.cookies.set(GUEST_COOKIE, newGuestId, {
       httpOnly: true,
       sameSite: 'lax',
       path: '/',
@@ -38,6 +44,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!api/health$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 }
