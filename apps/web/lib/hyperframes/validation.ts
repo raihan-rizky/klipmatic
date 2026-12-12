@@ -1,0 +1,21 @@
+import { validateOutput } from '../../../../packages/hyperframes/src/bundle'
+import { getStarter } from '../../../../packages/hyperframes/src/catalogue'
+import { HyperframeError, UUID } from './errors'
+import type { HyperframeDraft } from './types'
+
+export function validateDraft(input: unknown, submitting = false): HyperframeDraft {
+  if (!input || typeof input !== 'object') throw new HyperframeError('INVALID_DRAFT', 'Enter a prompt and choose output settings.')
+  const draft = input as Record<string, unknown>
+  if (typeof draft.prompt !== 'string' || draft.prompt.length > 4000 || (submitting && !draft.prompt.trim())) throw new HyperframeError('INVALID_PROMPT', 'Use a prompt between 1 and 4,000 characters.')
+  if (!Array.isArray(draft.assetIds) || draft.assetIds.length > 5 || draft.assetIds.some(id => typeof id !== 'string' || !UUID.test(id)) || new Set(draft.assetIds).size !== draft.assetIds.length) throw new HyperframeError('INVALID_INPUTS', 'Choose up to five different images.')
+  if (draft.baseRevisionId !== null && (typeof draft.baseRevisionId !== 'string' || !UUID.test(draft.baseRevisionId))) throw new HyperframeError('INVALID_DRAFT', 'Choose a saved base revision.')
+  if (draft.starterId !== null && typeof draft.starterId !== 'string') throw new HyperframeError('INVALID_STYLE', 'Choose a style starter or Auto from prompt.')
+  let output
+  try { getStarter(draft.starterId as string | null); output = validateOutput(draft.output) }
+  catch { throw new HyperframeError('INVALID_DRAFT', 'Choose a valid style, aspect ratio, and duration.') }
+  return { prompt: draft.prompt, starterId: draft.starterId as string | null, output, assetIds: draft.assetIds as string[], baseRevisionId: draft.baseRevisionId as string | null }
+}
+
+export function requireVersion(value: unknown): asserts value is number {
+  if (!Number.isSafeInteger(value) || (value as number) < 0) throw new HyperframeError('INVALID_REQUEST', 'A draft version is required.')
+}

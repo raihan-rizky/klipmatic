@@ -1,0 +1,410 @@
+[
+  {
+    "id": "editorial-forest",
+    "name": "Editorial Forest",
+    "category": "Editorial",
+    "description": "Serif elegan, hijau hutan, aksen merah muda.",
+    "roles": [
+      "green",
+      "cream",
+      "pink"
+    ],
+    "display": "Source Serif 4",
+    "weight": 500,
+    "shape": "forest",
+    "sample": [
+      "A slower",
+      "kind of",
+      "morning."
+    ],
+    "palette": [
+      "#2e4a2a",
+      "#efe7d4",
+      "#e89cb1"
+    ],
+    "fonts": [
+      "Source Serif 4",
+      "JetBrains Mono"
+    ],
+    "source": "https://github.com/heygen-com/hyperframes/blob/main/skills/hyperframes/assets/frame-presets/editorial-forest/FRAME.md",
+    "version": "0.10.35",
+    "guidanceHash": "ceeb2ab768367da1e1f3e1eca36ab9feeb3de3e4d15493319b0044c3d869329c"
+  },
+  {
+    "id": "blockframe",
+    "name": "BlockFrame",
+    "category": "Bold",
+    "description": "Huruf tebal, warna pastel, garis hitam yang tegas.",
+    "roles": [
+      "offwhite",
+      "black",
+      "pink"
+    ],
+    "display": "Inter",
+    "weight": 900,
+    "shape": "block",
+    "sample": [
+      "MAKE",
+      "SOME",
+      "NOISE."
+    ],
+    "palette": [
+      "#FFFDF5",
+      "#000000",
+      "#FE90E8"
+    ],
+    "fonts": [
+      "Inter",
+      "Space Grotesk"
+    ],
+    "source": "https://github.com/heygen-com/hyperframes/blob/main/skills/hyperframes/assets/frame-presets/blockframe/FRAME.md",
+    "version": "0.10.35",
+    "guidanceHash": "ef8d9d47a209bed4ccc2d928c14a81cdaecb5129f5dc0cdc0dc40afc7ef92931"
+  },
+  {
+    "id": "blue-professional",
+    "name": "Blue Professional",
+    "category": "Minimal",
+    "description": "Krem hangat dan biru kobalt untuk cerita yang jelas.",
+    "roles": [
+      "bg",
+      "text",
+      "primary"
+    ],
+    "display": "Space Grotesk",
+    "weight": 700,
+    "shape": "blue",
+    "sample": [
+      "A clearer",
+      "way",
+      "forward."
+    ],
+    "palette": [
+      "#fdfae7",
+      "#111111",
+      "#1e2bfa"
+    ],
+    "fonts": [
+      "Inter",
+      "Space Grotesk"
+    ],
+    "source": "https://github.com/heygen-com/hyperframes/blob/main/skills/hyperframes/assets/frame-presets/blue-professional/FRAME.md",
+    "version": "0.10.35",
+    "guidanceHash": "62e9a445885f6057084493de385a8ce20c3b4a299ae36a553ef54884f06bad68"
+  },
+  {
+    "id": "bold-poster",
+    "name": "Bold Poster",
+    "category": "Bold",
+    "description": "Poster retro dengan huruf ekspresif dan merah tomat.",
+    "roles": [
+      "bg",
+      "dark",
+      "red"
+    ],
+    "display": "Shrikhand",
+    "weight": 400,
+    "shape": "poster",
+    "sample": [
+      "Good",
+      "things",
+      "ahead."
+    ],
+    "palette": [
+      "#FFFFFF",
+      "#1C1410",
+      "#D8000F"
+    ],
+    "fonts": [
+      "Libre Baskerville",
+      "Space Grotesk",
+      "Shrikhand"
+    ],
+    "source": "https://github.com/heygen-com/hyperframes/blob/main/skills/hyperframes/assets/frame-presets/bold-poster/FRAME.md",
+    "version": "0.10.35",
+    "guidanceHash": "af756ef993099f9ac78328f676eb79a6572ff0e9c2aacf12787471cd4525b171"
+  },
+  {
+    "id": "cobalt-grid",
+    "name": "Cobalt Grid",
+    "category": "Editorial",
+    "description": "Kertas krem, grid halus, dan tinta biru dua warna.",
+    "roles": [
+      "paper",
+      "ink",
+      "ink-soft"
+    ],
+    "display": "Newsreader",
+    "weight": 400,
+    "shape": "grid",
+    "sample": [
+      "Ideas,",
+      "in good",
+      "order."
+    ],
+    "palette": [
+      "#F0EBDE",
+      "#1F2BE0",
+      "#5560E5"
+    ],
+    "fonts": [
+      "Hanken Grotesk",
+      "DM Mono",
+      "Newsreader"
+    ],
+    "source": "https://github.com/heygen-com/hyperframes/blob/main/skills/hyperframes/assets/frame-presets/cobalt-grid/FRAME.md",
+    "version": "0.10.35",
+    "guidanceHash": "62a6c9e6e5188cc29b9c0098e9bb8e72c23f152d9a99dd92c58139d26b69b19f"
+  },
+  {
+    "id": "code-editorial",
+    "name": "Code Editorial",
+    "category": "Minimal",
+    "description": "Serif hangat, aksen terakota, dan detail monospace.",
+    "roles": [
+      "cream",
+      "ink",
+      "coral"
+    ],
+    "display": "EB Garamond",
+    "weight": 400,
+    "shape": "code",
+    "sample": [
+      "Built",
+      "to make",
+      "sense."
+    ],
+    "palette": [
+      "#FAF9F5",
+      "#141413",
+      "#CC785C"
+    ],
+    "fonts": [
+      "Inter",
+      "JetBrains Mono",
+      "EB Garamond"
+    ],
+    "source": "https://github.com/heygen-com/hyperframes/blob/main/skills/hyperframes/assets/frame-presets/code-editorial/FRAME.md",
+    "version": "0.10.35",
+    "guidanceHash": "c24f6925cf938b88a93368443091440648e715c75ac38bd90abdaab6130bb4ad"
+  },
+  {
+    "id": "daisy-days",
+    "name": "Daisy Days",
+    "category": "Playful",
+    "description": "Pastel cerah, huruf bulat, dan bentuk yang ramah.",
+    "roles": [
+      "cream",
+      "text-dark",
+      "turquoise"
+    ],
+    "display": "Fredoka One",
+    "weight": 400,
+    "shape": "daisy",
+    "sample": [
+      "Hello,",
+      "happy",
+      "days!"
+    ],
+    "palette": [
+      "#F5F0E6",
+      "#2D2D2D",
+      "#7ECDC0"
+    ],
+    "fonts": [
+      "Quicksand",
+      "Fredoka One"
+    ],
+    "source": "https://github.com/heygen-com/hyperframes/blob/main/skills/hyperframes/assets/frame-presets/daisy-days/FRAME.md",
+    "version": "0.10.35",
+    "guidanceHash": "42d827dbd279990052e171d04380b5e6bbc111ae391dc283deb7a452e70b9b97"
+  },
+  {
+    "id": "capsule",
+    "name": "Capsule",
+    "category": "Playful",
+    "description": "Bentuk pil, serif kontras, dan aksen warna permen.",
+    "roles": [
+      "cream",
+      "ink",
+      "lime"
+    ],
+    "display": "Bodoni Moda",
+    "weight": 800,
+    "shape": "capsule",
+    "sample": [
+      "Little",
+      "moments.",
+      "Big ideas."
+    ],
+    "palette": [
+      "#F5F5F0",
+      "#1A1A1A",
+      "#C4D94E"
+    ],
+    "fonts": [
+      "Space Grotesk",
+      "Bodoni Moda"
+    ],
+    "source": "https://github.com/heygen-com/hyperframes/blob/main/skills/hyperframes/assets/frame-presets/capsule/FRAME.md",
+    "version": "0.10.35",
+    "guidanceHash": "f06dba67a3859f7c732b5177f7bcc58c94592caa5d6bbbcc6730a7876f5baa7a"
+  },
+  {
+    "id": "broadside",
+    "name": "Broadside",
+    "category": "Bold",
+    "description": "Hitam pekat, oranye api, dan tipografi besar.",
+    "roles": [
+      "ink-black",
+      "cream",
+      "fire-orange"
+    ],
+    "display": "Barlow",
+    "weight": 900,
+    "shape": "broadside",
+    "sample": [
+      "make",
+      "your",
+      "move."
+    ],
+    "palette": [
+      "#111111",
+      "#F0ECE5",
+      "#E85D26"
+    ],
+    "fonts": [
+      "Barlow",
+      "IBM Plex Mono"
+    ],
+    "source": "https://github.com/heygen-com/hyperframes/blob/main/skills/hyperframes/assets/frame-presets/broadside/FRAME.md",
+    "version": "0.10.35",
+    "guidanceHash": "3af0a1e5e61bece19841671672d7732082f03d5699b713475e90323a21dbcc89"
+  },
+  {
+    "id": "biennale-yellow",
+    "name": "Biennale Yellow",
+    "category": "Editorial",
+    "description": "Kertas perkamen, serif tipis, dan semburat kuning.",
+    "roles": [
+      "paper",
+      "ink",
+      "sun"
+    ],
+    "display": "Instrument Serif",
+    "weight": 400,
+    "shape": "biennale",
+    "sample": [
+      "A new",
+      "point",
+      "of view."
+    ],
+    "palette": [
+      "#E9E5DB",
+      "#1B2566",
+      "#F1EE2E"
+    ],
+    "fonts": [
+      "Archivo",
+      "JetBrains Mono",
+      "Instrument Serif"
+    ],
+    "source": "https://github.com/heygen-com/hyperframes/blob/main/skills/hyperframes/assets/frame-presets/biennale-yellow/FRAME.md",
+    "version": "0.10.35",
+    "guidanceHash": "2ce8978501afdc830ea2197395f627988641b9625fb316a40fab630b295f73b3"
+  },
+  {
+    "id": "cartesian",
+    "name": "Cartesian",
+    "category": "Minimal",
+    "description": "Warna batu hangat, grid rapi, dan serif yang tenang.",
+    "roles": [
+      "bg-primary",
+      "text-primary",
+      "accent"
+    ],
+    "display": "Playfair Display",
+    "weight": 400,
+    "shape": "cartesian",
+    "sample": [
+      "Less,",
+      "but with",
+      "meaning."
+    ],
+    "palette": [
+      "#EDE8E0",
+      "#1A1A1A",
+      "#8A8178"
+    ],
+    "fonts": [
+      "Inter",
+      "Playfair Display"
+    ],
+    "source": "https://github.com/heygen-com/hyperframes/blob/main/skills/hyperframes/assets/frame-presets/cartesian/FRAME.md",
+    "version": "0.10.35",
+    "guidanceHash": "3dc6a31813a333b2a7a1509ddbd3b4dabbbd7e12e6479b6cff10d69c185fec95"
+  },
+  {
+    "id": "coral",
+    "name": "Coral",
+    "category": "Bold",
+    "description": "Bidang warna koral, huruf tinggi, dan kontras kuat.",
+    "roles": [
+      "cream",
+      "black",
+      "coral"
+    ],
+    "display": "Bebas Neue",
+    "weight": 400,
+    "shape": "coral",
+    "sample": [
+      "MAKE",
+      "IT",
+      "COUNT."
+    ],
+    "palette": [
+      "#F5F0E8",
+      "#1A1A1A",
+      "#E85D5D"
+    ],
+    "fonts": [
+      "Inter",
+      "Bebas Neue"
+    ],
+    "source": "https://github.com/heygen-com/hyperframes/blob/main/skills/hyperframes/assets/frame-presets/coral/FRAME.md",
+    "version": "0.10.35",
+    "guidanceHash": "8530ecb36d1bb2d53392d88d972df35beeba19a5bcb3260fc9b18a58de7cdfe8"
+  },
+  {
+    "id": "creative-mode",
+    "name": "Creative Mode",
+    "category": "Bold",
+    "description": "Krem, garis tebal, dan aksen hijau yang berani.",
+    "roles": [
+      "cream",
+      "ink",
+      "green"
+    ],
+    "display": "Archivo Black",
+    "weight": 400,
+    "shape": "creative",
+    "sample": [
+      "CREATE.",
+      "BREAK.",
+      "REPEAT."
+    ],
+    "palette": [
+      "#EFE9D9",
+      "#0F0F0F",
+      "#1F8A4C"
+    ],
+    "fonts": [
+      "Space Grotesk",
+      "JetBrains Mono",
+      "Archivo Black"
+    ],
+    "source": "https://github.com/heygen-com/hyperframes/blob/main/skills/hyperframes/assets/frame-presets/creative-mode/FRAME.md",
+    "version": "0.10.35",
+    "guidanceHash": "c1a1359502d9fc79ef267305291fe0f651219c72d88088cee32327dd933dead8"
+  }
+]

@@ -2,6 +2,8 @@ FROM oven/bun:1.3.13 AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/web/package.json apps/web/package.json
+COPY apps/hyperframes-renderer/package.json apps/hyperframes-renderer/package.json
+COPY apps/hyperframes-worker/package.json apps/hyperframes-worker/package.json
 COPY apps/youtube-adapter/package.json apps/youtube-adapter/package.json
 COPY packages packages
 RUN bun install --frozen-lockfile

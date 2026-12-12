@@ -2,7 +2,7 @@
 
 Date: 2026-12-12
 
-Status: Design for approval. The combined workflow and style-picker mockup have been accepted; this document has not yet been approved for implementation.
+Status: Approved by the user on 2026-12-12. The user also selected antislop during planning and implementation.
 
 ## Intent
 

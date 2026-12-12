@@ -118,3 +118,10 @@ test('applies transition opacity and dip black below captions', () => {
     vi.mocked(context.fillRect).mock.invocationCallOrder[1]!,
   )
 })
+
+test('an appended landscape render fits the portrait primary track without cropping', () => {
+  const context = mockContext()
+  const media = { videoWidth: 1920, videoHeight: 1080 } as CanvasImageSource & DrawableMedia
+  drawTimelineComposite(context, [{ clipId: 'generated', media, order: 0, opacity: 1, primary: true, fit: 'contain', transform: { x: 0, y: (1 - 0.31640625) / 2, width: 1, height: 0.31640625 } }], spec, [], 0)
+  expect(context.drawImage).toHaveBeenCalledWith(media, 0, 0, 1920, 1080, 0, 656.25, 1080, 607.5)
+})

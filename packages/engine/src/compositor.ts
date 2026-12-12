@@ -12,6 +12,7 @@ export interface TimelineVisualLayer {
   media: CanvasImageSource & DrawableMedia
   order: number
   transform?: VisualTransform
+  fit?: 'contain'
   opacity: number
   primary: boolean
 }
@@ -97,7 +98,7 @@ function drawVisualLayer(
 
   context.save()
   context.globalAlpha = Math.min(Math.max(layer.opacity, 0), 1)
-  if (layer.primary) {
+  if (layer.primary && layer.fit !== 'contain') {
     const crop = coverCrop(width, height, spec)
     context.drawImage(
       media,

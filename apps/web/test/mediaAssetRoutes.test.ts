@@ -196,10 +196,10 @@ test('asset content streams ready media through same-origin response', async () 
     { params: Promise.resolve({ id: 'asset-1' }) },
   )
   expect(response.status).toBe(200)
-  expect(response.headers.get('cache-control')).toBe('private, max-age=3600')
+  expect(response.headers.get('cache-control')).toBe('private, no-store')
   expect(response.headers.get('content-type')).toBe('image/png')
   expect(response.headers.get('content-length')).toBe('3')
-  expect(deps.fetch).toHaveBeenCalledWith('https://r2.test/signed', { cache: 'no-store' })
+  expect(deps.fetch).toHaveBeenCalledWith('https://r2.test/signed', expect.objectContaining({ cache: 'no-store', headers: {}, signal: expect.any(AbortSignal) }))
 })
 
 test('asset content returns conflict until upload probing finishes', async () => {

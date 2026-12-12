@@ -8,8 +8,8 @@ export interface TranscriptWord {
 export interface EditSpecV1 {
   version: 1
   output: {
-    width: 1080
-    height: 1920
+    width: 1080 | 1920
+    height: 1080 | 1920
     frameRate: 30
   }
   crop: {
@@ -67,9 +67,11 @@ export function normalizeEditSpec(input: unknown): EditSpecV1 {
   const root = object(input)
   const crop = object(root.crop)
   const captions = object(root.captions)
+  const output = object(root.output)
+  const supportedOutput = typeof output.width === 'number' && typeof output.height === 'number' && ['1080x1920', '1920x1080', '1080x1080'].includes(`${output.width}x${output.height}`)
   return {
     version: 1,
-    output: { ...DEFAULT_EDIT_SPEC.output },
+    output: supportedOutput ? { width: output.width as 1080 | 1920, height: output.height as 1080 | 1920, frameRate: 30 } : { ...DEFAULT_EDIT_SPEC.output },
     crop: {
       mode: 'cover',
       focusX: number(crop.focusX, DEFAULT_EDIT_SPEC.crop.focusX, 0, 1),

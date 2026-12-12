@@ -34,6 +34,7 @@ export function mapOutputTime(
           order: track.order,
           muted: clip.muted,
           ...(clip.transform ? { transform: clip.transform } : {}),
+          ...(clip.fit ? { fit: clip.fit } : {}),
         }]
       }),
     )
@@ -76,6 +77,7 @@ export function mapOutputTime(
         muted: clip.muted,
         transitionParticipant: true,
         ...(clip.transform ? { transform: clip.transform } : {}),
+        ...(clip.fit ? { fit: clip.fit } : {}),
       })
     }
   }

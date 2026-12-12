@@ -16,6 +16,7 @@ COPY apps/downloader/pyproject.toml apps/downloader/uv.lock ./
 RUN uv sync --locked --no-dev --no-cache
 
 COPY apps/downloader/app ./app
+COPY packages/hyperframes/assets/fonts.json /work/packages/hyperframes/assets/fonts.json
 RUN uv run --no-sync python -c "from app.face_focus import _create_detector; _create_detector().close()"
 
 CMD ["uv", "run", "--no-sync", "python", "-m", "app.worker"]

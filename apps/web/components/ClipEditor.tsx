@@ -28,6 +28,7 @@ import {
 import { editorViewState } from '@/components/editor/editorViewState'
 import { LayerInspector } from '@/components/editor/LayerInspector'
 import { MediaLibrary } from '@/components/editor/MediaLibrary'
+import { GeneratedMedia } from '@/components/editor/GeneratedMedia'
 import type {
   CanvasSelection,
   CanvasSelectionCommit,
@@ -199,6 +200,29 @@ function ReadyClipEditor({
     createEditorHistory,
   )
   const [assets, setAssets] = useState(payload.assets)
+  const [generatedRevisions, setGeneratedRevisions] = useState(payload.generatedRevisions ?? [])
+  const [appendPending, setAppendPending] = useState<{ revisionId: string; requestKey: string } | null>(null)
+  const [appendError, setAppendError] = useState<string | null>(null)
+  const [appendWorking, setAppendWorking] = useState(false)
+  const generatedIds = useMemo(() => new Set(generatedRevisions.map(revision => revision.assetId)), [generatedRevisions])
+
+  useEffect(() => {
+    if (!payload.clip.originRevisionId) return
+    let active = true
+    const poll = async () => {
+      try {
+        const response = await fetch(`/api/clips/${clipId}`, { cache: 'no-store' })
+        if (!response.ok) return
+        const next = await response.json() as ClipEditorPayload
+        if (!active || !next.generatedRevisions) return
+        const ids = new Set(next.generatedRevisions.map(revision => revision.assetId))
+        setGeneratedRevisions(next.generatedRevisions)
+        setAssets(current => [...current.filter(asset => !ids.has(asset.id)), ...next.assets.filter(asset => ids.has(asset.id))])
+      } catch { /* The saved timeline remains usable while polling reconnects. */ }
+    }
+    const timer = window.setInterval(() => void poll(), 10000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [clipId, payload.clip.originRevisionId])
   const initialTrack = history.present.timeline.tracks.find(
     (track) => track.id === history.present.timeline.primaryTrackId,
   )
@@ -276,6 +300,56 @@ function ReadyClipEditor({
     spec: history.present,
   })
 
+  async function appendRevision(request: { revisionId: string; requestKey: string }) {
+    setAppendPending(request)
+    setAppendWorking(true)
+    setAppendError(null)
+    setPlaying(false)
+    let saved = false
+    try {
+      await autosave.flush()
+      saved = true
+      const response = await fetch(`/api/hyperframes/projects/${payload.clip.projectId}/revisions/${request.revisionId}/timeline`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clipId, requestKey: request.requestKey }) })
+      const next = await response.json()
+      if (!response.ok) throw new Error(next.error?.message ?? 'Versi belum ditambahkan.')
+      const result = next as ClipEditorPayload
+      setAssets(result.assets)
+      setGeneratedRevisions(result.generatedRevisions ?? [])
+      historyDispatch({ type: 'push', spec: result.clip.editSpec })
+      setAppendPending(null)
+      showToast('Versi ditambahkan di akhir timeline.', 'success')
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Koneksi terputus. Coba lagi dengan permintaan yang sama.'
+      if (saved) setAppendError(message)
+      else { setAppendPending(null); setError(message) }
+    }
+    finally { setAppendWorking(false) }
+  }
+
+  async function reloadAfterAppend() {
+    setAppendWorking(true)
+    try {
+      const response = await fetch(`/api/clips/${clipId}`, { cache: 'no-store' })
+      if (!response.ok) throw new Error('Timeline tersimpan belum dapat dimuat.')
+      const next = await response.json() as ClipEditorPayload
+      setAssets(next.assets)
+      setGeneratedRevisions(next.generatedRevisions ?? [])
+      historyDispatch({ type: 'push', spec: next.clip.editSpec })
+      setAppendPending(null)
+    } catch (cause) { setAppendError(cause instanceof Error ? cause.message : 'Timeline gagal dimuat.') }
+    finally { setAppendWorking(false) }
+  }
+
+  async function openRevisionTimeline(revisionId: string) {
+    try {
+      await autosave.flush()
+      const response = await fetch(`/api/hyperframes/projects/${payload.clip.projectId}/revisions/${revisionId}/timeline`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      const next = await response.json()
+      if (!response.ok) throw new Error(next.error?.message ?? 'Timeline gagal dibuka.')
+      window.location.assign(`/clips/${next.clipId}`)
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Timeline gagal dibuka.') }
+  }
+
   const dispatchCommand = useCallback(
     (command: TimelineCommand) => {
       const next = applyTimelineCommand(
@@ -320,7 +394,7 @@ function ReadyClipEditor({
     onJumpToEnd: () => setPlayhead(timelineDuration),
     onShowShortcuts: () => setShortcutsOpen(true),
   }), [frameRate, timelineDuration])
-  useGlobalShortcuts(shortcuts)
+  useGlobalShortcuts(shortcuts, !appendPending)
 
   const insertAsset = useCallback((
     assetId: string,
@@ -381,7 +455,7 @@ function ReadyClipEditor({
     const clip = track?.clips.find((item) => item.id === selected.clipId)
     if (
       track?.type === 'video' &&
-      track.id !== history.present.timeline.primaryTrackId &&
+      (track.id !== history.present.timeline.primaryTrackId || clip?.fit === 'contain') &&
       clip?.transform
     ) {
       const asset = assets.find((item) => item.id === clip.assetId)
@@ -491,8 +565,8 @@ function ReadyClipEditor({
   // Memoize supaya TimelinePreview tidak membuat ulang controller tiap kali
   // playhead berubah; tanpa ini identitas array berubah setiap render.
   const uploadedAssets = useMemo(
-    () => assets.filter((asset) => asset.id !== candidateAssetId && !asset.id.startsWith('builtin:')),
-    [assets, candidateAssetId],
+    () => assets.filter((asset) => asset.id !== candidateAssetId && !generatedIds.has(asset.id) && !asset.id.startsWith('builtin:')),
+    [assets, candidateAssetId, generatedIds],
   )
   const previewAssetsKey = useMemo(
     () => assets.map((asset) => `${asset.id}:${asset.url}`).sort().join('|'),
@@ -544,11 +618,17 @@ function ReadyClipEditor({
           onAutoFocus={() => void autoFocus()}
         />
       </div> : null}
-      {showGeneralControls ? <div className="p-5">
+      {showGeneralControls && !payload.clip.originRevisionId ? <div className="p-5">
         <CaptionControls spec={history.present} onCommand={dispatchCommand} />
       </div> : null}
     </div>
   )
+
+  if (appendPending) return <section role={appendWorking ? 'status' : 'alert'} aria-busy={appendWorking} className="mx-auto max-w-lg space-y-4 rounded-lg border border-border bg-surface p-6">
+    <h2 className="text-lg font-bold">Tambahkan versi ke timeline</h2>
+    <p>{appendWorking ? 'Menyimpan edit dan menambahkan video.' : appendError}</p>
+    {!appendWorking && <div className="flex flex-wrap gap-3"><Button className="min-h-11" onClick={() => void appendRevision(appendPending)}>Coba lagi</Button><Button className="min-h-11" variant="secondary" onClick={() => void reloadAfterAppend()}>Muat timeline tersimpan</Button></div>}
+  </section>
 
   return (
     <>
@@ -566,6 +646,7 @@ function ReadyClipEditor({
             exportSupported={support.supported}
             exportReason={support.reason}
             onExport={() => void runExport()}
+            generated={Boolean(payload.clip.originRevisionId)}
           />
         }
         preview={
@@ -610,6 +691,8 @@ function ReadyClipEditor({
           </div>
         }
         mediaLibrary={
+          <div>
+          {payload.clip.originRevisionId && <GeneratedMedia projectId={payload.clip.projectId} originRevisionId={payload.clip.originRevisionId} revisions={generatedRevisions} onAppend={revisionId => void appendRevision({ revisionId, requestKey: crypto.randomUUID() })} onOpen={revisionId => void openRevisionTimeline(revisionId)} />}
           <MediaLibrary
             projectId={payload.clip.projectId}
             assets={uploadedAssets}
@@ -617,7 +700,7 @@ function ReadyClipEditor({
             playhead={playhead}
             onAssetsChange={(next) => setAssets((current) => [
               ...current.filter((asset) =>
-                asset.id === candidateAssetId || asset.id.startsWith('builtin:'),
+                asset.id === candidateAssetId || generatedIds.has(asset.id) || asset.id.startsWith('builtin:'),
               ),
               ...next,
             ])}
@@ -648,6 +731,7 @@ function ReadyClipEditor({
               setSelected({ kind: 'transition', transitionId: id })
             }}
           />
+          </div>
         }
         inspector={inspector}
         timeline={

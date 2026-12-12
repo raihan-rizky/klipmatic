@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
+vi.hoisted(() => { vi.stubEnv('LOG_FORMAT', 'pretty') })
 import {
   errorFields,
   formatEvent,
@@ -9,6 +10,7 @@ import {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
 describe('logging configuration', () => {

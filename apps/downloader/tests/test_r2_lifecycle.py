@@ -23,6 +23,9 @@ PREFIX_TANPA_KEDALUWARSA = {
     # Thumbnail hidup selama candidate row-nya hidup. Re-analysis menghapus
     # object lama setelah penggantian row berhasil.
     "candidate-thumbnails/",
+    # Published sources, input snapshots and videos live until project deletion.
+    # The fenced artifact GC removes abandoned objects after 24 hours.
+    "hyperframes/",
 }
 
 

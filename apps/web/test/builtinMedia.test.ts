@@ -39,7 +39,10 @@ describe('built-in media catalog', () => {
     for (const asset of svgs) {
       const source = readFileSync(resolve(PUBLIC_DIR, asset.url.slice(1)), 'utf8')
       expect(source).toContain('<svg')
-      expect(source).not.toMatch(/<script|javascript:|https?:\/\//i)
+      expect(source).toContain('xmlns="http://www.w3.org/2000/svg"')
+      expect(source.replace('xmlns="http://www.w3.org/2000/svg"', '')).not.toMatch(/<script|javascript:|https?:\/\//i)
+      expect(source).toContain(`width="${asset.width}"`)
+      expect(source).toContain(`height="${asset.height}"`)
       expect(source).toMatch(/viewBox=/)
     }
   })

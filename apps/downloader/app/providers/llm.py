@@ -4,6 +4,7 @@ import logging
 import os
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -20,6 +21,16 @@ NEBIUS_BASE = "https://api.tokenfactory.nebius.com/v1"
 NEBIUS_DEFAULT_MODEL = "meta-llama/Llama-3.3-70B-Instruct"
 MAX_OUTPUT_TOKENS = 8192
 TEMPERATURE = 0.4
+
+
+@dataclass(frozen=True)
+class GenerationSettings:
+    max_output_tokens: int = 16384
+    temperature: float = 0.6
+
+    def __post_init__(self):
+        if not 1024 <= self.max_output_tokens <= 32768 or not 0 <= self.temperature <= 1:
+            raise ValueError("Invalid composition generation settings")
 
 
 def nebius_key_from_env(
@@ -54,8 +65,10 @@ def nebius_key_from_env(
     )
 
 
-def _request(key: ApiKeyRecord, prompt: str) -> tuple[str, dict[str, str], dict[str, Any]]:
+def _request(key: ApiKeyRecord, prompt: str, settings: GenerationSettings | None = None) -> tuple[str, dict[str, str], dict[str, Any]]:
     """Menyusun URL, header, dan body untuk provider yang dipilih user."""
+    temperature = settings.temperature if settings else TEMPERATURE
+    max_tokens = settings.max_output_tokens if settings else MAX_OUTPUT_TOKENS
     if key.provider == "gemini":
         base = (key.base_url or GEMINI_BASE).rstrip("/")
         return (
@@ -64,8 +77,8 @@ def _request(key: ApiKeyRecord, prompt: str) -> tuple[str, dict[str, str], dict[
             {
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {
-                    "temperature": TEMPERATURE,
-                    "maxOutputTokens": MAX_OUTPUT_TOKENS,
+                    "temperature": temperature,
+                    "maxOutputTokens": max_tokens,
                     "responseMimeType": "application/json",
                 },
             },
@@ -82,8 +95,8 @@ def _request(key: ApiKeyRecord, prompt: str) -> tuple[str, dict[str, str], dict[
             {
                 "model": key.model,
                 "messages": [{"role": "user", "content": prompt}],
-                "temperature": TEMPERATURE,
-                "max_tokens": MAX_OUTPUT_TOKENS,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
                 "response_format": {"type": "json_object"},
             },
         )
@@ -99,8 +112,8 @@ def _request(key: ApiKeyRecord, prompt: str) -> tuple[str, dict[str, str], dict[
             },
             {
                 "model": key.model,
-                "max_tokens": MAX_OUTPUT_TOKENS,
-                "temperature": TEMPERATURE,
+                "max_tokens": max_tokens,
+                "temperature": temperature,
                 "messages": [{"role": "user", "content": prompt}],
             },
         )
@@ -129,13 +142,20 @@ def _extract_text(provider: str, body: dict[str, Any]) -> str:
     raise JobError("LLM_BAD_OUTPUT", f"respons {provider} tidak memuat teks", terminal=False)
 
 
-def call_llm(key: ApiKeyRecord, prompt: str, *, http: httpx.Client | None = None) -> str:
+class LlmResponse(str):
+    def __new__(cls, text: str, usage: dict):
+        result = super().__new__(cls, text)
+        result.usage = usage
+        return result
+
+
+def call_llm(key: ApiKeyRecord, prompt: str, *, http: httpx.Client | None = None, settings: GenerationSettings | None = None) -> str:
     """Memanggil provider LLM milik user dan mengembalikan teks mentahnya.
 
     Badan respons error sengaja tidak pernah disertakan ke pesan exception:
     sebagian gateway memantulkan kembali kredensial di dalamnya.
     """
-    url, headers, payload = _request(key, prompt)
+    url, headers, payload = _request(key, prompt, settings)
     client = http or httpx.Client(timeout=180)
     started = time.monotonic()
     try:
@@ -192,7 +212,12 @@ def call_llm(key: ApiKeyRecord, prompt: str, *, http: httpx.Client | None = None
         raise error
 
     try:
-        text = _extract_text(key.provider, resp.json())
+        body = resp.json()
+        if settings:
+            finish = (body.get("choices") or [{}])[0].get("finish_reason") if key.provider == "openai_compat" else (body.get("candidates") or [{}])[0].get("finishReason") if key.provider == "gemini" else body.get("stop_reason")
+            if finish in ("length", "MAX_TOKENS", "max_tokens"):
+                raise JobError("LLM_TRUNCATED", "The composition response exceeded the model output limit.", terminal=False)
+        text = _extract_text(key.provider, body)
     except JobError as error:
         emit(
             log,
@@ -229,4 +254,7 @@ def call_llm(key: ApiKeyRecord, prompt: str, *, http: httpx.Client | None = None
         result_count=len(text),
         duration_ms=elapsed_ms(started),
     )
-    return text
+    reported = body.get("usageMetadata" if key.provider == "gemini" else "usage") or {}
+    fields = ("prompt_tokens", "completion_tokens", "total_tokens", "input_tokens", "output_tokens", "promptTokenCount", "candidatesTokenCount", "totalTokenCount", "cost", "total_cost", "cost_usd")
+    usage = {name: reported[name] for name in fields if isinstance(reported.get(name), (int, float)) and not isinstance(reported.get(name), bool) and 0 <= reported[name] < 1e15} if isinstance(reported, dict) else {}
+    return LlmResponse(text, usage)

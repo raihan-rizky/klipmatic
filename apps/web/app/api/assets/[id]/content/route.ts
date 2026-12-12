@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { sql } from '@/lib/db'
 import { loadAssetObject, MediaAssetError } from '@/lib/mediaAssets'
 import { errorFields, withRequestLogging } from '@/lib/observability'
-import { signedR2Get } from '@/lib/r2'
+import { deliverMedia } from '@/lib/mediaDelivery'
 import { currentAppUser } from '@/lib/auth/currentUser'
 
 const STATUS_BY_CODE = {
@@ -16,7 +16,7 @@ const STATUS_BY_CODE = {
 
 export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(
   '/api/assets/[id]/content',
-  async (_request, ctx, log) => {
+  async (request, ctx, log) => {
   const user = await currentAppUser()
   if (!user) return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Silakan masuk dulu.' } }, { status: 401 })
 
@@ -25,18 +25,7 @@ export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(
     if (object.status !== 'ready') {
       throw new MediaAssetError('ASSET_NOT_READY', 'Media masih diproses.')
     }
-    const upstream = await fetch(await signedR2Get(object.key), { cache: 'no-store' })
-    if (!upstream.ok || !upstream.body) {
-      throw new Error(`R2 mengembalikan status ${upstream.status}`)
-    }
-    return new NextResponse(upstream.body, {
-      status: 200,
-      headers: {
-        'cache-control': 'private, max-age=3600',
-        'content-length': String(object.bytes),
-        'content-type': object.mimeType,
-      },
-    })
+    return await deliverMedia(request, object)
   } catch (error) {
     if (error instanceof MediaAssetError) {
       return NextResponse.json(
@@ -52,3 +41,5 @@ export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(
   }
   },
 )
+
+export const HEAD = GET

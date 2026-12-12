@@ -16,9 +16,9 @@ const RANGE_CLASS =
 export function CropControls({ spec, onCommand, onAutoFocus }: CropControlsProps) {
   return (
     <fieldset className="space-y-5">
-      <legend className="text-lg font-black tracking-normal">Crop 9:16</legend>
+      <legend className="text-lg font-black tracking-normal">Crop video</legend>
       <p className="text-sm leading-6 text-muted">
-        Atur titik fokus agar subjek tetap masuk frame vertikal.
+        Atur titik fokus agar subjek tetap masuk frame video.
       </p>
 
       <div className="space-y-2">
