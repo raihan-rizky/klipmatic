@@ -46,6 +46,20 @@ def test_reaper_menghormati_max_attempts(conn):
     )
 
 
+def test_reaper_preserves_private_egress_for_next_attempt(conn):
+    from app.job_execution import excluded_egress, record_egress
+
+    enqueue(conn, 'ingest', {})
+    old = claim_job(conn, 'owner')
+    record_egress(conn, old, 'a' * 64)
+    conn.execute("update jobs set locked_at=now()-interval '10 minutes'")
+    conn.commit()
+    reap_stale_jobs(conn)
+    new = claim_job(conn, 'next-owner')
+    assert new.attempts == 2
+    assert excluded_egress(conn, new) == ('a' * 64,)
+
+
 def test_job_reaper_logs_summary(conn, caplog):
     caplog.set_level(logging.INFO)
     enqueue(conn, "ingest", {})

@@ -313,6 +313,9 @@ export const jobs = pgTable(
     progress: integer('progress').notNull().default(0),
     errorCode: text('error_code'),
     errorMsg: text('error_msg'),
+    executionMeta: jsonb('execution_meta').notNull().default({}),
+    continuationOf: uuid('continuation_of'),
+    retryOf: uuid('retry_of'),
     userId: uuid('user_id').references(() => profiles.userId, { onDelete: 'cascade' }),
     projectId: uuid('project_id').references(() => projects.id, { onDelete: 'cascade' }),
     createdAt: createdAt(),
@@ -327,8 +330,30 @@ export const jobs = pgTable(
     check('jobs_hyperframe_payload_chk', sql`${t.type} not in ('hyperframes_generate','hyperframes_render') or (${t.payload}->>'revision_id' is not null and ${t.payload}->>'stage_key' is not null)`),
     uniqueIndex('jobs_hyperframe_stage_uniq').on(t.type, sql`(${t.payload}->>'revision_id')`, sql`(${t.payload}->>'stage_key')`).where(sql`type in ('hyperframes_generate','hyperframes_render')`),
     index('jobs_pick_idx').on(t.status, t.runAfter, t.priority),
+    foreignKey({ columns: [t.continuationOf], foreignColumns: [t.id] }),
+    foreignKey({ columns: [t.retryOf], foreignColumns: [t.id] }),
+    uniqueIndex('jobs_continuation_uniq').on(t.continuationOf, t.type).where(sql`${t.continuationOf} is not null`),
+    uniqueIndex('jobs_retry_uniq').on(t.retryOf).where(sql`${t.retryOf} is not null`),
+    check('jobs_execution_meta_chk', sql`jsonb_typeof(${t.executionMeta}) = 'object'
+      and ${t.executionMeta} - array['phase','reason','http_status','updated_at'] = '{}'
+      and (not ${t.executionMeta} ? 'phase' or ${t.executionMeta}->>'phase' in ('preparing','resolving','captions','downloading','transcribing','analyzing','previews','retry_wait','failed','completed'))
+      and (not ${t.executionMeta} ? 'reason' or ${t.executionMeta}->>'reason' ~ '^[A-Z][A-Z0-9_]{0,63}$')
+      and (not ${t.executionMeta} ? 'http_status' or (jsonb_typeof(${t.executionMeta}->'http_status') = 'number' and (${t.executionMeta}->>'http_status')::int between 100 and 599))
+      and (not ${t.executionMeta} ? 'updated_at' or ${t.executionMeta}->>'updated_at' ~ '^[0-9T:.+Z -]{10,40}$')`),
   ],
 )
+
+export const downloadSessionState = pgTable('download_session_state', {
+  jobId: uuid('job_id').primaryKey().references(() => jobs.id, { onDelete: 'cascade' }),
+  workerId: text('worker_id').notNull(),
+  fingerprints: jsonb('fingerprints').notNull().default([]),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index('download_session_worker_idx').on(t.workerId, t.updatedAt.desc()),
+  check('download_session_fingerprints_chk', sql`jsonb_typeof(${t.fingerprints}) = 'array'
+    and jsonb_array_length(${t.fingerprints}) <= 6
+    and not jsonb_path_exists(${t.fingerprints}, '$[*] ? (@.type() != "string" || !(@ like_regex "^[a-f0-9]{64}$"))')`),
+]).enableRLS()
 
 export const hyperframeProjects = pgTable('hyperframe_projects', {
   projectId: uuid('project_id').primaryKey(),

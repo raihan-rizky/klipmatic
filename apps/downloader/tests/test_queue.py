@@ -122,3 +122,19 @@ def test_heartbeat_memperbarui_progress_dan_lock(conn):
         (job_id,),
     ).fetchone()
     assert row == (42, True)
+
+
+def test_fail_honors_upstream_retry_after_and_fences_stale_owner(conn):
+    from datetime import timedelta
+
+    job_id = enqueue(conn, 'ingest', {})
+    job = claim_job(conn, 'owner')
+    now = conn.execute('select now()').fetchone()[0]
+    conn.commit()
+    fail_job(conn, job_id, 'SOURCE_BLOCKED', 'safe', False, worker_id='stale', attempt=job.attempts, retry_after=now + timedelta(seconds=900))
+    assert conn.execute('select status from jobs where id=%s', (job_id,)).fetchone()[0] == 'running'
+    conn.rollback()
+    fail_job(conn, job_id, 'SOURCE_BLOCKED', 'safe', False, worker_id='owner', attempt=job.attempts, retry_after=now + timedelta(seconds=900), reason='HTTP_RATE_LIMIT', http_status=429)
+    row = conn.execute('select status,run_after,execution_meta from jobs where id=%s', (job_id,)).fetchone()
+    assert row[0] == 'queued' and row[1] == now + timedelta(seconds=900)
+    assert row[2]['http_status'] == 429 and row[2]['reason'] == 'HTTP_RATE_LIMIT'

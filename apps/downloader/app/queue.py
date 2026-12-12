@@ -3,11 +3,14 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import psycopg
 
 from app.observability import emit_progress_milestones
+from app.job_execution import safe_phase
+from app.retry_policy import RetryDecision, retry_decision
 
 log = logging.getLogger(__name__)
 
@@ -98,56 +101,54 @@ def claim_job(conn: psycopg.Connection, worker_id: str, supported_types: tuple[s
     )
 
 
-def complete_job(conn: psycopg.Connection, job_id: str, *, worker_id: str | None = None, attempt: int | None = None) -> None:
-    conn.execute(
+def complete_job(conn: psycopg.Connection, job_id: str, *, worker_id: str | None = None, attempt: int | None = None) -> bool:
+    row = conn.execute(
         """
         update jobs
            set status = 'done', progress = 100, locked_at = null,
-               locked_by = null, updated_at = now()
+               locked_by = case when status = 'done' then locked_by else null end, updated_at = now()
          where id = %s
-           and (%s::text is null or (locked_by = %s and attempts = %s and status = 'running'))
+           and (%s::text is null or (locked_by = %s and attempts = %s and status in ('running','done')))
+        returning id
         """,
         (job_id, worker_id, worker_id, attempt),
-    )
+    ).fetchone()
     conn.commit()
+    return row is not None
 
 
 def fail_job(
     conn: psycopg.Connection, job_id: str, code: str, msg: str, terminal: bool,
     *, worker_id: str | None = None, attempt: int | None = None,
-) -> None:
+    reason: str | None = None, http_status: int | None = None,
+    retry_after: datetime | None = None,
+) -> RetryDecision | None:
     """Job terminal langsung gagal.
 
     Job non-terminal dijadwalkan ulang dengan backoff sampai max_attempts
     terlampaui, lalu menjadi 'dead'.
     """
-    row = conn.execute(
-        """
-        update jobs
-           set status = case
-                 when %s then 'failed'
-                 when attempts >= max_attempts then 'dead'
-                 else 'queued'
-               end,
-               run_after = case
-                 when %s or attempts >= max_attempts then run_after
-                 else now() + make_interval(
-                        secs => %s * power(%s, greatest(attempts - 1, 0)))
-               end,
-               error_code = %s,
-               error_msg = %s,
-               locked_at = null,
-               locked_by = null,
-               updated_at = now()
-         where id = %s
-           and (%s::text is null or (locked_by = %s and attempts = %s and status = 'running'))
-        returning type, payload, status
-        """,
-        (terminal, terminal, BACKOFF_BASE_SEC, BACKOFF_FACTOR, code, msg[:2000], job_id, worker_id, worker_id, attempt),
-    ).fetchone()
-    if row and row[0] in ("hyperframes_generate", "hyperframes_render") and row[2] in ("failed", "dead"):
-        settle_hyperframe_failure(conn, row[1]["revision_id"], code, msg)
-    conn.commit()
+    try:
+        row = conn.execute('''select attempts,max_attempts,type,payload,clock_timestamp()
+            from jobs where id=%s and (%s::text is null or
+            (locked_by=%s and attempts=%s and status='running')) for update''',
+            (job_id, worker_id, worker_id, attempt)).fetchone()
+        if row is None:
+            conn.commit()
+            return None
+        decision = retry_decision(row[0], row[1], terminal=terminal, now=row[4], retry_after=retry_after)
+        meta = safe_phase('retry_wait' if decision.status == 'queued' else 'failed', reason, http_status)
+        conn.execute('''update jobs set status=%s,run_after=coalesce(%s,run_after),error_code=%s,error_msg=%s,
+            locked_at=null,locked_by=null,updated_at=now(),
+            execution_meta=%s::jsonb || jsonb_build_object('updated_at',clock_timestamp()) where id=%s''',
+            (decision.status, decision.run_after, code, msg[:2000], json.dumps(meta), job_id))
+        if row[2] in ('hyperframes_generate', 'hyperframes_render') and decision.status in ('failed', 'dead'):
+            settle_hyperframe_failure(conn, row[3]['revision_id'], code, msg)
+        conn.commit()
+        return decision
+    except BaseException:
+        conn.rollback()
+        raise
 
 
 def heartbeat(conn: psycopg.Connection, job_id: str, progress: int, *, worker_id: str | None = None, attempt: int | None = None) -> None:

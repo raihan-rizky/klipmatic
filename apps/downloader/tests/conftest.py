@@ -18,13 +18,8 @@ def conn():
         c.execute("drop schema if exists public cascade; create schema public;")
         c.execute("drop schema if exists auth cascade;")
         c.execute((DB_PKG / "sql" / "000_auth_shim.sql").read_text())
-        c.execute((DB_PKG / "migrations" / "0000_init.sql").read_text())
-        c.execute((DB_PKG / "migrations" / "0001_media_assets.sql").read_text())
-        c.execute((DB_PKG / "migrations" / "0002_candidate_previews.sql").read_text())
-        c.execute((DB_PKG / "migrations" / "0003_candidate_preview_renders.sql").read_text())
-        c.execute((DB_PKG / "migrations" / "0004_source_provenance.sql").read_text())
-        c.execute((DB_PKG / "migrations" / "0005_segment_provenance.sql").read_text())
-        c.execute((DB_PKG / "migrations" / "0006_hyperframes.sql").read_text())
+        for migration in sorted((DB_PKG / 'migrations').glob('*.sql')):
+            c.execute(migration.read_text())
     with psycopg.connect(TEST_DB_URL) as c:
         yield c
 

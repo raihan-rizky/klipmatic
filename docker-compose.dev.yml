@@ -78,6 +78,9 @@ services:
         if [ "$(psql -h postgres -U postgres -d klipmatic -tAc "select to_regclass('public.hyperframe_projects')")" != "hyperframe_projects" ]; then
           psql -v ON_ERROR_STOP=1 -h postgres -U postgres -d klipmatic -1 -f /migrations/0006_hyperframes.sql
         fi
+        if [ "$(psql -h postgres -U postgres -d klipmatic -tAc "select to_regclass('public.download_session_state')")" != "download_session_state" ]; then
+          psql -v ON_ERROR_STOP=1 -h postgres -U postgres -d klipmatic -1 -f /migrations/0007_browser_retry.sql
+        fi
 
   minio:
     image: minio/minio

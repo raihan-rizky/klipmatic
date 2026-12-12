@@ -3,11 +3,12 @@ from __future__ import annotations
 import logging
 import os
 import time
+from datetime import datetime, timezone
 from collections.abc import Callable
 
 import psycopg
 
-from app.errors import JobError
+from app.errors import JobError, StaleAttempt
 from app.observability import (
     bind_context,
     configure_logging,
@@ -74,11 +75,14 @@ def run_once(
 
         emit(log, "job.handler.started")
         handler(conn, job)
-        complete_job(conn, job.id, worker_id=worker_id, attempt=job.attempts)
-        emit(log, "job.completed", duration_ms=elapsed_ms(started))
+        completed = complete_job(conn, job.id, worker_id=worker_id, attempt=job.attempts)
+        emit(log, 'job.completed' if completed else 'job.lease_lost', duration_ms=elapsed_ms(started))
+    except StaleAttempt:
+        conn.rollback()
+        emit(log, 'job.lease_lost', duration_ms=elapsed_ms(started))
     except JobError as error:
         conn.rollback()
-        fail_job(
+        decision = fail_job(
             conn,
             job.id,
             error.code,
@@ -86,8 +90,14 @@ def run_once(
             terminal=error.terminal,
             worker_id=worker_id,
             attempt=job.attempts,
+            reason=error.reason,
+            http_status=error.http_status,
+            retry_after=error.retry_after,
         )
-        terminal = error.terminal or job.attempts >= job.max_attempts
+        if decision is None:
+            emit(log, 'job.lease_lost', duration_ms=elapsed_ms(started))
+            return True
+        terminal = decision.status != 'queued'
         if terminal:
             emit(
                 log,
@@ -103,13 +113,16 @@ def run_once(
                 level=logging.WARNING,
                 error_code=error.code,
                 next_attempt=job.attempts + 1,
-                retry_delay_sec=_retry_delay(job.attempts),
+                retry_delay_sec=max(_retry_delay(job.attempts), round((decision.run_after - datetime.now(timezone.utc)).total_seconds())),
                 duration_ms=elapsed_ms(started),
             )
     except Exception as error:  # noqa: BLE001 - last-resort worker boundary
         conn.rollback()
-        fail_job(conn, job.id, "INTERNAL", "The worker could not complete this job.", terminal=False, worker_id=worker_id, attempt=job.attempts)
-        terminal = job.attempts >= job.max_attempts
+        decision = fail_job(conn, job.id, "INTERNAL", "The worker could not complete this job.", terminal=False, worker_id=worker_id, attempt=job.attempts)
+        if decision is None:
+            emit(log, 'job.lease_lost', duration_ms=elapsed_ms(started))
+            return True
+        terminal = decision.status != 'queued'
         fields: dict[str, object] = {
             "error_code": "INTERNAL",
             "error_class": type(error).__name__,

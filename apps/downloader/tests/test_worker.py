@@ -1,4 +1,5 @@
 import logging
+import pytest
 
 from app import worker
 from app.errors import JobError
@@ -17,6 +18,40 @@ def _events(caplog):
 
 def test_run_once_mengembalikan_false_saat_antrian_kosong(conn):
     assert run_once(conn, "w1", {}) is False
+
+
+def test_stale_handler_never_completes_or_fails_new_owner(conn, caplog):
+    from app.errors import StaleAttempt
+
+    caplog.set_level(logging.INFO)
+    job_id = enqueue(conn, 'ingest', {})
+
+    def handler(c, job):
+        c.execute("update jobs set locked_by='new-owner', attempts=2 where id=%s", (job.id,))
+        c.commit()
+        raise StaleAttempt('Lease lost')
+
+    run_once(conn, 'owner', {'ingest': handler})
+    assert conn.execute('select status,locked_by,attempts,error_code from jobs where id=%s', (job_id,)).fetchone() == ('running', 'new-owner', 2, None)
+    names = [name for name, _, _ in _events(caplog)]
+    assert 'job.completed' not in names and 'job.retry_scheduled' not in names and 'job.failed' not in names
+
+
+@pytest.mark.parametrize('unexpected', [False, True])
+def test_lost_owner_without_stale_exception_never_reports_completion_or_retry(conn, caplog, unexpected):
+    caplog.set_level(logging.INFO)
+    job_id = enqueue(conn, 'ingest', {})
+
+    def handler(c, job):
+        c.execute("update jobs set locked_by='new-owner',attempts=2 where id=%s", (job.id,))
+        c.commit()
+        if unexpected:
+            raise RuntimeError('late external error')
+
+    run_once(conn, 'owner', {'ingest': handler})
+    assert conn.execute('select status,locked_by,attempts from jobs where id=%s', (job_id,)).fetchone() == ('running', 'new-owner', 2)
+    names = [name for name, _, _ in _events(caplog)]
+    assert not {'job.completed','job.failed','job.retry_scheduled'}.intersection(names)
 
 
 def test_handler_sukses_menandai_job_selesai(conn):
