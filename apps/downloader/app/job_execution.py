@@ -5,10 +5,11 @@ import json
 import re
 from typing import TYPE_CHECKING
 
-from app.errors import StaleAttempt
+from app.errors import JobError, StaleAttempt
 
 if TYPE_CHECKING:
     import psycopg
+
     from app.queue import Job
 
 PHASES = frozenset({'preparing', 'resolving', 'captions', 'downloading', 'transcribing',
@@ -78,3 +79,48 @@ def excluded_egress(conn: psycopg.Connection, job: Job) -> tuple[str, ...]:
         union all select jsonb_build_array(fingerprint) from download_worker_state where worker_id=%s''',
         (job.id, job.worker_id)).fetchall()
     return tuple(dict.fromkeys(fp for row in rows for fp in row[0]))
+
+
+def lock_project_attempt(conn, job, *, source_id=None, allow_done=False):
+    """Fence the attempt and its clipper project before reading or publishing results."""
+    status = lock_attempt(conn, job, allow_done=allow_done)
+    if status == 'done':
+        return status
+    if (not job.project_id or not job.user_id
+            or str(job.payload.get('project_id', job.project_id)) != job.project_id):
+        raise JobError('INTERNAL', 'Project does not match this job.', True, reason='PROJECT_MISMATCH')
+    row = conn.execute('''select p.source_id from projects p join sources s on s.id=p.source_id
+        where p.id=%s and p.user_id=%s and p.kind='clipper'
+          and (s.is_public or s.owner_user_id=%s) for update of p''',
+        (job.project_id, job.user_id, job.user_id)).fetchone()
+    if not row or (source_id is not None and str(row[0]) != str(source_id)):
+        raise JobError('INTERNAL', 'Project source is unavailable to this job.', True, reason='PROJECT_MISMATCH')
+    return status
+
+
+def start_pipeline_job(conn, job, *, source_id=None):
+    """Release all locks before network work or the session's independent heartbeat."""
+    try:
+        status = lock_project_attempt(conn, job, source_id=source_id, allow_done=True)
+        conn.commit()
+        return status != 'done'
+    except BaseException:
+        conn.rollback()
+        raise
+
+
+def pipeline_progress(conn, job, progress, *, phase=None):
+    try:
+        meta = safe_phase(phase) if phase else None
+        row = conn.execute('''update jobs set progress=%s,locked_at=clock_timestamp(),updated_at=now(),
+            execution_meta=case when %s::jsonb is null then execution_meta else
+                %s::jsonb || jsonb_build_object('updated_at',clock_timestamp()) end
+            where id=%s and status='running' and locked_by=%s and attempts=%s returning id''',
+            (max(0, min(100, progress)), json.dumps(meta) if meta else None,
+             json.dumps(meta) if meta else None, job.id, job.worker_id, job.attempts)).fetchone()
+        if row is None or not job.worker_id:
+            raise StaleAttempt('Pipeline job lease was reclaimed')
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise

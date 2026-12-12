@@ -1,11 +1,35 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 
 import psycopg
 
 from app.providers.transcription import TranscriptResult, cache_model
+from app.providers.youtube_captions import _merged_coverage, _thresholds
 from app.storage import Storage
+
+
+def valid_transcript(result, duration_sec: int) -> bool:
+    """Require real timed coverage before a free transcript replaces audio."""
+    if not isinstance(result, TranscriptResult) or not result.text.strip() or duration_sec <= 0:
+        return False
+    coverage, minimum = _thresholds(None)
+    if len(result.words) < minimum or not result.provider or not result.model:
+        return False
+    intervals, previous = [], -1.0
+    try:
+        for word in result.words:
+            start, end = float(word.start), float(word.end)
+            if (not word.text.strip() or not math.isfinite(start) or not math.isfinite(end)
+                    or start < 0 or start < previous or end <= start or end > duration_sec+2):
+                return False
+            previous = start
+            intervals.append((start, min(end, duration_sec)))
+        return _merged_coverage(intervals)/duration_sec >= coverage
+    except (TypeError, ValueError, AttributeError):
+        return False
 
 
 def serialize_transcript(result: TranscriptResult) -> bytes:
@@ -22,21 +46,32 @@ def serialize_transcript(result: TranscriptResult) -> bytes:
     ).encode("utf-8")
 
 
+def upload_transcript(storage: Storage, source_id: str, result: TranscriptResult) -> str:
+    body = serialize_transcript(result)
+    key = f'transcripts/{source_id}/{cache_model()}/{hashlib.sha256(body).hexdigest()}.json'
+    storage.put_bytes(key, body, 'application/json')
+    return key
+
+
 def store_transcript(
     conn: psycopg.Connection,
     storage: Storage,
     source_id: str,
     result: TranscriptResult,
+    *,
+    uploaded_key: str | None = None,
+    commit: bool = True,
 ) -> str:
     model = cache_model()
-    key = f"transcripts/{source_id}/{model}.json"
-    storage.put_bytes(key, serialize_transcript(result), "application/json")
+    key = uploaded_key or upload_transcript(storage, source_id, result)
     conn.execute(
         """
         insert into transcripts (source_id, provider, model, language, r2_key,
                                  word_count, cost_usd)
         values (%s, %s, %s, %s, %s, %s, %s)
-        on conflict (source_id, model) do nothing
+        on conflict (source_id, model) do update set provider=excluded.provider,
+            language=excluded.language,r2_key=excluded.r2_key,
+            word_count=excluded.word_count,cost_usd=excluded.cost_usd
         """,
         (
             source_id,
@@ -48,5 +83,6 @@ def store_transcript(
             result.cost_usd,
         ),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
     return key

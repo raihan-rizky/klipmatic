@@ -1,12 +1,14 @@
 import json
 from unittest.mock import MagicMock
 
+import psycopg
 import pytest
-
 from app.crypto import ApiKeyRecord
-from app.errors import JobError
+from app.errors import JobError, StaleAttempt
 from app.handlers.analyze import compute_input_hash, handle_analyze
-from app.queue import Job, enqueue
+from app.queue import Job
+
+from tests.pipeline_fakes import claimed_job
 
 LLM_OUTPUT = json.dumps(
     {
@@ -36,7 +38,7 @@ TRANSCRIPT = {
     "text": "...",
     "provider": "deepinfra",
     "model": "whisper-large-v3-turbo",
-    "words": [{"text": "kata", "start": float(i), "end": float(i) + 0.4} for i in range(0, 200)],
+    "words": [{"text": "kata", "start": float(i), "end": float(i) + 0.4} for i in range(200)],
 }
 
 KEY = ApiKeyRecord(
@@ -72,8 +74,7 @@ def _setup(conn, email: str = "a@test.id", external_id: str = "analisis001"):
 
 def _job(conn, source_id: str, project_id: str, user_id: str) -> Job:
     payload = {"source_id": source_id, "project_id": project_id}
-    job_id = enqueue(conn, "analyze", payload, user_id=user_id, project_id=project_id)
-    return Job(job_id, "analyze", payload, 1, 3, project_id, user_id)
+    return claimed_job(conn, 'analyze', payload, user_id=user_id, project_id=project_id)
 
 
 @pytest.fixture
@@ -286,7 +287,7 @@ def test_analyze_retry_keeps_one_active_thumbnail_job(conn, deps):
     assert count == 1
 
 
-def test_analyze_enqueues_render_previews_job(conn, deps):
+def test_analyze_defers_render_until_thumbnail_continuation(conn, deps):
     uid, sid, pid = _setup(conn, external_id="analysis-render-job")
     handle_analyze(conn, _job(conn, sid, pid, uid), **deps)
 
@@ -295,20 +296,17 @@ def test_analyze_enqueues_render_previews_job(conn, deps):
         "where type = 'render_previews' and project_id = %s",
         (pid,),
     ).fetchone()
-    assert row[0] == "render_previews"
-    assert row[1]["project_id"] == pid
-    assert str(row[2]) == uid
-    assert str(row[3]) == pid
+    assert row is None
 
 
-def test_analyze_retry_keeps_one_active_render_previews_job(conn, deps):
+def test_analyze_retry_keeps_only_one_continuation(conn, deps):
     uid, sid, pid = _setup(conn, external_id="analysis-render-retry")
     job = _job(conn, sid, pid, uid)
     handle_analyze(conn, job, **deps)
     handle_analyze(conn, job, **deps)
 
     count = conn.execute(
-        "select count(*) from jobs where type='render_previews' "
+        "select count(*) from jobs where continuation_of is not null "
         "and project_id=%s and status in ('queued','running')",
         (pid,),
     ).fetchone()[0]
@@ -328,3 +326,48 @@ def test_reanalysis_deletes_replaced_thumbnail_object(conn, deps):
     handle_analyze(conn, _job(conn, sid, pid, uid), **deps)
 
     deps["storage"].delete.assert_called_with("candidate-thumbnails/old.webp")
+
+
+def test_stale_analyzer_cannot_publish_run_or_candidates(conn, deps):
+    uid, sid, pid = _setup(conn)
+    job = _job(conn, sid, pid, uid)
+
+    def reclaimed(key, prompt):
+        conn.execute("update jobs set locked_by='new-owner',attempts=2 where id=%s", (job.id,))
+        conn.commit()
+        return LLM_OUTPUT
+
+    deps['call'] = reclaimed
+    with pytest.raises(StaleAttempt):
+        handle_analyze(conn, job, **deps)
+    conn.rollback()
+    assert conn.execute('select count(*) from llm_runs').fetchone()[0] == 0
+    assert conn.execute('select count(*) from clip_candidates').fetchone()[0] == 0
+    assert conn.execute('select count(*) from jobs where continuation_of=%s', (job.id,)).fetchone()[0] == 0
+
+
+def test_analyze_lost_ack_preserves_candidate_identity(conn, deps):
+    uid, sid, pid = _setup(conn)
+    job = _job(conn, sid, pid, uid)
+    handle_analyze(conn, job, **deps)
+    before = conn.execute('select id from clip_candidates order by id').fetchall()
+    handle_analyze(conn, job, **deps)
+    assert conn.execute('select id from clip_candidates order by id').fetchall() == before
+    assert conn.execute('select status from jobs where id=%s', (job.id,)).fetchone() == ('done',)
+    assert conn.execute('select count(*) from jobs where continuation_of=%s', (job.id,)).fetchone()[0] == 1
+
+
+def test_analyze_commit_failure_rolls_back_paid_result_and_candidates(conn, deps):
+    uid, sid, pid = _setup(conn)
+    job = _job(conn, sid, pid, uid)
+    conn.execute("""create function fail_analyze_commit() returns trigger language plpgsql as $$
+        begin raise exception 'interrupted finalization'; end $$;
+        create constraint trigger fail_analyze_commit after insert on jobs
+        deferrable initially deferred for each row execute function fail_analyze_commit();""")
+    conn.commit()
+    with pytest.raises(psycopg.Error, match='interrupted finalization'):
+        handle_analyze(conn, job, **deps)
+    conn.rollback()
+    assert conn.execute('select count(*) from llm_runs').fetchone()[0] == 0
+    assert conn.execute('select count(*) from clip_candidates').fetchone()[0] == 0
+    assert conn.execute('select status from jobs where id=%s', (job.id,)).fetchone() == ('running',)

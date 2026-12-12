@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import tempfile
-import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -10,279 +8,168 @@ import psycopg
 from app.errors import JobError
 from app.ffmpeg import extract_audio as _extract_audio
 from app.ffmpeg import sha256_file
-from app.providers.transcription import TranscriptResult, Word
-from app.providers.youtube_captions import (
-    caption_first_enabled,
+from app.job_execution import (
+    lock_project_attempt,
+    pipeline_progress,
+    start_pipeline_job,
 )
+from app.pipeline_queue import finish_pipeline_job
+from app.providers.transcription import cache_model
+from app.providers.youtube_captions import caption_first_enabled
 from app.providers.youtube_captions import (
     fetch_youtube_caption as _fetch_youtube_caption,
 )
 from app.providers.youtube_transcript_api import (
     fetch_youtube_transcript as _fetch_youtube_transcript,
 )
-from app.queue import Job, enqueue, heartbeat
+from app.queue import Job
+from app.source_session import job_source_session
 from app.storage import Storage, storage_from_env
-from app.transcripts import store_transcript
-from app.ytdlp import SourceMeta
+from app.transcripts import store_transcript, upload_transcript, valid_transcript
 from app.ytdlp import download_audio as _download_audio
 from app.ytdlp import probe_with_fallback as _probe
+from app.ytdlp import resolve_media as _resolve_media
 
 
-def _guest_fixture_transcript() -> tuple[SourceMeta, TranscriptResult]:
-    """Fixture eksplisit untuk smoke-test lokal saat upstream YouTube memblokir."""
-    words = [
-        Word(text, start, start + 2.0)
-        for text, start in zip(
-            "Ini adalah fixture guest untuk menguji alur klip editor dan export video lokal".split(),
-            range(0, 18, 2),
-        )
-    ]
-    return (
-        SourceMeta('Guest fixture video', 'Klipmatic Test', 60, None, 'fixture', provider='guest_fixture', is_fixture=True),
-        TranscriptResult('id', ' '.join(w.text for w in words), words, 'guest_fixture', 'local', 0.0, 'estimated'),
-    )
-
-
-def _find_reusable_source(
-    conn: psycopg.Connection, kind: str, external_id: str, user_id: str | None
-) -> str | None:
-    """Mencari sumber yang sudah siap dan boleh dipakai user ini.
-
-    Aturannya identik dengan RLS (spec §6.3): sumber publik terbuka untuk
-    semua, sumber privat hanya untuk pemiliknya. Pemeriksaan ini berjalan
-    sebelum yt-dlp sehingga cache hit tidak menimbulkan biaya sama sekali.
-    """
-    row = conn.execute(
-        """
-        select id from sources
-         where kind = %s and external_id = %s and status = 'ready'
-           and (is_public or owner_user_id = %s)
-         order by is_public desc
-         limit 1
-        """,
-        (kind, external_id, user_id),
-    ).fetchone()
-    return str(row[0]) if row else None
-
-
-def _repoint_and_drop(
-    conn: psycopg.Connection, project_id: str, keep_source_id: str, drop_source_id: str
-) -> None:
-    conn.execute(
-        "update projects set source_id = %s, updated_at = now() where id = %s",
-        (keep_source_id, project_id),
-    )
-    conn.execute("delete from sources where id = %s", (drop_source_id,))
+def _find_reusable_source(conn, kind, external_id, user_id, storage):
+    rows = conn.execute('''select s.id,s.audio_r2_key,t.r2_key from sources s
+        left join transcripts t on t.source_id=s.id and t.model=%s
+        where s.kind=%s and s.external_id=%s and s.status='ready' and not s.is_fixture and s.duration_sec>0
+          and (s.is_public or s.owner_user_id=%s) order by s.is_public desc,s.id''',
+        (cache_model(), kind, external_id, user_id)).fetchall()
     conn.commit()
+    for sid, audio, transcript in rows:
+        if (transcript and storage.exists(transcript)) or (audio and storage.exists(audio)):
+            return str(sid)
+    return None
 
 
-def _enqueue_transcribe(
-    conn: psycopg.Connection, job: Job, source_id: str, project_id: str
-) -> None:
-    enqueue(
-        conn,
-        "transcribe",
-        {"source_id": source_id, "project_id": project_id},
-        user_id=job.user_id,
-        project_id=project_id,
-    )
+def _finish_cached(conn, job, source_id, reusable):
+    try:
+        lock_project_attempt(conn, job, source_id=source_id)
+        row = conn.execute("""select id from sources where id=%s and status='ready'
+            and not is_fixture and duration_sec>0 and (is_public or owner_user_id=%s) for share""",
+            (reusable, job.user_id)).fetchone()
+        if not row:
+            raise JobError('INTERNAL', 'Cached source changed.', reason='STATE_UNAVAILABLE')
+        if reusable != source_id:
+            conn.execute('update projects set source_id=%s,updated_at=now() where id=%s', (reusable, job.project_id))
+            conn.execute('''delete from sources where id=%s and not exists
+                (select 1 from projects where source_id=%s)''', (source_id, source_id))
+        finish_pipeline_job(conn, job, next_type='transcribe',
+            next_payload={'source_id': reusable, 'project_id': job.project_id})
+    except BaseException:
+        conn.rollback()
+        raise
 
 
-def _promote_or_keep_private(
-    conn: psycopg.Connection,
-    source_id: str,
-    project_id: str,
-    meta: SourceMeta,
-    kind: str,
-    external_id: str,
-) -> str:
-    """Menetapkan is_public final dari metadata yt-dlp (spec §8.1).
-
-    Bila sudah ada baris publik untuk sumber yang sama — akibat balapan antar
-    worker — proyek dialihkan ke baris itu dan baris ini dihapus, sehingga
-    unique index tidak pernah dilanggar.
-    """
-    if meta.availability != "public":
-        return source_id
-
-    existing = conn.execute(
-        "select id from sources where kind = %s and external_id = %s and is_public",
-        (kind, external_id),
-    ).fetchone()
-    if existing and str(existing[0]) != source_id:
-        _repoint_and_drop(conn, project_id, str(existing[0]), source_id)
-        return str(existing[0])
-
-    conn.execute(
-        "update sources set is_public = true, owner_user_id = null, updated_at = now() "
-        "where id = %s",
-        (source_id,),
-    )
-    conn.commit()
-    return source_id
+def _fallback(call, *args, **kwargs):
+    try:
+        return call(*args, **kwargs)
+    except JobError as error:
+        if (error.terminal or error.http_status == 429 or error.retry_after is not None
+                or (error.code != 'SOURCE_BLOCKED' and error.reason not in
+                    {'EXTRACTOR', 'SOURCE_HTTP', 'SOURCE_NETWORK', 'SOURCE_TIMEOUT'})):
+            raise
+        return None
 
 
 def handle_ingest(
-    conn: psycopg.Connection,
-    job: Job,
-    *,
-    storage: Storage | None = None,
-    probe: Callable[[str], SourceMeta] = _probe,
-    download_audio: Callable[..., Path] = _download_audio,
-    extract_audio: Callable[[Path, Path], Path] = _extract_audio,
-    caption_fn: Callable[[str, int, Path], TranscriptResult | None] = _fetch_youtube_caption,
-    transcript_fallback_fn: Callable[..., TranscriptResult | None] = _fetch_youtube_transcript,
+    conn: psycopg.Connection, job: Job, *, storage: Storage | None = None,
+    probe: Callable = _probe, download_audio: Callable = _download_audio,
+    extract_audio: Callable = _extract_audio, caption_fn: Callable = _fetch_youtube_caption,
+    transcript_fallback_fn: Callable = _fetch_youtube_transcript,
+    session_factory: Callable = job_source_session, resolve_media: Callable = _resolve_media,
     workdir: Path | None = None,
 ) -> None:
-    """Fase 1: coba caption YouTube, baru ambil audio bila perlu.
-
-    Dependensi disuntikkan lewat keyword agar tes tidak menyentuh jaringan.
-    """
+    # workdir remains a compatible injection point; attempt staging is always
+    # owned by the session factory so its resource and cleanup limits apply.
+    source_id = str(job.payload['source_id'])
+    if not start_pipeline_job(conn, job, source_id=source_id):
+        return
     storage = storage or storage_from_env()
-    source_id: str = job.payload["source_id"]
-    project_id: str = job.payload["project_id"]
-
-    row = conn.execute(
-        "select kind, external_id, url_original, owner_user_id from sources where id = %s",
-        (source_id,),
-    ).fetchone()
-    if row is None:
-        raise JobError("INTERNAL", f"source {source_id} tidak ditemukan", terminal=True)
-    kind, external_id, url, owner_user_id = row[0], row[1], row[2], row[3]
-    owner = str(owner_user_id) if owner_user_id else None
-
-    reusable = _find_reusable_source(conn, kind, external_id, owner)
-    if reusable and reusable != source_id:
-        _repoint_and_drop(conn, project_id, reusable, source_id)
-        # Rantai tetap dipasang pada cache hit: proyek user kedua harus maju
-        # ke tahap berikutnya, bukan berhenti diam-diam karena audionya sudah ada.
-        _enqueue_transcribe(conn, job, reusable, project_id)
-        heartbeat(conn, job.id, 100)
+    kind, external_id, url = conn.execute(
+        'select kind,external_id,url_original from sources where id=%s', (source_id,)).fetchone()
+    conn.commit()
+    reusable = _find_reusable_source(conn, kind, external_id, job.user_id, storage)
+    if reusable:
+        _finish_cached(conn, job, source_id, reusable)
         return
 
     try:
-        heartbeat(conn, job.id, 5)
-        tmp_root = workdir or Path(tempfile.mkdtemp(prefix="cc-ingest-"))
+        transcript = transcript_key = audio_key = digest = None
+        with session_factory(conn, job, url) as session:
+            pipeline_progress(conn, job, 5, phase='resolving')
+            meta = probe(url, session=session)
+            if meta.is_fixture or meta.duration_sec <= 0:
+                raise JobError('INTERNAL', 'Source metadata is invalid.', True, reason='EXTRACTOR')
+            if kind == 'youtube':
+                pipeline_progress(conn, job, 15, phase='captions')
+                if caption_first_enabled():
+                    transcript = _fallback(caption_fn, url, meta.duration_sec, session.staging_dir, session=session)
+                if not valid_transcript(transcript, meta.duration_sec):
+                    transcript = _fallback(transcript_fallback_fn, url, meta.duration_sec, session=session)
+                if not valid_transcript(transcript, meta.duration_sec):
+                    transcript = None
+
+            if transcript is not None:
+                session.close_source()
+                pipeline_progress(conn, job, 85)
+                transcript_key = upload_transcript(storage, source_id, transcript)
+            else:
+                media = resolve_media(url, kind='audio', session=session)
+                session.close_source()
+                pipeline_progress(conn, job, 20, phase='downloading')
+                previous = -1
+
+                def progress(percent):
+                    nonlocal previous
+                    value = 20+percent*55//100
+                    if value != previous:
+                        pipeline_progress(conn, job, value)
+                        previous = value
+
+                raw, opus = session.staging_dir/'audio.raw', session.staging_dir/'audio.opus'
+                download_audio(url, raw, progress, session=session, media=media)
+                session.check_active()
+                extract_audio(raw, opus, session=session)
+                if not opus.is_file() or opus.stat().st_size == 0:
+                    raise JobError('INTERNAL', 'Audio conversion produced no media.', reason='EXTRACTOR')
+                digest = sha256_file(opus)
+                audio_key = f'audio/{digest}.opus'
+                pipeline_progress(conn, job, 85)
+                if not storage.exists(audio_key):
+                    storage.put_file(audio_key, opus, 'audio/ogg')
+                session.check_active()
+
+        # Network and session cleanup are complete before taking result locks.
+        lock_project_attempt(conn, job, source_id=source_id)
+        conn.execute('select pg_advisory_xact_lock(hashtextextended(%s,0))', (kind+':'+external_id,))
+        conn.execute("""update sources set title=%s,channel=%s,duration_sec=%s,thumbnail_url=%s,
+            provider=%s,is_fixture=false,audio_r2_key=%s,audio_sha256=%s,
+            status='ready',error_code=null,updated_at=now() where id=%s""",
+            (meta.title, meta.channel, meta.duration_sec, meta.thumbnail_url, meta.provider, audio_key, digest, source_id))
+        if transcript is not None:
+            store_transcript(conn, storage, source_id, transcript, uploaded_key=transcript_key, commit=False)
+        if meta.availability == 'public':
+            # A concurrent public source may have won promotion. Keep our valid
+            # private result rather than repointing to an unchecked cache object.
+            conn.execute('''update sources set is_public=true,owner_user_id=null where id=%s
+                and not exists (select 1 from sources where kind=%s and external_id=%s and is_public and id<>%s)''',
+                (source_id, kind, external_id, source_id))
+        else:
+            conn.execute('update sources set is_public=false,owner_user_id=%s where id=%s', (job.user_id, source_id))
+        finish_pipeline_job(conn, job, next_type='transcribe', next_payload=job.payload)
+    except JobError as error:
+        conn.rollback()
         try:
-            meta = probe(url)
-        except JobError as error:
-            if error.code != "SOURCE_BLOCKED" or kind != "youtube":
-                raise
-            try:
-                recovered = transcript_fallback_fn(url, 0)
-            except ValueError:
-                raise error from None
-            if recovered is None:
-                if os.getenv("GUEST_FALLBACK_ON_SOURCE_BLOCKED", "false").lower() != "true":
-                    raise
-                meta, recovered = _guest_fixture_transcript()
-                store_transcript(conn, storage, source_id, recovered)
-                conn.execute(
-                    "update sources set title = %s, channel = %s, duration_sec = %s, "
-                    "thumbnail_url = %s, provider = %s, is_fixture = %s, status = 'ready', error_code = null, updated_at = now() "
-                    "where id = %s",
-                    (meta.title, meta.channel, meta.duration_sec, meta.thumbnail_url, meta.provider, meta.is_fixture, source_id),
-                )
-                conn.commit()
-                heartbeat(conn, job.id, 95)
-                _enqueue_transcribe(conn, job, source_id, project_id)
-                return
-            store_transcript(conn, storage, source_id, recovered)
-            conn.execute(
-                "update sources set status = 'ready', error_code = null, updated_at = now() "
-                "where id = %s",
-                (source_id,),
-            )
+            lock_project_attempt(conn, job, source_id=source_id)
+            conn.execute("update sources set status='failed',error_code=%s,updated_at=now() where id=%s", (error.code, source_id))
             conn.commit()
-            heartbeat(conn, job.id, 95)
-            _enqueue_transcribe(conn, job, source_id, project_id)
-            return
-
-        caption = (
-            caption_fn(url, meta.duration_sec, tmp_root)
-            if kind == "youtube" and caption_first_enabled()
-            else None
-        )
-
-        if caption is not None:
-            heartbeat(conn, job.id, 70)
-            store_transcript(conn, storage, source_id, caption)
-            conn.execute(
-                """
-                update sources
-                   set title = %s, channel = %s, duration_sec = %s, thumbnail_url = %s,
-                       provider = %s, is_fixture = %s,
-                       status = 'ready', error_code = null, updated_at = now()
-                 where id = %s
-                """,
-                (
-                    meta.title,
-                    meta.channel,
-                    meta.duration_sec,
-                    meta.thumbnail_url,
-                    meta.provider,
-                    meta.is_fixture,
-                    source_id,
-                ),
-            )
-            conn.commit()
-            heartbeat(conn, job.id, 95)
-
-            final_source_id = _promote_or_keep_private(
-                conn, source_id, project_id, meta, kind, external_id
-            )
-            _enqueue_transcribe(conn, job, final_source_id, project_id)
-            return
-
-        raw = tmp_root / f"{source_id}.raw"
-        opus = tmp_root / f"{source_id}.opus"
-
-        download_audio(url, raw, lambda pct: heartbeat(conn, job.id, 5 + pct * 70 // 100))
-        heartbeat(conn, job.id, 80)
-
-        extract_audio(raw, opus)
-        digest = sha256_file(opus)
-        key = f"audio/{digest}.opus"
-
-        if not storage.exists(key):
-            storage.put_file(key, opus, "audio/ogg")
-        heartbeat(conn, job.id, 95)
-
-        conn.execute(
-            """
-            update sources
-               set title = %s, channel = %s, duration_sec = %s, thumbnail_url = %s,
-                   provider = %s, is_fixture = %s,
-                   audio_r2_key = %s, audio_sha256 = %s, status = 'ready',
-                   error_code = null, updated_at = now()
-             where id = %s
-            """,
-            (
-                meta.title,
-                meta.channel,
-                meta.duration_sec,
-                meta.thumbnail_url,
-                meta.provider,
-                meta.is_fixture,
-                key,
-                digest,
-                source_id,
-            ),
-        )
-        conn.commit()
-
-        # Promosi dapat mengalihkan proyek ke baris publik yang sudah ada bila
-        # ada worker lain yang menang balapan, jadi id final yang dipakai.
-        final_source_id = _promote_or_keep_private(
-            conn, source_id, project_id, meta, kind, external_id
-        )
-        _enqueue_transcribe(conn, job, final_source_id, project_id)
-
-    except JobError as e:
-        conn.execute(
-            "update sources set status = 'failed', error_code = %s, updated_at = now() "
-            "where id = %s",
-            (e.code, source_id),
-        )
-        conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        raise
+    except BaseException:
+        conn.rollback()
         raise

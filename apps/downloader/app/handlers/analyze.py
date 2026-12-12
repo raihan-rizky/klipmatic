@@ -3,12 +3,19 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import psycopg
 
 from app.crypto import ApiKeyRecord, load_api_key
 from app.errors import JobError
+from app.job_execution import (
+    lock_project_attempt,
+    pipeline_progress,
+    start_pipeline_job,
+)
+from app.pipeline_queue import finish_pipeline_job
 from app.prompts.highlights_v1 import (
     PROMPT_VERSION,
     Candidate,
@@ -19,7 +26,7 @@ from app.prompts.highlights_v1 import (
 from app.providers.llm import call_llm as _call_llm
 from app.providers.llm import nebius_key_from_env
 from app.providers.transcription import Word
-from app.queue import Job, heartbeat
+from app.queue import Job
 from app.storage import Storage, storage_from_env
 
 log = logging.getLogger(__name__)
@@ -33,7 +40,7 @@ def compute_input_hash(transcript_id: str, prompt_version: str, model: str) -> s
     apa pun ke provider LLM miliknya.
     """
     return hashlib.sha256(
-        "|".join([transcript_id, prompt_version, model]).encode("utf-8")
+        f'{transcript_id}|{prompt_version}|{model}'.encode()
     ).hexdigest()
 
 
@@ -47,6 +54,7 @@ def _write_candidates(
     job: Job,
     storage: Storage,
 ) -> None:
+    lock_project_attempt(conn, job, source_id=source_id)
     # Job dapat dicoba ulang setelah kegagalan sementara. Tanpa pembersihan
     # ini, percobaan kedua menambahkan satu set kandidat lagi ke proyek yang
     # sama alih-alih menggantikannya.
@@ -83,43 +91,12 @@ def _write_candidates(
                 slice_transcript(words, c.start_sec, c.end_sec),
             ),
         )
-    active_thumbnail_job = conn.execute(
-        "select id from jobs where type = 'prepare_thumbnails' and project_id = %s "
-        "and status in ('queued','running') limit 1",
-        (project_id,),
-    ).fetchone()
-    if active_thumbnail_job is None:
-        conn.execute(
-            "insert into jobs (type, payload, user_id, project_id) "
-            "values ('prepare_thumbnails', %s::jsonb, %s, %s)",
-            (
-                json.dumps({"source_id": source_id, "project_id": project_id}),
-                job.user_id,
-                project_id,
-            ),
-        )
-    # Queue render_previews setelah kandidat ditulis; sama seperti thumbnail,
-    # satu project hanya punya satu job aktif supaya retry tidak menggandakan.
-    active_render_job = conn.execute(
-        "select id from jobs where type = 'render_previews' and project_id = %s "
-        "and status in ('queued','running') limit 1",
-        (project_id,),
-    ).fetchone()
-    if active_render_job is None:
-        conn.execute(
-            "insert into jobs (type, payload, user_id, project_id) "
-            "values ('render_previews', %s::jsonb, %s, %s)",
-            (
-                json.dumps({"project_id": project_id}),
-                job.user_id,
-                project_id,
-            ),
-        )
-    conn.commit()
+    finish_pipeline_job(conn, job, next_type='prepare_thumbnails',
+        next_payload={'source_id': source_id, 'project_id': project_id})
     for thumbnail_key in old_thumbnail_keys:
         try:
             storage.delete(thumbnail_key)
-        except Exception:  # noqa: BLE001 - cleanup tidak boleh membatalkan hasil analisis
+        except Exception:
             log.exception("gagal menghapus thumbnail kandidat lama %s", thumbnail_key)
 
 
@@ -134,9 +111,11 @@ def handle_analyze(
     storage: Storage | None = None,
     call: Callable[..., str] = _call_llm,
 ) -> None:
-    storage = storage or storage_from_env()
     source_id: str = job.payload["source_id"]
     project_id: str = job.payload["project_id"]
+    if not start_pipeline_job(conn, job, source_id=source_id):
+        return
+    storage = storage or storage_from_env()
 
     src = conn.execute("select duration_sec from sources where id = %s", (source_id,)).fetchone()
     if src is None:
@@ -150,7 +129,7 @@ def handle_analyze(
         raise JobError("INTERNAL", "transkrip belum tersedia", terminal=True)
     transcript_id, transcript_key = str(tr[0]), tr[1]
 
-    heartbeat(conn, job.id, 10)
+    pipeline_progress(conn, job, 10, phase='analyzing')
     body = json.loads(storage.get_bytes(transcript_key).decode("utf-8"))
     words = [Word(w["text"], float(w["start"]), float(w["end"])) for w in body["words"]]
 
@@ -165,7 +144,7 @@ def handle_analyze(
         "select id, output from llm_runs where input_hash = %s", (input_hash,)
     ).fetchone()
     if cached:
-        heartbeat(conn, job.id, 90)
+        pipeline_progress(conn, job, 90)
         _write_candidates(
             conn,
             project_id,
@@ -178,10 +157,10 @@ def handle_analyze(
         )
         return
 
-    heartbeat(conn, job.id, 30)
+    pipeline_progress(conn, job, 30)
     raw = call(key, build_prompt(words, duration_sec))
 
-    heartbeat(conn, job.id, 70)
+    pipeline_progress(conn, job, 70)
     candidates = parse_candidates(raw, duration_sec)  # melempar LLM_BAD_OUTPUT
 
     output = {
@@ -197,23 +176,22 @@ def handle_analyze(
             for c in candidates
         ]
     }
+    lock_project_attempt(conn, job, source_id=source_id)
     run = conn.execute(
         """
         insert into llm_runs (source_id, provider, model, prompt_version, input_hash, output)
         values (%s, %s, %s, %s, %s, %s::jsonb)
         on conflict (input_hash) do update set updated_at = now()
-        returning id
+        returning id, output
         """,
         (source_id, key.provider, key.model, PROMPT_VERSION, input_hash, json.dumps(output)),
     ).fetchone()
-    conn.commit()
-
     _write_candidates(
         conn,
         project_id,
         source_id,
         str(run[0]),
-        candidates,
+        _candidates_from_output(run[1], duration_sec),
         words,
         job,
         storage,

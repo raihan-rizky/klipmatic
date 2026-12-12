@@ -4,7 +4,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from app import ffmpeg
 from app.ffmpeg import extract_audio, sha256_file
 
@@ -62,6 +61,14 @@ def test_extract_audio_jauh_lebih_kecil_dari_sumber(tone: Path, tmp_path: Path):
     dest = tmp_path / "out.opus"
     extract_audio(tone, dest)
     assert dest.stat().st_size < tone.stat().st_size
+
+
+def test_local_audio_conversion_is_owned_after_source_close(tone, provider_session):
+    provider_session.close_source()
+    output = extract_audio(tone, provider_session.staging_dir/'converted.opus', session=provider_session)
+    assert _probe(output)['codec_name'] == 'opus'
+    assert len(provider_session._children) == 1
+    assert provider_session._children[0].poll() == 0
 
 
 def test_extract_audio_emits_safe_subprocess_events(

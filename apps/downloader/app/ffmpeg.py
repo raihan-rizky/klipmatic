@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 from app.errors import JobError
+from app.source_provider import direct_env
 from app.subprocesses import run_command
 
 # Whisper mengharapkan 16 kHz mono. Menghasilkannya di sini membuat berkas
@@ -100,7 +102,7 @@ def probe_media(path: Path) -> MediaProbe:
     )
 
 
-def extract_audio(src: Path, dest: Path) -> Path:
+def extract_audio(src: Path, dest: Path, *, session=None) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
     proc = run_command(
         [
@@ -112,9 +114,11 @@ def extract_audio(src: Path, dest: Path) -> Path:
         tool="ffmpeg",
         operation="extract_audio",
         timeout_sec=1800,
+        session=session,
+        env=direct_env(os.environ),
     )
     if proc.returncode != 0 or not dest.exists():
-        raise JobError("INTERNAL", f"ffmpeg gagal: {proc.stderr[-500:]}")
+        raise JobError('INTERNAL', 'Audio conversion did not complete.', reason='EXTRACTOR')
     return dest
 
 

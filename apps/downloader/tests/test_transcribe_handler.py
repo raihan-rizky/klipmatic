@@ -1,12 +1,14 @@
 import json
 from unittest.mock import MagicMock
 
+import psycopg
 import pytest
-
-from app.errors import JobError
+from app.errors import JobError, StaleAttempt
 from app.handlers.transcribe import handle_transcribe
 from app.providers.transcription import TranscriptResult, Word
-from app.queue import Job, enqueue
+from app.queue import Job
+
+from tests.pipeline_fakes import claimed_job
 
 RESULT = TranscriptResult(
     language="id",
@@ -60,8 +62,7 @@ def _job(conn, source_id: str, project_id: str, user_id: str) -> Job:
     """Job sungguhan: handler memanggil heartbeat() yang menulis ke jobs.id
     bertipe uuid, jadi id rekaan ditolak database."""
     payload = {"source_id": source_id, "project_id": project_id}
-    job_id = enqueue(conn, "transcribe", payload, user_id=user_id, project_id=project_id)
-    return Job(job_id, "transcribe", payload, 1, 3, project_id, user_id)
+    return claimed_job(conn, 'transcribe', payload, user_id=user_id, project_id=project_id)
 
 
 @pytest.fixture
@@ -91,7 +92,8 @@ def test_menyimpan_transkrip_dan_mencatat_biaya(conn, deps):
     assert row[0] == "deepinfra"
     assert row[1] == "whisper-large-v3-turbo"
     assert row[2] == "id"
-    assert row[3] == f"transcripts/{s}/whisper-large-v3-turbo.json"
+    assert row[3].startswith(f"transcripts/{s}/whisper-large-v3-turbo/")
+    assert len(row[3].rsplit('/', 1)[1].removesuffix('.json')) == 64
     assert row[4] == 4
     assert float(row[5]) == pytest.approx(0.012)
 
@@ -228,3 +230,45 @@ def test_kegagalan_provider_diteruskan_sebagai_non_terminal(conn, deps):
         == 0
     )
     assert conn.execute("select count(*) from jobs where type = 'analyze'").fetchone()[0] == 0
+
+
+def test_stale_transcriber_cannot_publish_result(conn, deps):
+    u, s = _user(conn), _ready_source(conn)
+    job = _job(conn, s, _project(conn, u, s), u)
+
+    def reclaimed(audio, duration):
+        conn.execute("update jobs set locked_by='new-owner',attempts=2 where id=%s", (job.id,))
+        conn.commit()
+        return RESULT
+
+    deps['transcribe_fn'] = reclaimed
+    with pytest.raises(StaleAttempt):
+        handle_transcribe(conn, job, **deps)
+    conn.rollback()
+    assert conn.execute('select count(*) from transcripts').fetchone()[0] == 0
+    assert conn.execute('select count(*) from jobs where continuation_of=%s', (job.id,)).fetchone()[0] == 0
+
+
+def test_transcribe_lost_ack_returns_one_atomic_continuation(conn, deps):
+    u, s = _user(conn), _ready_source(conn)
+    job = _job(conn, s, _project(conn, u, s), u)
+    handle_transcribe(conn, job, **deps)
+    handle_transcribe(conn, job, **deps)
+    assert conn.execute('select status from jobs where id=%s', (job.id,)).fetchone() == ('done',)
+    assert conn.execute('select count(*) from jobs where continuation_of=%s', (job.id,)).fetchone()[0] == 1
+    deps['storage'].put_bytes.assert_called_once()
+
+
+def test_transcribe_commit_failure_rolls_back_transcript(conn, deps):
+    u, s = _user(conn), _ready_source(conn)
+    job = _job(conn, s, _project(conn, u, s), u)
+    conn.execute("""create function fail_transcribe_commit() returns trigger language plpgsql as $$
+        begin raise exception 'interrupted finalization'; end $$;
+        create constraint trigger fail_transcribe_commit after insert on jobs
+        deferrable initially deferred for each row execute function fail_transcribe_commit();""")
+    conn.commit()
+    with pytest.raises(psycopg.Error, match='interrupted finalization'):
+        handle_transcribe(conn, job, **deps)
+    conn.rollback()
+    assert conn.execute('select count(*) from transcripts').fetchone()[0] == 0
+    assert conn.execute('select status from jobs where id=%s', (job.id,)).fetchone() == ('running',)

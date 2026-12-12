@@ -6,8 +6,10 @@ import pytest
 from app.errors import JobError
 from app.handlers.ingest import handle_ingest
 from app.providers.transcription import TranscriptResult, Word
-from app.queue import Job, enqueue
+from app.queue import Job
 from app.ytdlp import SourceMeta
+
+from tests.pipeline_fakes import MemoryStorage, SessionFactory, claimed_job
 
 META = SourceMeta(
     title="Podcast Contoh",
@@ -20,13 +22,7 @@ META = SourceMeta(
 CAPTION = TranscriptResult(
     language="id",
     text="caption youtube yang sudah tersedia",
-    words=[
-        Word("caption", 0.0, 0.5),
-        Word("youtube", 0.5, 1.0),
-        Word("yang", 1.0, 1.3),
-        Word("sudah", 1.3, 1.7),
-        Word("tersedia", 1.7, 2.2),
-    ],
+    words=[Word('caption', float(i*90), float((i+1)*90)) for i in range(40)],
     provider="youtube_caption",
     model="whisper-large-v3-turbo",
     cost_usd=0.0,
@@ -72,33 +68,36 @@ def _job(conn, source_id: str, project_id: str, user_id: str) -> Job:
     id rekaan seperti "j1" ditolak database.
     """
     payload = {"source_id": source_id, "project_id": project_id}
-    job_id = enqueue(conn, "ingest", payload, user_id=user_id, project_id=project_id)
-    return Job(job_id, "ingest", payload, 1, 3, project_id, user_id)
+    return claimed_job(conn, 'ingest', payload, user_id=user_id, project_id=project_id)
 
 
 @pytest.fixture
 def deps(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("YOUTUBE_CAPTION_FIRST", "true")
-    storage = MagicMock()
-    storage.exists.return_value = False
+    storage = MagicMock(wraps=MemoryStorage())
 
-    def fake_download(url, dest, on_progress):
+    def fake_download(url, dest, on_progress, *, session, media):
+        assert session.source_closed and media is not None
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(b"audio palsu")
         on_progress(50)
         return dest
 
-    def fake_extract(src, dest):
+    def fake_extract(src, dest, *, session):
+        assert session.source_closed
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(b"opus palsu")
         return dest
 
     return {
         "storage": storage,
-        "probe": lambda url: META,
+        "probe": lambda url, **kwargs: META,
         "download_audio": fake_download,
         "extract_audio": fake_extract,
-        "caption_fn": lambda url, duration, workdir: None,
+        "caption_fn": lambda url, duration, workdir, **kwargs: None,
+        "transcript_fallback_fn": lambda *args, **kwargs: None,
+        "session_factory": SessionFactory(tmp_path),
+        "resolve_media": lambda *args, **kwargs: object(),
         "workdir": tmp_path,
     }
 
@@ -130,8 +129,8 @@ def test_caption_youtube_layak_melewati_download_audio_dan_provider(conn, deps):
     u = _user(conn, "caption@test.id")
     s = _source(conn, u, "caption-video")
     p = _project(conn, u, s)
-    deps["caption_fn"] = lambda url, duration, workdir: CAPTION
-    deps["download_audio"] = lambda *args: pytest.fail("audio tidak boleh diunduh")
+    deps["caption_fn"] = lambda url, duration, workdir, **kwargs: CAPTION
+    deps["download_audio"] = lambda *args, **kwargs: pytest.fail("audio tidak boleh diunduh")
     deps["extract_audio"] = lambda *args: pytest.fail("ffmpeg tidak boleh dipanggil")
 
     handle_ingest(conn, _job(conn, s, p, u), **deps)
@@ -144,7 +143,7 @@ def test_caption_youtube_layak_melewati_download_audio_dan_provider(conn, deps):
     ).fetchone()
     assert source == ("ready", None, None)
     assert transcript[0] == "youtube_caption"
-    assert transcript[1] == 5
+    assert transcript[1] == 40
     assert float(transcript[2]) == 0.0
     deps["storage"].put_file.assert_not_called()
     deps["storage"].put_bytes.assert_called_once()
@@ -153,18 +152,19 @@ def test_caption_youtube_layak_melewati_download_audio_dan_provider(conn, deps):
     assert '"timing_precision": "estimated"' in body
 
 
-def test_probe_blocked_memakai_transcript_fallback_gratis(conn, deps):
+def test_probe_blocked_without_metadata_does_not_claim_transcript_success(conn, deps):
     u = _user(conn, "blocked-fallback@test.id")
     s = _source(conn, u, "blocked-fallback-video")
     p = _project(conn, u, s)
 
-    def blocked_probe(url):
+    def blocked_probe(url, **kwargs):
         raise JobError("SOURCE_BLOCKED", "blocked", terminal=False)
 
     deps["probe"] = blocked_probe
-    deps["transcript_fallback_fn"] = lambda url, duration, env=None: CAPTION
+    deps["transcript_fallback_fn"] = lambda *args, **kwargs: pytest.fail('valid metadata is required')
 
-    handle_ingest(conn, _job(conn, s, p, u), **deps)
+    with pytest.raises(JobError, match='blocked'):
+        handle_ingest(conn, _job(conn, s, p, u), **deps)
 
     source = conn.execute(
         "select status, audio_r2_key, error_code from sources where id = %s", (s,)
@@ -172,16 +172,15 @@ def test_probe_blocked_memakai_transcript_fallback_gratis(conn, deps):
     transcript = conn.execute(
         "select provider, cost_usd from transcripts where source_id = %s", (s,)
     ).fetchone()
-    assert source == ("ready", None, None)
-    assert transcript[0] == "youtube_caption"
-    assert float(transcript[1]) == 0.0
+    assert source == ("failed", None, 'SOURCE_BLOCKED')
+    assert transcript is None
 
 
 def test_sumber_unlisted_tetap_privat(conn, deps):
     u = _user(conn, "b@test.id")
     s = _source(conn, u)
     p = _project(conn, u, s)
-    deps["probe"] = lambda url: replace(META, availability="unlisted")
+    deps["probe"] = lambda url, **kwargs: replace(META, availability="unlisted")
 
     handle_ingest(
         conn, _job(conn, s, p, u), **deps
@@ -207,7 +206,7 @@ def test_user_kedua_memakai_ulang_sumber_publik_tanpa_mengunduh(conn, deps):
     pb = _project(conn, b, sb)
 
     called = []
-    deps["probe"] = lambda url: called.append(url) or META
+    deps["probe"] = lambda url, **kwargs: called.append(url) or META
 
     handle_ingest(
         conn, _job(conn, sb, pb, b), **deps
@@ -224,7 +223,7 @@ def test_user_kedua_memakai_ulang_sumber_publik_tanpa_mengunduh(conn, deps):
 
 def test_sumber_privat_tidak_dipakai_ulang_lintas_user(conn, deps):
     unlisted = replace(META, availability="unlisted")
-    deps["probe"] = lambda url: unlisted
+    deps["probe"] = lambda url, **kwargs: unlisted
     a = _user(conn, "a3@test.id")
     sa = _source(conn, a, "GDRIVE_ID_AAAAAAAAAAAAAAA")
     pa = _project(conn, a, sa)
@@ -237,7 +236,7 @@ def test_sumber_privat_tidak_dipakai_ulang_lintas_user(conn, deps):
     pb = _project(conn, b, sb)
 
     called = []
-    deps["probe"] = lambda url: called.append(url) or unlisted
+    deps["probe"] = lambda url, **kwargs: called.append(url) or unlisted
     handle_ingest(
         conn, _job(conn, sb, pb, b), **deps
     )
@@ -291,7 +290,7 @@ def test_kegagalan_tidak_merantai_ke_transcribe(conn, deps):
     u = _user(conn, "gagal@test.id")
     s = _source(conn, u)
     p = _project(conn, u, s)
-    deps["probe"] = lambda url: (_ for _ in ()).throw(
+    deps["probe"] = lambda url, **kwargs: (_ for _ in ()).throw(
         JobError("SOURCE_BLOCKED", "diblokir", terminal=False)
     )
     deps["transcript_fallback_fn"] = lambda *_args, **_kwargs: None
@@ -307,7 +306,7 @@ def test_error_terminal_menandai_sumber_failed(conn, deps):
     s = _source(conn, u)
     p = _project(conn, u, s)
 
-    def boom(url):
+    def boom(url, **kwargs):
         raise JobError("SOURCE_UNAVAILABLE", "privat", terminal=True)
 
     deps["probe"] = boom
