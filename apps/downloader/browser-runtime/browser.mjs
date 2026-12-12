@@ -1,0 +1,164 @@
+import { mkdir, realpath, lstat, rm, writeFile, readFile } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
+import { allocateLease, egressFingerprint, SessionError } from './proxy.mjs';
+import { launchMcp } from './mcp.mjs';
+
+const textOf = result => (result?.content ?? []).filter(c => c.type === 'text').map(c => c.text).join('\n');
+function jsonOf(result) {
+  try { return JSON.parse(textOf(result).match(/```json\s*([\s\S]*?)\s*```/)[1]); }
+  catch { throw new SessionError('BROWSER_UNAVAILABLE'); }
+}
+
+function validate(input) {
+  if (!input || typeof input.jobId !== 'string' || !input.jobId || !input.workerId
+    || !Number.isInteger(input.attempt) || input.attempt < 1 || !Array.isArray(input.excludedEgress)
+    || typeof input.profileDir !== 'string' || !isAbsolute(input.profileDir)
+    || !Number.isFinite(input.deadlineEpochMs) || input.deadlineEpochMs <= Date.now()) throw new SessionError('BROWSER_CONFIG');
+  let url;
+  try { url = new URL(input.url); } catch { throw new SessionError('BROWSER_CONFIG'); }
+  if (url.username || url.password || !['https:', 'http:'].includes(url.protocol)) throw new SessionError('BROWSER_CONFIG');
+}
+
+function cookieJar(header, hostname, secure) {
+  const lines = ['# Netscape HTTP Cookie File'];
+  for (const entry of header.split(/;\s*/)) {
+    const split = entry.indexOf('=');
+    if (split <= 0 || /[\r\n\t]/.test(entry)) continue;
+    // Exact host scope avoids expanding a browser cookie to unrelated subdomains.
+    lines.push([hostname, 'FALSE', '/', secure ? 'TRUE' : 'FALSE', '0', entry.slice(0, split), entry.slice(split + 1)].join('\t'));
+  }
+  return lines.join('\n') + '\n';
+}
+
+export async function startSession(input, options = {}) {
+  validate(input);
+  const signal = options.signal;
+  const checkCancelled = () => { if (signal?.aborted) throw new SessionError('SESSION_CANCELLED'); };
+  checkCancelled();
+  const deadlineEpochMs = Math.min(input.deadlineEpochMs, Date.now() + 120_000);
+  const config = options.config ?? JSON.parse(await readFile(process.env.CLIPROXY_SESSION_CONFIG_FILE, 'utf8'));
+  let lease, mcp, profileOwned = false, profileReal, closed = false, metadataClient, closePromise;
+  let phase = 'profile';
+  const close = () => closePromise ??= (async () => {
+    closed = true;
+    signal?.removeEventListener('abort', closeOnAbort);
+    try { await metadataClient?.close(); } finally {
+      let browserStopped = !mcp;
+      try { await mcp?.close(); browserStopped = true; } finally {
+        try { await lease?.close(); } finally {
+          // Retain process identity markers if Chrome could still be alive.
+          // The supervisor must contain/reap it before removing its profile.
+          if (profileOwned && browserStopped) {
+            const current = await lstat(input.profileDir).catch(() => null);
+            if (current && !current.isSymbolicLink() && await realpath(input.profileDir) === profileReal) {
+              await rm(input.profileDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+            }
+          }
+        }
+      }
+    }
+  })();
+  const closeOnAbort = () => { void close().catch(() => {}); };
+  const remaining = (capMs = 25_000) => {
+    checkCancelled();
+    const ms = deadlineEpochMs - Date.now();
+    if (ms <= 0) throw new SessionError('BROWSER_TIMEOUT');
+    return Math.min(ms, capMs);
+  };
+  const tool = async (name, args, capMs) => {
+    const timeout = remaining(capMs);
+    let cancel;
+    const cancelled = new Promise((_, reject) => {
+      cancel = () => reject(new SessionError('SESSION_CANCELLED'));
+      signal?.addEventListener('abort', cancel, { once: true });
+      if (signal?.aborted) cancel();
+    });
+    try { return await Promise.race([mcp.tool(name, args, timeout), cancelled]); }
+    finally { signal?.removeEventListener('abort', cancel); }
+  };
+  const evaluate = async (pageId, source) => jsonOf(await tool('evaluate_script', {
+    pageId, function: source, waitForStableDom: false,
+  }));
+  const navigate = args => {
+    // MCP 1.16 waits for goto, then navigation, then stable DOM. Leave room
+    // for both inner waits and DOM/IPC work inside the outer request deadline.
+    const budget = remaining();
+    if (budget <= 4000) throw new SessionError('BROWSER_TIMEOUT');
+    const timeout = Math.min(8000, Math.floor((budget - 4000) / 2));
+    return tool('navigate_page', { ...args, timeout });
+  };
+  try {
+    try { await mkdir(input.profileDir, { mode: 0o700 }); }
+    catch { throw new SessionError('BROWSER_CONFIG'); }
+    profileOwned = true;
+    profileReal = await realpath(input.profileDir);
+    checkCancelled();
+    phase = 'allocate_proxy';
+    lease = await allocateLease(config, { excludedEgress: input.excludedEgress, maxAllocations: 2, deadlineEpochMs, signal });
+    checkCancelled();
+    await options.onEvent?.('lease_verified', { egressFingerprint: lease.fingerprint });
+    checkCancelled();
+    phase = 'launch_browser';
+    mcp = await (options.mcpFactory ?? launchMcp)({ profileDir: input.profileDir,
+      proxyUrl: lease.proxyUrl, deadlineEpochMs, signal,
+      executablePath: options.executablePath ?? process.env.BROWSER_EXECUTABLE });
+    checkCancelled();
+    const pages = textOf(await tool('list_pages', {}, 60_000));
+    const pageId = Number(pages.match(/(?:^|\n)(\d+):/m)?.[1]);
+    if (!pageId) throw new SessionError('BROWSER_UNAVAILABLE');
+    phase = 'browser_egress';
+    await navigate({ pageId, type: 'url', url: config.egressUrl });
+    const ip = await evaluate(pageId, '() => JSON.parse(document.body.innerText).ip');
+    if (egressFingerprint(ip, config.fingerprintKey) !== lease.fingerprint) throw new SessionError('PROXY_UNAVAILABLE');
+    const pauseScript = `(() => { HTMLMediaElement.prototype.play = function () { this.pause(); return Promise.resolve(); }; })();`;
+    phase = 'source_navigation';
+    await navigate({ pageId, type: 'url', url: input.url, initScript: pauseScript });
+    phase = 'source_context';
+    const browserState = await evaluate(pageId, `async () => {
+      for (const media of document.querySelectorAll('video,audio')) { media.autoplay = false; media.pause(); }
+      // Only outgoing headers are needed. A stalled HEAD body/response must
+      // not consume the bootstrap budget or prevent inspecting that request.
+      await fetch(location.href, { method: 'HEAD', cache: 'no-store', redirect: 'error',
+        signal: AbortSignal.timeout(3000) }).catch(() => {});
+      return { url: location.href, userAgent: navigator.userAgent, cookie: document.cookie };
+    }`);
+    const source = new URL(browserState.url);
+    if (source.hostname !== new URL(input.url).hostname) throw new SessionError('SOURCE_REDIRECT');
+    phase = 'read_cookies';
+    const requests = textOf(await tool('list_network_requests', { pageId, resourceTypes: ['fetch'] }));
+    const matching = requests.split('\n').filter(line => line.includes(' HEAD ') && line.includes(source.origin));
+    const reqid = Number(matching.at(-1)?.match(/reqid=(\d+)/)?.[1]);
+    let cookieHeader = browserState.cookie ?? '';
+    if (reqid) {
+      const detail = textOf(await tool('get_network_request', { pageId, reqid }));
+      cookieHeader = detail.match(/^\s*-?\s*cookie:\s*(.+)$/im)?.[1] ?? cookieHeader;
+    }
+    phase = 'verify_egress';
+    await lease.verify();
+    const cookieFile = join(input.profileDir, 'cookies.txt');
+    await writeFile(cookieFile, cookieJar(cookieHeader, source.hostname, source.protocol === 'https:'), { mode: 0o600 });
+    const ready = { proxyUrl: lease.proxyUrl, cookieFile, userAgent: browserState.userAgent,
+      egressFingerprint: lease.fingerprint, expiresAt: lease.expiresAt, extractorArgs: [] };
+    checkCancelled();
+    signal?.addEventListener('abort', closeOnAbort, { once: true });
+    return {
+      ready, close, metrics: lease.metrics,
+      async metadata(url) {
+        if (closed || Date.now() >= lease.expiresAt - 60_000) throw new SessionError('SESSION_EXPIRED');
+        await lease.verify();
+        if (!metadataClient) {
+          const { createMetadataClient } = await import('./metadata.mjs');
+          metadataClient = await createMetadataClient(ready, cookieHeader);
+        }
+        return metadataClient.metadata(url);
+      },
+    };
+  } catch (error) {
+    await close();
+    const safe = signal?.aborted ? new SessionError('SESSION_CANCELLED')
+      : error instanceof SessionError ? error : new SessionError('BROWSER_UNAVAILABLE');
+    safe.phase = phase;
+    safe.traffic = lease?.metrics();
+    throw safe;
+  }
+}

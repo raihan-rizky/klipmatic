@@ -1,0 +1,12 @@
+{
+  "node": "24.23.0",
+  "chrome": {
+    "version": "159.0.8154.59",
+    "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux64/chrome-linux64.zip",
+    "sha256": "90a50ae501264dcba9ebacf3986475a8ca4fc42c455d06e431da85bea4cca423"
+  },
+  "mcp": "1.16.0",
+  "relay": "3.0.4",
+  "youtubei": "14.0.0",
+  "undici": "6.29.2"
+}

@@ -4,6 +4,20 @@ Tanggal: 12 Desember 2026 (WIB).
 Status: disetujui pengguna pada 12 Desember 2026 melalui jawaban "sudah sesuai"; siap menjadi dasar rencana implementasi.
 Ruang lingkup saat ini: investigasi dan desain, kemudian rencana implementasi.
 
+
+## Perubahan pengguna saat implementasi — 12 Desember 2026
+
+Pengguna menambahkan pemisahan autentikasi/pembuatan link dan unduhan file utama, lalu menegaskan tujuan unduhan langsung adalah **VPS tanpa proxy**. Instruksi ini menggantikan ketentuan sebelumnya yang mewajibkan proxy yang sama untuk transfer file utama.
+
+Pengguna juga secara eksplisit mengizinkan uji/build terisolasi melalui `ssh pos-vps` setelah pembersihan disk. Ini menggantikan larangan build di VPS untuk pengujian tersebut; layanan produksi, database, volume, serta batas resource tetap dijaga. Tidak ada izin deploy atau pengulangan job produksi.
+
+- Setiap video/percobaan tetap memulai browser bersih dan lease CLIProxy baru untuk akses sumber, metadata, dan resolusi link.
+- Setelah URL media serta header yang diperlukan diperoleh, tutup browser dan relay proxy sebelum mentransfer audio/video. Transfer utama menggunakan koneksi langsung VPS dengan proxy dinonaktifkan secara eksplisit.
+- URL bertanda tangan/header hanya berada dalam konteks privat percobaan; tidak disimpan ke job, log, atau respons UI. Hanya artefak handoff privat yang diperlukan boleh bertahan melewati penutupan profil, lalu dibuang pada akhir percobaan.
+- Retry tetap tiga percobaan total dengan jeda 60/300 detik: browser/lease baru → resolusi URL baru → tutup proxy → transfer langsung baru. Fallback tidak boleh diam-diam memindahkan transfer utama kembali ke proxy.
+- Kelayakan pindah IP harus diuji dengan media nyata. Status 403 pada koneksi langsung dicatat apa adanya; keberhasilan ekstraksi link tidak membuktikan transfer berhasil. Jika provider mengikat URL ke IP pembuatnya, laporkan batas dan evaluasi jalur resolusi yang tetap memenuhi unduhan langsung.
+- Infrastruktur helper yang sudah dibuat tetap relevan; kontrak provider/supervisor/handler/verifier harus memisahkan fase resolusi dari fase transfer sebelum integrasi pipeline.
+
 ## Tujuan dan keputusan pengguna
 
 Pengguna meminta pemeriksaan kegagalan pada tahap **Ambil video** dan rencana perbaikan. Setelah membahas pemulihan, pengguna memilih **browser dan proxy baru sejak awal setiap video**, lalu menambahkan **retry fallback**.
