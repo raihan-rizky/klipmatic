@@ -1,7 +1,7 @@
 # Desain pengambilan video dengan browser baru, CLIProxy, dan retry
 
 Tanggal: 12 Desember 2026 (WIB).
-Status: pendekatan dipilih; dokumen menunggu persetujuan pengguna.
+Status: disetujui pengguna pada 12 Desember 2026 melalui jawaban "sudah sesuai"; siap menjadi dasar rencana implementasi.
 Ruang lingkup saat ini: investigasi dan desain, kemudian rencana implementasi.
 
 ## Tujuan dan keputusan pengguna
