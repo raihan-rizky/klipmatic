@@ -67,7 +67,7 @@ def probe_with_fallback(url: str, *, session) -> SourceMeta:
     try:
         return probe(url, session=session)
     except JobError as error:
-        if (error.terminal or error.http_status == 429 or error.retry_after is not None
+        if (error.blocks_source_fallback
                 or (error.code != 'SOURCE_BLOCKED' and error.reason != 'EXTRACTOR')):
             raise
         from app.providers.youtube_adapter import fetch_metadata

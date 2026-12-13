@@ -1,6 +1,6 @@
 import logging
-import pytest
 
+import pytest
 from app import worker
 from app.errors import JobError
 from app.observability import emit

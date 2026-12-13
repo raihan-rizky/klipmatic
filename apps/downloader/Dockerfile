@@ -37,6 +37,9 @@ COPY apps/downloader/pyproject.toml apps/downloader/uv.lock ./
 RUN uv sync --locked --no-dev --no-cache
 
 COPY apps/downloader/app ./app
+COPY apps/downloader/scripts ./scripts
+ARG SOURCE_REVISION=unknown
+ENV SOURCE_REVISION=${SOURCE_REVISION}
 COPY --from=browser-runtime /opt/browser-runtime/node_modules ./browser-runtime/node_modules
 COPY apps/downloader/browser-runtime/*.mjs apps/downloader/browser-runtime/runtime-lock.json ./browser-runtime/
 ENV BROWSER_EXECUTABLE=/opt/chrome/chrome-linux64/chrome

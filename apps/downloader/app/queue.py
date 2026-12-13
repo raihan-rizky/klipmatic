@@ -8,8 +8,8 @@ from typing import Any
 
 import psycopg
 
-from app.observability import emit_progress_milestones
 from app.job_execution import safe_phase
+from app.observability import emit_progress_milestones
 from app.retry_policy import RetryDecision, retry_decision
 
 log = logging.getLogger(__name__)

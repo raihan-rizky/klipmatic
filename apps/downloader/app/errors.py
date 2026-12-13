@@ -21,3 +21,8 @@ class JobError(Exception):
         self.reason = reason
         self.http_status = http_status
         self.retry_after = retry_after
+
+    @property
+    def blocks_source_fallback(self) -> bool:
+        """Let the queue enforce upstream cooldowns across all source providers."""
+        return self.terminal or self.http_status == 429 or self.retry_after is not None

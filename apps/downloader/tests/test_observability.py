@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-
 import io
 import json
 import logging
 
 import pytest
-
 from app.observability import (
     bind_context,
     configure_logging,

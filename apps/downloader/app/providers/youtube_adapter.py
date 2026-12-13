@@ -13,7 +13,7 @@ def fetch_metadata(url: str, *, session) -> SourceMeta | None:
         return SourceMeta(title=parsed.title, channel=parsed.channel, duration_sec=parsed.duration_sec,
                           thumbnail_url=parsed.thumbnail_url, availability=parsed.availability, provider='youtubei.js')
     except JobError as error:
-        if error.reason in {'EXTRACTOR', 'SOURCE_HTTP'}:
+        if not error.blocks_source_fallback and error.reason in {'EXTRACTOR', 'SOURCE_HTTP'}:
             return None
         raise
     except (ValueError, TypeError):

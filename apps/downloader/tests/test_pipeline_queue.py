@@ -3,10 +3,10 @@ from dataclasses import replace
 
 import psycopg
 import pytest
-
 from app.errors import StaleAttempt
 from app.pipeline_queue import finish_pipeline_job
 from app.queue import claim_job, enqueue
+
 from tests.conftest import new_conn
 
 

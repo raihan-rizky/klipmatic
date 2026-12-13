@@ -1,4 +1,4 @@
-name: Nightly
+name: Nightly metadata extractor
 
 # Sengaja dipisahkan dari CI: kanari menyentuh jaringan dan karenanya tidak
 # stabil. Tanpa pemicu push maupun pull_request, workflow ini tidak pernah
@@ -14,19 +14,30 @@ permissions:
 jobs:
   canary:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-
-      - uses: astral-sh/setup-uv@v4
-        with:
-          enable-cache: true
-
-      - run: uv sync
-        working-directory: apps/downloader
-
-      - name: Healthcheck extractor yt-dlp
-        run: uv run python -m scripts.canary
-        working-directory: apps/downloader
+      - name: Prepare private metadata test configuration
+        env:
+          TEST_SESSION: ${{ secrets.CLIPROXY_TEST_SESSION_JSON }}
+        run: |
+          if [ -z "$TEST_SESSION" ]; then
+            echo "::error::Metadata-only canary unavailable (PROXY_CONFIG). Configure CLIPROXY_TEST_SESSION_JSON."
+            exit 2
+          fi
+          umask 077
+          printf '%s' "$TEST_SESSION" > "$RUNNER_TEMP/metadata-session.json"
+      - name: Build pinned source runtime
+        run: docker build --build-arg SOURCE_REVISION="$GITHUB_SHA" -f apps/downloader/Dockerfile -t klipmatic-metadata-check .
+      - name: Metadata-only canary
+        run: |
+          docker run --rm --init --memory 2g --memory-swap 2g --pids-limit 256 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -v "$RUNNER_TEMP/metadata-session.json:/run/secrets/cliproxy-session.json:ro" \
+            -e CLIPROXY_SESSION_CONFIG_FILE=/run/secrets/cliproxy-session.json \
+            -e BROWSER_ALLOW_NO_SANDBOX=1 -e SOURCE_SESSION_MODE=always \
+            -e CANARY_YOUTUBE_URL -e CANARY_TIKTOK_URL -e CANARY_GDRIVE_URL \
+            klipmatic-metadata-check uv run --no-sync python -m scripts.canary
         env:
           # Setiap platform disuntik dari variabel repositori, bukan hanya
           # gdrive: ketika sebuah URL kanari membusuk, operator mengganti
@@ -38,3 +49,6 @@ jobs:
           CANARY_YOUTUBE_URL: ${{ vars.CANARY_YOUTUBE_URL }}
           CANARY_TIKTOK_URL: ${{ vars.CANARY_TIKTOK_URL }}
           CANARY_GDRIVE_URL: ${{ vars.CANARY_GDRIVE_URL }}
+      - name: Remove temporary canary configuration
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/metadata-session.json"

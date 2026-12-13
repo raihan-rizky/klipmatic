@@ -193,3 +193,35 @@ def test_rate_limited_probe_does_not_try_another_provider(media_origin, monkeypa
     assert error.value.http_status == 429 and error.value.retry_after is not None
     assert fallback_calls == []
     assert len(media_origin.calls) == 1
+
+
+@pytest.mark.parametrize('provider', ['metadata', 'captions', 'transcript'])
+def test_retry_after_survives_optional_provider_fallbacks(provider, monkeypatch, tmp_path):
+    from app.providers.youtube_adapter import fetch_metadata
+    from app.providers.youtube_captions import fetch_youtube_caption
+    from app.providers.youtube_transcript_api import fetch_youtube_transcript
+    from app.source_errors import http_error
+
+    url = 'https://www.youtube.com/watch?v=srREmJr8BwI'
+    failure = http_error(403, '600')
+
+    def blocked(*args, **kwargs):
+        raise failure
+
+    class Adapter:
+        metadata_fetch = staticmethod(blocked)
+        fetch = staticmethod(blocked)
+
+        def check_source(self):
+            pass
+
+    session = Adapter()
+    monkeypatch.setattr('app.providers.youtube_captions.source_command', blocked)
+    with pytest.raises(JobError) as caught:
+        if provider == 'metadata':
+            fetch_metadata(url, session=session)
+        elif provider == 'captions':
+            fetch_youtube_caption(url, 10, tmp_path, session=session)
+        else:
+            fetch_youtube_transcript(url, 10, session=session, client=session)
+    assert caught.value is failure

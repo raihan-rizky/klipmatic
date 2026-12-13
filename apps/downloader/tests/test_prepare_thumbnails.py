@@ -85,6 +85,9 @@ def test_handler_prepares_only_ranked_top_ten(conn, tmp_path):
     assert [row[0] for row in rows[10:]] == ["pending"] * 2
     assert len(downloaded) == 10
     assert storage.put_file.call_count == 10
+    # Re-analysis deletes replaced thumbnails. Identical frames in distinct
+    # candidates must be independently deletable.
+    assert len({call.args[0] for call in storage.put_file.call_args_list}) == 10
     assert all(call.args[2] == "image/webp" for call in storage.put_file.call_args_list)
 
 

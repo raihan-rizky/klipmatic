@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 from collections.abc import Mapping
 from dataclasses import replace
-from urllib.parse import parse_qs, urlparse
 
 import requests
 
@@ -14,34 +12,15 @@ from app.providers.transcription import TranscriptResult
 from app.providers.youtube_captions import parse_json3
 from app.source_errors import http_error
 from app.source_provider import session_cookie_jar
+from app.source_urls import extract_video_id
 
 log = logging.getLogger(__name__)
-_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 DEFAULT_LANGUAGES = ("id", "id-ID", "en")
 DEFAULT_MIN_WORDS = 20
 
 
 def _env(source: Mapping[str, str] | None) -> Mapping[str, str]:
     return source if source is not None else os.environ
-
-
-def extract_video_id(url: str) -> str:
-    parsed = urlparse(url)
-    host = parsed.netloc.lower().split(":", 1)[0]
-    if host in {"youtu.be", "www.youtu.be"}:
-        candidate = parsed.path.strip("/").split("/", 1)[0]
-    elif host in {'youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'}:
-        if parsed.path == "/watch":
-            candidate = parse_qs(parsed.query).get("v", [""])[0]
-        elif parsed.path.startswith(("/shorts/", "/embed/", "/live/")):
-            candidate = parsed.path.split("/")[2]
-        else:
-            candidate = ""
-    else:
-        candidate = ""
-    if not _VIDEO_ID_RE.fullmatch(candidate):
-        raise ValueError("URL tidak berisi video ID YouTube yang valid")
-    return candidate
 
 
 def _languages(env: Mapping[str, str] | None) -> list[str]:
@@ -70,7 +49,7 @@ class TranscriptHttpSession(requests.Session):
         kwargs['timeout'] = self._source_session.operation_timeout(20)
         response = super().request(method, url, **kwargs)
         self._source_session.check_source()
-        if response.status_code in (403, 407, 429):
+        if response.status_code in (403, 407, 429) or (response.status_code >= 400 and 'Retry-After' in response.headers):
             error = http_error(response.status_code, response.headers.get('Retry-After'))
             response.close()
             raise error
@@ -105,7 +84,7 @@ def fetch_youtube_transcript(
     except StaleAttempt:
         raise
     except JobError as error:
-        if error.terminal or error.http_status == 429 or error.reason not in {'SOURCE_HTTP', 'SOURCE_NETWORK', 'SOURCE_TIMEOUT'}:
+        if error.blocks_source_fallback or error.reason not in {'SOURCE_HTTP', 'SOURCE_NETWORK', 'SOURCE_TIMEOUT'}:
             raise
         return None
     except Exception as error:  # noqa: BLE001 - exceptions vary by library version

@@ -47,9 +47,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.23.0'
+      - run: npm ci --prefix apps/downloader/browser-runtime --ignore-scripts --no-audit --no-fund
+      - run: node --test apps/downloader/browser-runtime/test/*.test.mjs
+
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: '1.3.13'
       - run: bun install --frozen-lockfile
       - run: bun run test
       - run: bun run --cwd=apps/youtube-adapter test
@@ -67,12 +73,34 @@ jobs:
       # wajib ada; tanpa ini tesnya gagal, bukan terlewat.
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
-      - run: uv sync
+      - run: uv sync --locked
         working-directory: apps/downloader
-      - run: uv run pytest -v
+      - run: uv run --locked pytest -v
         working-directory: apps/downloader
 
       # Tes storage dijalankan dengan MinIO hasil build pada job storage.
+
+  worker-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build clean pinned worker image
+        run: docker build --build-arg SOURCE_REVISION="$GITHUB_SHA" -f apps/downloader/Dockerfile -t klipmatic-worker-check .
+      - name: Verify Chrome MCP and direct media offline
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/worker-check"
+          docker run --rm --init --network none --memory 2g --memory-swap 2g --cpus 2 \
+            --pids-limit 256 --cap-drop ALL --security-opt no-new-privileges --read-only \
+            --tmpfs /tmp:rw,size=128m -v "$RUNNER_TEMP/worker-check:/scratch" \
+            -e SOURCE_SESSION_ROOT=/scratch/sessions -e BROWSER_ALLOW_NO_SANDBOX=1 \
+            -e PYTHONDONTWRITEBYTECODE=1 -e DENO_DIR=/tmp/deno -e UV_CACHE_DIR=/tmp/uv-cache \
+            klipmatic-worker-check uv run --no-sync python -m scripts.verify_worker_image --report /scratch/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: worker-image-verification
+          path: ${{ runner.temp }}/worker-check/report.json
 
   storage:
     runs-on: ubuntu-latest

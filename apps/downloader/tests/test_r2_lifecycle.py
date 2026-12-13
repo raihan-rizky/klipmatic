@@ -31,7 +31,7 @@ PREFIX_TANPA_KEDALUWARSA = {
 
 def _prefix_kunci_r2() -> set[str]:
     # Prefix R2 boleh memakai tanda hubung (mis. clip-transcripts/).
-    pola = re.compile(r'f"([a-z0-9_-]+)/\{')
+    pola = re.compile(r"""f['"]([a-z0-9_-]+)/\{""")
     ditemukan: set[str] = set()
     for berkas in APP.rglob("*.py"):
         ditemukan |= {f"{m}/" for m in pola.findall(berkas.read_text(encoding="utf-8"))}

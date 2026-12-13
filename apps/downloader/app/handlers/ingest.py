@@ -24,6 +24,7 @@ from app.providers.youtube_transcript_api import (
 )
 from app.queue import Job
 from app.source_session import job_source_session
+from app.source_urls import source_access_url
 from app.storage import Storage, storage_from_env
 from app.transcripts import store_transcript, upload_transcript, valid_transcript
 from app.ytdlp import download_audio as _download_audio
@@ -67,7 +68,7 @@ def _fallback(call, *args, **kwargs):
     try:
         return call(*args, **kwargs)
     except JobError as error:
-        if (error.terminal or error.http_status == 429 or error.retry_after is not None
+        if (error.blocks_source_fallback
                 or (error.code != 'SOURCE_BLOCKED' and error.reason not in
                     {'EXTRACTOR', 'SOURCE_HTTP', 'SOURCE_NETWORK', 'SOURCE_TIMEOUT'})):
             raise
@@ -98,6 +99,7 @@ def handle_ingest(
 
     try:
         transcript = transcript_key = audio_key = digest = None
+        url = source_access_url(url)
         with session_factory(conn, job, url) as session:
             pipeline_progress(conn, job, 5, phase='resolving')
             meta = probe(url, session=session)

@@ -1,6 +1,7 @@
 import concurrent.futures
 
 from app.queue import claim_job, complete_job, enqueue, fail_job, heartbeat
+
 from tests.conftest import new_conn
 
 

@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-
 from app.errors import JobError
 from app.retry_policy import retry_decision
 

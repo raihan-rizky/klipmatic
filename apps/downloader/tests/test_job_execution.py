@@ -1,10 +1,10 @@
 from dataclasses import replace
 
 import pytest
-
 from app.errors import StaleAttempt
 from app.job_execution import excluded_egress, record_egress, record_phase
 from app.queue import claim_job, enqueue, fail_job
+
 from tests.conftest import new_conn
 
 

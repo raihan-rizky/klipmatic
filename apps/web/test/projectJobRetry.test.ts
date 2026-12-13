@@ -34,6 +34,12 @@ test('legacy exhausted SOURCE_BLOCKED exposes safe recovery without leaking diag
   expect(JSON.stringify(job)).not.toMatch(/cookie|signature|private|payload|error_msg|worker/)
 })
 
+test('exhausted direct media timeout offers the same safe manual recovery', async () => {
+  const f = await fixture('ingest','dead','INTERNAL','SOURCE_TIMEOUT')
+  expect(await getProjectJob(sql,alice,f.pid)).toMatchObject({reason:'SOURCE_TIMEOUT',can_retry:true})
+  expect(await retryProjectJob(sql,alice,f.pid,f.jid)).toMatchObject({created:true})
+})
+
 test('parallel retry clicks create one replacement and keep original history', async () => {
   const f = await fixture()
   const responses = await Promise.all(Array.from({length:6}, () => retryProjectJob(sql, alice, f.pid, f.jid)))

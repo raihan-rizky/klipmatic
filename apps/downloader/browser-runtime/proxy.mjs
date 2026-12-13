@@ -16,7 +16,7 @@ export class SessionError extends Error {
   }
 }
 
-function validateConfig(config) {
+export function validateConfig(config) {
   if (!config || typeof config.host !== 'string' || !/^[a-zA-Z0-9.-]+$/.test(config.host)
     || !Number.isInteger(config.port) || config.port < 1 || config.port > 65535
     || typeof config.password !== 'string' || !config.password || /[\r\n]/.test(config.password)

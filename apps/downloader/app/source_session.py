@@ -45,6 +45,7 @@ class DownloadContext:
         '_request',
         '_runner',
         '_source_closed',
+        '_transfer',
     )
 
     def __init__(self, request, runner, manifest):
@@ -53,6 +54,7 @@ class DownloadContext:
         self._closed = self._source_closed = False
         self._lock = threading.RLock()
         self._children = []
+        self._transfer = {'body_bytes': 0, 'status_counts': {}}
 
     def __repr__(self):
         return 'DownloadContext(<private>)'
@@ -88,6 +90,19 @@ class DownloadContext:
     @property
     def source_closed(self):
         return self._source_closed
+
+    def record_transfer(self, *, status=None, body_bytes=0):
+        """Only numbers cross this observation boundary; URLs/headers stay private."""
+        with self._lock:
+            if status is not None:
+                counts = self._transfer['status_counts']
+                counts[str(status)] = counts.get(str(status), 0)+1
+            self._transfer['body_bytes'] += body_bytes
+
+    @property
+    def transfer_metrics(self):
+        with self._lock:
+            return {'body_bytes': self._transfer['body_bytes'], 'status_counts': dict(self._transfer['status_counts'])}
 
     def check_active(self):
         if self._failure is not None:

@@ -12,6 +12,7 @@ from app.ffmpeg import probe_media
 from app.job_execution import pipeline_progress
 from app.session_resources import SessionLimits, ensure_capacity, resource_error
 from app.source_provider import direct_env
+from app.source_urls import source_access_url
 from app.subprocesses import run_command
 
 
@@ -112,6 +113,7 @@ def run_media_batch(conn, job, url, items, *, limits, session_factory, resolve_m
         if estimated > limits.staging_bytes:
             raise resource_error('STAGING_LIMIT')
         ensure_capacity(limits)
+        url = source_access_url(url)
         with session_factory(conn, job, url, limits=limits) as session:
             media = resolve_media(url, kind='video', session=session)
             session.close_source()
@@ -132,7 +134,7 @@ def run_media_batch(conn, job, url, items, *, limits, session_factory, resolve_m
                     raise
                 except Exception as error:  # noqa: BLE001 - retain valid items and report aggregate failure
                     failure(item, error)
-                    if isinstance(error, JobError) and (error.terminal or error.http_status == 429 or error.retry_after
+                    if isinstance(error, JobError) and (error.blocks_source_fallback
                             or error.reason in {'SESSION_EXPIRED', 'SESSION_CANCELLED'}):
                         stop_error = error
                     shutil.rmtree(directory)

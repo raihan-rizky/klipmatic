@@ -105,7 +105,17 @@ services:
     env_file:
       - .env
     environment:
-      <<: *outbound-proxy
+      # The worker supplies its per-attempt CLIProxy relay to source clients.
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      ALL_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      all_proxy: ""
+      SOURCE_SESSION_MODE: always
+      SOURCE_SESSION_ROOT: /tmp/klipmatic-source-sessions
+      CLIPROXY_SESSION_CONFIG_FILE: /run/secrets/cliproxy-session.json
+      BROWSER_ALLOW_NO_SANDBOX: '1'
       DATABASE_URL: ${WORKER_DATABASE_URL:-${DATABASE_URL}}
       R2_ENDPOINT: http://minio:9000
       R2_ACCESS_KEY_ID: minioadmin
@@ -125,14 +135,27 @@ services:
       TRANSCRIBE_GROQ_KEY: ""
       TRANSCRIBE_GROQ_MODEL: ""
       TRANSCRIBE_GROQ_USD_PER_MIN: "0"
-      # Local smoke-test fallback when YouTube blocks yt-dlp/transcript access.
-      GUEST_FALLBACK_ON_SOURCE_BLOCKED: "true"
+      GUEST_FALLBACK_ON_SOURCE_BLOCKED: "false"
       COBALT_URL: ${COBALT_URL:-http://cobalt:9000}
       YOUTUBE_ADAPTER_URL: ${YOUTUBE_ADAPTER_URL:-http://youtube-adapter:8787}
       YTDLP_EXTRACTOR_ARGS: ${YTDLP_EXTRACTOR_ARGS:-youtubepot-bgutilhttp:base_url=http://bgutil-pot:4416}
     volumes:
-      - .:/work
+      - ./apps/downloader/app:/work/apps/downloader/app:ro
+      - ./apps/downloader/scripts:/work/apps/downloader/scripts:ro
+      - ./apps/downloader/tests:/work/apps/downloader/tests:ro
+      - ./packages:/work/packages:ro
+      - ./.cache/huggingface:/work/.cache/huggingface
       - worker-venv:/venv
+      - type: bind
+        source: ${CLIPROXY_SESSION_CONFIG_HOST_PATH:-./output/deployment/cliproxy-session.json}
+        target: /run/secrets/cliproxy-session.json
+        read_only: true
+        bind:
+          create_host_path: false
+    mem_limit: 2g
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     command: uv run python -m app.worker
     depends_on:
       migrate:

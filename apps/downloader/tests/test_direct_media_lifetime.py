@@ -9,6 +9,24 @@ from app.errors import JobError
 from app.media_transfer import _range_inputs, download_file
 
 
+def test_short_clip_controls_ffmpeg_read_ahead(media_origin, monkeypatch):
+    from app import media_transfer
+    state = media_origin
+    run = media_transfer.run_command
+    commands = []
+
+    def observe(command, **kwargs):
+        commands.append(command)
+        return run(command, **kwargs)
+
+    monkeypatch.setattr(media_transfer, 'run_command', observe)
+    ytdlp.download_section(state.url, 0, 1, state.session.staging_dir/'sample.mp4', session=state.session)
+    command, = commands
+    assert '-ss' not in command
+    assert command.count('-probesize') == command.count('-i') == 2
+    assert command.count('-analyzeduration') == 2
+
+
 def test_signed_link_expiry_interrupts_an_inflight_stalled_read(media_origin):
     state, session = media_origin, media_origin.session
     media = ytdlp.resolve_media(state.url, kind='audio', session=session)
@@ -80,7 +98,7 @@ def test_direct_media_uses_bounded_ranges_when_open_ranges_redirect(media_origin
     if not limited:
         assert output.stat().st_size == state.audio_size
     result = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'json', str(output)],
-                            capture_output=True, text=True, check=True, timeout=10)
+                            capture_output=True, text=True, check=True, timeout=60)
     duration = float(json.loads(result.stdout)['format']['duration'])
     assert (1.8 < duration < 2.3) if limited else (2.8 < duration < 3.3)
     media_calls = [call for call in state.calls if call['path'] == '/audio.webm']

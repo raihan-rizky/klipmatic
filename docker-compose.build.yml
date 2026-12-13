@@ -40,6 +40,8 @@ services:
     build:
       context: .
       dockerfile: apps/downloader/Dockerfile
+      args:
+        SOURCE_REVISION: ${IMAGE_TAG:-unknown}
   youtube-adapter:
     image: ghcr.io/raihan-rizky/klipmatic/youtube-adapter:${IMAGE_TAG:-local}
     build: ./apps/youtube-adapter

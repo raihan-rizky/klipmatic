@@ -57,9 +57,15 @@ def handle_candidate_batch(conn, job, *, kind, storage, workdir, limits, session
                 raise
 
         def publish(item, output, session):
-            prefix, extension, content_type = (('candidate-thumbnails', 'webp', 'image/webp')
-                if kind == 'thumbnail' else ('previews', 'mp4', 'video/mp4'))
-            key = f'{prefix}/{sha256_file(output.path)}.{extension}'
+            digest = sha256_file(output.path)
+            if kind == 'thumbnail':
+                # Re-analysis deletes replaced thumbnails by key. A frame can
+                # be identical across projects, so scope it to its candidate.
+                key = f'candidate-thumbnails/{item.key}/{digest}.webp'
+                content_type = 'image/webp'
+            else:
+                key = f'previews/{digest}.mp4'
+                content_type = 'video/mp4'
             storage.put_file(key, output.path, content_type)
             lock_project_attempt(conn, job, source_id=source_id)
             start, end = ranges[item.key]

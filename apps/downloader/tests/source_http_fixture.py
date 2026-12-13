@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 import threading
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from urllib.parse import urlsplit
 import pytest
 from app.browser_protocol import SessionRequest
 from app.session_resources import SessionLimits
-from app.source_session import source_session
+from app.source_session import job_source_session, source_session
 
 from tests.browser_fakes import FakeRunner
 
@@ -23,8 +24,20 @@ class FixtureServer(ThreadingHTTPServer):
             super().handle_error(request, client_address)
 
 
+@pytest.fixture(scope='session')
+def synthetic_media(tmp_path_factory):
+    folder = tmp_path_factory.mktemp('source-fixtures')
+    audio, video = folder/'audio.webm', folder/'video.mp4'
+    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3',
+                    '-c:a', 'libopus', '-threads', '1', str(audio)], check=True, timeout=60)
+    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:r=24:d=3',
+                    '-c:v', 'libx264', '-threads', '1', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(video)],
+                   check=True, timeout=60)
+    return {'/audio.webm': (audio.read_bytes(), 'audio/webm'), '/video.mp4': (video.read_bytes(), 'video/mp4')}
+
+
 @pytest.fixture
-def media_origin(tmp_path, monkeypatch):
+def media_origin(tmp_path, monkeypatch, request, synthetic_media):
     state = SimpleNamespace(calls=[], proxy_closed=False, media_status=200, metadata_status=200, retry_after=None,
                             stall_media=False, empty_media=False, require_bounded_ranges=False,
                             redirect_media_to=None, followup_status=None, corrupt_followup_range=False,
@@ -32,13 +45,12 @@ def media_origin(tmp_path, monkeypatch):
                             media_redirects_remaining=0,
                             media_user_agent=None,
                             media_started=threading.Event(), release_media=threading.Event())
-    audio, video = tmp_path/'audio.webm', tmp_path/'video.mp4'
-    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3',
-                    '-c:a', 'libopus', str(audio)], check=True, timeout=15)
-    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:r=24:d=3',
-                    '-c:v', 'libx264', '-threads', '1', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(video)], check=True, timeout=15)
-    files = {'/audio.webm': (audio.read_bytes(), 'audio/webm'), '/video.mp4': (video.read_bytes(), 'video/mp4')}
+    files = synthetic_media
     state.audio_size = len(files['/audio.webm'][0])
+    state.egress = 'a'*64
+    state.runners = []
+    state.lifetime = 1800
+    state.bootstrap_error = None
 
     class Origin(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
@@ -141,7 +153,7 @@ def media_origin(tmp_path, monkeypatch):
             connection = http.client.HTTPConnection('127.0.0.1', origin.server_port, timeout=5)
             try:
                 headers = {key: value for key, value in self.headers.items() if key.lower() not in {'proxy-authorization', 'proxy-connection'}}
-                headers['X-Test-Egress'] = 'a'*64
+                headers['X-Test-Egress'] = state.egress
                 connection.request('GET', parsed.path + ('?'+parsed.query if parsed.query else ''), headers=headers)
                 response = connection.getresponse()
                 body = response.read()
@@ -180,7 +192,20 @@ class KlipmaticFixtureIE(InfoExtractor):
 
     class Runner(FakeRunner):
         def start(self, *args, **kwargs):
+            nonlocal proxy
+            if state.bootstrap_error:
+                raise state.bootstrap_error
+            if state.proxy_closed:
+                proxy = FixtureServer(('127.0.0.1', 0), Proxy)
+                thread = threading.Thread(target=proxy.serve_forever, kwargs={'poll_interval': .02}, daemon=True)
+                threads.append(thread)
+                thread.start()
+                state.proxy_closed = False
+            self.lifetime = state.lifetime
+            callback = kwargs['on_event']
+            kwargs['on_event'] = lambda event, data: callback(event, {'egressFingerprint': state.egress} if event == 'lease_verified' else data)
             handle = super().start(*args, **kwargs)
+            handle.ready.egress_fingerprint = state.egress
             handle.ready.proxy_url = f'http://127.0.0.1:{proxy.server_port}'
             handle.ready.cookie_file.write_text('# Netscape HTTP Cookie File\n'
                 'source.test\tFALSE\t/\tFALSE\t0\tsession\tprivate-cookie\n'
@@ -195,8 +220,24 @@ class KlipmaticFixtureIE(InfoExtractor):
                 proxy.server_close()
 
     try:
-        request = SessionRequest('fixture', 1, 'test-worker', state.url, ())
         limits = SessionLimits(root=tmp_path/'sessions', disk_path=Path('/work'), min_memory_bytes=0, heartbeat_sec=.1, poll_sec=.05)
+        state.limits = limits
+
+        @contextmanager
+        def factory(conn, job, url):
+            state.egress = format(len(state.runners)+1, '064x')
+            runner = Runner()
+            state.runners.append(runner)
+            with job_source_session(conn, job, url, runner=runner, limits=limits) as session:
+                state.session = session
+                yield session
+
+        state.session_factory = factory
+        state.runner_factory = Runner
+        if getattr(request, 'param', None) == 'factory':
+            yield state
+            return
+        request = SessionRequest('fixture', 1, 'test-worker', state.url, ())
         with source_session(request, runner=Runner(), limits=limits, heartbeat=lambda: None, observe=lambda *_: None) as session:
             state.session = session
             yield state

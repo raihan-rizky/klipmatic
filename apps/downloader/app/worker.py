@@ -3,8 +3,8 @@ from __future__ import annotations
 import logging
 import os
 import time
-from datetime import datetime, timezone
 from collections.abc import Callable
+from datetime import datetime, timezone
 
 import psycopg
 
@@ -26,6 +26,7 @@ from app.queue import (
     fail_job,
 )
 from app.reaper import reap_expired_media_assets, reap_stale_jobs
+from app.source_runtime import validate_source_runtime
 
 log = logging.getLogger(__name__)
 
@@ -148,12 +149,12 @@ def default_handlers() -> dict[str, Handler]:
     # sementara run_once diuji dengan handler suntikan tanpa perlu semua itu.
     from app.handlers.analyze import handle_analyze
     from app.handlers.fetch_segments import handle_fetch_segments
+    from app.handlers.generate_hyperframes import handle_generate_hyperframes
     from app.handlers.ingest import handle_ingest
     from app.handlers.prepare_thumbnails import handle_prepare_thumbnails
     from app.handlers.probe_asset import handle_probe_asset
     from app.handlers.render_previews import handle_render_previews
     from app.handlers.transcribe import handle_transcribe
-    from app.handlers.generate_hyperframes import handle_generate_hyperframes
 
     return {
         "ingest": handle_ingest,
@@ -170,6 +171,7 @@ def default_handlers() -> dict[str, Handler]:
 def main() -> None:
     from app.storage import storage_from_env
 
+    validate_source_runtime()
     handlers = default_handlers()
     worker_id = os.environ.get("WORKER_ID", "worker-1")
     poll = float(os.environ.get("WORKER_POLL_INTERVAL_SEC", "2"))

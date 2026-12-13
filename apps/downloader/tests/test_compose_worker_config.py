@@ -1,7 +1,13 @@
-import tomllib
+import re
 from pathlib import Path
 
+import tomllib
+
 COMPOSE_FILE = Path(__file__).resolve().parents[3] / "docker-compose.dev.yml"
+
+
+def worker_service(compose):
+    return re.split(r'^  \S', compose.split('  worker:\n', 1)[1], maxsplit=1, flags=re.MULTILINE)[0]
 
 
 def test_worker_uses_dedicated_virtualenv_volume_and_copy_link_mode():
@@ -15,7 +21,7 @@ def test_worker_uses_dedicated_virtualenv_volume_and_copy_link_mode():
 
 def test_worker_accepts_a_dedicated_database_url_without_local_hardcoding():
     compose = COMPOSE_FILE.read_text()
-    worker_config = compose.split("  worker:\n", 1)[1].split("\nvolumes:\n", 1)[0]
+    worker_config = worker_service(compose)
 
     assert "DATABASE_URL: ${WORKER_DATABASE_URL:-${DATABASE_URL}}" in worker_config
     assert "postgresql://postgres:postgres@postgres:5432/klipmatic" not in worker_config
@@ -46,3 +52,21 @@ def test_worker_locks_default_ytdlp_ejs_dependencies():
 
     assert "yt-dlp[default]==2026.7.4" in config["project"]["dependencies"]
     assert 'name = "yt-dlp-ejs"' in lock
+
+
+def test_production_uses_private_source_config_and_keeps_global_proxy_out_of_worker():
+    compose = (COMPOSE_FILE.parent/'docker-compose.production.yml').read_text()
+    worker = worker_service(compose)
+    assert 'SOURCE_SESSION_MODE: always' in worker
+    assert 'CLIPROXY_SESSION_CONFIG_FILE: /run/secrets/cliproxy-session.json' in worker
+    assert 'read_only: true' in worker and 'create_host_path: false' in worker
+    assert '*proxy' not in worker
+    assert 'ports:' not in worker
+
+
+def test_dev_worker_sees_image_runtime_and_private_source_config():
+    worker = worker_service(COMPOSE_FILE.read_text())
+    assert 'CLIPROXY_SESSION_CONFIG_FILE: /run/secrets/cliproxy-session.json' in worker
+    assert 'create_host_path: false' in worker
+    assert '*outbound-proxy' not in worker
+    assert '- .:/work\n' not in worker

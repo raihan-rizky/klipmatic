@@ -1,5 +1,4 @@
 import pytest
-
 from app.errors import JobError
 from app.ytdlp import SourceMeta
 from scripts.canary import (
@@ -14,6 +13,18 @@ from scripts.canary import (
 )
 
 META = SourceMeta("judul", "channel", 120, None, "public")
+
+
+def test_unconfigured_canary_does_not_fall_back_to_runner_ip(monkeypatch):
+    monkeypatch.delenv('CLIPROXY_SESSION_CONFIG_FILE', raising=False)
+    result = run_canary(['https://example.test/video'])[0]
+    assert not result.ok
+    assert result.error_code == 'PROXY_CONFIG'
+
+
+def test_canary_is_explicitly_metadata_only():
+    result = run_canary(['https://example.test/video'], probe_fn=lambda url: META)[0]
+    assert result.mode == 'metadata-only'
 
 
 def test_semua_url_sehat():

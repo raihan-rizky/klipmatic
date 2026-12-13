@@ -16,7 +16,7 @@ type DB = Sql|TransactionSql
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PHASES = new Set(['preparing','resolving','captions','downloading','transcribing','analyzing',
   'previews','retry_wait','failed','completed'])
-const TRANSIENT_REASONS = new Set(['SOURCE_HTTP','RATE_LIMIT','SOURCE_NETWORK','EXTRACTOR','PROXY_UNAVAILABLE',
+const TRANSIENT_REASONS = new Set(['SOURCE_HTTP','RATE_LIMIT','SOURCE_NETWORK','SOURCE_TIMEOUT','EXTRACTOR','PROXY_UNAVAILABLE',
   'BROWSER_UNAVAILABLE','BROWSER_TIMEOUT','BROWSER_CLEANUP','SESSION_EXPIRED','SESSION_CANCELLED',
   'STATE_UNAVAILABLE','MEDIA_INVALID','MEDIA_PROCESSING'])
 const CONFIG_REASONS = new Set(['PROXY_AUTH','PROXY_CONFIG','BROWSER_CONFIG','UNSUPPORTED_PLATFORM','PROTOCOL'])

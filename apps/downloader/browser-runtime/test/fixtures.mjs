@@ -82,4 +82,3 @@ export async function upstream(t, { fixedIp, status = 200, unstable = false, ses
     mediaUrl: `http://127.0.0.1:${origin.address().port}/media`,
   };
 }
-

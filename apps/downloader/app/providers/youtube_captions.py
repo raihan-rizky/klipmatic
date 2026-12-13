@@ -216,7 +216,7 @@ def fetch_youtube_caption(
         )
     except (OSError, subprocess.TimeoutExpired, JobError) as error:
         if isinstance(error, JobError) and (
-            error.terminal or error.http_status == 429
+            error.blocks_source_fallback
             or error.reason not in {'SOURCE_TIMEOUT', 'SOURCE_HTTP', 'SOURCE_NETWORK', 'EXTRACTOR'}
         ):
             raise
@@ -237,7 +237,7 @@ def fetch_youtube_caption(
         return None
     if proc.returncode != 0:
         error = classify_source_error(proc.stderr)
-        if error.terminal or error.http_status == 429:
+        if error.blocks_source_fallback:
             raise error
         emit(
             log,

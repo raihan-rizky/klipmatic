@@ -222,20 +222,32 @@ services:
     restart: unless-stopped
     init: true
     environment:
-      <<: [*proxy, *app]
+      <<: *app
+      SOURCE_SESSION_MODE: always
+      SOURCE_SESSION_ROOT: /tmp/klipmatic-source-sessions
+      CLIPROXY_SESSION_CONFIG_FILE: /run/secrets/cliproxy-session.json
+      BROWSER_ALLOW_NO_SANDBOX: '1'
       LOG_FORMAT: json
       WORKER_ID: coolify-worker-1
       TRANSCRIBE_PROVIDERS: ''
       GUEST_FALLBACK_ON_SOURCE_BLOCKED: 'false'
       HF_HOME: /cache/huggingface
       YOUTUBE_CAPTION_FIRST: 'true'
-      YOUTUBE_ADAPTER_URL: http://youtube-adapter:8787
-      YTDLP_EXTRACTOR_ARGS: youtubepot-bgutilhttp:base_url=http://bgutil-pot:4416
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_MODEL: ${LLM_MODEL:-}
     volumes:
       - model-cache:/cache
+      - type: bind
+        source: ${CLIPROXY_SESSION_CONFIG_HOST_PATH:?Set the private CLIProxy session config path}
+        target: /run/secrets/cliproxy-session.json
+        read_only: true
+        bind:
+          create_host_path: false
+    mem_limit: 2g
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     depends_on:
       migrate:
         condition: service_completed_successfully

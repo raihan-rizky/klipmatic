@@ -16,12 +16,26 @@ from __future__ import annotations
 
 import os
 import sys
+import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
+from app.browser_protocol import BrowserRunner, SessionRequest
 from app.errors import JobError
+from app.source_runtime import source_limits, validate_source_runtime
+from app.source_session import source_session
+from app.source_urls import source_access_url
 from app.ytdlp import SourceMeta
-from app.ytdlp import probe as _probe
+from app.ytdlp import probe as source_probe
+
+
+def _probe(url):
+    validate_source_runtime()
+    url = source_access_url(url)
+    request = SessionRequest('canary-'+uuid.uuid4().hex, 1, 'metadata-canary', url, ())
+    with source_session(request, runner=BrowserRunner(), limits=source_limits(),
+                        heartbeat=lambda: None, observe=lambda *_: None) as session:
+        return source_probe(url, session=session)
 
 # Satu URL kanari per platform yang didukung (spec §9.2). Semuanya dapat
 # ditimpa lewat env: ketika sebuah URL kanari membusuk — video dihapus, akun
@@ -47,6 +61,7 @@ class CanaryResult:
     url: str
     ok: bool
     error_code: str | None
+    mode: str = 'metadata-only'
 
 
 def canary_urls() -> dict[str, str]:
@@ -73,7 +88,7 @@ def run_canary(
             probe(url)
             results.append(CanaryResult(url, True, None))
         except JobError as e:
-            results.append(CanaryResult(url, False, e.code))
+            results.append(CanaryResult(url, False, e.reason if e.reason in {'PROXY_CONFIG', 'BROWSER_CONFIG', 'UNSUPPORTED_PLATFORM'} else e.code))
         except Exception:  # noqa: BLE001 — kanari tidak boleh ikut mati
             results.append(CanaryResult(url, False, "INTERNAL"))
     return results
@@ -89,13 +104,13 @@ def main() -> int:
     results = run_canary(urls)
     for r in results:
         status = "OK   " if r.ok else "GAGAL"
-        print(f"{status} {by_url[r.url]} {r.url} {r.error_code or ''}".rstrip())
+        print(f"{status} metadata-only {by_url[r.url]} {r.error_code or ''}".rstrip())
 
     failed = [r for r in results if not r.ok]
     if failed:
         print(
             f"\n{len(failed)} dari {len(results)} URL kanari gagal. "
-            f"Periksa apakah yt-dlp perlu diperbarui.",
+            f"Periksa konfigurasi sesi dan extractor. Ini bukan verifikasi unduhan media.",
             file=sys.stderr,
         )
         return EXIT_PROBE_GAGAL

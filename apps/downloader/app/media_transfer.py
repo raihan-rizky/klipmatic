@@ -108,6 +108,8 @@ def direct_response(media, track, session, *, range_header=None, cancelled=None,
             path = (parsed.path or '/') + ('?'+parsed.query if parsed.query else '')
             connection.request('GET', path, headers=headers)
             response = connection.getresponse()
+            if record := getattr(session, 'record_transfer', None):
+                record(status=response.status)
             if response.status not in (301, 302, 303, 307, 308):
                 break
             location = response.getheader('Location')
@@ -205,6 +207,8 @@ def _stream_ranges(media, track, session, transport, *, range_header=None, cance
                 while take is None or count < take:
                     media.check(session)
                     chunk = response.read1(min(64*1024, take-count) if take is not None else 64*1024)
+                    if record := getattr(session, 'record_transfer', None):
+                        record(body_bytes=len(chunk))
                     if not chunk:
                         break
                     count += len(chunk)
@@ -238,6 +242,8 @@ def _stream_ranges(media, track, session, transport, *, range_header=None, cance
             while expected:
                 media.check(session)
                 chunk = response.read1(min(64*1024, expected))
+                if record := getattr(session, 'record_transfer', None):
+                    record(body_bytes=len(chunk))
                 if not chunk:
                     raise _network_error()
                 expected -= len(chunk)
@@ -302,6 +308,10 @@ def _range_inputs(media, session):
                 self.send_error(404)
                 return
             try:
+                # Apply backpressure while FFmpeg is probing another input or
+                # encoding its last frames. Otherwise the loopback send buffer
+                # can fill with megabytes of unneeded upstream ranges.
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, CHUNK_BYTES)
                 with media_stream(media, media.tracks[int(parts[2])], session,
                                   range_header=self.headers.get('Range'), cancelled=stopping) as (status, headers, chunks):
                     self.send_response(status)
@@ -347,7 +357,11 @@ def download_range(media, dest: Path, session, *, start=0, duration, audio_only=
         with _range_inputs(media, session) as (urls, failures):
             args = ['ffmpeg', '-nostdin', '-y', '-v', 'error']
             for url in urls:
-                args += ['-http_proxy', '', '-protocol_whitelist', 'http,tcp', '-ss', str(start), '-i', url]
+                args += ['-http_proxy', '', '-protocol_whitelist', 'http,tcp',
+                         '-probesize', '262144', '-analyzeduration', '500000', '-threads', '1']
+                if start:
+                    args += ['-ss', str(start)]
+                args += ['-i', url]
             args += ['-t', str(duration), '-threads', '1']
             if audio_only:
                 args += ['-vn', '-c:a', 'libopus', '-f', 'webm']
