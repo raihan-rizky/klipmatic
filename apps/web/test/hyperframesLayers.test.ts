@@ -4,7 +4,7 @@ import type postgres from 'postgres'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
 import { makeLayer } from '../../../packages/hyperframes/src/layers'
 import { renderLayerSnapshot, listSavedVideos, retryLayerExport } from '../lib/hyperframes/exports'
-import { forkLayerScene, getLayerScene, promptLayer, saveLayerEdit } from '../lib/hyperframes/layers'
+import { forkLayerScene, getLayerScene, promptLayer, retryLayerRun, saveLayerEdit } from '../lib/hyperframes/layers'
 import { createHyperframeProject, getHyperframeProject } from '../lib/hyperframes/projects'
 import { submitHyperframeRevision } from '../lib/hyperframes/revisions'
 import { DEFAULT_DRAFT } from '../lib/hyperframes/types'
@@ -64,6 +64,29 @@ test('marks a ready revision as editable before any render and removes late-arri
   })
   expect(saved.document.layers).toEqual([])
   expect(saved.pending).toEqual([])
+})
+
+test('resuming a scene retries its unfinished rows after a later scoped failure', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
+    draft: { ...DEFAULT_DRAFT, prompt: 'Kabar pagi', layerStyleId: 'caption-news' },
+    requestKey: randomUUID(), expectedVersion: 0,
+  })
+  const before = await getLayerScene(sql, owner, projectId, revisionId)
+  await promptLayer(sql, owner, projectId, revisionId, { requestKey: randomUUID(), kind: 'text', prompt: 'Kabar jam dua' })
+  const full = await getLayerScene(sql, owner, projectId, revisionId)
+  const unfinished = before.pending.find(item => item.kind === 'text')!
+  const newer = full.pending.find(item => item.runId !== unfinished.runId)!
+  await sql`update hyperframe_layer_runs set status='failed' where revision_id=${revisionId}`
+  await sql`update hyperframe_projects set active_revision_id=null where project_id=${projectId}`
+  await sql`update hyperframe_layer_scenes set state='failed',pending=${sql.json(JSON.parse(JSON.stringify([
+    { ...unfinished, status: 'failed' }, { ...newer, status: 'failed' },
+  ])))} where revision_id=${revisionId}`
+  await retryLayerRun(sql, owner, projectId, revisionId, null, randomUUID())
+  const after = await getLayerScene(sql, owner, projectId, revisionId)
+  expect(after.pending.find(item => item.id === unfinished.id)).toMatchObject({ status: 'pending' })
+  expect(after.pending.find(item => item.id === newer.id)).toMatchObject({ status: 'failed', runId: newer.runId })
+  expect((await getHyperframeProject(sql, owner, projectId)).activeRevisionId).toBe(revisionId)
 })
 
 test('manual snapshots include unsaved edits and remain immutable across saves and explicit retries', async () => {

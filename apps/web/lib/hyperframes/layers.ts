@@ -236,7 +236,8 @@ export async function retryLayerRun(sql: Sql, userId: string, projectId: string,
     await lockProject(tx, userId, projectId)
     if (receipt.result) return receipt.result
     const [row] = await tx`select p.id,p.request,p.status,s.pending from hyperframe_layer_runs p join hyperframe_layer_scenes s on s.revision_id=p.revision_id
-      where (${runId}::uuid is null or p.id=${runId}::uuid) and p.revision_id=${revisionId} and p.project_id=${projectId}
+      where (p.id=${runId}::uuid or (${runId}::uuid is null and p.request->>'mode'='scene'))
+      and p.revision_id=${revisionId} and p.project_id=${projectId}
       and p.status='failed' order by p.ordinal desc limit 1 for update of p,s`
     if (!row || row.status !== 'failed') throw new HyperframeError('RETRY_UNAVAILABLE', 'Pilih generasi lapisan yang gagal.', 409)
     const old = row.request as LayerRun
@@ -250,6 +251,10 @@ export async function retryLayerRun(sql: Sql, userId: string, projectId: string,
     }
     const plan = retry.slots.map((layer, index) => ({ layer, before: slots[index]?.before ?? [] }))
     const jobId = await enqueueLayerRun(tx, userId, projectId, revisionId, retry, plan)
+    if (retry.mode === 'scene') {
+      await tx`update hyperframe_projects set active_revision_id=${revisionId},updated_at=now()
+        where project_id=${projectId} and active_revision_id is null`
+    }
     const result = { jobId }
     await finishRequest(tx, receipt.id, projectId, result)
     return result
