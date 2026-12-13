@@ -6,7 +6,28 @@ import { DEFAULT_DRAFT, type HyperframeProjectDto } from '../lib/hyperframes/typ
 
 const draft = { ...DEFAULT_DRAFT, prompt: 'A quiet morning.' }
 const initial: HyperframeProjectDto = { id: 'project', title: 'Morning', draft, draftVersion: 1, activeRevisionId: null, selectedRevisionId: null, revisions: [] }
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear() })
+
+test('recovers the exact outstanding submission after a remount', async () => {
+  let writes = 0
+  const submissions: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit = {}) => {
+    if (init.method !== 'POST') return Response.json(initial)
+    submissions.push(String(init.body))
+    if (++writes === 1) throw new TypeError('lost acknowledgement')
+    return Response.json({ revisionId: 'revision', jobId: 'job' })
+  }))
+  const acknowledged = vi.fn()
+  const options = { ownerId: 'owner', onRevisionSubmitted: acknowledged }
+  const first = renderHook(() => useHyperframeProject(initial, initial.id, options))
+  await act(async () => { await first.result.current.generate() })
+  first.unmount()
+  const reopened = renderHook(() => useHyperframeProject(initial, initial.id, options))
+  await act(async () => { await reopened.result.current.generate() })
+  expect(submissions).toHaveLength(2)
+  expect(submissions[1]).toBe(submissions[0])
+  expect(acknowledged).toHaveBeenCalledWith(initial.id, 'revision')
+})
 
 test('polling a newer server draft cannot let local edits bypass a version conflict', async () => {
   const fetcher = vi.fn(async (_url: string, init: RequestInit = {}) => init.method === 'PATCH'

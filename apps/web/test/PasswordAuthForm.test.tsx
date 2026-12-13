@@ -74,3 +74,16 @@ test('logs in with email and password', async () => {
     }),
   )
 })
+
+test('includes the editor return address when registration needs confirmation', async () => {
+  signUp.mockResolvedValue({ data: { session: null }, error: null })
+  render(<PasswordAuthForm initialMessage={null} returnTo="/editor" />)
+  fireEvent.change(screen.getByLabelText('Alamat email'), { target: { value: 'editor@example.com' } })
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password-123' } })
+  fireEvent.change(screen.getByLabelText('Konfirmasi password'), { target: { value: 'password-123' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Daftar' }))
+  await waitFor(() => expect(signUp).toHaveBeenCalled())
+  const callback = new URL(signUp.mock.calls[0]![0].options.emailRedirectTo)
+  expect(callback.pathname).toBe('/auth/callback')
+  expect(callback.searchParams.get('returnTo')).toBe('/editor')
+})

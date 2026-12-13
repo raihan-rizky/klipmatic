@@ -19,10 +19,19 @@ export function sameDraft(a: HyperframeDraft, b: HyperframeDraft): boolean {
   return a.prompt === b.prompt && a.starterId === b.starterId && a.output.width === b.output.width && a.output.height === b.output.height && a.output.duration === b.output.duration && a.assetIds.join(',') === b.assetIds.join(',')
 }
 
-export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?: string) {
+interface ProjectOptions {
+  ownerId?: string
+  initialRevisionId?: string
+  onProjectCreated?: (projectId: string) => void
+  onRevisionSubmitted?: (projectId: string, revisionId: string) => void
+}
+
+type PendingSubmission = { signature: string; url: string; body: { requestKey: string; draft?: HyperframeDraft; expectedVersion?: number } }
+
+export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?: string, options: ProjectOptions = {}) {
   const [project, setProject] = useState(initial ?? null)
   const [draft, setDraft] = useState<HyperframeDraft>(initial?.draft ?? { ...DEFAULT_DRAFT, assetIds: [] })
-  const [selectedId, setSelectedId] = useState(initial?.selectedRevisionId ?? null)
+  const [selectedId, setSelectedId] = useState(options.initialRevisionId ?? initial?.selectedRevisionId ?? null)
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -36,7 +45,30 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
   const savingChain = useRef<Promise<unknown>>(Promise.resolve())
   const locked = useRef(false)
   const createKey = useRef<string | null>(null)
-  const pending = useRef<{ signature: string; url: string; body: unknown } | null>(null)
+  const pending = useRef<PendingSubmission | null>(null)
+  const pendingStorageKey = (id: string) => options.ownerId ? `hyperframes:${options.ownerId}:${id}:pending` : null
+  const remember = (id: string, value: PendingSubmission | null) => {
+    pending.current = value
+    const storageKey = pendingStorageKey(id)
+    if (!storageKey) return
+    if (value) sessionStorage.setItem(storageKey, JSON.stringify(value))
+    else sessionStorage.removeItem(storageKey)
+  }
+  const recover = (id: string) => {
+    const storageKey = pendingStorageKey(id)
+    if (!pending.current && storageKey) {
+      const raw = sessionStorage.getItem(storageKey)
+      if (raw) {
+        try {
+          const saved: PendingSubmission = JSON.parse(raw)
+          const base = `/api/hyperframes/projects/${id}/revisions`
+          const retry = /^\/[\da-f-]{36}\/retry-(?:generation|render)$/
+          if (typeof saved.body?.requestKey === 'string' && (saved.url === base || (saved.url.startsWith(base) && retry.test(saved.url.slice(base.length))))) pending.current = saved
+        } catch { sessionStorage.removeItem(storageKey) }
+      }
+    }
+    return pending.current
+  }
   const uploaded = useRef(new Map<File, string>())
   const selected = project?.revisions.find(revision => revision.id === selectedId) ?? null
   const dirty = !selected || !sameDraft(draft, selected.input) || files.length > 0
@@ -54,12 +86,12 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     const id = projectRef.current?.id ?? projectId
     if (!id) return
     const next = await request<HyperframeProjectDto>(`/api/hyperframes/projects/${id}`)
-    if (!projectRef.current) { draftRef.current = next.draft; setDraft(next.draft); savedDraft.current = JSON.stringify(next.draft); draftVersion.current = next.draftVersion; setSelectedId(next.selectedRevisionId) }
+    if (!projectRef.current) { draftRef.current = next.draft; setDraft(next.draft); savedDraft.current = JSON.stringify(next.draft); draftVersion.current = next.draftVersion; setSelectedId(options.initialRevisionId ?? next.selectedRevisionId) }
     accept(next)
     setConnected(true)
     setLoading(false)
     return next
-  }, [accept, projectId])
+  }, [accept, projectId, options.initialRevisionId])
 
   useEffect(() => {
     if (!projectId && !project?.id) return
@@ -122,19 +154,50 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     finally { locked.current = false; setBusy(null) }
   }
 
+  const sendSubmission = async (id: string, submission: PendingSubmission) => {
+    let result: SubmittedRevision
+    try {
+      result = await request<SubmittedRevision>(submission.url, 'POST', submission.body)
+    } catch (cause) {
+      if (cause instanceof RequestError && ['DRAFT_CONFLICT', 'REQUEST_CONFLICT', 'PROJECT_BUSY'].includes(cause.code)) remember(id, null)
+      throw cause
+    }
+    remember(id, null)
+    setSelectedId(result.revisionId)
+    options.onRevisionSubmitted?.(id, result.revisionId)
+    return result
+  }
+
   const generate = () => perform(async () => {
+    const existingId = projectRef.current?.id
+    const outstanding = existingId && recover(existingId)
+    if (existingId && outstanding) {
+      setBusy('Memulihkan permintaan')
+      await sendSubmission(existingId, outstanding)
+      const next = await refresh()
+      if (next && outstanding.body.draft && sameDraft(draftRef.current, outstanding.body.draft)) {
+        draftVersion.current = outstanding.body.expectedVersion! + 1
+        savedDraft.current = JSON.stringify(outstanding.body.draft)
+        setFiles([])
+      }
+      return
+    }
     if (!draftRef.current.prompt.trim()) throw new RequestError('Tulis ide videomu terlebih dahulu.', 'PROMPT_REQUIRED')
     if (projectRef.current?.activeRevisionId) throw new RequestError('Tunggu versi yang sedang dibuat selesai.', 'PROJECT_BUSY')
     setBusy('Menyiapkan gambar')
     if (!projectRef.current) {
-      createKey.current ??= sessionStorage.getItem('hyperframes:create-key') ?? crypto.randomUUID()
-      sessionStorage.setItem('hyperframes:create-key', createKey.current)
+      const draftId = window.history.state?.hyperframeDraftId ?? crypto.randomUUID()
+      window.history.replaceState({ ...window.history.state, hyperframeDraftId: draftId }, '')
+      const storageKey = `hyperframes:${options.ownerId ?? 'workspace'}:${draftId}:create`
+      createKey.current ??= sessionStorage.getItem(storageKey) ?? crypto.randomUUID()
+      sessionStorage.setItem(storageKey, createKey.current)
       const created = await request<{ projectId: string }>('/api/hyperframes/projects', 'POST', { requestKey: createKey.current })
+      if (options.onProjectCreated) options.onProjectCreated(created.projectId)
+      else window.history.replaceState(window.history.state, '', `/projects/${created.projectId}`)
       const createdProject = await request<HyperframeProjectDto>(`/api/hyperframes/projects/${created.projectId}`)
       draftVersion.current = createdProject.draftVersion
       accept(createdProject)
-      window.history.replaceState(window.history.state, '', `/projects/${created.projectId}`)
-      sessionStorage.removeItem('hyperframes:create-key')
+      sessionStorage.removeItem(storageKey)
     }
     const id = projectRef.current!.id
     if (!pending.current) await save(draftRef.current)
@@ -164,26 +227,26 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     const signature = JSON.stringify(snapshot)
     if (!pending.current || pending.current.signature !== signature) {
       await save(snapshot)
-      pending.current = { signature, url: `/api/hyperframes/projects/${id}/revisions`, body: { draft: snapshot, expectedVersion: draftVersion.current, requestKey: crypto.randomUUID() } }
+      remember(id, { signature, url: `/api/hyperframes/projects/${id}/revisions`, body: { draft: snapshot, expectedVersion: draftVersion.current, requestKey: crypto.randomUUID() } })
     }
     setBusy('Mengirim prompt')
-    const submitted = await request<SubmittedRevision>(pending.current.url, 'POST', pending.current.body)
-    draftVersion.current = (pending.current.body as { expectedVersion: number }).expectedVersion + 1
-    pending.current = null
+    const submission = pending.current!
+    await sendSubmission(id, submission)
+    draftVersion.current = submission.body.expectedVersion! + 1
     draftRef.current = snapshot
     savedDraft.current = signature
     setDraft(snapshot)
     setFiles([])
-    setSelectedId(submitted.revisionId)
     await refresh()
   })
 
   const retry = (revision: HyperframeRevisionDto, kind: 'generation' | 'render') => perform(async () => {
     setBusy(kind === 'generation' ? 'Mengulang generasi' : 'Mengulang render')
     const url = `/api/hyperframes/projects/${projectRef.current!.id}/revisions/${revision.id}/retry-${kind}`
-    if (pending.current?.url !== url) pending.current = { signature: url, url, body: { requestKey: crypto.randomUUID() } }
-    const submitted = await request<SubmittedRevision>(url, 'POST', pending.current.body)
-    pending.current = null
+    const id = projectRef.current!.id
+    const outstanding = recover(id)
+    if (!outstanding) remember(id, { signature: url, url, body: { requestKey: crypto.randomUUID() } })
+    const submitted = await sendSubmission(id, pending.current!)
     const next = await refresh()
     const result = next?.revisions.find(item => item.id === submitted.revisionId)
     if (result) restore(result)
@@ -192,13 +255,13 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
   const reloadDraft = () => perform(async () => {
     setBusy('Memuat draft tersimpan')
     const next = await refresh()
-    if (next) { draftRef.current = next.draft; savedDraft.current = JSON.stringify(next.draft); draftVersion.current = next.draftVersion; setDraft(next.draft); setFiles([]); pending.current = null }
+    if (next) { draftRef.current = next.draft; savedDraft.current = JSON.stringify(next.draft); draftVersion.current = next.draftVersion; setDraft(next.draft); setFiles([]); remember(next.id, null) }
   })
 
-  const openTimeline = async (revision: HyperframeRevisionDto): Promise<string> => {
+  const openTimeline = useCallback(async (revision: HyperframeRevisionDto): Promise<string> => {
     const result = await request<{ clipId: string }>(`/api/hyperframes/projects/${projectRef.current!.id}/revisions/${revision.id}/timeline`, 'POST', {})
     return result.clipId
-  }
+  }, [])
 
   return { project, draft, selected, dirty, files, setFiles, edit, restore, generate, retry, reloadDraft, openTimeline, refresh, busy, saving, saved: JSON.stringify(draft) === savedDraft.current && !files.length, error, setError, connected, loading }
 }

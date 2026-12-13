@@ -6,8 +6,9 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { supabaseBrowser } from '@/lib/supabase/client'
+import { editorReturnPath } from '@/lib/hyperframes/editorLocation'
 
-type Props = { initialMessage: string | null }
+type Props = { initialMessage: string | null; returnTo?: string }
 
 function authMessage(error: { message?: string; status?: number }) {
   if (error.status === 429) return 'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.'
@@ -20,7 +21,7 @@ function authMessage(error: { message?: string; status?: number }) {
   return 'Auth gagal diproses. Coba lagi beberapa saat.'
 }
 
-export function PasswordAuthForm({ initialMessage }: Props) {
+export function PasswordAuthForm({ initialMessage, returnTo }: Props) {
   const [registering, setRegistering] = useState(true)
   const [message, setMessage] = useState(initialMessage)
   const [sending, setSending] = useState(false)
@@ -53,8 +54,11 @@ export function PasswordAuthForm({ initialMessage }: Props) {
 
     const supabase = supabaseBrowser()
     try {
+      const destination = editorReturnPath(returnTo)
+      const callback = new URL('/auth/callback', window.location.origin)
+      callback.searchParams.set('returnTo', destination)
       const authRequest = registering
-        ? supabase.auth.signUp({ email, password })
+        ? supabase.auth.signUp({ email, password, ...(destination !== '/' && { options: { emailRedirectTo: callback.href } }) })
         : supabase.auth.signInWithPassword({ email, password })
       const timeout = new Promise<never>((_, reject) => {
         window.setTimeout(() => reject(new Error('AUTH_REQUEST_TIMEOUT')), 15_000)
@@ -80,7 +84,7 @@ export function PasswordAuthForm({ initialMessage }: Props) {
       }
 
       setMessage(registering ? 'Akun berhasil dibuat.' : 'Berhasil masuk.')
-      window.location.assign('/')
+      window.location.assign(destination)
     } catch (error) {
       console.error('auth password request gagal', error)
       setMessage('Server autentikasi tidak merespons. Coba lagi.')

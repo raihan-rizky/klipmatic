@@ -1,4 +1,6 @@
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
+import { editorReturnPath } from '@/lib/hyperframes/editorLocation'
 import { ArrowRight, LogOut, ShieldCheck } from 'lucide-react'
 import { signOut } from '@/app/auth/actions'
 import { PasswordAuthForm } from '@/components/PasswordAuthForm'
@@ -19,15 +21,17 @@ const STATUS_MESSAGE = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>
+  searchParams: Promise<{ status?: string; returnTo?: string }>
 }) {
-  const { status } = await searchParams
+  const { status, returnTo } = await searchParams
+  const destination = editorReturnPath(returnTo)
   const supabase = await supabaseServer()
   const {
     data: { user },
   } = await supabase.auth.getUser()
 
   if (user) {
+    if (destination !== '/') redirect(destination)
     return (
       <section className="mx-auto max-w-3xl">
         <div className="border-b border-border/70 pb-7">
@@ -100,7 +104,7 @@ export default async function LoginPage({
           </p>
         </CardHeader>
         <CardContent>
-          <PasswordAuthForm initialMessage={message} />
+          <PasswordAuthForm initialMessage={message} returnTo={destination} />
         </CardContent>
       </Card>
     </section>

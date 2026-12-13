@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { editorReturnPath } from '@/lib/hyperframes/editorLocation'
 import type { EmailOtpType } from '@supabase/supabase-js'
 import { withRequestLogging } from '@/lib/observability'
 import { supabaseServer } from '@/lib/supabase/server'
@@ -29,5 +30,5 @@ export const GET = withRequestLogging('/auth/callback', async (req, _ctx, log) =
     return NextResponse.redirect(new URL('/login?status=callback-failed', url.origin))
   }
 
-  return NextResponse.redirect(new URL('/', url.origin))
+  return NextResponse.redirect(new URL(editorReturnPath(url.searchParams.get('returnTo')), url.origin))
 })
