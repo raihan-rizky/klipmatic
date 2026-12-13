@@ -1,6 +1,6 @@
 # HyperFrames styling for analyzed clips
 
-December 14, 2026 · Draft for review
+December 14, 2026 · Approved design
 
 ## Intent
 
