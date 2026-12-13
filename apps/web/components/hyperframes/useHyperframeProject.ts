@@ -117,7 +117,8 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
         const target = options.initialRevisionId
         if (!target || target === outstanding.originRevisionId || target === receipt.revisionId) {
           setSelectedId(receipt.revisionId)
-          onSubmitted.current?.(id, receipt.revisionId, receipt.layered)
+          if (receipt.layered) onSubmitted.current?.(id, receipt.revisionId, true)
+          else onSubmitted.current?.(id, receipt.revisionId)
         }
         setError(current => current?.code === 'NETWORK_ERROR' ? null : current)
       }
@@ -202,7 +203,8 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     remember(id, null)
     readVersion.current++
     setSelectedId(result.revisionId)
-    onSubmitted.current?.(id, result.revisionId, result.layered)
+    if (result.layered) onSubmitted.current?.(id, result.revisionId, true)
+    else onSubmitted.current?.(id, result.revisionId)
     return result
   }
 

@@ -24,7 +24,8 @@ export async function loadGeneratedClipObject(sql: Sql, userId: string, clipId: 
 }
 
 export async function loadGeneratedClipEditor(sql: Sql, userId: string, clipId: string): Promise<ClipEditorPayload | null> {
-  const [row] = await sql`select cl.*,p.title,r.number,ma.id as asset_id,coalesce(cl.origin_revision_id,e.revision_id) as revision_id
+  const [row] = await sql`select cl.*,p.title,r.number,ma.id as asset_id,r.id as revision_id,
+    exists(select 1 from hyperframe_layer_scenes s where s.revision_id=r.id) as layered_origin
     from clips cl join projects p on p.id=cl.project_id left join hyperframe_exports e on e.id=cl.origin_export_id
     join hyperframe_revisions r on r.id=coalesce(cl.origin_revision_id,e.revision_id) and r.project_id=p.id
     join media_assets ma on (ma.revision_id=cl.origin_revision_id or ma.export_id=cl.origin_export_id) and ma.project_id=p.id and ma.user_id=p.user_id
@@ -39,7 +40,7 @@ export async function loadGeneratedClipEditor(sql: Sql, userId: string, clipId: 
   const assets = await resolveProjectAssets(sql, userId, String(row.project_id), assetIds)
   const main = assets.find(item => item.id === row.asset_id)!
   return {
-    clip: { id: clipId, projectId: String(row.project_id), candidateId: null, originRevisionId: String(row.revision_id), title: `${row.title} / v${row.number}`, durationSec: main.duration ?? 15, renderStatus: row.render_status, editSpec: normalizeEditSpecV3(row.edit_spec, generatedTimelineContext(clipId, main, assets)), timingPrecision: 'word' },
+    clip: { id: clipId, projectId: String(row.project_id), candidateId: null, originRevisionId: String(row.revision_id), layeredOrigin: row.layered_origin, title: `${row.title} / v${row.number}`, durationSec: main.duration ?? 15, renderStatus: row.render_status, editSpec: normalizeEditSpecV3(row.edit_spec, generatedTimelineContext(clipId, main, assets)), timingPrecision: 'word' },
     words: [], segment: { status: 'ready', url: main.url, jobId: null, errorCode: null }, assets,
     generatedRevisions: generated.map(item => ({ revisionId: String(item.id), number: Number(item.number), assetId: String(item.asset_id),
       ...(item.export_id ? { exportId: String(item.export_id), name: String(item.name) } : {}) })),

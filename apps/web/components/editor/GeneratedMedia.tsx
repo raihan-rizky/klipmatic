@@ -9,8 +9,9 @@ const SavedVideos = dynamic(() => import('../hyperframes/SavedVideos'), { ssr: f
   loading: () => <p role="status" className="text-sm text-muted">Memuat video tersimpan…</p>,
 })
 
-export function GeneratedMedia({ projectId, originRevisionId, revisions, onAppend, onOpen }: {
+export function GeneratedMedia({ projectId, originRevisionId, layeredOrigin, revisions, onAppend, onOpen }: {
   projectId: string; originRevisionId: string; revisions: NonNullable<ClipEditorPayload['generatedRevisions']>;
+  layeredOrigin?: boolean
   onAppend: (mediaId: string, savedExport: boolean) => void; onOpen: (mediaId: string, savedExport: boolean) => void
 }) {
   const [savedOpen, setSavedOpen] = useState(false)
@@ -21,7 +22,7 @@ export function GeneratedMedia({ projectId, originRevisionId, revisions, onAppen
     <h2 id="generated-media-title" className="text-lg font-bold">Video Hyperframes</h2>
     {newer && <p role="status" className="text-sm text-foreground">v{newer.number} sudah siap. Edit di timeline ini tetap tersimpan.</p>}
     <div className="flex flex-wrap gap-3">
-      <a className="inline-flex min-h-11 cursor-pointer items-center text-sm font-bold underline underline-offset-4 hover:text-primary focus-visible:outline-2 focus-visible:outline-primary" href={`/editor?project=${projectId}&revision=${originRevisionId}`}>Buka editor lapisan</a>
+      {layeredOrigin && <a className="inline-flex min-h-11 cursor-pointer items-center text-sm font-bold underline underline-offset-4 hover:text-primary focus-visible:outline-2 focus-visible:outline-primary" href={`/editor?project=${projectId}&revision=${originRevisionId}`}>Buka editor lapisan</a>}
       <Button ref={opener} type="button" className="min-h-11" variant="secondary" onClick={() => setSavedOpen(true)}>Video tersimpan</Button>
     </div>
     <ul className="space-y-3">{revisions.map(revision => <li key={revision.exportId ?? revision.revisionId} className="space-y-2 border-t border-border pt-3">

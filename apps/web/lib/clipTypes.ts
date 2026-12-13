@@ -19,6 +19,7 @@ export interface ClipEditorPayload {
     projectId: string
     candidateId: string | null
     originRevisionId?: string
+    layeredOrigin?: boolean
     title: string
     durationSec: number
     renderStatus: 'draft' | 'rendering' | 'done' | 'failed'

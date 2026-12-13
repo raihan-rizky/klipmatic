@@ -804,7 +804,7 @@ function ReadyClipEditor({
         }
         mediaLibrary={
           <div>
-          {payload.clip.originRevisionId && <GeneratedMedia projectId={payload.clip.projectId} originRevisionId={payload.clip.originRevisionId} revisions={generatedRevisions}
+          {payload.clip.originRevisionId && <GeneratedMedia projectId={payload.clip.projectId} originRevisionId={payload.clip.originRevisionId} layeredOrigin={payload.clip.layeredOrigin} revisions={generatedRevisions}
             onAppend={(mediaId, savedExport) => void appendRevision({ mediaId, savedExport, requestKey: crypto.randomUUID() })}
             onOpen={(mediaId, savedExport) => void openRevisionTimeline(mediaId, savedExport)} />}
           <MediaLibrary

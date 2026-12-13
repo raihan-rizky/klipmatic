@@ -30,6 +30,7 @@ test('reopening a generated timeline preserves edits after a newer revision exis
   const opened = await openHyperframeTimeline(sql, user, project, first)
   const editor = await loadClipEditor(sql, user, opened.clipId)
   expect(editor.clip.candidateId).toBeNull()
+  expect(editor.clip.layeredOrigin).toBe(false)
   expect(editor.words).toEqual([])
   expect(editor.assets[0]!.hasAudio).toBe(false)
   const edited = structuredClone(editor.clip.editSpec)

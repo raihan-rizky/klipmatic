@@ -50,8 +50,8 @@
   grid-template-columns: minmax(0, 1fr) minmax(13.5rem, 19rem);
   min-height: 25rem;
 }
-.previewArea { background: var(--well); display: grid; align-content: center; justify-items: center; min-width: 0; padding: .95rem; }
-.previewFrame { width: min(100%,calc(48vh * var(--frame-ratio, .5625))); aspect-ratio: var(--frame-ratio, .5625); border: 1px solid var(--line); background: #151611; }
+.previewArea { background: var(--well); display: flex; flex-direction: column; justify-content: center; align-items: center; min-width: 0; padding: .95rem; }
+.previewFrame { width: min(100%,calc(48vh * var(--frame-ratio, .5625))); flex: none; aspect-ratio: var(--frame-ratio, .5625); overflow: hidden; border: 1px solid var(--line); background: #151611; }
 .previewEmpty { display: grid; height: 100%; place-items: center; padding: .8rem; margin: 0; text-align: center; font-size: .82rem; color: var(--muted); }
 .transport { width: 100%; justify-content: center; padding-top: .5rem; font-variant-numeric: tabular-nums; }
 .inspector { min-width: 0; border-left: 1px solid var(--line); padding: 0 .65rem .75rem; font-size: .82rem; max-height: 36rem; overflow: auto; }
