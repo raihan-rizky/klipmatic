@@ -11,7 +11,7 @@ from pathlib import Path
 
 IMAGE_PREFIX = 'ghcr.io/raihan-rizky/klipmatic/'
 SERVICES = ('postgres', 'migrate', 'supabase-gateway', 'edge', 'minio',
-            'storage-init', 'youtube-adapter', 'web', 'worker')
+            'storage-init', 'youtube-adapter', 'web', 'worker', 'hyperframes-worker', 'hyperframes-renderer')
 DEPENDENCIES = ('supabase/gotrue:v2.199.0', 'postgrest/postgrest:v14.18',
                 'supabase/realtime:v2.177.1', 'brainicism/bgutil-ytdlp-pot-provider:latest')
 

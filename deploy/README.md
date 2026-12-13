@@ -1,5 +1,11 @@
 # Coolify deployment
 
+## Hyperframes
+
+Production includes the generation worker, render coordinator and isolated renderer. The web service uses the public app origin for generation requests. `HYPERFRAMES_ENABLED=false` pauses new generations.
+
+During an authorized rollout, configure the host Nginx listener using `deploy/hyperframes-9router-nginx.conf` and the gateway address of the application's Docker subnet. The listener forwards the model catalogue and chat completions to the 9Router loopback service. From the Python container, verify the model list at the configured private `/v1` URL. Put the three provider settings in the worker-only file readable by the Compose process. See the [9Router worker configuration](../docs/hyperframes.md#shared-9router-credential).
+
 The production stack is `docker-compose.production.yml`. It contains the web app,
 worker, PostgreSQL, Supabase Auth/PostgREST/Realtime, private media storage, and
 YouTube download helpers. Database, media, and transcription models use persistent

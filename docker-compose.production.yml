@@ -41,6 +41,8 @@ services:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
       SUPABASE_INTERNAL_URL: http://supabase-gateway
       ALLOW_GUEST_ACCESS: 'false'
+      HYPERFRAMES_ENABLED: ${HYPERFRAMES_ENABLED:-true}
+      HYPERFRAMES_APP_ORIGIN: ${APP_URL}
       R2_PUBLIC_ENDPOINT: ${R2_PUBLIC_ENDPOINT}
     ports:
       - '${WEB_PORT:-29903}:3000'
@@ -221,6 +223,9 @@ services:
     image: ghcr.io/raihan-rizky/klipmatic/worker:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
     restart: unless-stopped
     init: true
+    env_file:
+      - path: ${HYPERFRAMES_9ROUTER_ENV_FILE:-/etc/klipmatic/hyperframes-9router.env}
+        required: false
     environment:
       <<: *app
       SOURCE_SESSION_MODE: always
@@ -259,6 +264,50 @@ services:
         condition: service_started
     stop_grace_period: 60s
 
+  hyperframes-worker:
+    image: ghcr.io/raihan-rizky/klipmatic/hyperframes-worker:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
+    init: true
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      R2_ENDPOINT: http://minio:9000
+      R2_ACCESS_KEY_ID: ${MINIO_ACCESS_KEY}
+      R2_SECRET_ACCESS_KEY: ${MINIO_SECRET_KEY}
+      R2_BUCKET: klipmatic
+      HYPERFRAMES_RENDERER_URL: http://hyperframes-renderer:9020
+    networks: [default, hyperframes-render]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
+      hyperframes-renderer:
+        condition: service_healthy
+    stop_grace_period: 10m
+
+  hyperframes-renderer:
+    image: ghcr.io/raihan-rizky/klipmatic/hyperframes-renderer:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
+    init: true
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:unconfined
+      - apparmor:unconfined
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=536870912
+    mem_limit: 1536m
+    cpus: 2
+    pids_limit: 256
+    networks: [hyperframes-render]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:9020/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
   youtube-adapter:
     image: ghcr.io/raihan-rizky/klipmatic/youtube-adapter:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
     restart: unless-stopped
@@ -273,6 +322,8 @@ services:
     init: true
 
 networks:
+  hyperframes-render:
+    internal: true
   default:
     ipam:
       config:

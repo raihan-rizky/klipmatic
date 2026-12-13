@@ -1,10 +1,14 @@
 services:
+  worker:
+    env_file:
+      - path: ${HYPERFRAMES_9ROUTER_ENV_FILE:-./output/deployment/hyperframes-9router.env}
+        required: false
   web:
     environment:
       HYPERFRAMES_ENABLED: "true"
       HYPERFRAMES_APP_ORIGIN: ${HYPERFRAMES_APP_ORIGIN:-http://localhost:3000}
       HYPERFRAMES_PREVIEW_ORIGIN: ${HYPERFRAMES_PREVIEW_ORIGIN:-http://127.0.0.1:9021}
-      HYPERFRAMES_PREVIEW_SECRET: ${HYPERFRAMES_PREVIEW_SECRET:?Set a preview signing key of at least 32 characters}
+      HYPERFRAMES_PREVIEW_SECRET: ${HYPERFRAMES_PREVIEW_SECRET:-}
 
   hyperframes-worker:
     build:
@@ -21,7 +25,7 @@ services:
       HYPERFRAMES_RENDERER_URL: http://hyperframes-renderer:9020
       HYPERFRAMES_APP_ORIGIN: ${HYPERFRAMES_APP_ORIGIN:-http://localhost:3000}
       HYPERFRAMES_PREVIEW_ORIGIN: ${HYPERFRAMES_PREVIEW_ORIGIN:-http://127.0.0.1:9021}
-      HYPERFRAMES_PREVIEW_SECRET: ${HYPERFRAMES_PREVIEW_SECRET:?Set a preview signing key of at least 32 characters}
+      HYPERFRAMES_PREVIEW_SECRET: ${HYPERFRAMES_PREVIEW_SECRET:-}
     ports:
       - "127.0.0.1:9021:9021"
     networks: [default, hyperframes-render]

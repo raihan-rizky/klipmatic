@@ -8,11 +8,25 @@ Each submission freezes its prompt, starter guidance, output settings and image 
 
 ## Local configuration
 
+Open **Buka editor** or bookmark `/editor` to start with the prompt and an empty timeline. The first submission saves a resumable project address. Its first finished video opens automatically for editing. Open **Hyperframes · Buat versi baru** to generate another version while editing. Use **Tambahkan v…** to append a completed version.
+
+### Shared 9Router credential
+
+The Python generation worker selects an explicit operator `LLM_*` configuration, legacy `NEBIUS_*`, an owner's saved key, then the Hyperframes-only 9Router client key. Set all three values in a private worker env file. Its default path with the development overlay is `output/deployment/hyperframes-9router.env`. The production default is `/etc/klipmatic/hyperframes-9router.env`. Set `HYPERFRAMES_9ROUTER_ENV_FILE` to choose a different path.
+
+```dotenv
+HYPERFRAMES_9ROUTER_API_KEY=<Klipmatic client key from 9Router>
+HYPERFRAMES_9ROUTER_BASE_URL=http://172.25.0.1:20129/v1
+HYPERFRAMES_9ROUTER_MODEL=cx/gpt-6.2-sol
+```
+
+Restrict this file to the account running the worker or Compose. For the native development worker, run `ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:20132:127.0.0.1:20128 pos-vps` and set the base URL to `http://127.0.0.1:20132/v1`. The Docker worker on the VPS uses the bridge address shown above. [Private bridge configuration](../deploy/README.md)
+
 Apply `packages/db/migrations/0006_hyperframes.sql` after migrations 0000 through 0005, then apply the updated `packages/db/sql/900_rls.sql` wherever RLS is enabled. The development migration service includes 0006. Use a transaction when applying this migration manually.
 
 The production migration runner applies new numbered migrations once and refreshes row-security policies transactionally on each run. Reapplying the policy file is safe; it is required when upgrading an existing installation to include the new Hyperframes tables and generated-media ownership rules.
 
-The Python worker handles `hyperframes_generate`; the Node worker handles only `hyperframes_render`. Both use the existing PostgreSQL queue. Generation uses existing `LLM_*`, then legacy `NEBIUS_*`, then the owner's encrypted BYOK settings. It needs `DATABASE_URL`, R2 credentials and the offline font manifest. Never pass provider, database or storage credentials to the renderer.
+The Python worker handles `hyperframes_generate` and the Node coordinator handles `hyperframes_render`. Both use the PostgreSQL queue. Generation needs `DATABASE_URL`, R2 credentials and the offline font manifest. The renderer uses its pinned runtime and fonts on a private network.
 
 Set these values on the web process:
 
@@ -27,7 +41,7 @@ The Node coordinator needs `DATABASE_URL`, `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R
 
 For optional animated source preview, set the same `HYPERFRAMES_APP_ORIGIN`, `HYPERFRAMES_PREVIEW_ORIGIN`, and `HYPERFRAMES_PREVIEW_SECRET` on web and coordinator. The secret must contain at least 32 characters. Use a different hostname with no application cookies, for example app `http://localhost:3000` and preview `http://127.0.0.1:9021`. Use HTTPS outside loopback. Leave preview origin and secret unset for poster/MP4-only preview. Capabilities expire after five minutes and remain scoped to one sealed revision.
 
-After setting a preview secret in `.env`, the optional local Compose overlay is:
+Start the local Compose overlay with the following command. Add a preview secret to enable animated source preview.
 
 ```sh
 docker compose -f docker-compose.dev.yml -f docker-compose.hyperframes.yml up --build
@@ -55,4 +69,4 @@ The SQL migration remains authoritative for immutable-publication triggers, defe
 - A draft conflict means another tab saved changes. Reload the saved draft before submitting. Polling revision status does not discard local prompt text.
 - If browser encoding is unavailable, original MP4 download still works. Timeline export requires the editor's existing WebCodecs support.
 
-See the [dated verification report](superpowers/verification/2026-12-12-hyperframes-projects.md) for measured results and remaining environment prerequisites. No performance promise is implied by a style sample.
+The editor verification includes provider selection, the original and trimmed MP4s, and the explicit second-version append. [Timeline-first verification](superpowers/verification/2026-12-13-timeline-first-hyperframes.md) · [Original Hyperframes project verification](superpowers/verification/2026-12-12-hyperframes-projects.md)

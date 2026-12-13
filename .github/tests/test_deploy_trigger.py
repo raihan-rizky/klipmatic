@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import unittest
+import yaml
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +36,29 @@ class TriggerTests(unittest.TestCase):
     def test_rejects_superseded_commit(self, _):
         with self.assertRaisesRegex(SystemExit, 'superseded'):
             trigger.check_main('a' * 40)
+
+
+    def test_hyperframes_workers_are_released_with_private_runtime_credentials(self):
+        def load(name):
+            return yaml.safe_load((ROOT / name).read_text(encoding="utf-8"))
+
+        runtime = load("docker-compose.production.yml")
+        services = runtime["services"]
+        builds = load("docker-compose.build.yml")["services"]
+        matrix = load(".github/workflows/coolify.yml")["jobs"]["images"]["strategy"]["matrix"]["service"]
+        for name in ("hyperframes-worker", "hyperframes-renderer"):
+            self.assertIn(name, services)
+            self.assertIn(name, builds)
+            self.assertIn(name, matrix)
+            self.assertIn(name, trigger.SERVICES)
+        renderer = services["hyperframes-renderer"]
+        self.assertEqual(renderer["networks"], ["hyperframes-render"])
+        self.assertTrue(runtime["networks"]["hyperframes-render"]["internal"])
+        self.assertFalse(renderer.get("ports"))
+        dev = load("docker-compose.hyperframes.yml")["services"]
+        for config in (services, dev):
+            self.assertFalse(config["worker"]["env_file"][0]["required"])
+            self.assertEqual([name for name, service in config.items() if "HYPERFRAMES_9ROUTER_ENV_FILE" in str(service)], ["worker"])
 
 
 if __name__ == '__main__':

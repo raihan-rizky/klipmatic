@@ -45,3 +45,13 @@ services:
   youtube-adapter:
     image: ghcr.io/raihan-rizky/klipmatic/youtube-adapter:${IMAGE_TAG:-local}
     build: ./apps/youtube-adapter
+  hyperframes-worker:
+    image: ghcr.io/raihan-rizky/klipmatic/hyperframes-worker:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: apps/hyperframes-worker/Dockerfile
+  hyperframes-renderer:
+    image: ghcr.io/raihan-rizky/klipmatic/hyperframes-renderer:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: apps/hyperframes-renderer/Dockerfile

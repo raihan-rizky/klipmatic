@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [postgres, migrate, supabase-gateway, edge, minio, storage-init, youtube-adapter, web, worker]
+        service: [postgres, migrate, supabase-gateway, edge, minio, storage-init, youtube-adapter, web, worker, hyperframes-worker, hyperframes-renderer]
     env:
       IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
       APP_URL: ${{ vars.APP_URL }}
