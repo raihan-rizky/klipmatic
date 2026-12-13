@@ -39,6 +39,24 @@ def setup_job(conn, monkeypatch):
     return claim_job(conn, "generator", ("hyperframes_generate",)), revision
 
 
+def test_shared_router_rejection_is_recorded_once(conn, monkeypatch):
+    job, revision = setup_job(conn, monkeypatch)
+    monkeypatch.delenv("LLM_API_KEY")
+    monkeypatch.delenv("NEBIUS_API_KEY", raising=False)
+    monkeypatch.setenv("HYPERFRAMES_9ROUTER_API_KEY", "fixture-router")
+    monkeypatch.setenv("HYPERFRAMES_9ROUTER_BASE_URL", "http://router.test/v1")
+    monkeypatch.setenv("HYPERFRAMES_9ROUTER_MODEL", "fixture-model")
+    calls = []
+    def reject(key, *_args, **_kwargs):
+        calls.append(key.id)
+        raise JobError("BYOK_INVALID", "rejected", terminal=True)
+    with pytest.raises(JobError) as result:
+        generate_revision(conn, job, MemoryStorage(), reject)
+    assert result.value.code == "HYPERFRAMES_PROVIDER_UNAVAILABLE"
+    assert calls == ["env:9router"]
+    assert conn.execute("select status from hyperframe_generation_runs where revision_id=%s", (revision,)).fetchone()[0] == "failed"
+
+
 def test_model_response_is_checkpointed_before_render_handoff(conn, monkeypatch):
     job, revision = setup_job(conn, monkeypatch)
     storage = MemoryStorage()

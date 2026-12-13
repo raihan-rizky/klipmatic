@@ -66,6 +66,15 @@ def _normalize_user_id(user_id: str) -> str:
 def load_api_key(
     conn: psycopg.Connection, user_id: str, provider: str | None = None
 ) -> ApiKeyRecord:
+    key = find_api_key(conn, user_id, provider)
+    if key is None:
+        raise JobError("BYOK_INVALID", "user belum menyimpan API key", terminal=True)
+    return key
+
+
+def find_api_key(
+    conn: psycopg.Connection, user_id: str, provider: str | None = None
+) -> ApiKeyRecord | None:
     """Mengambil dan mendekripsi kredensial BYOK milik user.
 
     Nilai plaintext hanya hidup di memori proses ini. Ia tidak pernah ditulis
@@ -81,7 +90,7 @@ def load_api_key(
         row = conn.execute(_SELECT + _ORDER, (user_id,)).fetchone()
 
     if row is None:
-        raise JobError("BYOK_INVALID", "user belum menyimpan API key", terminal=True)
+        return None
 
     master = os.environ.get("BYOK_MASTER_KEY")
     if not master:
