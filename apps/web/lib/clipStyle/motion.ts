@@ -14,6 +14,30 @@ interface GsapTimelineFactory {
   timeline(options: { paused: true }): ClipMotionTimeline
 }
 
+function punchInRanges(style: ClipStyle, edit: EditSpecV3): { start: number; end: number }[] {
+  if (!style.punchIn || (isDeviceFrame(style.frameId) && style.deviceFit === 'contain')) return []
+  const primaryTrack = edit.timeline.tracks.find(track =>
+    track.id === edit.timeline.primaryTrackId && !track.hidden,
+  )
+  return primaryTrack?.clips.map(clip => ({
+    start: clip.timelineStart,
+    end: clip.timelineStart + clip.sourceOut - clip.sourceIn,
+  })) ?? []
+}
+
+export function clipStyleMotionKey(style: ClipStyle, edit: EditSpecV3, words: TranscriptWord[]): string {
+  return JSON.stringify({
+    output: edit.output,
+    duration: edit.timeline.duration,
+    preset: style.presetId,
+    captionMotion: style.captionMotion,
+    words: words.map(word => [word.start, word.end]),
+    punchIns: punchInRanges(style, edit),
+    hookDuration: style.hook ? style.hookDuration : 0,
+    speaker: style.speaker.name ? [style.speaker.start, style.speaker.duration] : null,
+  })
+}
+
 function addPunchIns(
   timeline: ClipMotionTimeline,
   zoom: { value: number },
@@ -21,15 +45,8 @@ function addPunchIns(
   edit: EditSpecV3,
   words: TranscriptWord[],
 ): void {
-  if (!style.punchIn || (isDeviceFrame(style.frameId) && style.deviceFit === 'contain')) return
-  const primaryTrack = edit.timeline.tracks.find(track =>
-    track.id === edit.timeline.primaryTrackId && !track.hidden,
-  )
-  if (!primaryTrack) return
-  const ranges = primaryTrack.clips.map(clip => ({
-    start: clip.timelineStart,
-    end: clip.timelineStart + clip.sourceOut - clip.sourceIn,
-  }))
+  const ranges = punchInRanges(style, edit)
+  if (ranges.length === 0) return
   const amount = style.presetId === 'word-highlight' ? 0.115 : style.presetId === 'word-wipe' ? 0.075 : 0.048
   let next = 0.35
   for (const word of words) {

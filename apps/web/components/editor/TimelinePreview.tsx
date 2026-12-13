@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/button'
 import type { ResolvedMediaAsset } from '@/lib/clipTypes'
 import { createClipStyleSampler, type ClipStyleSampler } from '@/lib/clipStyle/runtime'
+import { clipStyleMotionKey } from '@/lib/clipStyle/motion'
 import {
   createTimelinePlaybackController,
   type TimelinePlaybackController,
@@ -151,13 +152,18 @@ export function TimelinePreview({
     [spec, words],
   )
   const visibleStyle = auditionStyle === undefined ? spec.clipStyle : auditionStyle ?? undefined
-  const requestedStyle = useRef(visibleStyle)
-  requestedStyle.current = visibleStyle
-  const styleSampler = useRef<{ style: ClipStyle; words: TranscriptWord[]; sampler: ClipStyleSampler } | null>(null)
+  const motionKey = useMemo(
+    () => visibleStyle ? clipStyleMotionKey(visibleStyle, spec, timelineWords) : null,
+    [spec, timelineWords, visibleStyle],
+  )
+  const styleRequest = useRef<{ key: string; style: ClipStyle; spec: EditSpecV3; words: TranscriptWord[] } | null>(null)
+  styleRequest.current = visibleStyle && motionKey ? { key: motionKey, style: visibleStyle, spec, words: timelineWords } : null
+  const styleSampler = useRef<{ key: string; sampler: ClipStyleSampler } | null>(null)
   const [styleStatus, setStyleStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   const [styleRetry, setStyleRetry] = useState(0)
   useEffect(() => {
-    if (!visibleStyle) {
+    const request = styleRequest.current
+    if (!request) {
       setStyleStatus('idle')
       gateRef.current?.force()
       return
@@ -166,13 +172,13 @@ export function TimelinePreview({
     let instance: ClipStyleSampler | undefined
     setStyleStatus('loading')
     gateRef.current?.force()
-    void createClipStyleSampler(visibleStyle, spec, timelineWords, abort.signal).then(sampler => {
+    void createClipStyleSampler(request.style, request.spec, request.words, abort.signal).then(sampler => {
       if (abort.signal.aborted) {
         sampler.dispose()
         return
       }
       instance = sampler
-      styleSampler.current = { style: visibleStyle, words: timelineWords, sampler }
+      styleSampler.current = { key: request.key, sampler }
       setStyleStatus('ready')
       gateRef.current?.force()
     }).catch(() => {
@@ -183,7 +189,7 @@ export function TimelinePreview({
       if (styleSampler.current?.sampler === instance) styleSampler.current = null
       instance?.dispose()
     }
-  }, [spec, styleRetry, timelineWords, visibleStyle])
+  }, [motionKey, styleRetry])
   const assetContextKey = useMemo(
     () => assets
       .map((asset) =>
@@ -238,8 +244,8 @@ export function TimelinePreview({
     drawFrameRef.current = (active, outputTime) => {
       const canvas = canvasRef.current
       if (!canvas) return
-      const layers = active
-        .filter((item) => item.trackType === 'video')
+      const activeVideo = active.filter((item) => item.trackType === 'video')
+      const layers = activeVideo
         .flatMap((item) => {
           const media = mediaPoolRef.current.get(item.clipId)
           if (media instanceof HTMLVideoElement) {
@@ -263,15 +269,16 @@ export function TimelinePreview({
               item.trackId === spec.timeline.primaryTrackId,
           }]
         })
-      if (layers.length === 0) return
+      if (layers.length === 0 && (activeVideo.length > 0 || outputTime >= spec.timeline.duration)) return
       const context = canvas.getContext('2d')
       if (!context) return
       const transitionState = transitionsAt(outputTime)
       const activeStyle = styleSampler.current
+      const request = styleRequest.current
       let frame: ClipStyleFrame | undefined
-      if (activeStyle && activeStyle.style === requestedStyle.current && activeStyle.words === timelineWords) {
+      if (activeStyle && request && activeStyle.key === request.key) {
         try {
-          frame = activeStyle.sampler.frameAt(outputTime)
+          frame = { ...activeStyle.sampler.frameAt(outputTime), style: request.style }
         } catch {
           styleSampler.current = null
           activeStyle.sampler.dispose()
@@ -332,6 +339,10 @@ export function TimelinePreview({
     // dibaca saat controller dibuat ulang supaya transport tidak berhenti;
     // perubahan playing ditangani efek terpisah di bawah.
   }, [spec, timelineContext, timelineWords])
+
+  useEffect(() => {
+    gateRef.current?.request()
+  }, [visibleStyle])
 
   useEffect(() => {
     const controller = controllerRef.current

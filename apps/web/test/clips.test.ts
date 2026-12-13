@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import type postgres from 'postgres'
-import { DEFAULT_EDIT_SPEC } from '@klipmatic/engine'
+import { createClipStyle, DEFAULT_EDIT_SPEC } from '@klipmatic/engine'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
 
 const r2 = vi.hoisted(() => ({
@@ -365,6 +365,26 @@ describe('update edit spec', () => {
     await expect(
       updateClip(sql, bob, clipId, { editSpec: DEFAULT_EDIT_SPEC }),
     ).rejects.toBeInstanceOf(ClipNotFoundError)
+  })
+
+  test('loads the applied candidate style from the saved edit for the owner', async () => {
+    const original = (await loadClipEditor(sql, alice, clipId)).clip.editSpec
+    const clipStyle = {
+      ...createClipStyle('word-highlight', 'Pembuka klip'),
+      frameId: 'device-phone' as const,
+      film: true,
+      speaker: { name: 'Rina', role: 'Host', start: 2, duration: 4 },
+    }
+    const editSpec = { ...original, clipStyle }
+    await expect(updateClip(sql, bob, clipId, { editSpec })).rejects.toBeInstanceOf(ClipNotFoundError)
+    try {
+      const saved = await updateClip(sql, alice, clipId, { editSpec })
+      expect(saved.editSpec.clipStyle).toEqual(clipStyle)
+      const loaded = await loadClipEditor(sql, alice, clipId)
+      expect(loaded.clip.editSpec.clipStyle).toEqual(clipStyle)
+    } finally {
+      await updateClip(sql, alice, clipId, { editSpec: original })
+    }
   })
 
   test('loads and saves an authorized uploaded image asset', async () => {

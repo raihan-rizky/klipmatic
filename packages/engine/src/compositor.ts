@@ -2,7 +2,7 @@ import { captionTokensAt } from './captions'
 import { drawStyledClipCaptions } from './clipStyleCaptions'
 import {
   clipStyleAperture, containInAperture, drawClipFilm, drawClipFrameChrome,
-  drawClipStyleText, isDeviceFrame, isInsetFrame, roundFramePath, type ClipStyleFrame,
+  drawClipStyleText, isDeviceFrame, isInsetFrame, roundFramePath, type ClipStyleFrame, type ClipTextBand,
 } from './clipStyleCanvas'
 import { coverCrop } from './geometry'
 import type { TransitionFrameState, VisualTransform } from './timeline'
@@ -93,8 +93,29 @@ export function drawTimelineComposite(
   } else {
     drawCaptions(context, spec, words, time)
   }
-  if (style) drawClipStyleText(context, style, outWidth, outHeight, spec.captions.enabled ? spec.captions.positionY : null)
+  if (style && (style.hook.opacity > 0 || style.speaker.reveal > 0)) {
+    const captionBand = spec.captions.enabled && words.length > 0 ? captionTextBand(context, spec) : null
+    drawClipStyleText(context, style, outWidth, outHeight, captionBand)
+  }
   context.restore()
+}
+
+function captionTextBand(
+  context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  spec: CompositeSpec,
+): ClipTextBand {
+  const { fontSize, fontFamily, positionY } = spec.captions
+  context.save()
+  context.font = `800 ${fontSize}px ${fontFamily}`
+  context.textBaseline = 'middle'
+  const metrics = context.measureText('M')
+  context.restore()
+  const center = spec.output.height * positionY
+  // Reserve the full-size caption line so the overlay anchors stay stable between words.
+  return {
+    top: center - Math.max(fontSize * 0.78, metrics.fontBoundingBoxAscent ?? 0),
+    bottom: center + Math.max(fontSize * 0.78, metrics.fontBoundingBoxDescent ?? 0),
+  }
 }
 
 function drawVisualLayer(
@@ -110,18 +131,24 @@ function drawVisualLayer(
   const aperture = clipStyleAperture(style?.style.frameId ?? 'full', outWidth, outHeight)
   const inset = style && isInsetFrame(style.style.frameId)
   const deviceFit = style && isDeviceFrame(style.style.frameId) && style.style.deviceFit === 'contain'
+  const frameRadius = Math.min(outWidth, outHeight) * 0.022
 
   context.save()
   context.globalAlpha = Math.min(Math.max(layer.opacity, 0), 1)
   if (inset) {
     context.save()
-    roundFramePath(context, aperture, Math.min(outWidth, outHeight) * 0.022)
+    roundFramePath(context, aperture, frameRadius)
     context.clip()
     context.fillStyle = '#0C141B'
     context.fillRect(aperture.x, aperture.y, aperture.width, aperture.height)
   }
   if (deviceFit) {
-    const fitted = containInAperture(aperture, width, height)
+    const fitted = containInAperture({
+      x: aperture.x + frameRadius,
+      y: aperture.y + frameRadius,
+      width: aperture.width - frameRadius * 2,
+      height: aperture.height - frameRadius * 2,
+    }, width, height)
     context.drawImage(media, fitted.x, fitted.y, fitted.width, fitted.height)
   } else if (layer.primary && (layer.fit !== 'contain' || inset)) {
     const crop = coverCrop(width, height, {

@@ -35,3 +35,25 @@ test('can audition a frame with ordinary captions and apply the selected graphic
   fireEvent.click(screen.getByRole('button', { name: 'Terapkan' }))
   expect(apply).toHaveBeenCalledWith(expect.objectContaining(treatment))
 })
+
+test('keeps a speaker label inside the edit when its typed start exceeds the duration', () => {
+  const preview = vi.fn()
+  const apply = vi.fn()
+  render(<ClipStylePanel
+    suggestion={{ presetId: 'word-wipe', hook: 'Cara mengedit video' }}
+    duration={8}
+    auditioning={false}
+    onPreview={preview}
+    onCancel={vi.fn()}
+    onApply={apply}
+  />)
+  fireEvent.click(screen.getByText('Gaya klip'))
+  fireEvent.click(screen.getByText('Label pembicara'))
+  fireEvent.change(screen.getByLabelText('Nama'), { target: { value: 'Pembicara' } })
+  fireEvent.change(screen.getByLabelText('Mulai label (detik)'), { target: { value: '20' } })
+  const speaker = { name: 'Pembicara', role: '', start: 5, duration: 3 }
+  fireEvent.click(screen.getByRole('button', { name: 'Pratinjau gaya' }))
+  expect(preview).toHaveBeenCalledWith(expect.objectContaining({ speaker }))
+  fireEvent.click(screen.getByRole('button', { name: 'Terapkan' }))
+  expect(apply).toHaveBeenCalledWith(expect.objectContaining({ speaker }))
+})

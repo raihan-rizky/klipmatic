@@ -690,8 +690,9 @@ function ReadyClipEditor({
             onRetry={() => void autosave.retry().catch(() => undefined)}
             exporting={exporting}
             exportProgress={progress}
-            exportSupported={support.supported && !auditioning}
-            exportReason={auditioning ? 'Terapkan atau batalkan pratinjau gaya sebelum mengekspor.' : support.reason}
+            exportSupported={support.supported}
+            exportReason={support.reason}
+            exportBlockedReason={auditioning ? 'Terapkan atau batalkan pratinjau gaya.' : undefined}
             onExport={() => void runExport()}
             generated={Boolean(payload.clip.originRevisionId)}
           />

@@ -14,4 +14,5 @@ await Promise.all([
   copyFile(join(source, 'dist/hyperframe.runtime.iife.js'), new URL('hyperframes.js', target)),
   copyFile(join(source, 'dist/vendor/npm/gsap@3.14.2/dist/gsap.min.js'), new URL('gsap.js', target)),
   copyFile(new URL('../assets/clip-styles/LICENSE', import.meta.url), new URL('LICENSE', target)),
+  copyFile(new URL('../assets/clip-styles/SOURCES.md', import.meta.url), new URL('SOURCES.md', target)),
 ])

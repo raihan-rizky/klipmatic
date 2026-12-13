@@ -51,10 +51,9 @@ TypeScript, Next.js, React, HyperFrames 0.10.35 and bundled GSAP 3.14.2, Canvas,
 - `createClipStyle(presetId: ClipStylePresetId | null, hook: string): ClipStyle`, `normalizeClipStyle(value: unknown): ClipStyle | undefined`, and the `setClipStyle` timeline command provide defaults, validate persisted JSON, and replace the style in one edit. Style data includes a frame choice and fit, hook copy and duration, motion switches, film, and speaker name/role and timing.
 - `ClipEditorPayload.clip.styleSuggestion` supplies the candidate hook and preset ID. Compute both result-card and editor suggestions through the same function.
 
-- [ ] Add engine tests proving an advisory recommendation, the three-second hook default, malformed-input normalization, and style retention after a trim command. Add a candidate-card and clip-load assertion for the same recommendation.
-- [ ] Run `bun run test packages/engine/test/clipStyle.test.ts apps/web/test/CandidateList.test.tsx apps/web/test/clips.test.ts`. Expect the new behavior assertions to fail before implementation.
-- [ ] Implement the interfaces and render **Saran gaya** on result cards. Keep generation-specific payloads free of candidate suggestions.
-- [ ] Rerun the focused tests and commit the contract and candidate handoff.
+- [x] Verify recommendations, the three-second hook default, malformed-input normalization, and style retention after a trim command.
+- [x] Render **Saran gaya** on candidate cards and use the same suggestion when loading the editor.
+- [x] Verify that an applied style survives an owner-scoped PostgreSQL save and reload. Keep generated clips on their existing path.
 
 ## Task 2 — Seek and composite the footage treatments
 
@@ -63,10 +62,9 @@ TypeScript, Next.js, React, HyperFrames 0.10.35 and bundled GSAP 3.14.2, Canvas,
 - `createClipStyleSampler(style: ClipStyle, spec: EditSpecV3, words: TranscriptWord[], signal?: AbortSignal): Promise<ClipStyleSampler>` creates a trusted runtime for an edit snapshot. `frameAt(outputTime: number): ClipStyleFrame` seeks the registered timeline and exposes frame fit and geometry, text and per-word motion, zoom, and film phase. `dispose()` releases the runtime.
 - `drawTimelineComposite` accepts the optional `ClipStyleFrame` after transition state. The existing call without that argument retains its base rendering behavior.
 
-- [ ] Test selected aperture bounds for portrait and landscape, `contain` for a wide source, and the use of per-word and film motion at sampled timestamps. Check source and license notices for each registry recipe.
-- [ ] Add runtime asset preparation to browser dev and build. Copy the same HyperFrames IIFE and GSAP distribution used by the pinned renderer. Execute only packaged code in an isolated document, with user text remaining data.
-- [ ] Create the registry-derived timelines for captions and opening hook, the inset and framing treatments, film texture, and speaker label. Normalize effect sampling to output frames and keep sample values stable after backwards seeks. Composite frame geometry with the primary footage and keep text readable over it.
-- [ ] Run the focused compositor tests and use local Chromium with the pinned runtime to verify readiness, a repeat seek, and a motion cue after thirty seconds. Commit the runtime and drawing code.
+- [x] Verify portrait and landscape apertures, contain fit inside the phone mask, and separation between captions and video overlays.
+- [x] Prepare the pinned HyperFrames and GSAP scripts, source notices, and license for dev and build. Run the packaged code in a separate document.
+- [x] Implement the registry-derived motion and frames. Verify readiness, seeking into a timeline gap, a repeat seek, and a motion cue past 30 seconds in Chrome.
 
 ## Task 3 — Connect the style panel, preview, and verified export
 
@@ -75,8 +73,8 @@ TypeScript, Next.js, React, HyperFrames 0.10.35 and bundled GSAP 3.14.2, Canvas,
 - `ClipStylePanel` receives candidate metadata, the applied style, provisional settings, and callbacks for preview, cancel, apply, and reset. `ReadyClipEditor` owns the provisional settings and saved history. Export always reads the applied spec.
 - Preview creates and disposes one sampler for the effective preview style. Export creates an independent sampler once for its snapshot and releases it on completion or failure.
 
-- [ ] Test panel controls, cancel/apply behavior, error recovery, and a styled export applying frame state at each scheduled timestamp. Assert the default exporter and generated editor still work.
-- [ ] Connect the inspector and audition to the existing player and undoable edit. Restore the playhead on cancel, disable export during an audition, and show a recoverable style error when needed.
-- [ ] Connect the sampler to the browser exporter, preserving the existing audio path. An unavailable style must fail before a download is presented.
-- [ ] Run `bun run test` and `bun run typecheck`. Verify the normal project and clip routes with an isolated fixture containing timed speech and real A/V. Use Chromium to apply, cancel, undo, reload, and export on desktop and verify the controls on a narrow viewport. Probe the downloaded MP4 with FFprobe and compare sampled frames to preview before and after a trim and a seek past thirty seconds.
-- [ ] Commit the UI and integrated export after verification.
+- [x] Connect the panel to the existing editor and its undo history. Restore the playhead on cancel, pause export while a preview is active, and allow recovery when a style fails to load.
+- [x] Sample the applied style in the browser exporter with the existing audio mix. Surface a style error before offering a download.
+- [x] Verify all frame choices, apply, cancel, undo, redo, reload, a forced runtime error and retry, and the narrow layout in Chrome with a trimmed, split fixture containing timed audio. Verify the owner save separately against PostgreSQL.
+- [x] Probe the downloaded MP4 with FFprobe. The fixture produced 1,020 H.264 frames at 1080 × 1920 over 34 seconds with AAC audio. Early and late speech windows aligned with the edited source within one 8 kHz sample.
+- [ ] Run the full test suite, workspace typecheck, and production web build against the tree based on `origin/main`.

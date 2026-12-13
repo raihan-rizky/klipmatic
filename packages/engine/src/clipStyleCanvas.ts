@@ -9,6 +9,11 @@ export interface ClipAperture {
   height: number
 }
 
+export interface ClipTextBand {
+  top: number
+  bottom: number
+}
+
 export interface ClipStyleFrame {
   style: ClipStyle
   time: number
@@ -216,16 +221,36 @@ function wrappedText(context: ClipCanvas, copy: string, maxWidth: number): strin
   return lines
 }
 
+function placeTextBand(
+  preferredTop: number,
+  boxHeight: number,
+  canvasHeight: number,
+  unit: number,
+  reserved: ClipTextBand[],
+): number {
+  const margin = unit * 0.07
+  const gap = unit * 0.025
+  const limit = canvasHeight - margin - boxHeight
+  const preferred = Math.min(Math.max(preferredTop, margin), limit)
+  const blocked = reserved.map(band => ({
+    top: band.top - gap - boxHeight,
+    bottom: band.bottom + gap,
+  }))
+  return [preferred, ...blocked.flatMap(band => [band.top, band.bottom])]
+    .filter(top => top >= margin && top <= limit && blocked.every(band => top <= band.top || top >= band.bottom))
+    .sort((first, second) => Math.abs(first - preferred) - Math.abs(second - preferred))[0] ?? preferred
+}
+
 export function drawClipStyleText(
   context: ClipCanvas,
   frame: ClipStyleFrame,
   width: number,
   height: number,
-  captionPosition: number | null,
+  captionBand: ClipTextBand | null,
 ): void {
   const unit = Math.min(width, height)
   const style = frame.style
-  const hookY = captionPosition !== null && captionPosition < 0.3 ? 0.32 : 0.16
+  const reserved = captionBand ? [captionBand] : []
   if (style.hook && frame.hook.opacity > 0) {
     context.save()
     const editorial = style.presetId === 'editorial-emphasis'
@@ -244,14 +269,18 @@ export function drawClipStyleText(
     const textWidth = Math.min(maxWidth, Math.max(...lines.map(line => context.measureText(line).width)))
     const padding = unit * 0.023
     const x = (width - textWidth) / 2
-    const y = height * hookY + frame.hook.offset * unit
+    const boxHeight = lines.length * lineHeight + padding * 2
+    const entranceRoom = unit * 0.025 + (style.presetId === 'word-highlight' ? fontSize * 0.48 : 0)
+    const top = placeTextBand(height * 0.16 - padding, boxHeight + entranceRoom, height, unit, reserved)
+    const y = top + padding + frame.hook.offset * unit
+    reserved.push({ top, bottom: top + boxHeight + entranceRoom })
     context.globalAlpha *= frame.hook.opacity
-    roundFramePath(context, { x: x - padding, y: y - padding, width: textWidth + padding * 2, height: lines.length * lineHeight + padding * 2 }, unit * 0.013)
+    roundFramePath(context, { x: x - padding, y: y - padding, width: textWidth + padding * 2, height: boxHeight }, unit * 0.013)
     context.fillStyle = '#111919DA'
     context.fill()
     if (style.presetId === 'word-wipe') {
       context.beginPath()
-      context.rect(x - padding, y - padding, (textWidth + padding * 2) * frame.hook.reveal, lines.length * lineHeight + padding * 2)
+      context.rect(x - padding, y - padding, (textWidth + padding * 2) * frame.hook.reveal, boxHeight)
       context.clip()
     }
     context.textBaseline = 'middle'
@@ -283,8 +312,8 @@ export function drawClipStyleText(
     const size = unit * 0.033
     const padding = unit * 0.022
     const x = width * 0.067
-    const y = height * (captionPosition !== null && Math.abs(captionPosition - 0.64) < 0.14 ? 0.46 : 0.62)
     const boxHeight = size * (style.speaker.role ? 2.15 : 1.12) + padding * 1.5
+    const y = placeTextBand(height * 0.62, boxHeight, height, unit, reserved)
     context.save()
     context.font = '700 ' + size + 'px ' + CLIP_STYLE_SANS
     const nameWidth = context.measureText(style.speaker.name).width

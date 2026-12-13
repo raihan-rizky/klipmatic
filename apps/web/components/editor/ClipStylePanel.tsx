@@ -34,11 +34,29 @@ export function ClipStylePanel({
   const shownPreset = applied?.presetId
   const appliedFrame = CLIP_VIDEO_FRAMES.find(frame => frame.id === applied?.frameId)
   const summary = shownPreset ? clipStyleLabel(shownPreset) : applied ? appliedFrame?.label : 'Saran · ' + clipStyleLabel(suggestion.presetId)
+  const maxLabelDuration = Math.min(30, Math.max(duration, 0.25))
+
+  function latestLabelStart(labelDuration: number) {
+    return Math.max(0, duration - Math.min(maxLabelDuration, Math.max(0.25, labelDuration)))
+  }
+
+  function prepareStyle(value: ClipStyle): ClipStyle | null {
+    const style = normalizeClipStyle(value)
+    if (!style?.speaker.name) return style ?? null
+    return {
+      ...style,
+      speaker: {
+        ...style.speaker,
+        start: Math.min(style.speaker.start, latestLabelStart(style.speaker.duration)),
+        duration: Math.min(style.speaker.duration, maxLabelDuration),
+      },
+    }
+  }
 
   function change(patch: Partial<ClipStyle>) {
     const next = { ...draft, ...patch }
     setEdited({ base, style: next })
-    if (auditioning) onPreview(normalizeClipStyle(next) ?? null)
+    if (auditioning) onPreview(prepareStyle(next))
   }
 
   function changePreset(presetId: ClipStylePresetId | null) {
@@ -137,12 +155,12 @@ export function ClipStylePanel({
             </label>
             <label className={labelClass}>
               Mulai label (detik)
-              <input className={fieldClass} type="number" value={draft.speaker.start} min={0} max={duration} step="0.1"
+              <input className={fieldClass} type="number" value={draft.speaker.start} min={0} max={latestLabelStart(draft.speaker.duration)} step="0.1"
                 onChange={event => { if (Number.isFinite(event.target.valueAsNumber)) change({ speaker: { ...draft.speaker, start: event.target.valueAsNumber } }) }} />
             </label>
             <label className={labelClass}>
               Durasi label (detik)
-              <input className={fieldClass} type="number" value={draft.speaker.duration} min={0.25} max={Math.min(30, duration)} step="0.25"
+              <input className={fieldClass} type="number" value={draft.speaker.duration} min={0.25} max={maxLabelDuration} step="0.25"
                 onChange={event => { if (Number.isFinite(event.target.valueAsNumber)) change({ speaker: { ...draft.speaker, duration: event.target.valueAsNumber } }) }} />
             </label>
           </div>
@@ -150,8 +168,8 @@ export function ClipStylePanel({
         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
           {auditioning
             ? <Button type="button" variant="secondary" size="sm" onClick={onCancel}>Batalkan pratinjau</Button>
-            : <Button type="button" variant="secondary" size="sm" onClick={() => onPreview(normalizeClipStyle(draft) ?? null)}>Pratinjau gaya</Button>}
-          <Button type="button" size="sm" onClick={() => apply(normalizeClipStyle(draft) ?? null)}>Terapkan</Button>
+            : <Button type="button" variant="secondary" size="sm" onClick={() => onPreview(prepareStyle(draft))}>Pratinjau gaya</Button>}
+          <Button type="button" size="sm" onClick={() => apply(prepareStyle(draft))}>Terapkan</Button>
           <Button type="button" variant="ghost" size="sm" disabled={!applied && !auditioning} onClick={() => apply(null)}>Tanpa gaya</Button>
         </div>
       </fieldset>

@@ -93,3 +93,40 @@ test('redraws a paused scrub after the decoder has produced the sought frame', (
   act(() => vi.advanceTimersByTime(40))
   expect(drawImage).toHaveBeenCalledOnce()
 })
+
+test('paints an empty output frame when scrubbing across a timeline gap', () => {
+  vi.useFakeTimers()
+  const fillRect = vi.fn()
+  const drawImage = vi.fn()
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    save: vi.fn(), restore: vi.fn(), fillRect, drawImage,
+  } as unknown as CanvasRenderingContext2D)
+  const source = makeEditorSpec()
+  const spec = { ...source, timeline: {
+    ...source.timeline,
+    duration: 33,
+    tracks: source.timeline.tracks.map(track => ({
+      ...track, clips: track.clips.map(clip => ({ ...clip, timelineStart: 3 })),
+    })),
+  } }
+  render(<TimelinePreview
+    spec={spec} assets={[]} words={[]} playhead={0} playing={false}
+    onPlayheadChange={vi.fn()} onPlayingChange={vi.fn()} onStall={vi.fn()}
+  />)
+  fillRect.mockClear()
+  act(() => {
+    mounted.playback!.onTime(1)
+    mounted.playback!.onFrame(mapOutputTime(spec, 1, editorContext))
+    vi.advanceTimersByTime(40)
+  })
+  expect(fillRect).toHaveBeenCalledWith(0, 0, spec.output.width, spec.output.height)
+  expect(drawImage).not.toHaveBeenCalled()
+
+  fillRect.mockClear()
+  act(() => {
+    mounted.playback!.onTime(spec.timeline.duration)
+    mounted.playback!.onFrame(mapOutputTime(spec, spec.timeline.duration, editorContext))
+    vi.advanceTimersByTime(40)
+  })
+  expect(fillRect).not.toHaveBeenCalled()
+})

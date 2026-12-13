@@ -15,4 +15,4 @@ Klipmatic's clip editor adapts these HyperFrames registry recipes from [HeyGen's
 | components/vignette/vignette.html | Apply a radial edge vignette within the primary footage. |
 | blocks/lt-clean-bar/lt-clean-bar.html | Reveal an editable speaker label using its saved time range. |
 
-These changes bind the motion and framing to Klipmatic's media, caption controls, fonts, and timebase. The packaged browser runtime and GSAP come from the pinned HyperFrames 0.10.35 distribution.
+These changes bind the motion and framing to Klipmatic's media, caption controls, fonts, and timebase. The packaged browser runtime and GSAP come from the pinned HyperFrames 0.10.35 distribution. The GSAP 3.14.2 copy keeps its copyright header and uses the [GSAP Standard License](https://gsap.com/standard-license/).

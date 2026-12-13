@@ -1,5 +1,6 @@
 'use client'
 
+import { useId } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -36,6 +37,7 @@ export function EditorHeader({
   exportProgress,
   exportSupported,
   exportReason,
+  exportBlockedReason,
   onExport,
   generated = false,
 }: {
@@ -48,9 +50,11 @@ export function EditorHeader({
   exportProgress: number
   exportSupported: boolean
   exportReason: string | null
+  exportBlockedReason?: string
   onExport: () => void
   generated?: boolean
 }) {
+  const exportHintId = useId()
   return (
     <TooltipProvider delayDuration={200}>
       <header className="border-b border-border bg-surface px-4 py-3 sm:px-6 lg:px-8">
@@ -84,11 +88,16 @@ export function EditorHeader({
                 </TooltipTrigger>
                 <TooltipContent>{exportReason}</TooltipContent>
               </Tooltip>
+            ) : exportBlockedReason ? (
+              <span id={exportHintId} role="status" className="text-xs font-medium text-muted">
+                {exportBlockedReason}
+              </span>
             ) : null}
             <Button
               type="button"
               onClick={onExport}
-              disabled={exporting || !exportSupported}
+              disabled={exporting || !exportSupported || Boolean(exportBlockedReason)}
+              aria-describedby={exportSupported && exportBlockedReason ? exportHintId : undefined}
               aria-label={
                 exporting
                   ? `Mengekspor… ${Math.round(exportProgress * 100)}%`
