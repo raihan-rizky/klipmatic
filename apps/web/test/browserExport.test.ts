@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { applyTimelineCommand, type EditSpecV3, type TranscriptWord } from '@klipmatic/engine'
+import { applyTimelineCommand, createClipStyle, type ClipStyleFrame, type EditSpecV3, type TranscriptWord } from '@klipmatic/engine'
 import {
   createTimelineExporter,
   type TimelineExportRuntime,
@@ -128,6 +128,39 @@ test('exports exactly the rippled timeline duration', async () => {
   expect(finalFrame[0]).toBeCloseTo(599 / 30)
   expect(finalFrame[1]).toBeCloseTo(1 / 30)
   expect(finalize).toHaveBeenCalled()
+})
+
+test('samples the applied style for every encoded frame and releases it', async () => {
+  const { runtime, addVideoFrame } = fakeRuntime()
+  const style = { ...createClipStyle(null, ''), punchIn: true }
+  const frameAt = vi.fn((time: number): ClipStyleFrame => ({
+    style, time, zoom: 1.1, frameMotion: 0, grainPhase: 0,
+    hook: { opacity: 0, reveal: 0, offset: 0 }, speaker: { reveal: 0 }, words: new Map(),
+  }))
+  const dispose = vi.fn()
+  const createStyle = vi.fn(async () => ({ frameAt, dispose }))
+  await createTimelineExporter({ ...runtime, createStyle })({
+    assets: [candidateVideo],
+    spec: { ...makeTwentySecondSilentSpec(), clipStyle: style },
+    words,
+    title: 'styled',
+  })
+  expect(createStyle).toHaveBeenCalledTimes(1)
+  expect(frameAt.mock.calls.map(([time]) => time)).toEqual(addVideoFrame.mock.calls.map(([time]) => time))
+  expect(dispose).toHaveBeenCalledTimes(1)
+})
+
+test('does not start encoding if the applied style cannot load', async () => {
+  const { runtime } = fakeRuntime()
+  const createStyle = vi.fn(async () => { throw new Error('Gaya klip gagal dimuat.') })
+  await expect(createTimelineExporter({ ...runtime, createStyle })({
+    assets: [candidateVideo],
+    spec: { ...makeTwentySecondSilentSpec(), clipStyle: createClipStyle('word-wipe', '') },
+    words,
+    title: 'styled',
+  })).rejects.toThrow('Gaya klip gagal dimuat.')
+  expect(runtime.createOutput).not.toHaveBeenCalled()
+  expect(runtime.download).not.toHaveBeenCalled()
 })
 
 test('does not read audio when every audio track is hidden', async () => {

@@ -11,6 +11,7 @@ import {
 } from 'react'
 import {
   applyTimelineCommand,
+  type ClipStyle,
   type TimelineCommand,
   type TimelineContext,
   type VisualTransform,
@@ -18,6 +19,7 @@ import {
 import { StatePanel } from '@/components/StatePanel'
 import { Button } from '@/components/ui/button'
 import { CaptionControls } from '@/components/editor/CaptionControls'
+import { ClipStylePanel } from '@/components/editor/ClipStylePanel'
 import { CropControls } from '@/components/editor/CropControls'
 import { EditorHeader } from '@/components/editor/EditorHeader'
 import { EditorToasts } from '@/components/editor/EditorToasts'
@@ -253,6 +255,8 @@ function ReadyClipEditor({
     Math.min(10, payload.clip.editSpec.timeline.duration / 2),
   )
   const [playing, setPlaying] = useState(false)
+  const [auditionStyle, setAuditionStyle] = useState<ClipStyle | null | undefined>()
+  const preAuditionPlayhead = useRef<number | null>(null)
   const { toasts, showToast, dismissToast } = useToasts()
   const [error, setError] = useState<string | null>(null)
   const [expiredMediaError, setExpiredMediaError] = useState<string | null>(null)
@@ -542,6 +546,7 @@ function ReadyClipEditor({
   }
 
   async function runExport(): Promise<void> {
+    if (auditionStyle !== undefined) return
     if (payload.segment.status !== 'ready' || payload.segment.isFixture || !mediaUrl) {
       setError(
         payload.segment.errorCode === 'SOURCE_FIXTURE'
@@ -576,6 +581,33 @@ function ReadyClipEditor({
   }
 
   const support = browserExportSupport(history.present)
+  const auditioning = auditionStyle !== undefined
+  const styleSuggestion = payload.clip.styleSuggestion
+
+  function previewClipStyle(style: ClipStyle | null) {
+    if (preAuditionPlayhead.current === null) {
+      preAuditionPlayhead.current = playhead
+      setPlaying(false)
+      setPlayhead(0)
+    }
+    setAuditionStyle(style)
+  }
+
+  function cancelClipStylePreview() {
+    const previous = preAuditionPlayhead.current
+    if (previous !== null) {
+      setPlaying(false)
+      setPlayhead(Math.min(previous, history.present.timeline.duration))
+    }
+    preAuditionPlayhead.current = null
+    setAuditionStyle(undefined)
+  }
+
+  function applyClipStyle(style: ClipStyle | null) {
+    preAuditionPlayhead.current = null
+    setAuditionStyle(undefined)
+    dispatchCommand({ type: 'setClipStyle', style })
+  }
   // Memoize supaya TimelinePreview tidak membuat ulang controller tiap kali
   // playhead berubah; tanpa ini identitas array berubah setiap render.
   const uploadedAssets = useMemo(
@@ -658,8 +690,8 @@ function ReadyClipEditor({
             onRetry={() => void autosave.retry().catch(() => undefined)}
             exporting={exporting}
             exportProgress={progress}
-            exportSupported={support.supported}
-            exportReason={support.reason}
+            exportSupported={support.supported && !auditioning}
+            exportReason={auditioning ? 'Terapkan atau batalkan pratinjau gaya sebelum mengekspor.' : support.reason}
             onExport={() => void runExport()}
             generated={Boolean(payload.clip.originRevisionId)}
           />
@@ -672,6 +704,7 @@ function ReadyClipEditor({
               words={payload.words}
               playhead={playhead}
               playing={playing}
+              auditionStyle={auditionStyle}
               onPlayheadChange={setPlayhead}
               onPlayingChange={setPlaying}
               onStall={setError}
@@ -702,6 +735,18 @@ function ReadyClipEditor({
                 </div>
               ) : null}
             />
+            {styleSuggestion && (
+              <ClipStylePanel
+                suggestion={styleSuggestion}
+                applied={history.present.clipStyle}
+                duration={history.present.timeline.duration}
+                auditioning={auditioning}
+                disabled={exporting}
+                onPreview={previewClipStyle}
+                onCancel={cancelClipStylePreview}
+                onApply={applyClipStyle}
+              />
+            )}
             <EditorToasts toasts={toasts} onDismiss={dismissToast} />
           </div>
         }

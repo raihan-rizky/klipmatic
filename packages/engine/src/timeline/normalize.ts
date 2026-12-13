@@ -1,4 +1,5 @@
 import { normalizeEditSpec } from '../types'
+import { normalizeClipStyle } from '../clipStyle'
 import { createDefaultEditSpecV2, createDefaultEditSpecV3 } from './defaults'
 import { normalizeTransitions } from './transitions'
 import type {
@@ -331,11 +332,13 @@ export function normalizeEditSpecV3(
   )
   const styling = normalizeEditSpec(input)
   const rawCaptions = record(root.captions)
+  const clipStyle = context.allowClipStyle === false ? undefined : normalizeClipStyle(root.clipStyle)
 
   const normalized: EditSpecV3 = {
     version: 3,
     output: styling.output,
     crop: styling.crop,
+    ...(clipStyle ? { clipStyle } : {}),
     captions: {
       ...styling.captions,
       positionX: clamp(finite(rawCaptions.positionX, 0.5), 0.05, 0.95),

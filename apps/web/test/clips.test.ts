@@ -58,7 +58,7 @@ beforeAll(async () => {
   const [candidate] = await sql`
     insert into clip_candidates (
       project_id, start_sec, end_sec, score, title, hook_text, transcript_slice
-    ) values (${projectId}, 10, 80, 0.9, 'Kandidat P2', 'hook', 'halo dunia')
+    ) values (${projectId}, 10, 80, 0.9, 'Kandidat P2', 'Begini cara membuat klip', 'halo dunia')
     returning id`
   candidateId = candidate!.id as string
   await sql`
@@ -97,6 +97,15 @@ test('klik berulang memakai draft dan job aktif yang sama', async () => {
   expect(
     await sql`select id from jobs where type = 'fetch_segments' and project_id = ${projectId}`,
   ).toHaveLength(1)
+})
+
+test('loads a candidate editing style recommendation for the owner', async () => {
+  const candidateClip = await createClipFromCandidate(sql, alice, candidateId)
+  const { clip } = await loadClipEditor(sql, alice, candidateClip.clipId)
+  expect(clip.styleSuggestion).toEqual({
+    presetId: 'word-wipe',
+    hook: 'Begini cara membuat klip',
+  })
 })
 
 test('parallel create requests reuse one clip and active job', async () => {

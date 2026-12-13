@@ -1,26 +1,31 @@
 // @vitest-environment jsdom
 
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
+import { mapOutputTime } from '@klipmatic/engine'
 import { TimelinePreview } from '@/components/editor/TimelinePreview'
-import { makeEditorSpec } from './editorFixtures'
+import type { createTimelinePlaybackController } from '@/components/editor/timelinePlayback'
+import { editorContext, makeEditorSpec } from './editorFixtures'
 import type { ResolvedMediaAsset } from '@/lib/clipTypes'
 
 const seek = vi.hoisted(() => vi.fn(async () => undefined))
+type TimelinePlaybackOptions = Parameters<typeof createTimelinePlaybackController>[0]
+const mounted = vi.hoisted(() => ({ playback: undefined as TimelinePlaybackOptions | undefined }))
 
 vi.mock('@/components/editor/timelinePlayback', () => ({
-  createTimelinePlaybackController: () => ({
-    play: vi.fn(async () => undefined),
-    pause: vi.fn(),
-    seek,
-    dispose: vi.fn(),
-  }),
+  createTimelinePlaybackController: (options: TimelinePlaybackOptions) => {
+    mounted.playback = options
+    return { play: vi.fn(async () => undefined), pause: vi.fn(), seek, dispose: vi.fn() }
+  },
 }))
 
 afterEach(() => {
   cleanup()
   seek.mockClear()
+  mounted.playback = undefined
+  vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 test('scrubbing seeks playback controller ke playhead yang dipilih', () => {
@@ -57,4 +62,34 @@ test('scrubbing seeks playback controller ke playhead yang dipilih', () => {
   })
 
   expect(seek).toHaveBeenCalledWith(8)
+})
+
+test('redraws a paused scrub after the decoder has produced the sought frame', () => {
+  vi.useFakeTimers()
+  const drawImage = vi.fn()
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    save: vi.fn(), restore: vi.fn(), fillRect: vi.fn(), drawImage,
+  } as unknown as CanvasRenderingContext2D)
+  const target = { ...editorContext.assets['asset-candidate']!, name: 'Candidate.mp4',
+    status: 'ready' as const, url: '/candidate.mp4', bytes: 1000, expiresAt: null, expiresSoon: false }
+  const spec = makeEditorSpec()
+  render(<TimelinePreview
+    spec={spec} assets={[target]} words={[]} playhead={0} playing={false}
+    onPlayheadChange={vi.fn()} onPlayingChange={vi.fn()} onStall={vi.fn()}
+  />)
+  const video = screen.getAllByTestId('asset-media-candidate').find(media => media instanceof HTMLVideoElement)!
+  Object.defineProperties(video, {
+    readyState: { configurable: true, value: HTMLMediaElement.HAVE_METADATA },
+    videoWidth: { value: 1920 }, videoHeight: { value: 1080 },
+  })
+  act(() => {
+    mounted.playback!.onTime(8)
+    mounted.playback!.onFrame(mapOutputTime(spec, 8, editorContext))
+    vi.advanceTimersByTime(40)
+  })
+  expect(drawImage).not.toHaveBeenCalled()
+  Object.defineProperty(video, 'readyState', { value: HTMLMediaElement.HAVE_CURRENT_DATA })
+  fireEvent.seeked(video)
+  act(() => vi.advanceTimersByTime(40))
+  expect(drawImage).toHaveBeenCalledOnce()
 })

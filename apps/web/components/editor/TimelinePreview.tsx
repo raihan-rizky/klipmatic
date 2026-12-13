@@ -7,6 +7,8 @@ import {
   evaluateTransitions,
   mapWordsToTimeline,
   type ActiveTimelineItem,
+  type ClipStyle,
+  type ClipStyleFrame,
   type EditSpecV3,
   type TimelineContext,
   type TranscriptWord,
@@ -14,6 +16,7 @@ import {
 } from '@klipmatic/engine'
 import { Button } from '@/components/ui/button'
 import type { ResolvedMediaAsset } from '@/lib/clipTypes'
+import { createClipStyleSampler, type ClipStyleSampler } from '@/lib/clipStyle/runtime'
 import {
   createTimelinePlaybackController,
   type TimelinePlaybackController,
@@ -36,6 +39,7 @@ type TimelinePreviewProps = {
   words: TranscriptWord[]
   playhead: number
   playing: boolean
+  auditionStyle?: ClipStyle | null
   onPlayheadChange: (outputTime: number) => void
   onPlayingChange: (playing: boolean) => void
   onStall: (message: string) => void
@@ -62,6 +66,7 @@ export function TimelinePreview({
   words,
   playhead,
   playing,
+  auditionStyle,
   onPlayheadChange,
   onPlayingChange,
   onStall,
@@ -145,6 +150,40 @@ export function TimelinePreview({
     () => mapWordsToTimeline(words, spec),
     [spec, words],
   )
+  const visibleStyle = auditionStyle === undefined ? spec.clipStyle : auditionStyle ?? undefined
+  const requestedStyle = useRef(visibleStyle)
+  requestedStyle.current = visibleStyle
+  const styleSampler = useRef<{ style: ClipStyle; words: TranscriptWord[]; sampler: ClipStyleSampler } | null>(null)
+  const [styleStatus, setStyleStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
+  const [styleRetry, setStyleRetry] = useState(0)
+  useEffect(() => {
+    if (!visibleStyle) {
+      setStyleStatus('idle')
+      gateRef.current?.force()
+      return
+    }
+    const abort = new AbortController()
+    let instance: ClipStyleSampler | undefined
+    setStyleStatus('loading')
+    gateRef.current?.force()
+    void createClipStyleSampler(visibleStyle, spec, timelineWords, abort.signal).then(sampler => {
+      if (abort.signal.aborted) {
+        sampler.dispose()
+        return
+      }
+      instance = sampler
+      styleSampler.current = { style: visibleStyle, words: timelineWords, sampler }
+      setStyleStatus('ready')
+      gateRef.current?.force()
+    }).catch(() => {
+      if (!abort.signal.aborted) setStyleStatus('failed')
+    })
+    return () => {
+      abort.abort()
+      if (styleSampler.current?.sampler === instance) styleSampler.current = null
+      instance?.dispose()
+    }
+  }, [spec, styleRetry, timelineWords, visibleStyle])
   const assetContextKey = useMemo(
     () => assets
       .map((asset) =>
@@ -205,6 +244,7 @@ export function TimelinePreview({
           const media = mediaPoolRef.current.get(item.clipId)
           if (media instanceof HTMLVideoElement) {
             if (
+              media.seeking ||
               media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
               media.videoWidth === 0
             ) return []
@@ -227,6 +267,17 @@ export function TimelinePreview({
       const context = canvas.getContext('2d')
       if (!context) return
       const transitionState = transitionsAt(outputTime)
+      const activeStyle = styleSampler.current
+      let frame: ClipStyleFrame | undefined
+      if (activeStyle && activeStyle.style === requestedStyle.current && activeStyle.words === timelineWords) {
+        try {
+          frame = activeStyle.sampler.frameAt(outputTime)
+        } catch {
+          styleSampler.current = null
+          activeStyle.sampler.dispose()
+          setStyleStatus('failed')
+        }
+      }
       drawTimelineComposite(
         context,
         layers,
@@ -234,6 +285,7 @@ export function TimelinePreview({
         timelineWords,
         outputTime,
         transitionState,
+        frame,
       )
     }
 
@@ -349,7 +401,7 @@ export function TimelinePreview({
   }
 
   return (
-    <section className="flex min-h-0 flex-col bg-black" aria-label="Video preview">
+    <section className="flex min-h-0 flex-col bg-black" aria-label="Video preview" data-clip-style={styleStatus}>
       <div className="flex min-h-0 flex-1 items-center justify-center p-3 sm:p-5">
         <div
           className="relative inline-flex max-h-[56vh] max-w-full"
@@ -400,7 +452,10 @@ export function TimelinePreview({
         </div>
       </div>
 
-      {(stalled || errorBanner) ? (
+      {visibleStyle && styleStatus === 'loading' && (
+        <p role="status" className="border-t border-border px-3 py-2 text-xs text-muted">Menyiapkan gaya klip…</p>
+      )}
+      {(stalled || errorBanner || (visibleStyle && styleStatus === 'failed')) ? (
         <div className="space-y-2 border-t border-white/10 px-3 py-2">
           {stalled ? (
             <div
@@ -424,6 +479,12 @@ export function TimelinePreview({
               </span>
             </div>
           ) : null}
+          {visibleStyle && styleStatus === 'failed' && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded border border-danger/60 bg-danger/10 p-2 text-sm">
+              <span>Gaya klip gagal dimuat.</span>
+              <Button type="button" size="sm" variant="secondary" onClick={() => setStyleRetry(value => value + 1)}>Coba gaya lagi</Button>
+            </div>
+          )}
           {errorBanner}
         </div>
       ) : null}
@@ -492,6 +553,7 @@ export function TimelinePreview({
               tabIndex={-1}
               data-testid={testId}
               onLoadedData={redrawLoadedFrame}
+              onSeeked={() => gateRef.current?.request()}
             />
           ) : (
             <audio

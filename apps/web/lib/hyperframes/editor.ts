@@ -4,7 +4,16 @@ import type { ClipEditorPayload } from '../clipTypes'
 import { referencedAssetIds, resolveProjectAssets, touchProjectAssets, type MediaAssetDto } from '../mediaAssets'
 
 export function generatedTimelineContext(clipId: string, asset: MediaAssetDto, assets: MediaAssetDto[]): TimelineContext {
-  return { sourceId: clipId, candidateAssetId: asset.id, candidateDuration: asset.duration ?? 15, assets: Object.fromEntries(assets.map(item => [item.id, { id: item.id, mediaType: item.mediaType, duration: item.duration, width: item.width, height: item.height, hasAudio: item.hasAudio }])) }
+  return {
+    sourceId: clipId,
+    candidateAssetId: asset.id,
+    candidateDuration: asset.duration ?? 15,
+    allowClipStyle: false,
+    assets: Object.fromEntries(assets.map(item => [item.id, {
+      id: item.id, mediaType: item.mediaType, duration: item.duration,
+      width: item.width, height: item.height, hasAudio: item.hasAudio,
+    }])),
+  }
 }
 
 export async function loadGeneratedClipObject(sql: Sql, userId: string, clipId: string): Promise<{ key: string; bytes: number; assetId: string } | null> {

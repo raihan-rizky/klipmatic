@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react'
 import { Clock3, ImageOff, Play, Quote, Sparkles } from 'lucide-react'
+import { clipStyleLabel, recommendClipStyle } from '@klipmatic/engine'
 import { type CandidateView, formatRange } from '@/lib/candidates'
 import {
   Accordion,
@@ -148,7 +149,10 @@ export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
                     </AccordionItem>
                   </Accordion>
 
-                  <div className="mt-auto pt-5">
+                  <div className="mt-auto space-y-2 pt-5">
+                    <p className="text-sm text-muted">
+                      {'Saran gaya · ' + clipStyleLabel(recommendClipStyle(candidate.title, candidate.hookText))}
+                    </p>
                     <CreateClipButton candidateId={candidate.id} />
                   </div>
                 </CardContent>

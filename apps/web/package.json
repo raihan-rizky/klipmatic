@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node ../../packages/hyperframes/scripts/copy-web-fonts.mjs && next dev",
-    "build": "node ../../packages/hyperframes/scripts/copy-web-fonts.mjs && next build",
+    "dev": "node ../../packages/hyperframes/scripts/copy-web-fonts.mjs && node ../../packages/hyperframes/scripts/copy-web-clip-runtime.mjs && next dev",
+    "build": "node ../../packages/hyperframes/scripts/copy-web-fonts.mjs && node ../../packages/hyperframes/scripts/copy-web-clip-runtime.mjs && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit"
   },
