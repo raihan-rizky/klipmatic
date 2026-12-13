@@ -72,8 +72,7 @@ Production requires login; the unsigned guest cookie is only enabled by
 `ALLOW_GUEST_ACCESS=true` in the development environment.
 Initial email/password signup confirms accounts immediately; SMTP is not configured.
 Configure an SMTP provider and set `GOTRUE_MAILER_AUTOCONFIRM=false` when email
-verification is required. Highlight analysis uses the user's API key from Settings,
-or optional operator `LLM_API_KEY`, `LLM_BASE_URL`, and `LLM_MODEL` values.
+verification is required. Clipper highlight analysis prefers operator `LLM_*` values when configured. If those are empty, it tries the user's saved API key from Settings. If no usable user key exists, or the selected provider request fails, analysis falls back to the private 9Router GPT-6 Luna configuration described above (`HYPERFRAMES_9ROUTER_*`).
 
 CI runs tests, type checking, the web build, and deployment-command regression
 tests on pushes and pull requests. The separate **Klipmatic Coolify** workflow

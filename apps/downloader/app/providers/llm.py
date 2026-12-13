@@ -6,6 +6,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -19,6 +20,7 @@ GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
 ANTHROPIC_BASE = "https://api.anthropic.com/v1"
 NEBIUS_BASE = "https://api.tokenfactory.nebius.com/v1"
 NEBIUS_DEFAULT_MODEL = "meta-llama/Llama-3.3-70B-Instruct"
+NINE_ROUTER_MODEL = "cx/gpt-6-luna"
 MAX_OUTPUT_TOKENS = 8192
 TEMPERATURE = 0.4
 
@@ -62,6 +64,34 @@ def nebius_key_from_env(
         provider="openai_compat",
         base_url=base_url,
         model=model,
+        secret=secret,
+    )
+
+
+def nine_router_key_from_env(
+    env: Mapping[str, str] | None = None,
+) -> ApiKeyRecord | None:
+    """Return the pinned server-side 9Router GPT-6 Luna credential if valid."""
+    source = env if env is not None else os.environ
+    secret = (source.get("HYPERFRAMES_9ROUTER_API_KEY") or "").strip()
+    base_url = (source.get("HYPERFRAMES_9ROUTER_BASE_URL") or "").strip()
+    if not secret or not base_url:
+        return None
+    try:
+        url = urlsplit(base_url)
+        valid_url = url.scheme in ("http", "https") and url.hostname and not (
+            url.username or url.password or url.query or url.fragment
+        )
+        _ = url.port
+    except ValueError:
+        valid_url = False
+    if not valid_url:
+        return None
+    return ApiKeyRecord(
+        id="env:9router",
+        provider="openai_compat",
+        base_url=base_url.rstrip("/"),
+        model=NINE_ROUTER_MODEL,
         secret=secret,
     )
 

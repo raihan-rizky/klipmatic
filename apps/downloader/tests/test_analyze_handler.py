@@ -3,11 +3,11 @@ from unittest.mock import MagicMock
 
 import psycopg
 import pytest
+
 from app.crypto import ApiKeyRecord
 from app.errors import JobError, StaleAttempt
 from app.handlers.analyze import compute_input_hash, handle_analyze
 from app.queue import Job
-
 from tests.pipeline_fakes import claimed_job
 
 LLM_OUTPUT = json.dumps(
@@ -371,3 +371,95 @@ def test_analyze_commit_failure_rolls_back_paid_result_and_candidates(conn, deps
     assert conn.execute('select count(*) from llm_runs').fetchone()[0] == 0
     assert conn.execute('select count(*) from clip_candidates').fetchone()[0] == 0
     assert conn.execute('select status from jobs where id=%s', (job.id,)).fetchone() == ('running',)
+
+
+def test_nine_router_is_default_when_operator_and_user_keys_are_absent(conn, deps, monkeypatch):
+    uid, sid, pid = _setup(conn, external_id="analysis-router-default")
+    for name in ("LLM_API_KEY", "NEBIUS_API_KEY", "LLM_BASE_URL", "NEBIUS_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HYPERFRAMES_9ROUTER_API_KEY", "test-router-secret")
+    monkeypatch.setenv("HYPERFRAMES_9ROUTER_BASE_URL", "http://router.test/v1")
+
+    def no_user_key(conn_, user_id, provider=None):
+        raise JobError("BYOK_INVALID", "user belum menyimpan API key", terminal=True)
+
+    monkeypatch.setattr("app.handlers.analyze.load_api_key", no_user_key)
+    seen = []
+    deps["call"] = lambda key, prompt: seen.append(key) or LLM_OUTPUT
+
+    handle_analyze(conn, _job(conn, sid, pid, uid), **deps)
+
+    assert [(key.id, key.model) for key in seen] == [("env:9router", "cx/gpt-6-luna")]
+    run = conn.execute(
+        "select provider, model from llm_runs where source_id = %s", (sid,)
+    ).fetchone()
+    assert run == ("openai_compat", "cx/gpt-6-luna")
+
+
+def test_user_byok_takes_precedence_over_router_when_operator_key_is_empty(conn, deps, monkeypatch):
+    uid, sid, pid = _setup(conn, external_id="analysis-router-byok-first")
+    for name in ("LLM_API_KEY", "NEBIUS_API_KEY", "LLM_BASE_URL", "NEBIUS_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HYPERFRAMES_9ROUTER_API_KEY", "test-router-secret")
+    monkeypatch.setenv("HYPERFRAMES_9ROUTER_BASE_URL", "http://router.test/v1")
+    seen = []
+    deps["call"] = lambda key, prompt: seen.append(key) or LLM_OUTPUT
+
+    handle_analyze(conn, _job(conn, sid, pid, uid), **deps)
+
+    assert [(key.id, key.model) for key in seen] == [(KEY.id, KEY.model)]
+
+
+def test_failed_operator_llm_key_falls_back_to_router(conn, deps, monkeypatch):
+    uid, sid, pid = _setup(conn, external_id="analysis-router-primary-failed")
+    monkeypatch.setenv("LLM_API_KEY", "test-primary-secret")
+    monkeypatch.setenv("LLM_BASE_URL", "https://primary.test/v1")
+    monkeypatch.setenv("LLM_MODEL", "primary-model")
+    monkeypatch.setenv("HYPERFRAMES_9ROUTER_API_KEY", "test-router-secret")
+    monkeypatch.setenv("HYPERFRAMES_9ROUTER_BASE_URL", "http://router.test/v1")
+    seen = []
+
+    def fail_primary_then_succeed(key, prompt):
+        seen.append(key)
+        if len(seen) == 1:
+            raise JobError("BYOK_INVALID", "primary provider rejected credential", terminal=True)
+        return LLM_OUTPUT
+
+    deps["call"] = fail_primary_then_succeed
+    handle_analyze(conn, _job(conn, sid, pid, uid), **deps)
+
+    assert [(key.id, key.model) for key in seen] == [
+        ("env:llm", "primary-model"),
+        ("env:9router", "cx/gpt-6-luna"),
+    ]
+    run = conn.execute(
+        "select provider, model, input_hash from llm_runs where source_id = %s", (sid,)
+    ).fetchone()
+    transcript_id = str(
+        conn.execute("select id from transcripts where source_id = %s", (sid,)).fetchone()[0]
+    )
+    assert run[:2] == ("openai_compat", "cx/gpt-6-luna")
+    assert run[2] == compute_input_hash(transcript_id, "highlights_v1", "cx/gpt-6-luna")
+
+
+def test_failed_user_byok_is_treated_as_unusable_and_falls_back_to_router(conn, deps, monkeypatch):
+    uid, sid, pid = _setup(conn, external_id="analysis-router-byok-failed")
+    for name in ("LLM_API_KEY", "NEBIUS_API_KEY", "LLM_BASE_URL", "NEBIUS_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HYPERFRAMES_9ROUTER_API_KEY", "test-router-secret")
+    monkeypatch.setenv("HYPERFRAMES_9ROUTER_BASE_URL", "http://router.test/v1")
+    seen = []
+
+    def fail_byok_then_succeed(key, prompt):
+        seen.append(key)
+        if len(seen) == 1:
+            raise JobError("BYOK_INVALID", "user credential rejected", terminal=True)
+        return LLM_OUTPUT
+
+    deps["call"] = fail_byok_then_succeed
+    handle_analyze(conn, _job(conn, sid, pid, uid), **deps)
+
+    assert [(key.id, key.model) for key in seen] == [
+        (KEY.id, KEY.model),
+        ("env:9router", "cx/gpt-6-luna"),
+    ]
