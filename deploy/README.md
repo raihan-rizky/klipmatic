@@ -4,7 +4,7 @@
 
 Production includes the generation worker, render coordinator and isolated renderer. The web service uses the public app origin for generation requests. `HYPERFRAMES_ENABLED=false` pauses new generations.
 
-During rollout, configure the host Nginx listener using `deploy/hyperframes-9router-nginx.conf` and the gateway address of the application's Docker subnet. Put the three provider settings in `/etc/klipmatic/hyperframes-9router.env` on the host with mode `0600`. Set the Coolify variable `HYPERFRAMES_9ROUTER_ENV_FILE` to that absolute path. Coolify filters external Compose env files, so Docker mounts this file read-only in the Python worker and `uv run` loads it at startup. An unset path selects `/dev/null` for this mount. Verify the configured model through the private `/v1/models` endpoint from the worker. [9Router worker configuration](../docs/hyperframes.md#shared-9router-credential)
+During rollout, configure the host Nginx listener using `deploy/hyperframes-9router-nginx.conf` and the gateway address of the application's Docker subnet. Put the 9Router client key and base URL in `/etc/klipmatic/hyperframes-9router.env` on the host with mode `0600`. Set the Coolify variable `HYPERFRAMES_9ROUTER_ENV_FILE` to that absolute path. Coolify filters external Compose env files, so Docker mounts this file read-only in the Python worker and `uv run` loads it at startup. An unset path selects `/dev/null` for this mount. Verify `cx/gpt-6-luna` through the private `/v1/models` endpoint from the worker. [9Router worker configuration](../docs/hyperframes.md#shared-9router-credential)
 
 The production stack is `docker-compose.production.yml`. It contains the web app,
 worker, PostgreSQL, Supabase Auth/PostgREST/Realtime, private media storage, and

@@ -22,7 +22,10 @@ export function HyperframeWorkspace({ initialProject, projectId, generationEnabl
     {!generationEnabled && <p className={styles.notice}>Generasi video belum diaktifkan di server ini. Kamu tetap bisa menyiapkan prompt dan memilih gaya.</p>}
     {!state.connected && <p className={styles.notice} role="status">Koneksi terputus. Prompt tetap di sini. Mencoba terhubung kembali.</p>}
     {state.loading && <p role="status">Memuat project…</p>}
-    {(state.error || actionError) && <div className={styles.error} role="alert"><p>{state.error?.message ?? actionError}</p>{state.error?.code === 'DRAFT_CONFLICT' ? <button type="button" className={styles.secondary} disabled={Boolean(state.busy)} onClick={() => void state.reloadDraft()}>Muat draft tersimpan</button> : <a className={styles.textLink} href="/settings/keys">Pengaturan API key</a>}</div>}
+    {(state.error || actionError) && <div className={styles.error} role="alert">
+      <p>{state.error?.message ?? actionError}</p>
+      {state.error?.code === 'DRAFT_CONFLICT' && <button type="button" className={styles.secondary} disabled={Boolean(state.busy)} onClick={() => void state.reloadDraft()}>Muat draft tersimpan</button>}
+    </div>}
     {(active || state.busy) && <p className={styles.notice} role="status">{state.busy ?? `v${active!.number}: ${revisionStatus(active!)}`}. Riwayat dan timeline sebelumnya tetap tersimpan.</p>}
     <div className={styles.workspaceGrid}>
       <PromptComposer draft={state.draft} files={state.files} onFiles={state.setFiles} onChange={state.edit} onSubmit={() => void state.generate()} disabled={Boolean(state.busy) || state.loading} canGenerate={generationEnabled && !active && state.error?.code !== 'DRAFT_CONFLICT'} busy={state.busy} hasRevisions={Boolean(state.project?.revisions.length)} />

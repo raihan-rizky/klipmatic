@@ -12,12 +12,11 @@ Open **Buka editor** or bookmark `/editor` to start with the prompt and an empty
 
 ### Shared 9Router credential
 
-The Python generation worker selects an explicit operator `LLM_*` configuration, legacy `NEBIUS_*`, an owner's saved key, then the Hyperframes-only 9Router client key. Set all three values in a private worker env file. Its default path with the development overlay is `output/deployment/hyperframes-9router.env`. Production Compose looks for `/etc/klipmatic/hyperframes-9router.env`. On Coolify, set `HYPERFRAMES_9ROUTER_ENV_FILE` to the file's absolute host path so Docker mounts it in the Python worker.
+The Python generation worker sends every new generation and automatic repair to `cx/gpt-6-luna` on 9Router with `reasoning_effort=max`. Set the router client key and base URL in a private worker env file. Its default path with the development overlay is `output/deployment/hyperframes-9router.env`. Production Compose looks for `/etc/klipmatic/hyperframes-9router.env`. On Coolify, set `HYPERFRAMES_9ROUTER_ENV_FILE` to the file's absolute host path so Docker mounts it in the Python worker.
 
 ```dotenv
 HYPERFRAMES_9ROUTER_API_KEY=<Klipmatic client key from 9Router>
 HYPERFRAMES_9ROUTER_BASE_URL=http://172.25.0.1:20129/v1
-HYPERFRAMES_9ROUTER_MODEL=cx/gpt-6.2-sol
 ```
 
 Restrict this file to the account running the worker or Compose. For the native development worker, run `ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:20132:127.0.0.1:20128 pos-vps` and set the base URL to `http://127.0.0.1:20132/v1`. The Docker worker on the VPS uses the bridge address shown above. [Private bridge configuration](../deploy/README.md)
@@ -63,7 +62,7 @@ The SQL migration remains authoritative for immutable-publication triggers, defe
 
 `apps/hyperframes-renderer/test/acceptance.mjs` runs actual isolated renders in each aspect ratio, including 30 seconds, and verifies rejection of an external resource. Set `HYPERFRAMES_RENDERER_URL` explicitly before running it. `apps/hyperframes-worker/test/setup-smoke.ts` provisions only an explicitly named local `hf_smoke_*` database and the `hyperframes-smoke` bucket. Never point integration tests at a working project database.
 
-- A missing provider key produces an actionable generation failure. Save a key through existing API-key settings or configure the operator provider, then use the explicit generation retry.
+- If the shared provider fails, check the worker's 9Router credential and model access, then retry generation.
 - An offline renderer leaves saved source available. Restore the compatible service, then retry the render.
 - A changed runtime or font identity is rejected for an old revision. Restore its pinned image to rerender it; its existing MP4 remains usable.
 - A draft conflict means another tab saved changes. Reload the saved draft before submitting. Polling revision status does not discard local prompt text.

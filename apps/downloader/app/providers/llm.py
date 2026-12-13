@@ -27,6 +27,7 @@ TEMPERATURE = 0.4
 class GenerationSettings:
     max_output_tokens: int = 16384
     temperature: float = 0.6
+    reasoning_effort: str | None = None
 
     def __post_init__(self):
         if not 1024 <= self.max_output_tokens <= 32768 or not 0 <= self.temperature <= 1:
@@ -89,16 +90,19 @@ def _request(key: ApiKeyRecord, prompt: str, settings: GenerationSettings | None
             raise JobError(
                 "BYOK_INVALID", "base_url wajib diisi untuk openai_compat", terminal=True
             )
+        payload = {
+            "model": key.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "response_format": {"type": "json_object"},
+        }
+        if settings and settings.reasoning_effort:
+            payload["reasoning_effort"] = settings.reasoning_effort
         return (
             f"{key.base_url.rstrip('/')}/chat/completions",
             {"authorization": f"Bearer {key.secret}", "content-type": "application/json"},
-            {
-                "model": key.model,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-                "response_format": {"type": "json_object"},
-            },
+            payload,
         )
 
     if key.provider == "anthropic_compat":

@@ -31,7 +31,6 @@ export function EditorPromptPanel({ state, enabled, target, collapsible, initial
     {(state.busy || active) && <p className={styles.notice} role="status">{state.busy ?? (active && `v${active.number} · ${revisionStatus(active)}`)}</p>}
     {revision?.error && <div className={styles.error} role="alert">
       <p>{revision.error.message}</p>
-      {revision.error.code === 'BYOK_INVALID' && <a href="/settings/keys" className={styles.textLink}>Pengaturan API key</a>}
       <button type="button" className={styles.secondary} disabled={!enabled || !!active || !!state.busy}
         onClick={() => void state.retry(revision, revision.sourceStatus === 'ready' ? 'render' : 'generation')}>
         {revision.sourceStatus === 'ready' ? 'Coba render lagi' : 'Ulangi generasi sebagai versi baru'}

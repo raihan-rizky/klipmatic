@@ -43,8 +43,10 @@ def test_prompt_includes_frozen_style_and_base_source_as_data():
 def test_generation_provider_settings_do_not_change_existing_analysis_defaults():
     key = ApiKeyRecord(id="env:llm", provider="openai_compat", base_url="https://provider.example/v1", model="model", secret="not-a-real-key")
     original = _request(key, "existing analysis")[2]
-    generated = _request(key, "composition", GenerationSettings(max_output_tokens=12000, temperature=0.6))[2]
+    generated = _request(key, "composition", GenerationSettings(max_output_tokens=12000, temperature=0.6, reasoning_effort="max"))[2]
     assert original["max_tokens"] == 8192
     assert original["temperature"] == 0.4
+    assert "reasoning_effort" not in original
     assert generated["max_tokens"] == 12000
     assert generated["temperature"] == 0.6
+    assert generated["reasoning_effort"] == "max"

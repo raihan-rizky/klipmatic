@@ -9,7 +9,7 @@ import psycopg
 
 from app.errors import JobError
 from app.providers.llm import call_llm, GenerationSettings
-from app.hyperframes.provider import ROUTER_ID, hyperframe_provider
+from app.hyperframes.provider import hyperframe_provider
 from app.queue import Job
 from app.storage import Storage
 from app.hyperframes.contract import validate_generation_response, bundle_hash
@@ -74,8 +74,11 @@ def generate_revision(conn: psycopg.Connection, job: Job, storage: Storage, call
     elif run[0] == "failed":
         raise JobError("GENERATION_UNCERTAIN", "This model attempt already ended. Retry generation to create a new revision.", terminal=True)
     else:
-        key = hyperframe_provider(conn, job.user_id or "")
-        settings = GenerationSettings(max_output_tokens=int(os.environ.get("HYPERFRAMES_MAX_OUTPUT_TOKENS", "16384")))
+        key = hyperframe_provider()
+        settings = GenerationSettings(
+            max_output_tokens=int(os.environ.get("HYPERFRAMES_MAX_OUTPUT_TOKENS", "16384")),
+            reasoning_effort="max",
+        )
         prompt = build_prompt(draft, starter, assets, base, diagnostics, font_manifest())
         preparation_key = f"hyperframes/{job.user_id}/{job.project_id}/{revision_id}/requests/{attempt}.json"
         preparation = {"promptVersion": PROMPT_VERSION, "input": draft, "starter": starter, "fonts": font_manifest(), "images": [{"path": asset["path"], "sha256": asset["sha256"]} for asset in assets]}
@@ -96,7 +99,7 @@ def generate_revision(conn: psycopg.Connection, job: Job, storage: Storage, call
             assert_lease(conn, job)
             conn.execute("update hyperframe_generation_runs set status = 'failed', updated_at = now() where revision_id = %s and attempt = %s", (revision_id, attempt))
             conn.commit()
-            if key.id == ROUTER_ID and error.code == "BYOK_INVALID":
+            if error.code == "BYOK_INVALID":
                 raise JobError("HYPERFRAMES_PROVIDER_UNAVAILABLE", "Layanan generasi Hyperframes sedang tidak tersedia. Coba lagi nanti.", terminal=True) from None
             if error.code == "LLM_TRUNCATED":
                 queue_repair(conn, job, revision_id, attempt, "Return a shorter complete JSON composition. The previous output was truncated.")

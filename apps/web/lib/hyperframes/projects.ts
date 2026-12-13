@@ -35,6 +35,9 @@ export async function getHyperframeProject(sql: Sql, userId: string, projectId: 
     activeRevisionId: row.active_revision_id as string | null, selectedRevisionId: row.selected_revision_id as string | null,
     revisions: revisions.map(revision => {
       const base = `/api/hyperframes/projects/${projectId}/revisions/${revision.id}`
+      const errorMessage = revision.error_code === 'BYOK_INVALID'
+        ? 'Generasi sebelumnya gagal. Ulangi generasi untuk memakai GPT-6 Luna.'
+        : revision.error_message ?? 'This revision could not complete. Retry when you are ready.'
       return {
         id: String(revision.id), number: Number(revision.number), input: revision.input as HyperframeDraft,
         starterVersion: revision.starter?.version ?? null,
@@ -43,7 +46,7 @@ export async function getHyperframeProject(sql: Sql, userId: string, projectId: 
         videoUrl: revision.render_status === 'ready' ? `${base}/video` : null,
         downloadUrl: revision.render_status === 'ready' ? `${base}/download` : null,
         clipId: revision.clip_id ?? null,
-        error: revision.error_code ? { code: String(revision.error_code), message: String(revision.error_message ?? 'This revision could not complete. Retry when you are ready.') } : null,
+        error: revision.error_code ? { code: String(revision.error_code), message: String(errorMessage) } : null,
         createdAt: new Date(revision.created_at).toISOString(),
       } as HyperframeRevisionDto
     }),
