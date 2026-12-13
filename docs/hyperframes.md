@@ -12,7 +12,7 @@ Open **Buka editor** or bookmark `/editor` to start with the prompt and an empty
 
 ### Shared 9Router credential
 
-The Python generation worker selects an explicit operator `LLM_*` configuration, legacy `NEBIUS_*`, an owner's saved key, then the Hyperframes-only 9Router client key. Set all three values in a private worker env file. Its default path with the development overlay is `output/deployment/hyperframes-9router.env`. The production default is `/etc/klipmatic/hyperframes-9router.env`. Set `HYPERFRAMES_9ROUTER_ENV_FILE` to choose a different path.
+The Python generation worker selects an explicit operator `LLM_*` configuration, legacy `NEBIUS_*`, an owner's saved key, then the Hyperframes-only 9Router client key. Set all three values in a private worker env file. Its default path with the development overlay is `output/deployment/hyperframes-9router.env`. Production Compose looks for `/etc/klipmatic/hyperframes-9router.env`. On Coolify, set `HYPERFRAMES_9ROUTER_ENV_FILE` to the file's absolute host path so Docker mounts it in the Python worker.
 
 ```dotenv
 HYPERFRAMES_9ROUTER_API_KEY=<Klipmatic client key from 9Router>

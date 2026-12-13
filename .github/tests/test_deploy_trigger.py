@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
 import unittest
 import yaml
 from unittest.mock import patch
@@ -56,9 +57,33 @@ class TriggerTests(unittest.TestCase):
         self.assertTrue(runtime["networks"]["hyperframes-render"]["internal"])
         self.assertFalse(renderer.get("ports"))
         dev = load("docker-compose.hyperframes.yml")["services"]
+        worker = services["worker"]
+        env_path = worker["environment"]["UV_ENV_FILE"]
+        mount = next(volume for volume in worker["volumes"] if isinstance(volume, dict) and volume["target"] == env_path)
+        self.assertEqual(mount["source"], "${HYPERFRAMES_9ROUTER_ENV_FILE:-/dev/null}")
+        self.assertTrue(mount["read_only"])
+        self.assertFalse(mount["bind"]["create_host_path"])
         for config in (services, dev):
             self.assertFalse(config["worker"]["env_file"][0]["required"])
             self.assertEqual([name for name, service in config.items() if "HYPERFRAMES_9ROUTER_ENV_FILE" in str(service)], ["worker"])
+
+    @patch.object(trigger.time, 'sleep')
+    @patch.object(trigger.subprocess, 'run')
+    def test_image_pull_retries_a_connection_reset(self, run, sleep):
+        run.side_effect = [subprocess.CompletedProcess([], 1, stderr='connection reset by peer'),
+                           subprocess.CompletedProcess([], 0)]
+        trigger.pull_image(['docker'], 'release-image')
+        self.assertEqual(run.call_count, 2)
+        sleep.assert_called_once()
+
+    @patch.object(trigger.subprocess, 'run')
+    def test_final_image_pull_error_omits_signed_blob_url(self, run):
+        run.return_value = subprocess.CompletedProcess([], 1, stderr='Get "https://registry.test/blob?sig=fixture": denied')
+        with self.assertRaises(SystemExit) as failure:
+            trigger.pull_image(['docker'], 'release-image')
+        self.assertIn('denied', str(failure.exception))
+        self.assertNotIn('sig=fixture', str(failure.exception))
+        run.assert_called_once()
 
 
 if __name__ == '__main__':

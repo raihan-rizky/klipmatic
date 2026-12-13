@@ -42,6 +42,20 @@ def check_main(commit):
         raise SystemExit('This commit has been superseded on main; refusing deployment')
 
 
+def pull_image(docker, image):
+    transient_errors = ('connection reset by peer', 'i/o timeout', 'tls handshake timeout', 'unexpected eof')
+    for attempt in range(3):
+        result = subprocess.run(docker + ['pull', image], capture_output=True, text=True, timeout=900)
+        if result.returncode == 0:
+            return
+        # Registry errors can contain a temporary, signed blob URL.
+        detail = re.sub(r'https?://[^\s"<>]+', '[registry URL]', result.stderr)
+        if attempt == 2 or not any(error in detail.lower() for error in transient_errors):
+            raise SystemExit('Image pull failed: ' + image + '\n' + detail[-1000:])
+        print('Retrying image pull after a registry connection error:', image, flush=True)
+        time.sleep(5 * (attempt + 1))
+
+
 def pull_images(request):
     commit = request['commit']
     # The short-lived Actions token is supplied on stdin, never in argv or logs.
@@ -58,9 +72,7 @@ def pull_images(request):
         images = [IMAGE_PREFIX + service + ':' + commit for service in SERVICES]
         for image in images + list(DEPENDENCIES):
             print('Pulling:', image, flush=True)
-            result = subprocess.run(docker + ['pull', image], capture_output=True, text=True, timeout=900)
-            if result.returncode:
-                raise SystemExit('Image pull failed: ' + image + '\n' + result.stderr[-1000:])
+            pull_image(docker, image)
             if image in images:
                 metadata = json.loads(subprocess.check_output(['docker', 'image', 'inspect', image], text=True))[0]
                 labels = metadata['Config'].get('Labels') or {}

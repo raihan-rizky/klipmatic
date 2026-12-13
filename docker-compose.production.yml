@@ -231,6 +231,7 @@ services:
       SOURCE_SESSION_MODE: always
       SOURCE_SESSION_ROOT: /tmp/klipmatic-source-sessions
       CLIPROXY_SESSION_CONFIG_FILE: /run/secrets/cliproxy-session.json
+      UV_ENV_FILE: /run/secrets/hyperframes-9router.env
       BROWSER_ALLOW_NO_SANDBOX: '1'
       LOG_FORMAT: json
       WORKER_ID: coolify-worker-1
@@ -243,6 +244,12 @@ services:
       LLM_MODEL: ${LLM_MODEL:-}
     volumes:
       - model-cache:/cache
+      - type: bind
+        source: ${HYPERFRAMES_9ROUTER_ENV_FILE:-/dev/null}
+        target: /run/secrets/hyperframes-9router.env
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${CLIPROXY_SESSION_CONFIG_HOST_PATH:-/root/.config/klipmatic/cliproxy-session.json}
         target: /run/secrets/cliproxy-session.json
