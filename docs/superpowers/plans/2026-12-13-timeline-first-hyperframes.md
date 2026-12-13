@@ -33,10 +33,10 @@
 
 **Interface** — `find_api_key(conn, user_id, provider=None) -> ApiKeyRecord | None` returns `None` only for an absent row. Preserve the required-key behavior of `load_api_key` for existing callers. `hyperframe_provider(conn, user_id) -> ApiKeyRecord` supplies the existing OpenAI-compatible adapter with the selected credential.
 
-- [ ] Write precedence, incomplete-configuration and failure tests. Assert `selected.id == "env:9router"` for an owner with no stored key and a complete fallback. Assert that a personal key wins over the fallback, an operator key wins over both, and a decryption error propagates. A rejected shared request must record one dispatch and a shared-service error.
-- [ ] Run `python -m pytest tests/test_hyperframes_provider.py tests/test_hyperframes_checkpoints.py` in `apps/downloader` against an isolated test database. Confirm the new cases fail for the missing behavior.
-- [ ] Read `HYPERFRAMES_9ROUTER_API_KEY`, `HYPERFRAMES_9ROUTER_BASE_URL` and `HYPERFRAMES_9ROUTER_MODEL` together. Report a partial fallback before dispatch. Apply the resolver to both initial generation and repair. Give shared credential failures a stable user-facing service error while preserving the existing response checkpoints.
-- [ ] Run the focused tests with `tests/test_crypto_interop.py` and `tests/test_llm.py`. Commit the passing worker change by path.
+- [x] Write precedence, incomplete-configuration and failure tests. Assert `selected.id == "env:9router"` for an owner with no stored key and a complete fallback. Assert that a personal key wins over the fallback, an operator key wins over both, and a decryption error propagates. A rejected shared request must record one dispatch and a shared-service error.
+- [x] Run `python -m pytest tests/test_hyperframes_provider.py tests/test_hyperframes_checkpoints.py` in `apps/downloader` against an isolated test database. Confirm the new cases fail for the missing behavior.
+- [x] Read `HYPERFRAMES_9ROUTER_API_KEY`, `HYPERFRAMES_9ROUTER_BASE_URL` and `HYPERFRAMES_9ROUTER_MODEL` together. Report a partial fallback before dispatch. Apply the resolver to both initial generation and repair. Give shared credential failures a stable user-facing service error while preserving the existing response checkpoints.
+- [x] Run the focused tests with `tests/test_crypto_interop.py` and `tests/test_llm.py`. Commit the passing worker change by path.
 
 ### Task 2 · Preserve editor addresses and pending draft requests
 
@@ -44,11 +44,11 @@
 
 **Interfaces** — `editorHref(projectId?: string, revisionId?: string): string` builds the canonical draft URL. `editorReturnPath(value: unknown): string` reconstructs a recognized local editor destination or returns `/`. Extend `useHyperframeProject(initial?, projectId?, options?)` with the account scope and optional project-created and revision-acknowledged callbacks. Keep the dedicated workspace's existing navigation behavior as its default.
 
-- [ ] Pin bookmark round trips and invalid destinations. Assert `editorReturnPath(editorHref(projectId, revisionId)) === editorHref(projectId, revisionId)`. Test a different origin, a local URL with an invalid project ID, and the ordinary home login. Add a hook test that unmounts after a lost response and verifies the same request key and frozen body on recovery.
-- [ ] Run `bun run test apps/web/test/editorLocation.test.ts apps/web/test/useHyperframeProject.test.tsx apps/web/test/PasswordAuthForm.test.tsx` and observe the new failing cases.
-- [ ] Build fresh and resumable addresses from validated IDs. Extend sign-in and authenticated registration to return to the validated local editor destination.
-- [ ] Keep a creation key per account and editor draft, scoped across a refresh. Persist the exact pending submission or retry until acknowledged, scoped to the account and project. Reconcile with the server's revision state before replaying. A deliberate new submission gets a new key. A read-only visit creates zero records.
-- [ ] Run the focused cases plus `apps/web/test/hyperframesRoutes.test.ts` and `apps/web/test/HyperframeWorkspace.test.tsx`. Commit the navigation and controller changes by path.
+- [x] Pin bookmark round trips and invalid destinations. Assert `editorReturnPath(editorHref(projectId, revisionId)) === editorHref(projectId, revisionId)`. Test a different origin, a local URL with an invalid project ID, and the ordinary home login. Add a hook test that unmounts after a lost response and verifies the same request key and frozen body on recovery.
+- [x] Run `bun run test apps/web/test/editorLocation.test.ts apps/web/test/useHyperframeProject.test.tsx apps/web/test/PasswordAuthForm.test.tsx` and observe the new failing cases.
+- [x] Build fresh and resumable addresses from validated IDs. Extend sign-in and authenticated registration to return to the validated local editor destination.
+- [x] Keep a creation key per account and editor draft, scoped across a refresh. Persist the exact pending submission or retry until acknowledged, scoped to the account and project. Reconcile with the server's revision state before replaying. A deliberate new submission gets a new key. A read-only visit creates zero records.
+- [x] Run the focused cases plus `apps/web/test/hyperframesRoutes.test.ts` and `apps/web/test/HyperframeWorkspace.test.tsx`. Commit the navigation and controller changes by path.
 
 ### Task 3 · Open the first clip and keep the prompt in the editor
 
@@ -56,12 +56,12 @@
 
 **Interface** — `HyperframeEditor({ ownerId, initialProject?, targetRevisionId?, generationEnabled })` owns the controller for a direct-entry session. `ClipEditor` accepts an optional in-editor prompt panel. A generated clip opened by bookmark initializes that panel from its own project. Existing candidate-clip callers can continue passing only `clipId`.
 
-- [ ] Write interaction cases for an empty editor with zero POSTs, one timeline-open call for a ready target, a failed render followed by retry, and a second ready revision that waits for **Tambahkan v…**. During the first handoff, assert the edited prompt text and selected `File` survive. Assert an unresolved save conflict remains actionable. Verify another owner's project or a revision from a different project cannot open.
-- [ ] Run `bun run test apps/web/test/HyperframeEditor.test.tsx` to observe the missing behavior.
-- [ ] Use `currentAppUser` and `getHyperframeProject` on the editor page. Resolve the target from an explicit owned revision, then the active revision, then the server's selected revision. Link **Buka editor** from home and the header.
-- [ ] Use the existing composer, styles, revision history and job statuses. Render a responsive prompt slot once in the editor. Provide an empty preview and track until media is ready. Keep the prompt directly accessible on narrow screens.
-- [ ] Open the targeted ready revision through the existing idempotent timeline endpoint and switch the URL to `/clips/<clipId>`. In the direct-entry session, mount the normal clip editor under the surviving controller. On a hard reload, the canonical clip route reconstructs the generated editor. Reuse the current append operation, autosave flush and undo history for later completed versions.
-- [ ] Run the new interaction tests, `apps/web/test/EditorWorkspace.test.tsx`, `apps/web/test/hyperframesTimeline.test.ts` and the web typecheck. Commit the editor changes by path.
+- [x] Write interaction cases for an empty editor with zero POSTs, one timeline-open call for a ready target, a failed render followed by retry, and a second ready revision that waits for **Tambahkan v…**. During the first handoff, assert the edited prompt text and selected `File` survive. Assert an unresolved save conflict remains actionable. Verify another owner's project or a revision from a different project cannot open.
+- [x] Run `bun run test apps/web/test/HyperframeEditor.test.tsx` to observe the missing behavior.
+- [x] Use `currentAppUser` and `getHyperframeProject` on the editor page. Resolve the target from an explicit owned revision, then the active revision, then the server's selected revision. Link **Buka editor** from home and the header.
+- [x] Use the existing composer, styles, revision history and job statuses. Render a responsive prompt slot once in the editor. Provide an empty preview and track until media is ready. Keep the prompt directly accessible on narrow screens.
+- [x] Open the targeted ready revision through the existing idempotent timeline endpoint and switch the URL to `/clips/<clipId>`. In the direct-entry session, mount the normal clip editor under the surviving controller. On a hard reload, the canonical clip route reconstructs the generated editor. Reuse the current append operation, autosave flush and undo history for later completed versions.
+- [x] Run the new interaction tests, `apps/web/test/EditorWorkspace.test.tsx`, `apps/web/test/hyperframesTimeline.test.ts` and the web typecheck. Commit the editor changes by path.
 
 ### Task 4 · Wire the runtime and verify an actual video
 
@@ -69,8 +69,8 @@
 
 **Interfaces** — The coordinator consumes `HYPERFRAMES_RENDERER_URL`, database and storage settings. Supply the router tuple through a worker-only runtime env file. Web consumes `HYPERFRAMES_ENABLED` and `HYPERFRAMES_APP_ORIGIN`. Keep the private endpoint configurable for the installation's Docker gateway.
 
-- [ ] Test that both Hyperframes images appear in the build, workflow, pull and runtime lists. Assert the renderer has only its internal network and that a sentinel worker key reaches only the Python worker in the resolved service configuration. Run `python -m pytest .github/tests` and observe the new assertions fail.
-- [ ] Include the existing coordinator and isolated renderer in the runtime. Wire the flag and origin, worker-only env file and health dependencies. Provide an Nginx configuration restricted to the app subnet and bridge listener for `/v1/models` and `/v1/chat/completions`. Package the configuration for a later release.
-- [ ] Provision a 9Router client credential into the ignored worker-only verification configuration using the authorized installation. Keep its value out of logs, command-line arguments, screenshots, browser responses and published artifacts. Run the actual worker through the private connection and record the model that returns a valid composition.
-- [ ] Run the manifest tests and validate Compose with disposable values. Use isolated DB/storage and the pinned Linux renderer for a signed-in account with zero saved keys. Open `/editor`, generate, refresh while pending, open a second tab, play the first clip, trim, reload, export, and probe the MP4 with `ffprobe`. Record codec, frame dimensions, duration and the single clip ID shared by the two tabs.
-- [ ] Verify a second version requires an explicit append, then reopen existing dedicated and candidate links. Check desktop and narrow mobile layouts. Record test results and any environment limits in `docs/superpowers/verification/2026-12-13-timeline-first-hyperframes.md`. Commit the verified packaging and documentation changes locally.
+- [x] Test that both Hyperframes images appear in the build, workflow, pull and runtime lists. Assert the renderer has only its internal network and that a sentinel worker key reaches only the Python worker in the resolved service configuration. Run `python -m pytest .github/tests` and observe the new assertions fail.
+- [x] Include the existing coordinator and isolated renderer in the runtime. Wire the flag and origin, worker-only env file and health dependencies. Provide an Nginx configuration restricted to the app subnet and bridge listener for `/v1/models` and `/v1/chat/completions`. Package the configuration for a later release.
+- [x] Provision a 9Router client credential into the ignored worker-only verification configuration using the authorized installation. Keep its value out of logs, command-line arguments, screenshots, browser responses and published artifacts. Run the actual worker through the private connection and record the model that returns a valid composition.
+- [x] Run the manifest tests and validate Compose with disposable values. Use isolated DB/storage and the pinned Linux renderer for a signed-in account with zero saved keys. Open `/editor`, generate, refresh while pending, open a second tab, play the first clip, trim, reload, export, and probe the MP4 with `ffprobe`. Record codec, frame dimensions, duration and the single clip ID shared by the two tabs.
+- [x] Verify a second version requires an explicit append, then reopen existing dedicated and candidate links. Check desktop and narrow mobile layouts. Record test results and any environment limits in `docs/superpowers/verification/2026-12-13-timeline-first-hyperframes.md`. Commit the verified packaging and documentation changes locally.
