@@ -27,6 +27,8 @@ jobs:
           fi
           umask 077
           printf '%s' "$TEST_SESSION" > "$RUNNER_TEMP/metadata-session.json"
+          # The capability-restricted worker reads this private mount as UID 0.
+          sudo chown root:root "$RUNNER_TEMP/metadata-session.json"
       - name: Build pinned source runtime
         run: docker build --build-arg SOURCE_REVISION="$GITHUB_SHA" -f apps/downloader/Dockerfile -t klipmatic-metadata-check .
       - name: Metadata-only canary
