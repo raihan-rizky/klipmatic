@@ -8,7 +8,7 @@ from typing import Any
 
 import psycopg
 
-from app.crypto import ApiKeyRecord, load_api_key
+from app.crypto import load_api_key
 from app.errors import JobError
 from app.job_execution import (
     lock_project_attempt,
@@ -24,7 +24,7 @@ from app.prompts.highlights_v1 import (
     slice_transcript,
 )
 from app.providers.llm import call_llm as _call_llm
-from app.providers.llm import nebius_key_from_env
+from app.providers.llm import nebius_key_from_env, nine_router_key_from_env
 from app.providers.transcription import Word
 from app.queue import Job
 from app.storage import Storage, storage_from_env
@@ -133,9 +133,18 @@ def handle_analyze(
     body = json.loads(storage.get_bytes(transcript_key).decode("utf-8"))
     words = [Word(w["text"], float(w["start"]), float(w["end"])) for w in body["words"]]
 
-    # LLM_* env adalah default operator sementara. Menghapus
-    # LLM_API_KEY mengembalikan perilaku ke BYOK per user.
-    key: ApiKeyRecord = nebius_key_from_env() or load_api_key(conn, job.user_id or "")
+    # LLM_* env adalah default operator. Jika kosong, coba BYOK user terlebih
+    # dahulu, lalu gunakan 9Router sebagai default terakhir.
+    key = nebius_key_from_env()
+    if key is None:
+        try:
+            key = load_api_key(conn, job.user_id or "")
+        except JobError as error:
+            if error.code != "BYOK_INVALID":
+                raise
+            key = nine_router_key_from_env()
+            if key is None:
+                raise
     input_hash = compute_input_hash(transcript_id, PROMPT_VERSION, key.model)
 
     # Cache lapis LLM (spec §8). Cakupannya mengikuti sumber, sehingga hasil
@@ -158,7 +167,36 @@ def handle_analyze(
         return
 
     pipeline_progress(conn, job, 30)
-    raw = call(key, build_prompt(words, duration_sec))
+    prompt = build_prompt(words, duration_sec)
+    try:
+        raw = call(key, prompt)
+    except Exception as error:
+        router_key = nine_router_key_from_env()
+        if router_key is None or router_key.id == key.id:
+            raise
+        log.warning(
+            "clip analysis provider failed; falling back to 9Router GPT-6 Luna (%s)",
+            type(error).__name__,
+        )
+        key = router_key
+        input_hash = compute_input_hash(transcript_id, PROMPT_VERSION, key.model)
+        cached = conn.execute(
+            "select id, output from llm_runs where input_hash = %s", (input_hash,)
+        ).fetchone()
+        if cached:
+            pipeline_progress(conn, job, 90)
+            _write_candidates(
+                conn,
+                project_id,
+                source_id,
+                str(cached[0]),
+                _candidates_from_output(cached[1], duration_sec),
+                words,
+                job,
+                storage,
+            )
+            return
+        raw = call(key, prompt)
 
     pipeline_progress(conn, job, 70)
     candidates = parse_candidates(raw, duration_sec)  # melempar LLM_BAD_OUTPUT
