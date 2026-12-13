@@ -85,6 +85,17 @@ class TriggerTests(unittest.TestCase):
         self.assertNotIn('sig=fixture', str(failure.exception))
         run.assert_called_once()
 
+    def test_coolify_uses_its_existing_bridge_and_isolates_the_renderer(self):
+        path = ROOT / 'deploy/docker-compose.coolify.yml'
+        overlay = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(overlay['services']['hyperframes-worker']['networks'], ['default', 'hyperframes-render'])
+        self.assertEqual(overlay['services']['hyperframes-renderer']['networks'], ['hyperframes-render'])
+        self.assertEqual(overlay['networks']['default']['external'], 'true')
+        self.assertIn('COMPOSE_PROJECT_NAME', overlay['networks']['default']['name'])
+        self.assertEqual(path.read_text().count('!override'), 3)
+        self.assertIn('-f docker-compose.production.yml -f deploy/docker-compose.coolify.yml up',
+                      (ROOT / 'deploy/trigger.py').read_text())
+
 
 if __name__ == '__main__':
     unittest.main()

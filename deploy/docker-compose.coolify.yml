@@ -1,0 +1,11 @@
+# Coolify adds its project bridge while parsing the primary Compose file.
+services:
+  hyperframes-worker:
+    networks: !override [default, hyperframes-render]
+  hyperframes-renderer:
+    networks: !override [hyperframes-render]
+
+networks:
+  default: !override
+    name: ${COMPOSE_PROJECT_NAME:?Set the Coolify project name}
+    external: true

@@ -110,7 +110,10 @@ def deploy(request):
     api('applications/' + app_id, {
         'git_commit_sha': commit,
         'docker_compose_custom_build_command': 'true',
-        'docker_compose_custom_start_command': 'docker compose --project-name ' + app_id + ' up -d --no-build --pull never',
+        'docker_compose_custom_start_command': (
+            'docker compose --project-name ' + app_id
+            + ' -f docker-compose.production.yml -f deploy/docker-compose.coolify.yml up -d --no-build --pull never'
+        ),
     }, 'PATCH')
     api('applications/' + app_id + '/envs/bulk', {'data': [{
         'key': 'IMAGE_TAG', 'value': commit, 'is_literal': True,

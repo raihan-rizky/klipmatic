@@ -100,7 +100,8 @@ registry token over SSH stdin. It pulls the fixed application image names,
 checks their revision labels, removes temporary registry credentials, and sets
 Coolify's `IMAGE_TAG`. Production Compose contains image references only. The
 trigger sets the custom build command to `true` and the custom start command to
-`docker compose --project-name <application-uuid> up -d --no-build --pull never`.
+`docker compose --project-name <application-uuid> -f docker-compose.production.yml -f deploy/docker-compose.coolify.yml up -d --no-build --pull never`.
+Coolify adds its application bridge when it parses the primary file. The override reuses that bridge for the coordinator and gives the renderer only its internal network. Docker Compose 2.24.4 or newer supports the `!override` tag.
 All dependency images are also pulled before deployment. This avoids retaining
 compiler layers and build caches on the 25 GB VPS. Keep the trigger's service
 and dependency lists in sync with production Compose when adding a service.
