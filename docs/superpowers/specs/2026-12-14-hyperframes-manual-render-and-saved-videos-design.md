@@ -1,69 +1,72 @@
-# Manual rendering and saved videos in the Klipmatic editor
+# Editable layers and manual rendering in the Klipmatic editor
 
-December 14, 2026 · Draft for review
+December 14, 2026 · Revised draft for review
 
 ## Intent
 
-Klipmatic users can try a video idea and choose a style before spending time on an MP4 render. The project owner decides when to render. Finished videos, including finished timeline edits, are available to play and download after reopening the editor on another device.
+Generate a starting point in Klipmatic, adjust its layers by hand, and render a finished MP4 when the edit is ready. Keep the editable project and every completed video available when the owner signs in again. Keep the editor responsive while its preview and timeline load.
 
 ## Approaches
 
-| Approach | What the editor does | Tradeoff |
+| Decision | Approach | Tradeoff |
 | --- | --- | --- |
-| Save in the project and offer a download | Keep each finished timeline MP4 in the owner's project alongside the original Hyperframes MP4. The user selected this approach. | Requires private storage and a way to find previous exports. It makes the exact finished file available without encoding it again. |
-| Download the timeline edit to the device | Keep the original MP4 and the editable timeline in the project. Download the finished edit as a browser file. | Uses less project storage. Reopening the finished edit requires access to the downloaded file. |
+| How to edit | One composition layer with controls for the whole scene | Simpler to bridge to the current editor. Position, timing, and visibility apply to the scene as a unit. |
+| How to edit | Separate generated layers, selected by the user | Requires a composition format with named elements. Text, images, backgrounds, and effects can be adjusted independently before rendering. |
+| Where to save | Download the edited MP4 to the device | The editable project stays online. Access to the finished file depends on the downloaded copy. |
+| Where to save | Save the edited MP4 in Klipmatic and offer a download, selected by the user | Uses private project storage and makes the exact finished video available from another device. |
 
-Both approaches use an explicit render action. The selected approach reuses the existing Hyperframes renderer for the original and the browser's timeline encoder for the edited version.
-
-## From prompt to preview to timeline
+## Editor workflow
 
 ```text
-Editor                                           [Video tersimpan]
-Ide video     [Gaya & gambar]                    Pratinjau v1
-[Buat pratinjau]                                 Siap dirender   [Render MP4]
-Timeline     0:00
+Editor · Kopi Pagi                                  [Video tersimpan] [Render MP4]
+[Ide video] [Gaya & gambar] [Buat pratinjau]
 
-Timeline editor                                  [Render & simpan edit]
-Video tersimpan → v1 / Edit ...                  [Putar] [Unduh MP4]
+Pratinjau                          Properti · Judul
+                                   [Teks] [Posisi] [Warna]
+
+Timeline                0:00                                                 0:15
+Efek · Kinetic Type     [─────]
+Teks · Judul            [──────────]
+Gambar · Logo                      [──────]
+Latar · Warna           [────────────────────────────────────────────────────]
 ```
 
-1. The user enters a prompt, picks a style, and clicks **Buat pratinjau**. Klipmatic saves the revision with its prompt, style, format, duration, and image snapshots. The editor shows generation, validation, and **Siap dirender** as they happen. Reloading restores the same project and revision. Keep the existing timeline-first layout and Indonesian controls on desktop and mobile.
-2. The isolated Hyperframes preflight validates the scene and captures a still preview. The existing source player can play and scrub the validated animation when the separate preview origin is configured. The still is available in either configuration. Generating a preview, changing the prompt or style, playing a preview, reopening the editor, and polling status all leave MP4 encoding idle.
-3. **Render MP4** starts one render of the indicated saved revision. Show **Dalam antrean**, **Merender MP4**, and **MP4 siap**. A failed render offers **Coba render lagi** from the same saved source. A new attempt takes another click. The action names its version, for example **Render MP4 v1**, and remains available while the user works on a different draft. Viewing or rendering a saved revision preserves the prompt and any newly selected images. Loading that revision's settings into the prompt takes its own explicit action.
-4. When the first original MP4 is ready, preserve the direct editor's existing handoff to the timeline. Later revisions are available through history and enter an existing timeline via **Tambahkan v…**. The dedicated Hyperframes project page exposes the same preview and render actions. Opened timelines keep their trims, overlays, audio, and undo state during polling or another revision's generation.
+1. Open `/editor` to the existing prompt and timeline layout. Keep the shell and prompt usable while the full timeline and preview player load. Lazy-load the layer inspector and style gallery on demand. Use the existing skeleton component in the areas awaiting actual data or code, with dimensions matching the output frame and timeline. After **Buat pratinjau**, place a loading block within the requested time range and show the current generation status. Replace the block with real layer rows when the revision is ready. Keep any already loaded composition usable while another revision prepares. A load failure shows a retry in the affected area.
+2. **Buat pratinjau** generates and saves an editable composition using the prompt, style, duration, format, and optional images. Open its layers beside a live preview as soon as they are ready. Play and scrub from the same timeline. On mobile, selecting a layer opens its properties without taking over the preview. Generation, autosave, changing styles, and reopening the editor leave MP4 encoding idle.
+3. Each generated text element, image, background, and effect has its own named timeline row with start and end times. Select a row to edit its properties and see changes in the preview. Support adjusting time, order, visibility, and opacity, plus adding and removing supported layers. Text exposes copy, font, color, size, and position. Images expose source, position, and size. Backgrounds expose color. Effects expose the applicable target, timing, and intensity. For example, the owner can change the headline, move the logo, and turn off the rising-letter effect independently. Hide, delete, and reorder operations update the preview and export consistently. Removing a target disables its effects until the user assigns a target again or undoes the deletion. The inspector and timeline share selection, edits are undoable, and autosave makes the edited layer state available on reload.
+4. **Render MP4** captures the saved timeline as it appears when the owner clicks. Show the queued, rendering, ready, and failed states beside the render action. On success, the MP4 appears under **Video tersimpan** with **Putar** and **Unduh MP4**. The layer editor stays open for the next change. A failed render offers **Coba render lagi** for the same captured edit. A different edit has its own render action.
 
-The original Hyperframes MP4 supplies playable media to the current timeline. The user can then trim the video, add media, and click **Render & simpan edit** to encode the finished edit.
+## Editable composition and preview
 
-## Render requests and existing projects
-
-- Give source validation and MP4 renders distinct queue stages. The generation worker submits validation only. The coordinator seals the source and poster, releases the project's busy state, and returns. An owner-authenticated action is the sole producer of new MP4 render jobs. The render worker checks the authorization recorded for the job and the sealed revision identity before encoding.
-- Reuse the project lock and request receipts to handle repeated clicks, two tabs, and dropped responses. A request can claim a ready, idle revision or retry a failed render of the same source. A completed revision returns its existing result. Resuming or polling a request reads the existing job. A failed or expired render lease requires a fresh user action before another encode. Existing source-validation and repair rules continue to apply before a revision is ready.
-- Keep the original artifact and generated-media ownership model. For an upgrade, finish or quiesce legacy workers before enabling the new queue contract. Preserve completed artifacts and explicitly requested legacy retries. Unfinished automatic jobs may validate outstanding source. Already validated source returns to **Siap dirender**. The upgrade acceptance test covers both states and an already-rendered project.
-
-## Saving and finding finished videos
-
-- In a Hyperframes timeline, **Render & simpan edit** captures the current edit and starts the existing browser encoder from that click. Associate the export with the edit snapshot from the clicked tab and leave live timeline saves to editor autosave. If two tabs export different edits, each completed export represents its own captured snapshot. Show encoding and upload progress. A successful save produces a dated export entry with clip or version context and **Putar** and **Unduh MP4** actions. The existing candidate-clip export continues to download its result through the current route.
-- Use the existing browser-to-object-storage upload pattern with an owner-authorized, short-lived upload to a staging key. Accept completed timeline MP4s within the storage transport's supported file sizes. Verify the uploaded MP4's byte length, container, and integrity against the export request before publishing those exact bytes to a private, immutable object. Only the server can write the published key. Store the project and clip linkage, the snapshot identity, verified file metadata, and completion time. Keep the export and its media available for the life of the project and use the existing Hyperframes artifact cleanup for abandoned uploads and deleted projects.
-- Reserve and finalize an export idempotently. A lost response must resolve to the same completed file. After an upload or save failure, offer **Coba simpan lagi** and **Unduh MP4** using the encoded file while it is still available in that browser tab. Refreshing the page restores saved entries and never restarts encoding. A failed save leaves earlier exports playable.
-- Add **Video tersimpan** to the editor so people can find finished videos from a fresh session without a project URL. The entry lists the signed-in owner's completed Hyperframes outputs, with the project name and a link back to its editor. The current Hyperframes project and its timeline show their own saved files. Playback and downloads use owner-checked, range-capable delivery. An original is labeled **MP4 asli** and a finished timeline file **Edit**.
+- Ask the existing generation provider for a versioned composition document. It describes supported layer types with stable IDs, stacking order, frame-aligned start and end times, visual properties, and named effects. Images refer to the project's owned, snapshotted inputs within the existing bundle limits. The owner can upload a new image after generation through the existing uploader. Associate an added or replaced image with a durable snapshot before saving the layer edit, and keep snapshots used by saved edits available. Text, fonts, colors, positions, and motion controls are validated typed data. Use the existing output sizes, 10/15/30-second durations, and bundled fonts. Preserve Auto and the existing style starters by using their palette, typography, and layout guidance in document generation.
+- Use one application-owned composition runtime for the browser preview and isolated HyperFrames renderer. Both draw the same normalized document, images, fonts, and effect recipes for a given frame. The browser loads the typed document and images through owner-checked routes. The worker packages the same runtime and frozen document into the existing render bundle. Generated content is passed to the runtime as data. The existing HTML composition sandbox remains the reader for older sources. The layer inspector operates on the document using the editor's existing selection, timeline, and undo patterns where applicable.
+- Retain the initial generated version and give each layered revision an independently saved working edit. Use a version check on autosave. On a conflict, keep the current tab's edit available and let the user reload the latest saved version or choose **Simpan sebagai versi baru** to keep this edit as a separate revision. Render becomes available once the intended edit has been saved. Generating a successor from an edited revision uses its current saved composition as the starting point and creates a new revision accessible in history. Render freezes a particular saved edit, with its image and effect identities. Edits made while it runs belong to the next render.
+- In the new layered workflow, source readiness comes from schema and asset validation. Loading the preview draws the composition in the browser. The generation and preview paths create zero MP4 jobs. The owner-authenticated render operation is the entry point that can enqueue an MP4. Workers verify its stored authorization and edit snapshot before encoding. Use the existing project locking and request receipts so retries of the HTTP request, multiple tabs, and refreshes resolve to the same result. A failed encode or expired render lease waits for a new user click.
 
 ## Styles from the HyperFrames registry
 
-Add these options to the existing searchable gallery. The gallery samples show the chosen treatment. Generation uses the versioned motion recipe and offline fonts. The preview and final render play the same saved composition under the existing bundle resource policy. Store the reviewed adaptations locally, pin their upstream paths and revision, and carry the applicable Apache 2.0 notices. [Pinned HyperFrames license](https://github.com/heygen-com/hyperframes/blob/01415e27c87b93f167ad17b7b84b7a2fca2f04cd/LICENSE)
+Add these motion styles to the existing searchable gallery and make each effect available in the layer inspector. Samples are local. Store adapted recipes with upstream links and a pinned revision, and carry the applicable Apache 2.0 notices. [Pinned HyperFrames license](https://github.com/heygen-com/hyperframes/blob/01415e27c87b93f167ad17b7b84b7a2fca2f04cd/LICENSE)
 
-| Style in Klipmatic | Motion and appearance | Upstream component |
+| Style in Klipmatic | Editable effect | Upstream component |
 | --- | --- | --- |
-| Kinetic Type | Bold display type with letters rising into place in sequence | [Bottom Up Letters](https://github.com/heygen-com/hyperframes/blob/01415e27c87b93f167ad17b7b84b7a2fca2f04cd/registry/components/bottom-up-letters/bottom-up-letters.html) |
-| Soft Focus | Soft-toned typography with words that come into focus in sequence | [Blur In](https://github.com/heygen-com/hyperframes/blob/01415e27c87b93f167ad17b7b84b7a2fca2f04cd/registry/components/blur-in/blur-in.html) |
-| Analog Film | Warm color and a subtle shifting film-grain layer | [Grain Overlay](https://github.com/heygen-com/hyperframes/blob/01415e27c87b93f167ad17b7b84b7a2fca2f04cd/registry/components/grain-overlay/grain-overlay.html) |
+| Kinetic Type | Letters rise in sequence on a selected text layer. | [Bottom Up Letters](https://github.com/heygen-com/hyperframes/blob/01415e27c87b93f167ad17b7b84b7a2fca2f04cd/registry/components/bottom-up-letters/bottom-up-letters.html) |
+| Soft Focus | Words come into focus in sequence on a selected text layer. | [Blur In](https://github.com/heygen-com/hyperframes/blob/01415e27c87b93f167ad17b7b84b7a2fca2f04cd/registry/components/blur-in/blur-in.html) |
+| Analog Film | An adjustable film-grain layer moves across the composition. | [Grain Overlay](https://github.com/heygen-com/hyperframes/blob/01415e27c87b93f167ad17b7b84b7a2fca2f04cd/registry/components/grain-overlay/grain-overlay.html) |
 
-Adapt the motion for Klipmatic's seekable GSAP timeline. For grain, use an offline texture compatible with the bundle's image policy and drive its movement from the composition clock. Preserve Auto, the existing starters, and the frozen guidance on saved revisions. Checking a style sample requires no generated project or MP4.
+Drive each effect from the composition clock at the pinned runtime version. Adapt grain to an offline texture compatible with the existing bundle rules. The effect's timeline row controls when it is active. The text and imagery remain independently editable. Use the same recipes during preview and final rendering.
+
+## Saved videos and existing clips
+
+- Keep each completed layer render as a private, immutable export tied to its project, revision, and captured edit. Publish it to the shelf after the renderer and storage checks confirm the MP4. Store metadata needed for playback, downloads, and identifying the edit. **Video tersimpan** is reachable from a fresh `/editor` session and lists the signed-in owner's videos with links to their projects. The project view shows its own previous renders. Existing owner-checked range delivery supplies playback and downloads. Storage and metadata follow project deletion through the Hyperframes artifact lifecycle.
+- Existing projects with HTML source or rendered clips keep working through their current links. To create a layered successor from a legacy revision, use its saved prompt, style, format, and image snapshots as the starting point for generation. The result is a new composition. A completed layered render can open as a conventional clip for trim, transitions, and added audio, or be appended to the timeline of another conventional clip in the same project. The picker identifies the exact saved MP4, even when several renders come from the same layered revision. The layer editor stays available in the project for further changes.
+- In the conventional editor for Hyperframes clips, **Render & simpan edit** captures the current timeline and uses the existing browser encoder from that click. Associate the export with the initiating tab's snapshot. Live timeline autosave handles live edit state. Reuse the owner-authorized object-storage upload pattern with an expiring staging key and publish verified bytes under a private immutable key. Save and finalize idempotently and show earlier completed exports on return. On an upload failure, keep the encoded file in the session for **Coba simpan lagi** and **Unduh MP4**. The requested deliverable covers exports within the supported storage transport sizes.
+- For an upgrade, quiesce legacy generation and coordinator workers before enabling the new queue contract. Preserve published files and explicitly authorized legacy retries. Outstanding automatic jobs can finish validation only. Previously validated legacy sources return to **Siap dirender** for an explicit render request. Exercise this migration on isolated data.
 
 ## Acceptance
 
-- On desktop and mobile, generate a preview with a new style. Reload the same revision and try preview playback, editing, and style selection. Verify the generation and validation jobs complete, the preview survives reload, and no MP4 jobs or objects exist before the owner clicks **Render MP4**.
-- Exercise the owner action twice and from two tabs, including a lost-response case. Verify one authorized render, one original artifact, and one timeline handoff. Render a saved revision while keeping an in-progress draft. A failed render or lost worker waits for an explicit retry. The retry reuses the saved source. Verify that other accounts cannot start a render or access the resulting files.
-- Render a trimmed timeline from an explicit action and save the edited MP4. Confirm that playback and download return the same saved file after refresh and from a second signed-in session reached through **Video tersimpan**. Verify the MP4 matches the clicked tab's edit even when another tab saves different timeline settings. Exercise a failed save and retry, and confirm an earlier edit remains available. The original and saved timeline edit both play independently.
-- Confirm the three registry adaptations load offline and their motion can be previewed. Reopen an existing Hyperframes revision and a candidate-based clip through their existing links. Use isolated local data and fixtures for verification.
+- Load `/editor` on desktop and mobile with a delayed player, project, and gallery. Check that skeletons occupy the final layout while prompt controls stay usable, that a generation placeholder is replaced by editable rows, and that an open draft survives a new revision loading or a preview failure.
+- Generate a composition with text, an attached image, and a registry effect. Change the text, reposition and replace the image, retime and hide the effect, undo a change, and reload. Check that the preview and layer properties reflect the saved edit. Save a conflicting edit as a new version and confirm both versions are available. Check that every new recipe can be previewed with local assets.
+- Observe the queue and project storage through generation, play, scrub, autosave, and reload. Confirm no MP4 jobs or new MP4 objects before the explicit render request. Exercise the render action, a repeated request in two tabs, a failed render, and a manual retry. Compare frames at edited times with the preview and verify the finished MP4's dimensions and duration. Confirm that subsequent edits do not change an earlier file.
+- Open **Video tersimpan** in a fresh signed-in session. Play and download the same edited file. Check that a different account cannot see its project, assets, or videos. Open a published render as a conventional clip, append a specific saved render to an older timeline, save an edited export, and exercise failed upload recovery. Reopen an older HTML-based revision and an existing clip through their original links.
 
-The builder can choose module boundaries, route and table names, and the storage-copy implementation. The deliverable is a locally verified change to the Hyperframes editor and its timeline export.
+The builder can choose module boundaries, storage-copy mechanics, and exact route and table names. The deliverable is a locally verified change to Hyperframes generation, its editable timeline, and its saved MP4 workflow.
