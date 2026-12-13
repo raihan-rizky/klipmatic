@@ -1,6 +1,6 @@
 # Progressive layer editing and manual rendering in Klipmatic
 
-December 14, 2026 · Revised draft for review
+December 14, 2026 · Approved for implementation
 
 ## Intent
 
