@@ -25,7 +25,7 @@ interface ProjectOptions {
   ownerId?: string
   initialRevisionId?: string
   onProjectCreated?: (projectId: string) => void
-  onRevisionSubmitted?: (projectId: string, revisionId: string) => void
+  onRevisionSubmitted?: (projectId: string, revisionId: string, layered?: boolean) => void
 }
 
 type PendingSubmission = { originRevisionId?: string | null; url: string; body: { requestKey: string; draft?: HyperframeDraft; expectedVersion?: number } }
@@ -117,7 +117,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
         const target = options.initialRevisionId
         if (!target || target === outstanding.originRevisionId || target === receipt.revisionId) {
           setSelectedId(receipt.revisionId)
-          onSubmitted.current?.(id, receipt.revisionId)
+          onSubmitted.current?.(id, receipt.revisionId, receipt.layered)
         }
         setError(current => current?.code === 'NETWORK_ERROR' ? null : current)
       }
@@ -202,7 +202,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     remember(id, null)
     readVersion.current++
     setSelectedId(result.revisionId)
-    options.onRevisionSubmitted?.(id, result.revisionId)
+    onSubmitted.current?.(id, result.revisionId, result.layered)
     return result
   }
 
@@ -229,7 +229,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     try { return await pendingProject } finally { creatingProject.current = null }
   }
 
-  const generate = () => perform(async () => {
+  const generate = (baseRevisionId?: string) => perform(async () => {
     const existingId = projectRef.current?.id
     const outstanding = existingId && recover(existingId)
     if (existingId && outstanding) {
@@ -270,7 +270,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
         await new Promise(resolve => setTimeout(resolve, 1500))
       }
     }
-    const snapshot = { ...draftRef.current, assetIds }
+    const snapshot = { ...draftRef.current, assetIds, ...(baseRevisionId ? { baseRevisionId } : {}) }
     const signature = JSON.stringify(snapshot)
     await save(snapshot)
     remember(id, { originRevisionId: selectedId, url: `/api/hyperframes/projects/${id}/revisions`, body: { draft: snapshot, expectedVersion: draftVersion.current, requestKey: crypto.randomUUID() } })

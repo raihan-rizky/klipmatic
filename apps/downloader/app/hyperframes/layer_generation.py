@@ -223,6 +223,8 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
     pending = release_prepared(document, pending, touched)
     if len({item["id"] for item in [*layers, *pending]}) > MAX_LAYERS:
         invalid("Jumlah lapisan melebihi batas.")
+    if len({item["assetId"] for item in layers if item["kind"] == "image" and item.get("assetId")}) > 5:
+        invalid("Komposisi mendukung maksimal lima gambar berbeda.")
     conn.execute("""update hyperframe_layer_scenes set document=%s,pending=%s,suggestions=%s,sequence=sequence+1,updated_at=now()
         where revision_id=%s""", (Jsonb(document), Jsonb(pending), Jsonb(suggestions), revision_id))
     conn.execute("update jobs set updated_at=clock_timestamp() where id=%s", (job.id,))

@@ -793,7 +793,7 @@ function ReadyClipEditor({
                 applied={history.present.clipStyle}
                 duration={history.present.timeline.duration}
                 auditioning={auditioning}
-                disabled={exporting}
+                disabled={exportPhase !== null}
                 onPreview={previewClipStyle}
                 onCancel={cancelClipStylePreview}
                 onApply={applyClipStyle}

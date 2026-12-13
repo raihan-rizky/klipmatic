@@ -9,7 +9,10 @@ export async function submissionReceipt(sql: Sql, userId: string, projectId: str
   const [row] = await sql`select r.result from hyperframe_requests r join projects p on p.id = r.project_id
     where r.user_id = ${userId} and p.user_id = ${userId} and r.project_id = ${projectId} and r.request_key = ${key}
     and r.action in ('generate', 'retry-generation', 'retry-render')`
-  return row?.result ? { revisionId: row.result.revisionId, jobId: row.result.jobId } : null
+  return row?.result ? {
+    revisionId: row.result.revisionId, jobId: row.result.jobId,
+    ...(row.result.layered ? { layered: true } : {}),
+  } : null
 }
 
 function canonical(value: unknown): string {

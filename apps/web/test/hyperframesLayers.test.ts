@@ -5,9 +5,10 @@ import { freshDb, makeUser } from '../../../packages/db/test/helpers'
 import { makeLayer } from '../../../packages/hyperframes/src/layers'
 import { renderLayerSnapshot, listSavedVideos, retryLayerExport } from '../lib/hyperframes/exports'
 import { forkLayerScene, getLayerScene, promptLayer, saveLayerEdit } from '../lib/hyperframes/layers'
-import { createHyperframeProject } from '../lib/hyperframes/projects'
+import { createHyperframeProject, getHyperframeProject } from '../lib/hyperframes/projects'
 import { submitHyperframeRevision } from '../lib/hyperframes/revisions'
 import { DEFAULT_DRAFT } from '../lib/hyperframes/types'
+import { revisionStatus } from '../components/hyperframes/RevisionHistory'
 
 let sql: postgres.Sql
 let owner: string
@@ -27,6 +28,7 @@ test('generation and scoped prompts reserve editable rows without creating MP4 w
     requestKey: randomUUID(), expectedVersion: 0,
   })
   const scene = await getLayerScene(sql, owner, projectId, revisionId)
+  expect(await getLayerScene(sql, owner, projectId, revisionId, scene.sequence)).toBeNull()
   expect(scene.document.groups[0]?.presentation).toBe('grouped')
   expect(scene.document.layers.some(layer => layer.kind === 'shape')).toBe(true)
   expect(scene.pending.some(layer => layer.kind === 'effect')).toBe(true)
@@ -37,9 +39,31 @@ test('generation and scoped prompts reserve editable rows without creating MP4 w
   expect((await getLayerScene(sql, owner, projectId, revisionId)).pending).toContainEqual(expect.objectContaining({
     id: queued.layerId, kind: 'text', start: 25, status: 'pending',
   }))
+  expect((await getLayerScene(sql, owner, projectId, revisionId, scene.sequence))?.sequence).toBeGreaterThan(scene.sequence)
   expect(await sql`select type from jobs where project_id=${projectId}`).toEqual([{ type: 'hyperframes_layers' }, { type: 'hyperframes_layers' }])
   expect(await listSavedVideos(sql, owner, projectId)).toEqual([])
   await expect(getLayerScene(sql, visitor, projectId, revisionId)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+})
+
+test('marks a ready revision as editable before any render and removes late-arriving group children', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
+    draft: { ...DEFAULT_DRAFT, prompt: 'Berita sore', layerStyleId: 'caption-news', layerPresentation: 'grouped' },
+    requestKey: randomUUID(), expectedVersion: 0,
+  })
+  const scene = await getLayerScene(sql, owner, projectId, revisionId)
+  const child = makeLayer('text', 'late', 20, 100)
+  await sql`update hyperframe_layer_scenes set state='ready',sequence=sequence+1,document=${sql.json(JSON.parse(JSON.stringify({
+    ...scene.document, layers: [...scene.document.layers, { ...child, groupId: scene.document.groups[0]!.id }],
+  })))} where revision_id=${revisionId}`
+  const revision = (await getHyperframeProject(sql, owner, projectId)).revisions[0]!
+  expect(revisionStatus(revision)).toBe('Lapisan siap')
+  expect(revisionStatus({ ...revision, layered: false })).toBe('Siap dirender')
+  const saved = await saveLayerEdit(sql, owner, projectId, revisionId, {
+    expectedVersion: scene.version, changes: scene.document.layers.map(layer => ({ id: layer.id, value: null })), groups: [],
+  })
+  expect(saved.document.layers).toEqual([])
+  expect(saved.pending).toEqual([])
 })
 
 test('manual snapshots include unsaved edits and remain immutable across saves and explicit retries', async () => {

@@ -19,7 +19,12 @@ export const GET = hyperframeRoute(async (request, path, userId) => {
     if (path.length === 4 && ['video','download'].includes(path[3]!)) return deliverSavedVideo(sql, userId, path[0]!, path[2]!, request, path[3] === 'download')
   }
   if (path[1] === 'revisions' && path[3] === 'layers') {
-    if (path.length === 4) return NextResponse.json(await getLayerScene(sql, userId, path[0]!, path[2]!))
+    if (path.length === 4) {
+      const raw = new URL(request.url).searchParams.get('after')
+      const cursor = raw === null ? -1 : Number(raw)
+      const scene = await getLayerScene(sql, userId, path[0]!, path[2]!, Number.isSafeInteger(cursor) ? cursor : -1)
+      return scene ? NextResponse.json(scene) : new Response(null, { status: 204 })
+    }
     if (path.length === 6 && path[4] === 'assets') return deliverLayerAsset(sql, userId, path[0]!, path[2]!, path[5]!, request)
   }
   if (path.length === 3 && path[1] === 'requests') return NextResponse.json({ receipt: await submissionReceipt(sql, userId, path[0]!, path[2]!) })

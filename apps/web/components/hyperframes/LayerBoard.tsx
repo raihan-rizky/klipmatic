@@ -1,7 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { detachLayer, FRAME_ID, makeLayer, parseComposition, type Composition, type Layer, type LayerGroup, type LayerKind, type Presentation } from '../../../../packages/hyperframes/src/layers'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import type { HyperframeDraft } from '@/lib/hyperframes/types'
@@ -9,7 +9,7 @@ import type { SavedVideo } from '@/lib/hyperframes/exports'
 import { uploadMediaAsset } from '../editor/assetUpload'
 import { AddLayerForm, type LayerPrompt } from './AddLayerForm'
 import { LayerTimeline } from './LayerTimeline'
-import { LayerRequestError, layerRequest } from './layerEditorClient'
+import { layerCommand, LayerRequestError, layerRequest } from './layerEditorClient'
 import { useLayerEditor } from './useLayerEditor'
 import styles from './layerEditor.module.css'
 
@@ -21,8 +21,9 @@ const StyleBrowser = dynamic(() => import('./LayerStyleBrowser'), { ssr: false }
 export type InitialLayerAction = { kind: 'manual'; layer: LayerKind } |
   { kind: 'prompt'; input: LayerPrompt } | { kind: 'preset'; id: string; presentation: Presentation }
 
-export function LayerBoard({ projectId, revisionId, draft, generationEnabled, initialAction, onAction, onStyle, onFork, onSaved }: {
+export function LayerBoard({ projectId, revisionId, draft, generationEnabled, initialAction, saveGuard, onAction, onStyle, onFork, onSaved }: {
   projectId: string; revisionId: string; draft: HyperframeDraft; generationEnabled: boolean; initialAction?: InitialLayerAction
+  saveGuard: RefObject<(() => Promise<void>) | null>
   onAction: () => void; onStyle: (id: string, presentation: Presentation) => void; onFork: (id: string) => void; onSaved: (opener: HTMLButtonElement) => void
 }) {
   const editor = useLayerEditor(projectId, revisionId)
@@ -37,6 +38,8 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
   const [stylesOpen, setStylesOpen] = useState(false)
   const styleOpener = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
+  const acting = useRef(false)
+  const uploadedImages = useRef(new WeakMap<File, string>())
   const [render, setRender] = useState<SavedVideo | { id: string; status: 'queued' } | null>(null)
   const [rendering, setRendering] = useState(false)
   const didInitialAction = useRef(false)
@@ -44,6 +47,12 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
   const duration = (scene?.output ?? draft.output).duration
   const fps = 30
   const limit = duration * fps
+
+  useEffect(() => {
+    const flush = editor.flush
+    saveGuard.current = flush
+    return () => { if (saveGuard.current === flush) saveGuard.current = null }
+  }, [editor.flush, saveGuard])
 
   useEffect(() => {
     if (!playing) return
@@ -78,11 +87,13 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
   const group = scene?.groups.find(item => item.id === selected)
   const setError = (cause: unknown) => editor.setError(cause instanceof LayerRequestError ? cause : new LayerRequestError(cause instanceof Error ? cause.message : 'Perubahan gagal. Coba lagi.'))
   const perform = async (action: () => Promise<void>) => {
+    if (acting.current) return false
+    acting.current = true
     setBusy(true)
     editor.setError(null)
     try { await action(); return true }
     catch (cause) { setError(cause); return false }
-    finally { setBusy(false) }
+    finally { acting.current = false; setBusy(false) }
   }
   const change = (build: (current: Composition) => Composition) => {
     const current = editor.current()
@@ -92,6 +103,15 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
   }
   const updateLayer = (newLayer: Layer) => change(current => ({ ...current, layers: current.layers.map(item => item.id === newLayer.id ? newLayer : item) }))
   const updateGroup = (newGroup: LayerGroup) => change(current => ({ ...current, groups: current.groups.map(item => item.id === newGroup.id ? newGroup : item) }))
+  const shiftGroup = (start: number) => {
+    if (!group) return
+    const shift = start - group.start
+    change(current => ({
+      ...current,
+      groups: current.groups.map(item => item.id === group.id ? { ...item, start, end: item.end + shift } : item),
+      layers: current.layers.map(item => item.groupId === group.id ? { ...item, start: item.start + shift, end: item.end + shift } : item),
+    }))
+  }
   const add = (kind: LayerKind) => {
     const fresh = makeLayer(kind, crypto.randomUUID(), frame, limit)
     change(current => ({ ...current, layers: kind === 'background' ? [fresh, ...current.layers] : [...current.layers, fresh] }))
@@ -115,11 +135,12 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
     setSelected(instance + (chosen?.effect ? '-effect' : '-style'))
   }
   const prompt = ({ file, ...input }: LayerPrompt) => perform(async () => {
-    if (file) input.assetId = await uploadImage(file)
+    if (file) {
+      input.assetId = uploadedImages.current.get(file) ?? await uploadImage(file)
+      uploadedImages.current.set(file, input.assetId)
+    }
     await editor.flush()
-    const item = await layerRequest<{ layerId: string }>(editor.path + '/prompt', 'POST', {
-      ...input, frame, requestKey: crypto.randomUUID(),
-    })
+    const item = await layerCommand<{ layerId: string }>(editor.path + '/prompt', { ...input, frame })
     setSelected(item.layerId)
     await editor.refresh()
   })
@@ -186,14 +207,14 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
     setRendering(true)
     editor.setError(null)
     try {
-      const result = await layerRequest<{ exportId: string }>(editor.path + '/render', 'POST', { document: snapshot, requestKey: crypto.randomUUID() })
+      const result = await layerCommand<{ exportId: string }>(editor.path + '/render', { document: snapshot })
       setRender({ id: result.exportId, status: 'queued' })
     } catch (cause) { setError(cause) } finally { setRendering(false) }
   }
   async function retryRender(exportId: string) {
     setRendering(true)
     try {
-      await layerRequest('/api/hyperframes/projects/' + projectId + '/exports/' + exportId + '/retry', 'POST', { requestKey: crypto.randomUUID() })
+      await layerCommand('/api/hyperframes/projects/' + projectId + '/exports/' + exportId + '/retry', {})
       setRender({ id: exportId, status: 'queued' })
     } catch (cause) { setError(cause) } finally { setRendering(false) }
   }
@@ -221,7 +242,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
       <p>{editor.error.message}</p>
       {editor.error.code === 'LAYER_CONFLICT'
         ? <div className={styles.actions}><button type="button" className={styles.button} onClick={editor.reload}>Muat versi tersimpan</button><button type="button" className={styles.button} onClick={() => void perform(async () => {
-          const result = await layerRequest<{ revisionId: string }>(editor.path + '/fork', 'POST', { document: editor.current(), requestKey: crypto.randomUUID() })
+          const result = await layerCommand<{ revisionId: string }>(editor.path + '/fork', { document: editor.current() })
           onFork(result.revisionId)
         })}>Simpan sebagai versi baru</button></div>
         : <button type="button" className={styles.button} onClick={() => {
@@ -233,7 +254,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
     {remote?.error && <div role="status" className={styles.status}>
       {remote.error}
       {remote.state === 'failed' && !remote.pending.some(item => item.status === 'failed') && <button type="button" className={styles.button} onClick={() => void perform(async () => {
-        await layerRequest(editor.path + '/resume', 'POST', { requestKey: crypto.randomUUID() })
+        await layerCommand(editor.path + '/resume', {})
         await editor.refresh()
       })}>Ulangi generasi</button>}
     </div>}
@@ -259,7 +280,8 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
         </div>
       </div>
       {scene && <Inspector key={selected ?? 'empty'} scene={scene} layer={layer} group={group} images={images}
-        onLayer={updateLayer} onGroup={updateGroup} onMove={move} onDetach={() => { if (layer) change(current => detachLayer(current, layer.id)) }}
+        onLayer={updateLayer} onGroup={updateGroup} onGroupShift={shiftGroup} pending={remote?.pending ?? []}
+        onMove={move} onDetach={() => { if (layer) change(current => detachLayer(current, layer.id)) }}
         onSelect={setSelected}
         onRemove={() => { change(current => ({
           ...current, groups: current.groups.filter(item => item.id !== selected),
@@ -278,7 +300,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
     {suggestions?.map(suggestion => <div key={suggestion.id} className={styles.status}>
       Hasil prompt untuk {suggestion.layer.name} siap.
       <div className={styles.actions}>
-        {layer?.id === suggestion.targetId && <button type="button" className={styles.button} onClick={() => updateLayer(suggestion.layer)}>Terapkan</button>}
+        {layer?.id === suggestion.targetId && <button type="button" className={styles.button} onClick={() => updateLayer({ ...suggestion.layer, groupId: layer.groupId })}>Terapkan</button>}
         <button type="button" className={styles.button} onClick={() => {
           const id = crypto.randomUUID()
           change(current => ({ ...current, layers: [...current.layers, { ...suggestion.layer, id, groupId: null }] }))
@@ -301,7 +323,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
         return next
       })}
       onRetry={runId => { if (FRAME_ID.test(runId)) void perform(async () => {
-        await layerRequest(editor.path + '/retry', 'POST', { runId, requestKey: crypto.randomUUID() })
+        await layerCommand(editor.path + '/retry', { runId })
         await editor.refresh()
       }) }} /> : <div className={styles.shelfSkeleton} role="status" aria-label="Memuat timeline" />}
     {stylesOpen && <StyleBrowser output={scene?.output ?? draft.output} returnFocus={styleOpener} onChoose={onStyle} onInsert={insert} onClose={() => setStylesOpen(false)} />}

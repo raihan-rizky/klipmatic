@@ -8,6 +8,19 @@ import { DEFAULT_DRAFT, type HyperframeProjectDto, type HyperframeRevisionDto } 
 vi.mock('../components/ClipEditor', () => ({
   ClipEditor: ({ clipId, promptPanel }: { clipId: string; promptPanel?: ReactNode }) => <section aria-label={clipId}>{promptPanel}</section>,
 }))
+const { saveWorking } = vi.hoisted(() => ({ saveWorking: vi.fn(async () => {}) }))
+vi.mock('../components/hyperframes/LayerBoard', async () => {
+  const { useEffect } = await import('react')
+  return { LayerBoard: ({ revisionId, saveGuard }: {
+    revisionId: string; saveGuard: { current: (() => Promise<void>) | null }
+  }) => {
+    useEffect(() => {
+      saveGuard.current = saveWorking
+      return () => { saveGuard.current = null }
+    }, [saveGuard])
+    return <section aria-label={'Lapisan ' + revisionId} />
+  } }
+})
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); sessionStorage.clear(); history.replaceState(null, '', '/') })
 const draft = { ...DEFAULT_DRAFT, prompt: 'Kopi pagi' }
 const revision: HyperframeRevisionDto = { id: 'v1', number: 1, input: draft, sourceStatus: 'ready', renderStatus: 'rendering', starterVersion: null, posterUrl: null, videoUrl: null, downloadUrl: null, clipId: null, error: null, createdAt: '' }
@@ -105,4 +118,41 @@ test('opens the bookmarked revision even when a different revision has a receipt
   render(<HyperframeEditor ownerId="owner" targetRevisionId="v1" initialProject={current} generationEnabled />)
   await screen.findByRole('region', { name: 'bookmarked' })
   expect(sessionStorage.getItem(key)).toBeNull()
+})
+
+test('a layered successor opens from the legacy clip editor', async () => {
+  const ready = { ...revision, renderStatus: 'ready' as const }
+  const next = { ...revision, id: 'v2', number: 2, layered: true, sourceStatus: 'pending' as const }
+  let revisions = [ready]
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith('/timeline')) return Response.json({ clipId: 'legacy-clip' })
+    if (url.endsWith('/revisions') && init.method === 'POST') {
+      revisions = [ready, { ...next, renderStatus: 'ready' }]
+      return Response.json({ revisionId: next.id, jobId: 'layers-job', layered: true })
+    }
+    return Response.json({ ...project, activeRevisionId: null, revisions })
+  }))
+  render(<HyperframeEditor ownerId="owner" initialProject={{ ...project, activeRevisionId: null, revisions }} generationEnabled />)
+  await screen.findByRole('region', { name: 'legacy-clip' })
+  fireEvent.change(screen.getByLabelText('Ide video'), { target: { value: 'Layered successor' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Buat pratinjau baru' }))
+  await screen.findByRole('region', { name: 'Lapisan v2' })
+  expect(new URL(location.href).searchParams.get('revision')).toBe('v2')
+})
+
+test('switching a layered revision waits for its pending edits and stays on a save failure', async () => {
+  const v1 = { ...revision, layered: true, renderStatus: 'pending' as const }
+  const v2 = { ...v1, id: 'v2', number: 2 }
+  const current = { ...project, activeRevisionId: null, revisions: [v2, v1] }
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(current)))
+  saveWorking.mockRejectedValueOnce(new Error('Conflict')).mockResolvedValueOnce(undefined)
+  render(<HyperframeEditor ownerId="owner" initialProject={current} generationEnabled />)
+  await screen.findByRole('region', { name: 'Lapisan v1' })
+  const switcher = screen.getByRole('button', { name: 'Lihat v2: Lapisan siap' })
+  fireEvent.click(switcher)
+  await waitFor(() => expect(saveWorking).toHaveBeenCalledTimes(1))
+  expect(screen.getByRole('region', { name: 'Lapisan v1' })).toBeTruthy()
+  fireEvent.click(switcher)
+  await screen.findByRole('region', { name: 'Lapisan v2' })
+  expect(saveWorking).toHaveBeenCalledTimes(2)
 })

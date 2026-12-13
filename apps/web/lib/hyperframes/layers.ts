@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
-import { createComposition, FRAME_ID, LAYER_KINDS, makeLayer, MAX_LAYERS, mergeLayerOrder, parseComposition, parseLayer, type Composition, type Layer, type LayerKind, type PendingLayer } from '../../../../packages/hyperframes/src/layers'
+import { createComposition, FRAME_ID, LAYER_KINDS, makeLayer, MAX_LAYERS, mergeComposition, parseComposition, parseLayer, type Composition, type CompositionChanges, type Layer, type LayerKind, type PendingLayer } from '../../../../packages/hyperframes/src/layers'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { HyperframeError, notFound, requireId } from './errors'
 import { layerAssets } from './layerAssets'
@@ -22,7 +22,6 @@ export interface LayerSceneDto {
   images: Record<string, string>
 }
 
-export type LayerChanges = Array<{ id: string; value: Layer | null }>
 type LayerRunMode = 'scene' | 'new' | 'change'
 interface LayerRun {
   mode: LayerRunMode
@@ -52,12 +51,15 @@ export async function authorizeLayerImages(sql: Sql, userId: string, projectId: 
 
 const json = (input: unknown) => JSON.parse(JSON.stringify(input))
 
-export async function getLayerScene(sql: Sql, userId: string, projectId: string, revisionId: string): Promise<LayerSceneDto> {
+export function getLayerScene(sql: Sql, userId: string, projectId: string, revisionId: string): Promise<LayerSceneDto>
+export function getLayerScene(sql: Sql, userId: string, projectId: string, revisionId: string, after: number): Promise<LayerSceneDto | null>
+export async function getLayerScene(sql: Sql, userId: string, projectId: string, revisionId: string, after?: number): Promise<LayerSceneDto | null> {
   requireId(projectId)
   requireId(revisionId)
   const [row] = await sql`select s.* from hyperframe_layer_scenes s join projects p on p.id=s.project_id
     where s.project_id=${projectId} and s.revision_id=${revisionId} and p.user_id=${userId}`
   if (!row) notFound()
+  if (after === Number(row.sequence)) return null
   const assets = await layerAssets(sql, userId, projectId, revisionId)
   const document = validComposition(row.document)
   const frames = document.output.duration * document.output.fps
@@ -153,23 +155,21 @@ export async function saveLayerEdit(sql: Sql, userId: string, projectId: string,
   requireVersion(input.expectedVersion)
   if (!Array.isArray(input.changes) || input.changes.length > MAX_LAYERS * 2) throw new HyperframeError('INVALID_LAYERS', 'Perubahan lapisan tidak valid.')
   const expectedVersion = input.expectedVersion
-  const changes = input.changes as LayerChanges
+  const changes = input.changes as CompositionChanges['changes']
   return sql.begin(async tx => {
     await lockProject(tx, userId, projectId)
     const [row] = await tx`select * from hyperframe_layer_scenes where revision_id=${revisionId} and project_id=${projectId} for update`
     if (!row) notFound()
     if (row.edit_version !== expectedVersion) throw new HyperframeError('LAYER_CONFLICT', 'Lapisan disimpan di tab lain. Muat ulang atau simpan sebagai versi baru.', 409)
     const doc = row.document as Composition
-    const layers = new Map(doc.layers.map(layer => [layer.id, layer]))
     for (const change of changes) {
       if (!change || typeof change.id !== 'string' || !FRAME_ID.test(change.id) || (change.value && change.value.id !== change.id)) {
         throw new HyperframeError('INVALID_LAYERS', 'ID perubahan lapisan tidak valid.')
       }
-      if (change.value === null) layers.delete(change.id)
-      else if (change.value) layers.set(change.id, change.value)
     }
-    const order = Array.isArray(input.order) ? input.order.filter((id): id is string => typeof id === 'string' && layers.has(id)) : []
-    const next = validComposition({ ...doc, layers: mergeLayerOrder(layers.values(), order), groups: input.groups ?? doc.groups })
+    const groups = input.groups === undefined ? undefined : validComposition({ ...doc, layers: [], groups: input.groups }).groups
+    const order = Array.isArray(input.order) ? input.order.filter((id): id is string => typeof id === 'string') : undefined
+    const next = validComposition(mergeComposition(doc, { changes, order, groups }))
     await authorizeLayerImages(tx as unknown as Sql, userId, projectId, revisionId, next)
     const groupIds = new Set(next.groups.map(group => group.id))
     const pending = (row.pending as Pending[]).filter(item => !item.groupId || groupIds.has(item.groupId))
@@ -209,6 +209,9 @@ export async function promptLayer(sql: Sql, userId: string, projectId: string, r
     if (!existing && !LAYER_KINDS.includes(input.kind as LayerKind)) throw new HyperframeError('INVALID_LAYERS', 'Pilih jenis lapisan.')
     let slot = existing ?? makeLayer(input.kind as LayerKind, randomUUID(), start, frames)
     if (slot.kind === 'image' && typeof input.assetId === 'string') slot = { ...slot, assetId: input.assetId }
+    if (slot.kind === 'image' && slot.assetId) {
+      validComposition({ ...doc, layers: [...doc.layers.filter(item => item.id !== slot.id), slot] })
+    }
     if (slot.kind === 'effect' && typeof input.effectTarget === 'string') {
       const validTarget = doc.layers.some(layer => layer.id === input.effectTarget && layer.kind !== 'effect') ||
         doc.groups.some(group => group.id === input.effectTarget)

@@ -45,7 +45,7 @@ async function insertRevision(tx: TransactionSql, userId: string, projectId: str
   }
   const jobId = await startLayerGeneration(tx, userId, projectId, revisionId, draft)
   await tx`update hyperframe_projects set active_revision_id = ${revisionId}, selected_revision_id = ${revisionId}, updated_at = now() where project_id = ${projectId}`
-  return { revisionId, jobId }
+  return { revisionId, jobId, layered: true }
 }
 
 async function holdInput(tx: TransactionSql, userId: string, projectId: string, revisionId: string, assetId: string, name: string): Promise<void> {

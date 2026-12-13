@@ -5,14 +5,16 @@ import { PromptComposer } from './PromptComposer'
 import { RevisionHistory, revisionStatus } from './RevisionHistory'
 import { StarterFonts } from './StyleSample'
 import { useHyperframeProject } from './useHyperframeProject'
+import { editorHref } from '@/lib/hyperframes/editorLocation'
 import type { HyperframeRevisionDto } from '@/lib/hyperframes/types'
 import styles from './hyperframes.module.css'
 
 type Controller = ReturnType<typeof useHyperframeProject>
 
-export function EditorPromptPanel({ state, enabled, target, collapsible, initiallyOpen = false, onSelectRevision }: {
+export function EditorPromptPanel({ state, enabled, target, collapsible, initiallyOpen = false, onSelectRevision, onGenerate }: {
   state: Controller; enabled: boolean; target?: HyperframeRevisionDto | null; collapsible?: boolean; initiallyOpen?: boolean
   onSelectRevision?: (revision: HyperframeRevisionDto) => void
+  onGenerate?: () => void
 }) {
   const active = state.project?.revisions.find(item => item.id === state.project?.activeRevisionId)
   const revision = target ?? state.selected
@@ -39,7 +41,7 @@ export function EditorPromptPanel({ state, enabled, target, collapsible, initial
     </div>}
     {revision?.sourceStatus === 'ready' && !revision.layered && revision.renderStatus === 'pending' && <button type="button" className={styles.primary} disabled={!!active || !!state.busy} onClick={() => void state.retry(revision, 'render')}>Render MP4</button>}
     <PromptComposer compact draft={state.draft} files={state.files} onFiles={state.setFiles}
-      onChange={state.edit} onSubmit={() => void state.generate()}
+      onChange={state.edit} onSubmit={onGenerate ?? (() => void state.generate())}
       disabled={!!state.busy || state.loading} canGenerate={enabled && !active && !conflict}
       busy={state.busy} hasRevisions={!!state.project?.revisions.length} />
     {!!state.project?.revisions.length && <RevisionHistory revisions={state.project.revisions}
@@ -53,6 +55,11 @@ export function EditorPromptPanel({ state, enabled, target, collapsible, initial
 }
 
 export function SavedEditorPrompt({ projectId, ownerId, enabled }: { projectId: string; ownerId: string; enabled: boolean }) {
-  const state = useHyperframeProject(undefined, projectId, { ownerId })
-  return <EditorPromptPanel state={state} enabled={enabled} collapsible />
+  const state = useHyperframeProject(undefined, projectId, { ownerId, onRevisionSubmitted: (_project, revisionId, layered) => {
+    if (layered) window.location.assign(editorHref(projectId, revisionId))
+  } })
+  return <EditorPromptPanel state={state} enabled={enabled} collapsible onSelectRevision={revision => {
+    if (revision.layered) window.location.assign(editorHref(projectId, revision.id))
+    else state.restore(revision)
+  }} />
 }

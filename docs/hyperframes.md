@@ -1,14 +1,14 @@
 # Hyperframes projects
 
-Hyperframes creates silent motion graphics from a prompt and optional images. Choose Auto or one of 13 pinned FRAME starters. The supported outputs are 1080×1920, 1920×1080 and 1080×1080 at 30 fps, for 10, 15 or 30 seconds. Generation and rendering run as background jobs; the interface reports their actual stages.
+Hyperframes creates editable motion graphics from a prompt and optional images. Choose Auto, a pinned FRAME starter, or a preset from the layer style gallery. Available outputs are 1080×1920, 1920×1080 and 1080×1080 at 30 fps, for 10, 15 or 30 seconds.
 
-Each submission freezes its prompt, starter guidance, output settings and image snapshots in a new revision. An earlier version stays available after a failure. Render retries use the sealed source and the same runtime/font identity. A generation retry creates a new revision and may make another paid provider request. An ambiguous provider request is never silently billed again.
+Each full prompt opens a revision with its output settings and inputs. The timeline displays ready layers as they arrive. Edit them in **Properti**, use **Prompt lapisan** to revise one, or open **Tambah lapisan** to add one manually or with a prompt. A layer generation retry resumes unfinished work. Earlier layers remain editable.
 
-`Unduh MP4 asli` downloads the server-rendered video. `Edit di timeline` opens that revision's independent edit. Later generations do not replace existing timeline edits. `Tambahkan v…` explicitly appends another ready revision; a differing aspect ratio fits inside the current output. `Ekspor edit MP4` encodes the timeline in the browser and does not replace the original. Generated clips have no fabricated transcript, captions or audio; add music or overlays in the editor.
+Select **Render MP4** to save the current composition. **Render lapisan siap** captures the layers visible while generation continues. Each finished MP4 stays in **Video tersimpan** with playback, download and **Buka sebagai klip**. The conventional clip editor can append a specific saved export and use **Render & simpan edit** to save the edited timeline as a separate MP4.
 
 ## Local configuration
 
-Open **Buka editor** or bookmark `/editor` to start with the prompt and an empty timeline. The first submission saves a resumable project address. Its first finished video opens automatically for editing. Open **Hyperframes · Buat versi baru** to generate another version while editing. Use **Tambahkan v…** to append a completed version.
+Open **Buka editor** or bookmark `/editor` to start with the prompt and an empty timeline. The first submission saves a resumable project address. Use **Gaya lapisan** to browse pinned samples from Lemo OpusCar, HyperFrames and Animate.css. Scene presets can appear as separate layers or as an expandable group. [Style source notices](../apps/web/public/hyperframes-style-notices.txt)
 
 ### Shared 9Router credential
 
@@ -21,11 +21,11 @@ HYPERFRAMES_9ROUTER_BASE_URL=http://172.25.0.1:20129/v1
 
 Restrict this file to the account running the worker or Compose. For the native development worker, run `ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:20132:127.0.0.1:20128 pos-vps` and set the base URL to `http://127.0.0.1:20132/v1`. The Docker worker on the VPS uses the bridge address shown above. [Private bridge configuration](../deploy/README.md)
 
-Apply `packages/db/migrations/0006_hyperframes.sql` after migrations 0000 through 0005, then apply the updated `packages/db/sql/900_rls.sql` wherever RLS is enabled. The development migration service includes 0006. Use a transaction when applying this migration manually.
+Apply migrations through `packages/db/migrations/0008_hyperframe_layers.sql`. The development and production migration services include it. For a manual upgrade, pause legacy generation and render-coordinator workers before applying the migration in a transaction. Restart the matching application and workers after it completes. The migration routes outstanding automatic render jobs to source validation and preserves earlier MP4 files.
 
 The production migration runner applies new numbered migrations once and refreshes row-security policies transactionally on each run. Reapplying the policy file is safe; it is required when upgrading an existing installation to include the new Hyperframes tables and generated-media ownership rules.
 
-The Python worker handles `hyperframes_generate` and the Node coordinator handles `hyperframes_render`. Both use the PostgreSQL queue. Generation needs `DATABASE_URL`, R2 credentials and the offline font manifest. The renderer uses its pinned runtime and fonts on a private network.
+The Python worker handles `hyperframes_layers` and legacy `hyperframes_generate`. The Node coordinator handles `hyperframes_validate`, manual `hyperframes_render` for legacy revisions, and `hyperframes_export` for layer snapshots. Generation needs `DATABASE_URL`, R2 credentials and the offline font manifest. Layer generation uses streaming output from the configured 9Router endpoint. The renderer uses its pinned runtime and fonts on a private network.
 
 Set these values on the web process:
 

@@ -4,7 +4,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { useCallback, useEffect, useState, type RefObject } from 'react'
 import type { SavedVideo } from '@/lib/hyperframes/exports'
 import { editorHref } from '@/lib/hyperframes/editorLocation'
-import { layerRequest } from './layerEditorClient'
+import { layerCommand, layerRequest } from './layerEditorClient'
 import styles from './layerEditor.module.css'
 
 const statusLabels = { ready: 'MP4 siap', queued: 'Dalam antrean', rendering: 'Merender', failed: 'Render gagal', uploading: 'Menyimpan' }
@@ -37,7 +37,7 @@ export default function SavedVideos({ projectId, onClose, returnFocus }: {
   }
   async function retry(video: SavedVideo) {
     try {
-      await layerRequest(root + '/' + video.projectId + '/exports/' + video.id + '/retry', 'POST', { requestKey: crypto.randomUUID() })
+      await layerCommand(root + '/' + video.projectId + '/exports/' + video.id + '/retry', {})
       await refresh()
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Render gagal dijadwalkan.') }
   }
@@ -55,9 +55,10 @@ export default function SavedVideos({ projectId, onClose, returnFocus }: {
         <ul className={styles.videos}>
           {videos?.map(video => <li key={video.id}>
             <div className={styles.panelTop}>
-              <div><strong>{video.title}</strong><p>{video.project} · {new Date(video.createdAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}</p></div>
+              <div><strong>{video.title}</strong><p>{video.project} · {new Date(video.createdAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'medium' })}</p></div>
               <span>{statusLabels[video.status]}</span>
             </div>
+            {video.status === 'failed' && video.error && <p>{video.error}</p>}
             {playing === video.id && video.videoUrl && <video className={styles.savedPlayer} src={video.videoUrl}
               width={video.dimensions?.width ?? 1080} height={video.dimensions?.height ?? 1920} controls playsInline autoPlay />}
             <div className={styles.actions}>

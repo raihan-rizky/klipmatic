@@ -66,7 +66,11 @@ export function useLayerEditor(projectId: string, revisionId: string) {
   }, [write])
 
   const refresh = useCallback(async () => {
-    try { accept(await layerRequest<LayerSceneDto>(path)) }
+    try {
+      const cursor = remoteRef.current?.sequence
+      const next = await layerRequest<LayerSceneDto | null>(cursor === undefined ? path : path + '?after=' + cursor)
+      if (next) accept(next)
+    }
     catch (cause) {
       if (live.current && !remoteRef.current) setError(cause instanceof LayerRequestError ? cause : new LayerRequestError('Lapisan gagal dimuat.'))
     }
@@ -94,19 +98,23 @@ export function useLayerEditor(projectId: string, revisionId: string) {
   }, [projectId, refresh, revisionId])
 
   const flush = useCallback(async () => {
-    if (saveRef.current) await saveRef.current
-    if (conflict.current) throw new LayerRequestError('Muat versi tersimpan atau simpan sebagai versi baru.', 'LAYER_CONFLICT')
-    const scene = documentRef.current
-    const base = remoteRef.current
-    if (!scene || !base) return
-    const delta = layerDelta(base.document, scene)
-    if (!hasLayerDelta(delta)) return
-    setSaving(true)
-    const save = layerRequest<LayerSceneDto>(path, 'PATCH', { ...delta, expectedVersion: base.version })
-      .then(next => {
+    if (saveRef.current) return saveRef.current
+    const run = async () => {
+      for (;;) {
+        if (conflict.current) throw new LayerRequestError('Muat versi tersimpan atau simpan sebagai versi baru.', 'LAYER_CONFLICT')
+        const scene = documentRef.current
+        const base = remoteRef.current
+        if (!scene || !base) return
+        const delta = layerDelta(base.document, scene)
+        if (!hasLayerDelta(delta)) return
+        setSaving(true)
+        const next = await layerRequest<LayerSceneDto>(path, 'PATCH', { ...delta, expectedVersion: base.version })
         accept(next, scene)
-        if (live.current) setError(null)
-      }).catch(cause => {
+        if (!live.current) return
+        setError(null)
+      }
+    }
+    const save = run().catch(cause => {
         if (cause instanceof LayerRequestError && cause.code === 'LAYER_CONFLICT') conflict.current = true
         if (live.current) setError(cause instanceof LayerRequestError ? cause : new LayerRequestError('Perubahan belum tersimpan.'))
         throw cause

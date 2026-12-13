@@ -44,4 +44,4 @@ export interface SubmitHyperframeInput {
   requestKey: string
 }
 
-export interface SubmittedRevision { revisionId: string; jobId: string }
+export interface SubmittedRevision { revisionId: string; jobId: string; layered?: boolean }

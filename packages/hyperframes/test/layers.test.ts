@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { createComposition, makeLayer, mergeLayerOrder, parseComposition } from '../src/layers'
+import { createComposition, makeLayer, mergeComposition, mergeLayerOrder, parseComposition } from '../src/layers'
 import { mountComposition } from '../src/layer-runtime'
 import { insertLayerStyle, LAYER_STYLES } from '../src/layer-styles'
 import { compileLayerBundle } from '../src/layer-bundle'
@@ -47,6 +47,13 @@ describe('editable Hyperframes layers', () => {
     const layers = ['background', 'late', 'title', 'accent'].map(id => makeLayer('text', id, 0, 300))
     expect(mergeLayerOrder(layers, ['accent', 'background', 'title']).map(layer => layer.id))
       .toEqual(['accent', 'background', 'late', 'title'])
+  })
+
+  it('removes a newly arrived child on group deletion and keeps explicitly detached children', () => {
+    const grouped = insertLayerStyle(createComposition(DEFAULT_OUTPUT), 'caption-news', 'sample', 0, 'grouped')
+    const detached = { ...grouped.layers[0]!, groupId: null }
+    const result = mergeComposition(grouped, { changes: [{ id: detached.id, value: detached }], groups: [] })
+    expect(parseComposition(result).layers).toEqual([detached])
   })
 
   it('resets group opacity and text animation when seeking to earlier frames', () => {

@@ -185,6 +185,25 @@ export function mergeLayerOrder(layers: Iterable<Layer>, order: string[]): Layer
   return [...[...chosen].flatMap(id => [...(anchored.get(id) ?? []), byId.get(id)!]), ...waiting]
 }
 
+export interface CompositionChanges {
+  changes: Array<{ id: string; value: Layer | null }>
+  groups?: LayerGroup[]
+  order?: string[]
+}
+
+export function mergeComposition(scene: Composition, edits: CompositionChanges): Composition {
+  const layers = new Map(scene.layers.map(layer => [layer.id, layer]))
+  for (const { id, value } of edits.changes) {
+    if (value) layers.set(id, value)
+    else layers.delete(id)
+  }
+  const groups = edits.groups ?? scene.groups
+  const retained = new Set(groups.map(group => group.id))
+  const removed = new Set(scene.groups.filter(group => !retained.has(group.id)).map(group => group.id))
+  const remaining = [...layers.values()].filter(layer => !layer.groupId || !removed.has(layer.groupId))
+  return { ...scene, groups, layers: mergeLayerOrder(remaining, edits.order ?? []) }
+}
+
 export function makeLayer<K extends LayerKind>(kind: K, layerId: string, start: number, end: number): Extract<Layer, { kind: K }>
 export function makeLayer(kind: LayerKind, layerId: string, start: number, end: number): Layer {
   const common = { id: layerId, start, end, x: .14, y: .36, width: .72, height: .25, opacity: 1, hidden: false, groupId: null }

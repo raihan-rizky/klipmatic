@@ -1,16 +1,16 @@
 'use client'
 
 import { useState } from 'react'
-import { EFFECTS, LAYER_FONTS, SHAPES, type Composition, type Layer, type LayerGroup, type Presentation } from '../../../../packages/hyperframes/src/layers'
+import { EFFECTS, LAYER_FONTS, SHAPES, type Composition, type Layer, type LayerGroup, type PendingLayer, type Presentation } from '../../../../packages/hyperframes/src/layers'
 import type { LayerPrompt } from './AddLayerForm'
 import { layerNames } from './LayerTimeline'
 import styles from './layerEditor.module.css'
 
-function Numeric({ label, value, min, max, step, onChange }: {
-  label: string; value: number; min: number; max: number; step: number; onChange: (value: number) => void
+function Numeric({ label, value, min, max, step, disabled, onChange }: {
+  label: string; value: number; min: number; max: number; step: number; disabled?: boolean; onChange: (value: number) => void
 }) {
   return <label className={styles.label}>{label}
-    <input className={styles.field} type="number" min={min} max={max} step={step}
+    <input className={styles.field} type="number" min={min} max={max} step={step} disabled={disabled}
       value={value} onChange={event => {
         const next = event.currentTarget.valueAsNumber
         if (Number.isFinite(next) && next >= min && next <= max) onChange(next)
@@ -18,9 +18,10 @@ function Numeric({ label, value, min, max, step, onChange }: {
   </label>
 }
 
-export default function LayerInspector({ scene, layer, group, images, onLayer, onGroup, onMove, onRemove, onDetach, onSelect, onPrompt, onImage, busy, generationEnabled }: {
+export default function LayerInspector({ scene, layer, group, images, pending, onLayer, onGroup, onGroupShift, onMove, onRemove, onDetach, onSelect, onPrompt, onImage, busy, generationEnabled }: {
   scene: Composition; layer?: Layer; group?: LayerGroup; images: Record<string, string>
-  onLayer: (layer: Layer) => void; onGroup: (group: LayerGroup) => void
+  pending: PendingLayer[]
+  onLayer: (layer: Layer) => void; onGroup: (group: LayerGroup) => void; onGroupShift: (start: number) => void
   onMove: (direction: number) => void; onRemove: () => void; onDetach: () => void; onSelect: (id: string) => void
   onPrompt: (prompt: LayerPrompt) => Promise<boolean>; onImage: (file: File) => void; busy: boolean; generationEnabled: boolean
 }) {
@@ -38,6 +39,8 @@ export default function LayerInspector({ scene, layer, group, images, onLayer, o
     ...scene.layers.filter(item => item.kind !== 'effect').map(item => ({ id: item.id, name: item.name })),
   ]
   const parentGroup = scene.groups.find(item => item.id === layer?.groupId)
+  const members = group ? scene.layers.filter(item => item.groupId === group.id) : []
+  const groupPending = !!group && pending.some(item => item.groupId === group.id)
   const missingTarget = layer?.kind === 'effect' && layer.effect !== 'grain' && !targets.some(target => target.id === layer.targetId)
   return <aside className={styles.inspector} aria-label="Properti lapisan">
     <div className={styles.panelTop}><h2>Properti</h2><span>{layer ? layerNames[layer.kind] : 'Grup'}</span></div>
@@ -81,6 +84,10 @@ export default function LayerInspector({ scene, layer, group, images, onLayer, o
     {group && <label className={styles.label}>Tampilan<select className={styles.field} value={group.presentation} onChange={event => edit({ presentation: event.target.value as Presentation })}>
       <option value="grouped">Komposisi utuh</option><option value="separate">Lapisan terpisah</option>
     </select></label>}
+    {group && <Numeric label="Geser grup ke (frame)" value={group.start} step={1} disabled={groupPending}
+      min={group.start - Math.min(group.start, ...members.map(item => item.start))}
+      max={group.start + limit - Math.max(group.end, ...members.map(item => item.end))} onChange={onGroupShift} />}
+    {groupPending && <p>Geser grup setelah semua lapisan siap.</p>}
     <div className={styles.fields}>
       <Numeric label="Mulai (frame)" min={0} max={item.end - 1} step={1} value={item.start} onChange={start => edit({ start })} />
       <Numeric label="Akhir (frame)" min={item.start + 1} max={limit} step={1} value={item.end} onChange={end => edit({ end })} />

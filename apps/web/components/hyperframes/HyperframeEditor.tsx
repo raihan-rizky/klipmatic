@@ -9,7 +9,7 @@ import { editorHref } from '@/lib/hyperframes/editorLocation'
 import type { HyperframeProjectDto } from '@/lib/hyperframes/types'
 import type { Presentation } from '../../../../packages/hyperframes/src/layers'
 import { AddLayerForm } from './AddLayerForm'
-import { layerRequest } from './layerEditorClient'
+import { layerCommand } from './layerEditorClient'
 import type { InitialLayerAction } from './LayerBoard'
 import styles from './hyperframes.module.css'
 import layerStyles from './layerEditor.module.css'
@@ -19,6 +19,9 @@ const LayerBoard = dynamic(() => import('./LayerBoard').then(module => module.La
 })
 const SavedVideos = dynamic(() => import('./SavedVideos'), { ssr: false })
 const LayerStyleBrowser = dynamic(() => import('./LayerStyleBrowser'), { ssr: false })
+const LegacyPreview = dynamic(() => import('./SourcePreview').then(module => module.SourcePreview), {
+  ssr: false, loading: () => <div className={layerStyles.shelfSkeleton} role="status" aria-label="Memuat pratinjau" />,
+})
 
 export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, generationEnabled }: {
   ownerId: string; initialProject?: HyperframeProjectDto; targetRevisionId?: string; generationEnabled: boolean
@@ -34,11 +37,15 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ge
   const [blankBusy, setBlankBusy] = useState(false)
   const [blankError, setBlankError] = useState('')
   const [initialAction, setInitialAction] = useState<InitialLayerAction>()
+  const [interactive, setInteractive] = useState(false)
+  useEffect(() => setInteractive(true), [])
+  const saveLayers = useRef<(() => Promise<void>) | null>(null)
   const opening = useRef<{ id: string; promise: Promise<string> } | null>(null)
-  const onSubmitted = useCallback((project: string, revision: string) => {
-    if (clipId) return
+  const onSubmitted = useCallback((project: string, revision: string, layered?: boolean) => {
+    if (clipId && !layered) return
     history.replaceState(null, '', editorHref(project, revision))
     setTargetId(revision)
+    setClipId(null)
     setOpenError(false)
   }, [clipId])
   const state = useHyperframeProject(initialProject, initialProject?.id, {
@@ -63,15 +70,18 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ge
   function openRevision(project: string, revision: string) {
     history.replaceState(null, '', editorHref(project, revision))
     setTargetId(revision)
+    setClipId(null)
+  }
+  async function saveWorkingLayers() {
+    try { await saveLayers.current?.(); return true }
+    catch { return false }
   }
   async function startBlank(action: InitialLayerAction) {
     setBlankBusy(true)
     setBlankError('')
     try {
       const project = await state.ensureProject()
-      const result = await layerRequest<{ revisionId: string }>('/api/hyperframes/projects/' + project + '/layers', 'POST', {
-        requestKey: crypto.randomUUID(), draft: state.draft,
-      })
+      const result = await layerCommand<{ revisionId: string }>('/api/hyperframes/projects/' + project + '/layers', { draft: state.draft })
       setInitialAction(action)
       openRevision(project, result.revisionId)
       await state.refresh()
@@ -81,16 +91,20 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ge
   }
   const chooseStyle = (id: string, presentation: Presentation) => state.edit({ layerStyleId: id, layerPresentation: presentation, starterId: null })
   const panel = <EditorPromptPanel state={state} enabled={generationEnabled} target={clipId ? undefined : target} collapsible={!!clipId} initiallyOpen
-    onSelectRevision={revision => {
-      if (state.project) openRevision(state.project.id, revision.id)
+    onGenerate={() => void (async () => {
+      if (await saveWorkingLayers()) await state.generate(target?.layered && target.sourceStatus === 'ready' ? target.id : undefined)
+    })()}
+    onSelectRevision={revision => void (async () => {
+      if (!await saveWorkingLayers()) return
+      if (state.project && (!clipId || revision.layered)) openRevision(state.project.id, revision.id)
       state.restore(revision)
-    }} />
+    })()} />
   if (clipId) return <ClipEditor key={clipId} clipId={clipId} promptPanel={panel} />
   return <section aria-label="Editor video" className={`editor-workspace overflow-hidden rounded-lg border border-border bg-surface ${layerStyles.shell}`}>
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
       <h1 className="text-lg font-bold">Editor</h1>
       <div className={layerStyles.actions}><span className="self-center text-sm text-muted">{state.project?.title ?? 'Project baru'}</span>
-        <button ref={savedOpener} type="button" className={layerStyles.button} onClick={event => {
+        <button ref={savedOpener} type="button" className={layerStyles.button} disabled={!interactive} onClick={event => {
           savedOpener.current = event.currentTarget
           setSavedOpen(true)
         }}>Video tersimpan</button></div>
@@ -101,11 +115,13 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ge
     <div className="grid lg:grid-cols-[minmax(18rem,23rem)_minmax(0,1fr)]">
       <div className="min-w-0 p-3 lg:max-h-[60vh] lg:overflow-y-auto lg:border-r lg:border-border">{panel}</div>
       {target?.layered && state.project ? <LayerBoard key={target.id} projectId={state.project.id} revisionId={target.id}
-        draft={state.draft} generationEnabled={generationEnabled} initialAction={initialAction} onAction={() => setInitialAction(undefined)}
+        draft={state.draft} generationEnabled={generationEnabled} initialAction={initialAction} saveGuard={saveLayers} onAction={() => setInitialAction(undefined)}
         onSaved={opener => { savedOpener.current = opener; setSavedOpen(true) }} onStyle={chooseStyle} onFork={id => {
           openRevision(state.project!.id, id)
           void state.refresh()
-        }} /> : <section aria-label="Pratinjau" className="grid place-items-center bg-background p-3 sm:min-h-40 lg:min-h-80">
+        }} /> : target?.sourceStatus === 'ready' && target.renderStatus !== 'ready' && state.project
+        ? <LegacyPreview key={target.id} projectId={state.project.id} revision={target} />
+        : <section aria-label="Pratinjau" className="grid place-items-center bg-background p-3 sm:min-h-40 lg:min-h-80">
         <div className={`${styles.emptyFrame} grid max-w-full place-items-center border border-border bg-surface text-xs text-muted`}
           style={{ aspectRatio: state.draft.output.width / state.draft.output.height }}>
           {target?.posterUrl ? <img src={target.posterUrl} alt="Poster versi pertama" className="max-h-full max-w-full object-contain" /> : 'Pratinjau'}
@@ -114,8 +130,8 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ge
     </div>
     {!target?.layered && <section aria-label="Timeline kosong" className="border-t border-border p-4">
       <div className={layerStyles.actions}><h2 className="mr-auto text-sm font-bold">Timeline</h2>
-        <button ref={styleOpener} type="button" className={layerStyles.button} onClick={() => setStylesOpen(true)}>Gaya lapisan</button>
-        <AddLayerForm images={{}} targets={[]} enabled={generationEnabled} busy={blankBusy} onAdd={layer => void startBlank({ kind: 'manual', layer })}
+        <button ref={styleOpener} type="button" className={layerStyles.button} disabled={!interactive} onClick={() => setStylesOpen(true)}>Gaya lapisan</button>
+        <AddLayerForm images={{}} targets={[]} enabled={generationEnabled} busy={blankBusy || !interactive} onAdd={layer => void startBlank({ kind: 'manual', layer })}
           onPrompt={input => startBlank({ kind: 'prompt', input })} />
       </div>
       {blankError && <p className={layerStyles.error} role="alert">{blankError}</p>}
