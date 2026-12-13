@@ -1,4 +1,4 @@
-import type { EditSpecV3, TranscriptWord } from '@klipmatic/engine'
+import type { ClipStylePresetId, EditSpecV3, TranscriptWord } from '@klipmatic/engine'
 import type { MediaAssetDto } from './mediaAssets'
 
 export type ResolvedMediaAsset = MediaAssetDto
@@ -23,6 +23,7 @@ export interface ClipEditorPayload {
     durationSec: number
     renderStatus: 'draft' | 'rendering' | 'done' | 'failed'
     editSpec: EditSpecV3
+    styleSuggestion?: { presetId: ClipStylePresetId; hook: string }
     timingPrecision: 'word' | 'estimated'
   }
   words: TranscriptWord[]

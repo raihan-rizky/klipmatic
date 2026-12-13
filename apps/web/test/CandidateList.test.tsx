@@ -36,6 +36,11 @@ const candidate2: CandidateView = {
 
 afterEach(() => cleanup())
 
+test('shows an editing style recommendation for a previously analyzed candidate', () => {
+  render(<CandidateList candidates={[{ ...candidate1, title: 'Cara membuat video' }]} />)
+  expect(screen.getByText(/Saran gaya.*Word Wipe/i)).toBeVisible()
+})
+
 test('renders stable poster with server rank, score, duration, and transcript', () => {
   render(<CandidateList candidates={[candidate1]} />)
   expect(screen.getByRole('img', { name: candidate1.title })).toHaveAttribute(

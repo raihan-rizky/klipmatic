@@ -464,6 +464,28 @@ test('ekspor tidak didukung memunculkan badge dengan alasan di tooltip', async (
   expect(await screen.findByText('Browser tidak mendukung WebCodecs.')).toBeVisible()
 })
 
+test('explains why export is paused during a clip style preview', () => {
+  render(
+    <EditorHeader
+      title="Klip fixture"
+      duration={30}
+      timingPrecision="word"
+      saveStatus="saved"
+      onRetry={vi.fn()}
+      exporting={false}
+      exportProgress={0}
+      exportSupported
+      exportReason={null}
+      exportBlockedReason="Terapkan atau batalkan pratinjau gaya."
+      onExport={vi.fn()}
+    />,
+  )
+  const button = screen.getByRole('button', { name: 'Ekspor MP4' })
+  expect(button).toBeDisabled()
+  expect(button).toHaveAccessibleDescription('Terapkan atau batalkan pratinjau gaya.')
+  expect(screen.queryByText('Ekspor tidak didukung')).not.toBeInTheDocument()
+})
+
 test('playback survives a playhead re-render (no controller recreation)', async () => {
   const payload = makeReadyPayload()
   const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {

@@ -2,6 +2,7 @@ import type { Sql } from 'postgres'
 import {
   DEFAULT_EDIT_SPEC,
   normalizeEditSpecV3,
+  recommendClipStyle,
   type EditSpecV3,
   type TimelineContext,
   type TranscriptWord,
@@ -314,7 +315,7 @@ export async function loadClipEditor(
   if (generated) return generated
   const [row] = await sql`
     select cl.id, cl.project_id, cl.candidate_id, cl.edit_spec, cl.render_status, cl.precision_transcript_key,
-           c.title, c.start_sec, c.end_sec, p.source_id,
+           c.title, c.hook_text, c.start_sec, c.end_sec, p.source_id,
            (
              select ms.r2_key from media_segments ms
               where ms.source_id = p.source_id
@@ -441,6 +442,10 @@ export async function loadClipEditor(
       projectId: row.project_id as string,
       candidateId: row.candidate_id as string,
       title: row.title as string,
+      styleSuggestion: {
+        presetId: recommendClipStyle(String(row.title), String(row.hook_text ?? '')),
+        hook: String(row.hook_text ?? '').trim() || String(row.title),
+      },
       durationSec: endSec - startSec,
       renderStatus: RENDER_STATUSES.includes(row.render_status)
         ? row.render_status

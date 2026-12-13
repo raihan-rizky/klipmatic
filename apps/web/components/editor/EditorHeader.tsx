@@ -1,5 +1,6 @@
 'use client'
 
+import { useId } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -36,6 +37,7 @@ export function EditorHeader({
   exportProgress,
   exportSupported,
   exportReason,
+  exportBlockedReason,
   onExport,
   generated = false,
   uploading = false,
@@ -49,10 +51,12 @@ export function EditorHeader({
   exportProgress: number
   exportSupported: boolean
   exportReason: string | null
+  exportBlockedReason?: string
   onExport: () => void
   generated?: boolean
   uploading?: boolean
 }) {
+  const exportHintId = useId()
   const action = exporting
     ? `${uploading ? 'Menyimpan video' : generated ? 'Merender' : 'Mengekspor'}… ${Math.round(exportProgress * 100)}%`
     : generated ? 'Render & simpan edit' : 'Ekspor MP4'
@@ -89,11 +93,16 @@ export function EditorHeader({
                 </TooltipTrigger>
                 <TooltipContent>{exportReason}</TooltipContent>
               </Tooltip>
+            ) : exportBlockedReason ? (
+              <span id={exportHintId} role="status" className="text-xs font-medium text-muted">
+                {exportBlockedReason}
+              </span>
             ) : null}
             <Button
               type="button"
               onClick={onExport}
-              disabled={exporting || !exportSupported}
+              disabled={exporting || !exportSupported || Boolean(exportBlockedReason)}
+              aria-describedby={exportSupported && exportBlockedReason ? exportHintId : undefined}
             >
               {action}
             </Button>

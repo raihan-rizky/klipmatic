@@ -1,4 +1,6 @@
 export * from './captions'
+export * from './clipStyle'
+export * from './clipStyleCanvas'
 export * from './compositor'
 export * from './geometry'
 export * from './timeline'

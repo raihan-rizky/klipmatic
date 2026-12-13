@@ -1,6 +1,8 @@
 import type { EditSpecV1 } from './types'
 
-export type CropSpec = Pick<EditSpecV1, 'output' | 'crop'>
+export type CropSpec = Pick<EditSpecV1, 'crop'> & {
+  output: { width: number; height: number }
+}
 
 export interface CropRectangle {
   sx: number

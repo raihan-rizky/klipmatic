@@ -462,6 +462,7 @@ function simpleTrackCommand(
     | { type: 'moveClip' }
     | { type: 'updateCrop' }
     | { type: 'updateCaptions' }
+    | { type: 'setClipStyle' }
     | AssetTimelineCommand
     | TransitionCommand
   >,
@@ -536,6 +537,9 @@ export function applyTimelineCommand(
     changed = { ...spec, crop: { ...spec.crop, ...command.crop } }
   } else if (command.type === 'updateCaptions') {
     changed = { ...spec, captions: { ...spec.captions, ...command.captions } }
+  } else if (command.type === 'setClipStyle') {
+    const next = normalizeEditSpecV3({ ...spec, clipStyle: command.style }, context)
+    return JSON.stringify(next.clipStyle) === JSON.stringify(spec.clipStyle) ? spec : next
   } else if (
     command.type === 'insertAsset' ||
     command.type === 'updateVisualTransform' ||

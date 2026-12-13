@@ -1,4 +1,5 @@
 import type { EditSpecV1 } from '../types'
+import type { ClipStyle } from '../clipStyle'
 
 export type TrackType = 'video' | 'audio' | 'caption'
 
@@ -59,6 +60,7 @@ export interface TimelineAssetContext {
 export interface TimelineContext extends TimelineContextV2 {
   candidateAssetId: string
   assets: Record<string, TimelineAssetContext>
+  allowClipStyle?: false
 }
 
 export interface EditSpecV2 {
@@ -113,6 +115,7 @@ export interface EditSpecV3 {
   output: EditSpecV1['output']
   crop: EditSpecV1['crop']
   captions: EditSpecV1['captions'] & { positionX: number }
+  clipStyle?: ClipStyle
   timeline: {
     primaryTrackId: string
     duration: number
@@ -177,6 +180,7 @@ export type TimelineCommand =
   | { type: 'deleteTrack'; trackId: string }
   | { type: 'setPrimaryTrack'; trackId: string }
   | { type: 'updateCrop'; crop: Partial<EditSpecV3['crop']> }
+  | { type: 'setClipStyle'; style: ClipStyle | null }
   | {
       type: 'updateCaptions'
       captions: Partial<EditSpecV3['captions']>

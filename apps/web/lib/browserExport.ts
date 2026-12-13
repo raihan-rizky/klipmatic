@@ -12,6 +12,7 @@ import {
   type TranscriptWord,
 } from '@klipmatic/engine'
 import type { ResolvedMediaAsset } from './clipTypes'
+import { createClipStyleSampler, type ClipStyleSampler } from './clipStyle/runtime'
 
 type ExportArgs = {
   assets: ResolvedMediaAsset[]
@@ -36,6 +37,7 @@ export interface ExportAssetSource {
 }
 
 export interface TimelineExportRuntime {
+  createStyle?: typeof createClipStyleSampler
   open(asset: ResolvedMediaAsset): Promise<ExportAssetSource>
   createOutput(spec: EditSpecV3): Promise<{
     context: CanvasRenderingContext2D
@@ -141,10 +143,15 @@ export function createTimelineExporter(runtime: TimelineExportRuntime) {
       sources.set(assetId, source)
       return source
     }
+    let styleSampler: ClipStyleSampler | undefined
     try {
+      const mappedWords = mapWordsToTimeline(words, spec)
+      if (spec.clipStyle) {
+        const createStyle = runtime.createStyle ?? createClipStyleSampler
+        styleSampler = await createStyle(spec.clipStyle, spec, mappedWords)
+      }
       const output = await runtime.createOutput(spec)
       const schedule = buildFrameSchedule(spec)
-      const mappedWords = mapWordsToTimeline(words, spec)
 
       for (const frame of schedule) {
         const layers = []
@@ -172,6 +179,7 @@ export function createTimelineExporter(runtime: TimelineExportRuntime) {
           mappedWords,
           frame.outputTime,
           evaluateTransitions(spec, frame.outputTime),
+          styleSampler?.frameAt(frame.outputTime),
         )
         await output.addVideoFrame(frame.outputTime, frame.duration)
         onProgress?.(((frame.index + 1) / Math.max(schedule.length, 1)) * 0.85)
@@ -226,6 +234,7 @@ export function createTimelineExporter(runtime: TimelineExportRuntime) {
       if (onFile) await onFile(new Blob([buffer], { type: 'video/mp4' }), safeFilename(title))
       else runtime.download(buffer, safeFilename(title))
     } finally {
+      styleSampler?.dispose()
       for (const source of sources.values()) source.close?.()
     }
   }
