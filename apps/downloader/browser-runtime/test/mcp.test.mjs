@@ -55,10 +55,19 @@ test('MCP crash closes a detached browser process group owned by its profile', {
   const client = await connectMcpProcess(child, { deadlineEpochMs: Date.now() + 10_000,
     profileDir: root, executablePath: process.execPath });
   await exited;
-  await new Promise(resolve => setTimeout(resolve, 100));
   const descendant = Number(await readFile(marker, 'utf8'));
-  const state = await readFile(`/proc/${descendant}/stat`, 'utf8').then(s => s.match(/^\d+ \(.*\) ([A-Z])/)[1], () => null);
-  assert.ok(state === null || state === 'Z', 'browser descendant must exit when MCP crashes');
+  // Observe automatic cleanup before calling close(). Scanning /proc and
+  // escalating from SIGTERM to SIGKILL can take longer on busy CI runners.
+  const deadline = Date.now() + 3_000;
+  while (true) {
+    const stat = await readFile(`/proc/${descendant}/stat`, 'utf8').catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (stat === null || /^\d+ \(.*\) Z /.test(stat)) break;
+    assert.ok(Date.now() < deadline, 'browser descendant must exit when MCP crashes');
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
   await client.close();
   assert.equal(sibling.exitCode, null, 'a different browser profile must survive cleanup');
   assert.equal(sibling.signalCode, null);
