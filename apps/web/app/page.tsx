@@ -28,8 +28,9 @@ export default function Home() {
   return (
     <div className="motion-grid pb-10 sm:pb-16">
       <nav aria-label="Cara membuat video" className="mb-6 flex flex-wrap items-center gap-3 border-b border-border pb-4">
+        <Link href="/editor" className="inline-flex min-h-11 items-center gap-2 rounded bg-primary px-4 font-bold text-primary-foreground hover:bg-primary/80"><Clapperboard className="size-4" aria-hidden="true" />Buka editor</Link>
         <a href="#url-video" className="inline-flex min-h-11 cursor-pointer items-center rounded px-4 font-bold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-primary">Potong video dari link</a>
-        <Link href="/hyperframes/new" className="inline-flex min-h-11 cursor-pointer items-center rounded border border-primary bg-primary px-4 font-bold text-primary-foreground hover:bg-primary/80 focus-visible:outline-2 focus-visible:outline-primary">Buat video dari prompt</Link>
+        <Link href="/hyperframes/new" className="inline-flex min-h-11 items-center rounded border border-border px-4 font-bold hover:bg-surface-raised">Buat video dari prompt</Link>
       </nav>
       <section className="relative grid gap-8 overflow-hidden border-b border-border pb-10 pt-2 lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-end lg:pb-14 lg:pt-8">
         <span aria-hidden="true" className="motion-scan absolute inset-y-0 left-0 w-1/3 bg-primary/10 blur-sm" />

@@ -7,8 +7,10 @@ import { notFound } from '@/lib/hyperframes/errors'
 import { openHyperframeTimeline, appendHyperframeRevision } from '@/lib/hyperframes/timeline'
 import { deliverHyperframeArtifact } from '@/lib/hyperframes/artifacts'
 import { createSourcePreview } from '@/lib/hyperframes/preview'
+import { submissionReceipt } from '@/lib/hyperframes/requests'
 
 export const GET = hyperframeRoute(async (request, path, userId) => {
+  if (path.length === 3 && path[1] === 'requests') return NextResponse.json({ receipt: await submissionReceipt(sql, userId, path[0]!, path[2]!) })
   if (path.length === 4 && path[1] === 'revisions' && path[3] === 'preview') return NextResponse.json(await createSourcePreview(sql, userId, path[0]!, path[2]!))
   if (path.length === 4 && path[1] === 'revisions') return deliverHyperframeArtifact(sql, userId, path[0]!, path[2]!, path[3]!, request)
   if (path.length !== 1) notFound()

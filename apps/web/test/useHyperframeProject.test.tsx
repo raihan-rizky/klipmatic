@@ -43,6 +43,32 @@ test('polling a newer server draft cannot let local edits bypass a version confl
   expect(result.current.draft.prompt).toBe('My local edit')
 })
 
+test('acknowledges an accepted request on reload before the next deliberate submission', async () => {
+  const storageKey = 'hyperframes:owner:project:pending'
+  const requestKey = crypto.randomUUID()
+  sessionStorage.setItem(storageKey, JSON.stringify({ signature: JSON.stringify(draft), url: '/api/hyperframes/projects/project/revisions', body: { draft, expectedVersion: 1, requestKey } }))
+  const receipt = { revisionId: 'original', jobId: 'original-job' }
+  const acknowledged = vi.fn()
+  const fetcher = vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith('/requests/' + requestKey)) return Response.json({ receipt })
+    if (init.method === 'POST') return Response.json({ revisionId: 'follow-up', jobId: 'next-job' })
+    return Response.json({ ...initial, draftVersion: 2, selectedRevisionId: 'original' })
+  })
+  vi.stubGlobal('fetch', fetcher)
+  const { result } = renderHook(() => useHyperframeProject(initial, initial.id, { ownerId: 'owner', onRevisionSubmitted: acknowledged }))
+  act(() => result.current.edit({ prompt: 'The next film' }))
+  await waitFor(() => expect(acknowledged).toHaveBeenCalledWith('project', 'original'))
+  expect(sessionStorage.getItem(storageKey)).toBeNull()
+  expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  expect(result.current.draft.prompt).toBe('The next film')
+  await act(async () => { await result.current.generate() })
+  const posts = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')
+  expect(posts).toHaveLength(1)
+  const body = JSON.parse(String(posts[0]![1]!.body))
+  expect(body.draft.prompt).toBe('The next film')
+  expect(body.requestKey).not.toBe(requestKey)
+})
+
 test('an uncertain submission reuses the same request key and frozen body', async () => {
   let attempts = 0
   const fetcher = vi.fn(async (_url: string, init: RequestInit = {}) => {
@@ -62,4 +88,32 @@ test('an uncertain submission reuses the same request key and frozen body', asyn
   expect(submissions).toHaveLength(2)
   expect(submissions[0]![1]!.body).toBe(submissions[1]![1]!.body)
   expect(result.current.error).toBeNull()
+})
+
+test('a stale poll cannot roll a ready project back to pending', async () => {
+  let resolveFirst!: (value: Response) => void
+  const ready = { ...initial, title: 'Latest response' }
+  const fetcher = vi.fn().mockImplementationOnce(() => new Promise<Response>(resolve => { resolveFirst = resolve })).mockResolvedValueOnce(Response.json(ready))
+  vi.stubGlobal('fetch', fetcher)
+  const { result } = renderHook(() => useHyperframeProject(initial))
+  await act(async () => { await result.current.refresh() })
+  await act(async () => { resolveFirst(Response.json(initial)) })
+  expect(result.current.project?.title).toBe('Latest response')
+})
+
+test('a definitive input rejection lets an edited draft use a fresh request key', async () => {
+  const keys: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+    if (init.method !== 'POST') return Response.json(initial)
+    keys.push(JSON.parse(String(init.body)).requestKey)
+    return keys.length === 1
+      ? Response.json({ error: { code: 'INPUT_NOT_READY', message: 'Pilih gambar lain.' } }, { status: 400 })
+      : Response.json({ revisionId: 'new', jobId: 'job' })
+  }))
+  const { result } = renderHook(() => useHyperframeProject(initial, initial.id, { ownerId: 'owner' }))
+  await act(async () => { await result.current.generate() })
+  expect(result.current.error?.code).toBe('INPUT_NOT_READY')
+  act(() => result.current.edit({ prompt: 'Corrected input' }))
+  await act(async () => { await result.current.generate() })
+  expect(new Set(keys).size).toBe(2)
 })

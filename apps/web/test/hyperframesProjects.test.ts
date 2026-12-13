@@ -7,6 +7,7 @@ import { submitHyperframeRevision, retryHyperframeGeneration, retryHyperframeRen
 import { DEFAULT_DRAFT } from '../lib/hyperframes/types'
 import { createSourcePreview } from '../lib/hyperframes/preview'
 import { deliverHyperframeArtifact } from '../lib/hyperframes/artifacts'
+import { submissionReceipt } from '../lib/hyperframes/requests'
 
 let sql: postgres.Sql
 let user: string
@@ -55,6 +56,10 @@ test('simultaneous submissions with the same key create one frozen revision and 
   const input = { draft, expectedVersion: 1, requestKey: randomUUID() }
   const [a, b] = await Promise.all([submitHyperframeRevision(sql, user, projectId, input), submitHyperframeRevision(sql, user, projectId, input)])
   expect(a).toEqual(b)
+  expect(await submissionReceipt(sql, user, projectId, input.requestKey)).toEqual(a)
+  expect(await submissionReceipt(sql, outsider, projectId, input.requestKey)).toBeNull()
+  expect(await submissionReceipt(sql, user, randomUUID(), input.requestKey)).toBeNull()
+  expect(await submissionReceipt(sql, user, projectId, randomUUID())).toBeNull()
   expect(await sql`select id from hyperframe_revisions where project_id = ${projectId}`).toHaveLength(1)
   expect(await sql`select id from jobs where project_id = ${projectId}`).toHaveLength(1)
   await expect(submitHyperframeRevision(sql, user, projectId, { ...input, draft: { ...draft, prompt: 'Different charge' } })).rejects.toMatchObject({ code: 'REQUEST_CONFLICT' })

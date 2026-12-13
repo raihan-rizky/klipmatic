@@ -7,22 +7,27 @@ import { StyleGallery } from './StyleGallery'
 import { StyleSample } from './StyleSample'
 import styles from './hyperframes.module.css'
 
-export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disabled, canGenerate, busy, hasRevisions }: {
+export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disabled, canGenerate, busy, hasRevisions, compact = false }: {
   draft: HyperframeDraft; files: File[]; onFiles: (files: File[]) => void; onChange: (patch: Partial<HyperframeDraft>) => void;
-  onSubmit: () => void; disabled: boolean; canGenerate: boolean; busy: string | null; hasRevisions: boolean
+  onSubmit: () => void; disabled: boolean; canGenerate: boolean; busy: string | null; hasRevisions: boolean; compact?: boolean
 }) {
   const [galleryOpen, setGalleryOpen] = useState(false)
   const [fileError, setFileError] = useState<string | null>(null)
+  const [optionsOpen, setOptionsOpen] = useState(false)
   const opener = useRef<HTMLButtonElement>(null)
   const starter = getStarter(draft.starterId)
   const ratio = draft.output.width === draft.output.height ? 'square' : draft.output.width > draft.output.height ? 'landscape' : 'portrait'
-  return <form aria-label="Buat animasi" className={styles.composer} onSubmit={event => { event.preventDefault(); onSubmit() }}>
+  return <form aria-label="Buat animasi" className={compact ? `${styles.composer} ${styles.compactComposer}` : styles.composer} onSubmit={event => { event.preventDefault(); onSubmit() }}>
     <fieldset disabled={disabled}>
       <legend>Prompt & gaya</legend>
       <label htmlFor="hyperframes-prompt">Ide video</label>
-      <textarea id="hyperframes-prompt" rows={6} maxLength={4000} value={draft.prompt} onChange={event => onChange({ prompt: event.target.value })} placeholder="Contoh: Video pembuka Kopi Pagi. Teks ‘Seduh hari baikmu’, warna hangat, dengan gerakan yang tenang." aria-describedby="prompt-help" />
+      <textarea id="hyperframes-prompt" rows={compact ? 3 : 6} maxLength={4000} value={draft.prompt} onChange={event => onChange({ prompt: event.target.value })} placeholder="Contoh: Video pembuka Kopi Pagi. Teks ‘Seduh hari baikmu’, warna hangat, dengan gerakan yang tenang." aria-describedby="prompt-help" />
       <div className={styles.promptMeta}><p id="prompt-help">Ceritakan pesan, urutan, dan gerakan yang kamu inginkan.</p><span>{draft.prompt.length}/4000</span></div>
       {draft.baseRevisionId && <p className={styles.muted}>Revisi ini memakai animasi yang dipilih sebagai dasar.</p>}
+      {compact && <button type="button" className={styles.secondary} aria-expanded={optionsOpen} aria-controls="hyperframe-options" onClick={() => setOptionsOpen(!optionsOpen)}>
+        {starter?.name ?? 'Auto'} · {ratio === 'square' ? '1:1' : ratio === 'landscape' ? '16:9' : '9:16'} · {draft.output.duration} dtk · Gaya & gambar{files.length > 0 ? ` (${files.length})` : ''}
+      </button>}
+      <div id="hyperframe-options" hidden={compact && !optionsOpen}>
       <div className={styles.attachments}>
         <label htmlFor="hyperframes-images">Gambar atau logo (opsional)</label>
         <input id="hyperframes-images" type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={disabled || files.length + draft.assetIds.length >= 5} onChange={event => {
@@ -52,6 +57,7 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
         <label>Durasi<select value={draft.output.duration} onChange={event => onChange({ output: { ...draft.output, duration: Number(event.target.value) as 10 | 15 | 30 } })}>{[10, 15, 30].map(duration => <option key={duration} value={duration}>{duration} detik</option>)}</select></label>
       </div>
       <p className={styles.muted}>Video tanpa audio. Tambahkan musik atau suara di timeline.</p>
+      </div>
       <button type="submit" className={styles.primary} disabled={!canGenerate || disabled}>{busy ?? (hasRevisions ? 'Buat versi baru' : 'Buat video')}</button>
     </fieldset>
     <StyleGallery open={galleryOpen} value={draft.starterId} onApply={starterId => onChange({ starterId })} onClose={() => setGalleryOpen(false)} returnFocus={opener} />

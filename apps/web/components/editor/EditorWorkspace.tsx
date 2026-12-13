@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/sheet'
 
 export interface EditorWorkspaceProps {
+  promptPanel?: ReactNode
   header: ReactNode
   preview: ReactNode
   mediaLibrary: ReactNode
@@ -19,6 +20,7 @@ export interface EditorWorkspaceProps {
 }
 
 export function EditorWorkspace({
+  promptPanel,
   header,
   preview,
   mediaLibrary,
@@ -28,6 +30,7 @@ export function EditorWorkspace({
   return (
     <section className="editor-workspace -mx-4 overflow-hidden border-y border-border bg-background sm:-mx-6 lg:-mx-8">
       {header}
+      {promptPanel}
       <div className="grid grid-cols-2 gap-2 border-b border-border p-2 lg:hidden">
         <Sheet>
           <SheetTrigger asChild>

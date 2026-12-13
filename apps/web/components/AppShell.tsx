@@ -49,6 +49,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="relative z-10 ml-auto flex pointer-events-auto items-center gap-1 sm:gap-2"
           >
             <Button asChild variant="ghost" size="sm">
+              <Link href="/editor" aria-label="Buka editor"><Clapperboard className="size-4" aria-hidden="true" /><span className="hidden sm:inline">Buka editor</span></Link>
+            </Button>
+            <Button asChild variant="ghost" size="sm">
               <Link href="/" aria-label="Buat klip">
                 <Plus className="size-4" aria-hidden="true" />
                 <span className="hidden sm:inline">Buat klip</span>

@@ -7,6 +7,7 @@ import {
   useReducer,
   useRef,
   useState,
+  type ReactNode,
 } from 'react'
 import {
   applyTimelineCommand,
@@ -29,6 +30,7 @@ import { editorViewState } from '@/components/editor/editorViewState'
 import { LayerInspector } from '@/components/editor/LayerInspector'
 import { MediaLibrary } from '@/components/editor/MediaLibrary'
 import { GeneratedMedia } from '@/components/editor/GeneratedMedia'
+import { SavedEditorPrompt } from '@/components/hyperframes/EditorPromptPanel'
 import type {
   CanvasSelection,
   CanvasSelectionCommit,
@@ -49,7 +51,14 @@ import { browserExportSupport, exportClipMp4 } from '@/lib/browserExport'
 import { detectFaceFocusX } from '@/lib/faceFocus'
 import { loadSegmentObjectUrl } from '@/lib/segmentCache'
 
-export function ClipEditor({ clipId }: { clipId: string }) {
+interface ClipEditorProps {
+  clipId: string
+  ownerId?: string
+  generationEnabled?: boolean
+  promptPanel?: ReactNode
+}
+
+export function ClipEditor({ clipId, ownerId, generationEnabled = false, promptPanel }: ClipEditorProps) {
   const [payload, setPayload] = useState<ClipEditorPayload | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [mediaUrl, setMediaUrl] = useState<string | null>(null)
@@ -181,7 +190,10 @@ export function ClipEditor({ clipId }: { clipId: string }) {
   }
 
   return (
-    <ReadyClipEditor clipId={clipId} payload={payload!} mediaUrl={mediaUrl!} />
+    <ReadyClipEditor clipId={clipId} payload={payload!} mediaUrl={mediaUrl!}
+      promptPanel={promptPanel ?? (ownerId && payload?.clip.originRevisionId
+        ? <SavedEditorPrompt key={payload.clip.projectId} projectId={payload.clip.projectId} ownerId={ownerId} enabled={generationEnabled} />
+        : undefined)} />
   )
 }
 
@@ -189,10 +201,12 @@ function ReadyClipEditor({
   clipId,
   payload,
   mediaUrl,
+  promptPanel,
 }: {
   clipId: string
   payload: ClipEditorPayload
   mediaUrl: string
+  promptPanel?: ReactNode
 }) {
   const [history, historyDispatch] = useReducer(
     editorHistoryReducer,
@@ -236,7 +250,7 @@ function ReadyClipEditor({
       : null,
   )
   const [playhead, setPlayhead] = useState(() =>
-    Math.min(10, payload.clip.durationSec / 2),
+    Math.min(10, payload.clip.editSpec.timeline.duration / 2),
   )
   const [playing, setPlaying] = useState(false)
   const { toasts, showToast, dismissToast } = useToasts()
@@ -634,6 +648,7 @@ function ReadyClipEditor({
     <>
       <ShortcutHelpDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <EditorWorkspace
+        promptPanel={promptPanel}
         header={
           <EditorHeader
             title={payload.clip.title}

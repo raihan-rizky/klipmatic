@@ -1,0 +1,108 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import type { ReactNode } from 'react'
+import { HyperframeEditor } from '../components/hyperframes/HyperframeEditor'
+import { DEFAULT_DRAFT, type HyperframeProjectDto, type HyperframeRevisionDto } from '../lib/hyperframes/types'
+
+vi.mock('../components/ClipEditor', () => ({
+  ClipEditor: ({ clipId, promptPanel }: { clipId: string; promptPanel?: ReactNode }) => <section aria-label={clipId}>{promptPanel}</section>,
+}))
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); sessionStorage.clear(); history.replaceState(null, '', '/') })
+const draft = { ...DEFAULT_DRAFT, prompt: 'Kopi pagi' }
+const revision: HyperframeRevisionDto = { id: 'v1', number: 1, input: draft, sourceStatus: 'ready', renderStatus: 'rendering', starterVersion: null, posterUrl: null, videoUrl: null, downloadUrl: null, clipId: null, error: null, createdAt: '' }
+const project: HyperframeProjectDto = { id: 'project', title: 'Kopi', draft, draftVersion: 1, activeRevisionId: 'v1', selectedRevisionId: 'v1', revisions: [revision] }
+
+test('direct entry displays the prompt and an empty timeline without creating a project', () => {
+  const fetcher = vi.fn()
+  vi.stubGlobal('fetch', fetcher)
+  render(<HyperframeEditor ownerId="owner" generationEnabled />)
+  expect(screen.getByLabelText('Ide video')).toBeTruthy()
+  expect(screen.getByRole('region', { name: 'Timeline kosong' })).toBeTruthy()
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+test('opens the first ready clip once and carries the next prompt and file into the editor', async () => {
+  history.replaceState({ __NA: true }, '')
+  const replace = vi.spyOn(history, 'replaceState')
+  let ready = false
+  const fetcher = vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith('/timeline')) return Response.json({ clipId: 'first-clip' })
+    return Response.json(ready ? { ...project, activeRevisionId: null, revisions: [{ ...revision, renderStatus: 'ready' }] } : project)
+  })
+  vi.stubGlobal('fetch', fetcher)
+  render(<HyperframeEditor initialProject={project} ownerId="owner" generationEnabled />)
+  fireEvent.change(screen.getByLabelText('Ide video'), { target: { value: 'Follow-up idea' } })
+  const file = new File(['fixture'], 'logo.png', { type: 'image/png' })
+  fireEvent.change(screen.getByLabelText(/Gambar atau logo/), { target: { files: [file] } })
+  ready = true
+  fireEvent(window, new Event('online'))
+  await screen.findByRole('region', { name: 'first-clip' }, { timeout: 5000 })
+  expect((screen.getByLabelText('Ide video') as HTMLTextAreaElement).value).toBe('Follow-up idea')
+  expect(screen.getByText('logo.png')).toBeTruthy()
+  expect(location.pathname).toBe('/clips/first-clip')
+  expect(replace).toHaveBeenCalledWith(null, '', '/clips/first-clip')
+  expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/timeline'))).toHaveLength(1)
+})
+
+test('retries a failed render in place and keeps a later ready revision off the open timeline', async () => {
+  const failed = { ...revision, renderStatus: 'failed' as const, error: { code: 'RENDER_FAILED', message: 'Render gagal.' } }
+  const ready = { ...revision, renderStatus: 'ready' as const }
+  const followUp = { ...ready, id: 'v2', number: 2 }
+  let revisions = [failed] as HyperframeRevisionDto[]
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.endsWith('/retry-render')) {
+      revisions = [ready]
+      return Response.json({ revisionId: revision.id, jobId: 'retry' })
+    }
+    if (url.endsWith('/timeline')) return Response.json({ clipId: 'first-clip' })
+    return Response.json({ ...project, activeRevisionId: null, revisions })
+  })
+  vi.stubGlobal('fetch', fetcher)
+  render(<HyperframeEditor ownerId="owner" initialProject={{ ...project, activeRevisionId: null, revisions }} generationEnabled />)
+  fireEvent.change(screen.getByLabelText('Ide video'), { target: { value: 'Idea for v2' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Coba render lagi' }))
+  await screen.findByRole('region', { name: 'first-clip' })
+  expect((screen.getByLabelText('Ide video') as HTMLTextAreaElement).value).toBe('Idea for v2')
+  revisions = [followUp, ready]
+  fireEvent(window, new Event('online'))
+  await screen.findByText('v2')
+  expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/timeline')).map(([url]) => url)).toEqual(['/api/hyperframes/projects/project/revisions/v1/timeline'])
+  expect(location.pathname).toBe('/clips/first-clip')
+})
+
+test('keeps a draft conflict actionable after the target opens', async () => {
+  let ready = false
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith('/timeline')) return Response.json({ clipId: 'first-clip' })
+    if (init.method === 'PATCH') return Response.json({ error: { code: 'DRAFT_CONFLICT', message: 'Draft berubah.' } }, { status: 409 })
+    return Response.json({ ...project, draft: { ...draft, prompt: 'Saved elsewhere' }, revisions: [{ ...revision, renderStatus: ready ? 'ready' : 'rendering' }] })
+  }))
+  render(<HyperframeEditor ownerId="owner" initialProject={project} generationEnabled />)
+  fireEvent.change(screen.getByLabelText('Ide video'), { target: { value: 'Local edits' } })
+  await screen.findByText('Draft berubah.', {}, { timeout: 3000 })
+  ready = true
+  fireEvent(window, new Event('online'))
+  await screen.findByRole('region', { name: 'first-clip' })
+  expect((screen.getByLabelText('Ide video') as HTMLTextAreaElement).value).toBe('Local edits')
+  expect(screen.getByRole('alert').closest('details')?.open).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Muat draft tersimpan' }))
+  await waitFor(() => expect((screen.getByLabelText('Ide video') as HTMLTextAreaElement).value).toBe('Saved elsewhere'))
+})
+
+test('opens the bookmarked revision even when a different revision has a receipt', async () => {
+  const requestKey = crypto.randomUUID()
+  const key = 'hyperframes:owner:project:pending'
+  sessionStorage.setItem(key, JSON.stringify({ originRevisionId: 'v2', url: '/api/hyperframes/projects/project/revisions', body: { requestKey } }))
+  const v1 = { ...revision, renderStatus: 'ready' as const }
+  const v2 = { ...v1, id: 'v2', number: 2 }
+  const current = { ...project, selectedRevisionId: v2.id, activeRevisionId: null, revisions: [v2, v1] }
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/requests/' + requestKey)) return Response.json({ receipt: { revisionId: 'v2', jobId: 'job' } })
+    if (url.endsWith('/timeline')) return Response.json({ clipId: url.endsWith('/v1/timeline') ? 'bookmarked' : 'wrong-clip' })
+    return Response.json(current)
+  }))
+  render(<HyperframeEditor ownerId="owner" targetRevisionId="v1" initialProject={current} generationEnabled />)
+  await screen.findByRole('region', { name: 'bookmarked' })
+  expect(sessionStorage.getItem(key)).toBeNull()
+})

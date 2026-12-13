@@ -1,6 +1,16 @@
 import { createHash } from 'node:crypto'
-import type { TransactionSql } from 'postgres'
+import type { Sql, TransactionSql } from 'postgres'
 import { HyperframeError, requireId } from './errors'
+import type { SubmittedRevision } from './types'
+
+export async function submissionReceipt(sql: Sql, userId: string, projectId: string, key: string): Promise<SubmittedRevision | null> {
+  requireId(projectId)
+  requireId(key)
+  const [row] = await sql`select r.result from hyperframe_requests r join projects p on p.id = r.project_id
+    where r.user_id = ${userId} and p.user_id = ${userId} and r.project_id = ${projectId} and r.request_key = ${key}
+    and r.action in ('generate', 'retry-generation', 'retry-render')`
+  return row?.result ? { revisionId: row.result.revisionId, jobId: row.result.jobId } : null
+}
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']'

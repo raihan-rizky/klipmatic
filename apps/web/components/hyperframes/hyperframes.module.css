@@ -29,6 +29,11 @@
 .composer, .results { min-width: 0; }
 .composer { padding: 22px; border: 1px solid #343228; border-radius: 8px; background: #11110f; }
 .composer fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.compactComposer textarea { min-height: 6rem; }
+.emptyFrame { height: min(29vh, 15rem); }
+@media (max-width: 639px) {
+  .emptyFrame { height: 5rem; }
+}
 .composer legend { font-size: 19px; font-weight: 700; margin-bottom: 20px; }
 .composer .primary { margin-top: 18px; width: 100%; }
 .promptMeta { display: flex; gap: 10px; justify-content: space-between; margin-top: 8px; }

@@ -70,6 +70,9 @@ test('mobile inspector opens as a sheet', async () => {
 
 test('ready clip renders layered timeline and autosaves a split', async () => {
   const payload = makeReadyPayload()
+  const track = payload.clip.editSpec.timeline.tracks.find(item => item.id === payload.clip.editSpec.timeline.primaryTrackId)!
+  track.clips[0]!.sourceOut = track.clips[0]!.sourceIn + 6
+  payload.clip.editSpec.timeline.duration = 6
   const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = String(input)
     if (url.endsWith('/segment')) {
@@ -95,6 +98,7 @@ test('ready clip renders layered timeline and autosaves a split', async () => {
   render(<ClipEditor clipId="clip-1" />)
 
   expect(await screen.findByLabelText('Preview video vertikal')).toBeVisible()
+  expect((screen.getByLabelText('Posisi playhead') as HTMLInputElement).valueAsNumber).toBe(3)
   expect(
     screen.getByRole('region', { name: 'Timeline editor' }),
   ).toBeVisible()

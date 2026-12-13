@@ -5,13 +5,13 @@ import { uploadMediaAsset } from '../editor/assetUpload'
 import { DEFAULT_DRAFT, type HyperframeDraft, type HyperframeProjectDto, type HyperframeRevisionDto, type SubmittedRevision } from '@/lib/hyperframes/types'
 
 class RequestError extends Error {
-  constructor(message: string, readonly code = 'NETWORK_ERROR') { super(message) }
+  constructor(message: string, readonly code = 'NETWORK_ERROR', readonly status = 0) { super(message) }
 }
 
 async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(url, { method, cache: 'no-store', headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
   const data = await response.json()
-  if (!response.ok) throw new RequestError(data.error?.message ?? 'Permintaan belum selesai. Coba lagi.', data.error?.code)
+  if (!response.ok) throw new RequestError(data.error?.message ?? 'Permintaan belum selesai. Coba lagi.', data.error?.code, response.status)
   return data as T
 }
 
@@ -26,7 +26,12 @@ interface ProjectOptions {
   onRevisionSubmitted?: (projectId: string, revisionId: string) => void
 }
 
-type PendingSubmission = { signature: string; url: string; body: { requestKey: string; draft?: HyperframeDraft; expectedVersion?: number } }
+type PendingSubmission = { originRevisionId?: string | null; url: string; body: { requestKey: string; draft?: HyperframeDraft; expectedVersion?: number } }
+
+async function lookupReceipt(id: string, submission: PendingSubmission) {
+  const { receipt } = await request<{ receipt: SubmittedRevision | null }>(`/api/hyperframes/projects/${id}/requests/${submission.body.requestKey}`)
+  return receipt
+}
 
 export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?: string, options: ProjectOptions = {}) {
   const [project, setProject] = useState(initial ?? null)
@@ -38,6 +43,10 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
   const [error, setError] = useState<RequestError | null>(null)
   const [connected, setConnected] = useState(true)
   const [loading, setLoading] = useState(Boolean(projectId && !initial))
+  const [canOpenTarget, setCanOpenTarget] = useState(!projectId && !initial)
+  const readVersion = useRef(0)
+  const onSubmitted = useRef(options.onRevisionSubmitted)
+  onSubmitted.current = options.onRevisionSubmitted
   const projectRef = useRef(project)
   const draftRef = useRef(draft)
   const savedDraft = useRef(JSON.stringify(initial?.draft ?? DEFAULT_DRAFT))
@@ -46,15 +55,16 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
   const locked = useRef(false)
   const createKey = useRef<string | null>(null)
   const pending = useRef<PendingSubmission | null>(null)
-  const pendingStorageKey = (id: string) => options.ownerId ? `hyperframes:${options.ownerId}:${id}:pending` : null
-  const remember = (id: string, value: PendingSubmission | null) => {
+  const pendingStorageKey = useCallback((id: string) => options.ownerId ? `hyperframes:${options.ownerId}:${id}:pending` : null, [options.ownerId])
+  const remember = useCallback((id: string, value: PendingSubmission | null) => {
     pending.current = value
+    setCanOpenTarget(!value)
     const storageKey = pendingStorageKey(id)
     if (!storageKey) return
     if (value) sessionStorage.setItem(storageKey, JSON.stringify(value))
     else sessionStorage.removeItem(storageKey)
-  }
-  const recover = (id: string) => {
+  }, [pendingStorageKey])
+  const recover = useCallback((id: string) => {
     const storageKey = pendingStorageKey(id)
     if (!pending.current && storageKey) {
       const raw = sessionStorage.getItem(storageKey)
@@ -68,7 +78,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
       }
     }
     return pending.current
-  }
+  }, [pendingStorageKey])
   const uploaded = useRef(new Map<File, string>())
   const selected = project?.revisions.find(revision => revision.id === selectedId) ?? null
   const dirty = !selected || !sameDraft(draft, selected.input) || files.length > 0
@@ -85,13 +95,35 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
   const refresh = useCallback(async () => {
     const id = projectRef.current?.id ?? projectId
     if (!id) return
+    const read = ++readVersion.current
+    const outstanding = recover(id)
+    if (!outstanding) setCanOpenTarget(true)
     const next = await request<HyperframeProjectDto>(`/api/hyperframes/projects/${id}`)
+    if (read !== readVersion.current) return projectRef.current
     if (!projectRef.current) { draftRef.current = next.draft; setDraft(next.draft); savedDraft.current = JSON.stringify(next.draft); draftVersion.current = next.draftVersion; setSelectedId(options.initialRevisionId ?? next.selectedRevisionId) }
     accept(next)
+    if (outstanding && !locked.current) {
+      const receipt = await lookupReceipt(id, outstanding)
+      if (read !== readVersion.current) return projectRef.current
+      if (receipt && !locked.current && pending.current === outstanding) {
+        remember(id, null)
+        const { draft: submittedDraft, expectedVersion } = outstanding.body
+        if (submittedDraft && expectedVersion !== undefined && draftVersion.current <= expectedVersion) {
+          savedDraft.current = JSON.stringify(submittedDraft)
+          draftVersion.current = expectedVersion + 1
+        }
+        const target = options.initialRevisionId
+        if (!target || target === outstanding.originRevisionId || target === receipt.revisionId) {
+          setSelectedId(receipt.revisionId)
+          onSubmitted.current?.(id, receipt.revisionId)
+        }
+        setError(current => current?.code === 'NETWORK_ERROR' ? null : current)
+      }
+    }
     setConnected(true)
     setLoading(false)
     return next
-  }, [accept, projectId, options.initialRevisionId])
+  }, [accept, projectId, options.initialRevisionId, recover, remember])
 
   useEffect(() => {
     if (!projectId && !project?.id) return
@@ -105,7 +137,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     const reconnect = () => { if (document.visibilityState === 'visible') void refresh().catch(() => setConnected(false)) }
     window.addEventListener('online', reconnect)
     document.addEventListener('visibilitychange', reconnect)
-    return () => { active = false; clearTimeout(timer); window.removeEventListener('online', reconnect); document.removeEventListener('visibilitychange', reconnect) }
+    return () => { active = false; readVersion.current++; clearTimeout(timer); window.removeEventListener('online', reconnect); document.removeEventListener('visibilitychange', reconnect) }
   }, [projectId, project?.id, refresh])
 
   const save = useCallback(async (snapshot: HyperframeDraft) => {
@@ -116,6 +148,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
         const next = await request<HyperframeProjectDto>(`/api/hyperframes/projects/${projectRef.current.id}`, 'PATCH', { draft: snapshot, expectedVersion: draftVersion.current })
         savedDraft.current = JSON.stringify(snapshot)
         draftVersion.current = next.draftVersion
+        readVersion.current++
         accept(next)
       } finally { setSaving(false) }
     })
@@ -142,7 +175,6 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     draftRef.current = next
     setDraft(next)
     setFiles([])
-    pending.current = null
     if (error?.code !== 'DRAFT_CONFLICT') setError(null)
   }, [error?.code])
 
@@ -154,15 +186,19 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     finally { locked.current = false; setBusy(null) }
   }
 
-  const sendSubmission = async (id: string, submission: PendingSubmission) => {
+  const sendSubmission = async (id: string, submission: PendingSubmission, recovering = false) => {
     let result: SubmittedRevision
+    const receipt = recovering && options.ownerId ? await lookupReceipt(id, submission) : null
     try {
-      result = await request<SubmittedRevision>(submission.url, 'POST', submission.body)
+      result = receipt ?? await request<SubmittedRevision>(submission.url, 'POST', submission.body)
     } catch (cause) {
-      if (cause instanceof RequestError && ['DRAFT_CONFLICT', 'REQUEST_CONFLICT', 'PROJECT_BUSY'].includes(cause.code)) remember(id, null)
+      if (cause instanceof RequestError && cause.status >= 400 && cause.status < 500 && ![408, 429].includes(cause.status)) {
+        remember(id, null)
+      }
       throw cause
     }
     remember(id, null)
+    readVersion.current++
     setSelectedId(result.revisionId)
     options.onRevisionSubmitted?.(id, result.revisionId)
     return result
@@ -173,7 +209,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     const outstanding = existingId && recover(existingId)
     if (existingId && outstanding) {
       setBusy('Memulihkan permintaan')
-      await sendSubmission(existingId, outstanding)
+      await sendSubmission(existingId, outstanding, true)
       const next = await refresh()
       if (next && outstanding.body.draft && sameDraft(draftRef.current, outstanding.body.draft)) {
         draftVersion.current = outstanding.body.expectedVersion! + 1
@@ -187,13 +223,13 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     setBusy('Menyiapkan gambar')
     if (!projectRef.current) {
       const draftId = window.history.state?.hyperframeDraftId ?? crypto.randomUUID()
-      window.history.replaceState({ ...window.history.state, hyperframeDraftId: draftId }, '')
+      window.history.replaceState({ hyperframeDraftId: draftId }, '')
       const storageKey = `hyperframes:${options.ownerId ?? 'workspace'}:${draftId}:create`
       createKey.current ??= sessionStorage.getItem(storageKey) ?? crypto.randomUUID()
       sessionStorage.setItem(storageKey, createKey.current)
       const created = await request<{ projectId: string }>('/api/hyperframes/projects', 'POST', { requestKey: createKey.current })
       if (options.onProjectCreated) options.onProjectCreated(created.projectId)
-      else window.history.replaceState(window.history.state, '', `/projects/${created.projectId}`)
+      else window.history.replaceState(null, '', `/projects/${created.projectId}`)
       const createdProject = await request<HyperframeProjectDto>(`/api/hyperframes/projects/${created.projectId}`)
       draftVersion.current = createdProject.draftVersion
       accept(createdProject)
@@ -225,10 +261,8 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     }
     const snapshot = { ...draftRef.current, assetIds }
     const signature = JSON.stringify(snapshot)
-    if (!pending.current || pending.current.signature !== signature) {
-      await save(snapshot)
-      remember(id, { signature, url: `/api/hyperframes/projects/${id}/revisions`, body: { draft: snapshot, expectedVersion: draftVersion.current, requestKey: crypto.randomUUID() } })
-    }
+    await save(snapshot)
+    remember(id, { originRevisionId: selectedId, url: `/api/hyperframes/projects/${id}/revisions`, body: { draft: snapshot, expectedVersion: draftVersion.current, requestKey: crypto.randomUUID() } })
     setBusy('Mengirim prompt')
     const submission = pending.current!
     await sendSubmission(id, submission)
@@ -245,11 +279,9 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     const url = `/api/hyperframes/projects/${projectRef.current!.id}/revisions/${revision.id}/retry-${kind}`
     const id = projectRef.current!.id
     const outstanding = recover(id)
-    if (!outstanding) remember(id, { signature: url, url, body: { requestKey: crypto.randomUUID() } })
-    const submitted = await sendSubmission(id, pending.current!)
-    const next = await refresh()
-    const result = next?.revisions.find(item => item.id === submitted.revisionId)
-    if (result) restore(result)
+    if (!outstanding) remember(id, { originRevisionId: revision.id, url, body: { requestKey: crypto.randomUUID() } })
+    await sendSubmission(id, pending.current!, !!outstanding)
+    await refresh()
   })
 
   const reloadDraft = () => perform(async () => {
@@ -263,5 +295,5 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     return result.clipId
   }, [])
 
-  return { project, draft, selected, dirty, files, setFiles, edit, restore, generate, retry, reloadDraft, openTimeline, refresh, busy, saving, saved: JSON.stringify(draft) === savedDraft.current && !files.length, error, setError, connected, loading }
+  return { project, draft, selected, dirty, files, setFiles, edit, restore, generate, retry, reloadDraft, openTimeline, canOpenTarget, refresh, busy, saving, saved: JSON.stringify(draft) === savedDraft.current && !files.length, error, setError, connected, loading }
 }
