@@ -77,4 +77,4 @@ TypeScript, Next.js, React, HyperFrames 0.10.35 and bundled GSAP 3.14.2, Canvas,
 - [x] Sample the applied style in the browser exporter with the existing audio mix. Surface a style error before offering a download.
 - [x] Verify all frame choices, apply, cancel, undo, redo, reload, a forced runtime error and retry, and the narrow layout in Chrome with a trimmed, split fixture containing timed audio. Verify the owner save separately against PostgreSQL.
 - [x] Probe the downloaded MP4 with FFprobe. The fixture produced 1,020 H.264 frames at 1080 × 1920 over 34 seconds with AAC audio. Early and late speech windows aligned with the edited source within one 8 kHz sample.
-- [ ] Run the full test suite, workspace typecheck, and production web build against the tree based on `origin/main`.
+- [x] Run the full verification against the source tree based on `origin/main`. Vitest passed 584 tests across 92 files, and the workspace typecheck passed. Next.js compiled the production app and generated all 11 static pages. The standalone server started and served the packaged runtime and fonts after using directory junctions for local Windows packaging.
