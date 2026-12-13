@@ -1,6 +1,6 @@
 # Open the editor and generate with Hyperframes
 
-December 13, 2026 · Workflow selected · Written design awaiting approval
+December 13, 2026 · Written design approved by the user
 
 ## Intent
 
