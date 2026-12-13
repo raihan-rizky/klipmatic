@@ -12,6 +12,7 @@ from app.providers.llm import (
     NEBIUS_DEFAULT_MODEL,
     call_llm,
     nebius_key_from_env,
+    nine_router_key_from_env,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -230,3 +231,34 @@ def test_call_llm_logs_safe_provider_success(caplog):
     assert record.event_fields["status_code"] == 200
     assert "private prompt" not in caplog.text
     assert SECRET not in caplog.text
+
+
+def test_nine_router_env_pins_gpt_6_luna_without_exposing_key():
+    secret = "test-router-secret"
+    key = nine_router_key_from_env(
+        {
+            "HYPERFRAMES_9ROUTER_API_KEY": secret,
+            "HYPERFRAMES_9ROUTER_BASE_URL": "http://router.test/v1/",
+            "HYPERFRAMES_9ROUTER_MODEL": "ignored-old-model",
+        }
+    )
+
+    assert key is not None
+    assert (key.id, key.provider, key.base_url, key.model) == (
+        "env:9router",
+        "openai_compat",
+        "http://router.test/v1",
+        "cx/gpt-6-luna",
+    )
+    assert key.secret == secret
+    assert secret not in repr(key)
+
+
+def test_nine_router_env_missing_or_invalid_returns_none():
+    assert nine_router_key_from_env({}) is None
+    assert nine_router_key_from_env(
+        {
+            "HYPERFRAMES_9ROUTER_API_KEY": "test-router-secret",
+            "HYPERFRAMES_9ROUTER_BASE_URL": "http://router.test/v1?key=do-not-accept",
+        }
+    ) is None
