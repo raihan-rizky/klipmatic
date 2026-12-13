@@ -11,7 +11,7 @@ import { sql } from '@/lib/db'
 import { errorFields, writeEvent } from '@/lib/observability'
 import { currentAppUser } from '@/lib/auth/currentUser'
 import { getProjectJob } from '@/lib/projectJobs'
-import { HyperframeWorkspace } from '@/components/hyperframes/HyperframeWorkspace'
+import { HyperframeEditor } from '@/components/hyperframes/HyperframeEditor'
 import { getHyperframeProject } from '@/lib/hyperframes/projects'
 
 export const metadata = { title: 'Project' }
@@ -33,7 +33,7 @@ export default async function ProjectPage({
 
   const [project] = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
     ? await sql`select kind from projects where id = ${id} and user_id = ${user.id}` : []
-  if (project?.kind === 'hyperframes') return <HyperframeWorkspace initialProject={await getHyperframeProject(sql, user.id, id)} generationEnabled={process.env.HYPERFRAMES_ENABLED === 'true'} />
+  if (project?.kind === 'hyperframes') return <HyperframeEditor ownerId={user.id} initialProject={await getHyperframeProject(sql, user.id, id)} generationEnabled={process.env.HYPERFRAMES_ENABLED === 'true'} />
 
   const [candidates, thumbnailJobStatus, pipelineJob] = await Promise.all([
     listCandidates(sql, user.id, id),

@@ -29,7 +29,9 @@ export async function getHyperframeProject(sql: Sql, userId: string, projectId: 
   requireId(projectId)
   const [row] = await sql`select h.*, p.title from hyperframe_projects h join projects p on p.id = h.project_id where p.id = ${projectId} and p.user_id = ${userId}`
   if (!row) notFound()
-  const revisions = await sql`select r.*, cl.id as clip_id from hyperframe_revisions r left join clips cl on cl.origin_revision_id = r.id where r.project_id = ${projectId} order by r.number desc`
+  const revisions = await sql`select r.*, cl.id as clip_id, s.state as layer_state, s.error_message as layer_error
+    from hyperframe_revisions r left join clips cl on cl.origin_revision_id = r.id
+    left join hyperframe_layer_scenes s on s.revision_id=r.id where r.project_id = ${projectId} order by r.number desc`
   return {
     id: projectId, title: String(row.title), draft: row.draft as HyperframeDraft, draftVersion: Number(row.draft_version),
     activeRevisionId: row.active_revision_id as string | null, selectedRevisionId: row.selected_revision_id as string | null,
@@ -41,12 +43,13 @@ export async function getHyperframeProject(sql: Sql, userId: string, projectId: 
       return {
         id: String(revision.id), number: Number(revision.number), input: revision.input as HyperframeDraft,
         starterVersion: revision.starter?.version ?? null,
-        sourceStatus: revision.source_status, renderStatus: revision.render_status,
+        sourceStatus: revision.layer_state ?? revision.source_status, renderStatus: revision.render_status,
         posterUrl: revision.source_status === 'ready' ? `${base}/poster` : null,
         videoUrl: revision.render_status === 'ready' ? `${base}/video` : null,
         downloadUrl: revision.render_status === 'ready' ? `${base}/download` : null,
         clipId: revision.clip_id ?? null,
-        error: revision.error_code ? { code: String(revision.error_code), message: String(errorMessage) } : null,
+        error: revision.layer_error ? { code: 'LAYER_GENERATION', message: String(revision.layer_error) } : revision.error_code ? { code: String(revision.error_code), message: String(errorMessage) } : null,
+        ...(revision.layer_state ? { layered: true } : {}),
         createdAt: new Date(revision.created_at).toISOString(),
       } as HyperframeRevisionDto
     }),
@@ -60,7 +63,8 @@ export async function saveHyperframeDraft(sql: Sql, userId: string, projectId: s
     const project = await lockProject(tx, userId, projectId)
     if (project.draft_version !== expectedVersion) throw new HyperframeError('DRAFT_CONFLICT', 'This draft changed in another tab. Reload the saved draft before saving again.', 409)
     if (draft.baseRevisionId) {
-      const [base] = await tx`select id from hyperframe_revisions where id = ${draft.baseRevisionId} and project_id = ${projectId} and source_status = 'ready'`
+      const [base] = await tx`select r.id from hyperframe_revisions r left join hyperframe_layer_scenes s on s.revision_id=r.id
+        where r.id=${draft.baseRevisionId} and r.project_id=${projectId} and (r.source_status='ready' or s.state='ready')`
       if (!base) throw new HyperframeError('BASE_NOT_READY', 'Choose a revision with validated source.')
     }
     await tx`update hyperframe_projects set draft = ${tx.json(JSON.parse(JSON.stringify(draft)))}, draft_version = draft_version + 1, updated_at = now() where project_id = ${projectId}`

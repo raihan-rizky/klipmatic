@@ -8,8 +8,20 @@ import { openHyperframeTimeline, appendHyperframeRevision } from '@/lib/hyperfra
 import { deliverHyperframeArtifact } from '@/lib/hyperframes/artifacts'
 import { createSourcePreview } from '@/lib/hyperframes/preview'
 import { submissionReceipt } from '@/lib/hyperframes/requests'
+import { createBlankLayerScene, forkLayerScene, getLayerScene, promptLayer, retryLayerRun, saveLayerEdit } from '@/lib/hyperframes/layers'
+import { deliverLayerAsset, snapshotLayerAsset } from '@/lib/hyperframes/layerAssets'
+import { completeTimelineUpload, deliverSavedVideo, listSavedVideos, renderLayerSnapshot, reserveTimelineUpload, retryLayerExport } from '@/lib/hyperframes/exports'
 
 export const GET = hyperframeRoute(async (request, path, userId) => {
+  if (path.length === 0) return NextResponse.json({ videos: await listSavedVideos(sql, userId) })
+  if (path[1] === 'exports') {
+    if (path.length === 2) return NextResponse.json({ videos: await listSavedVideos(sql, userId, path[0]!) })
+    if (path.length === 4 && ['video','download'].includes(path[3]!)) return deliverSavedVideo(sql, userId, path[0]!, path[2]!, request, path[3] === 'download')
+  }
+  if (path[1] === 'revisions' && path[3] === 'layers') {
+    if (path.length === 4) return NextResponse.json(await getLayerScene(sql, userId, path[0]!, path[2]!))
+    if (path.length === 6 && path[4] === 'assets') return deliverLayerAsset(sql, userId, path[0]!, path[2]!, path[5]!, request)
+  }
   if (path.length === 3 && path[1] === 'requests') return NextResponse.json({ receipt: await submissionReceipt(sql, userId, path[0]!, path[2]!) })
   if (path.length === 4 && path[1] === 'revisions' && path[3] === 'preview') return NextResponse.json(await createSourcePreview(sql, userId, path[0]!, path[2]!))
   if (path.length === 4 && path[1] === 'revisions') return deliverHyperframeArtifact(sql, userId, path[0]!, path[2]!, path[3]!, request)
@@ -20,14 +32,36 @@ export const GET = hyperframeRoute(async (request, path, userId) => {
 export const HEAD = GET
 
 export const PATCH = hyperframeRoute(async (request, path, userId) => {
+  if (path.length === 4 && path[1] === 'revisions' && path[3] === 'layers') {
+    return NextResponse.json(await saveLayerEdit(sql, userId, path[0]!, path[2]!, await requestBody(request, 256 * 1024)))
+  }
   if (path.length !== 1) notFound()
   const body = await requestBody(request)
   return NextResponse.json(await saveHyperframeDraft(sql, userId, path[0]!, body.draft, body.expectedVersion))
 })
 
 export const POST = hyperframeRoute(async (request, path, userId) => {
-  const body = await requestBody(request)
+  const body = await requestBody(request, path[3] === 'layers' || path[1] === 'exports' ? 256 * 1024 : undefined)
   if (path.length === 0) return NextResponse.json(await createHyperframeProject(sql, userId, body.requestKey), { status: 201 })
+  if (path[1] === 'exports') {
+    if (path.length === 3 && path[2] === 'upload') return NextResponse.json(await reserveTimelineUpload(sql, userId, path[0]!, body), { status: 201 })
+    if (path.length === 4 && path[3] === 'complete') return NextResponse.json(await completeTimelineUpload(sql, userId, path[0]!, path[2]!))
+    if (path.length === 4 && path[3] === 'retry') return NextResponse.json(await retryLayerExport(sql, userId, path[0]!, path[2]!, body.requestKey), { status: 202 })
+    if (path.length === 4 && path[3] === 'timeline') return NextResponse.json(body.clipId
+      ? await appendHyperframeRevision(sql, userId, path[0]!, body.clipId, path[2]!, body.requestKey, true)
+      : await openHyperframeTimeline(sql, userId, path[0]!, path[2]!, true))
+  }
+  if (path.length === 2 && path[1] === 'layers') return NextResponse.json(await createBlankLayerScene(sql, userId, path[0]!, body.draft, body.requestKey), { status: 201 })
+  if (path.length === 5 && path[1] === 'revisions' && path[3] === 'layers') {
+    const [projectId, , revisionId, , action] = path
+    if (action === 'assets') return NextResponse.json(await snapshotLayerAsset(sql, userId, projectId!, revisionId!, body.assetId))
+    if (action === 'fork') return NextResponse.json(await forkLayerScene(sql, userId, projectId!, revisionId!, body), { status: 201 })
+    if (action === 'render') return NextResponse.json(await renderLayerSnapshot(sql, userId, projectId!, revisionId!, body), { status: 202 })
+    requireGenerationEnabled()
+    if (action === 'prompt') return NextResponse.json(await promptLayer(sql, userId, projectId!, revisionId!, body), { status: 202 })
+    if (action === 'retry') return NextResponse.json(await retryLayerRun(sql, userId, projectId!, revisionId!, body.runId, body.requestKey), { status: 202 })
+    if (action === 'resume') return NextResponse.json(await retryLayerRun(sql, userId, projectId!, revisionId!, null, body.requestKey), { status: 202 })
+  }
   if (path.length === 2 && path[1] === 'revisions') {
     requireGenerationEnabled()
     return NextResponse.json(await submitHyperframeRevision(sql, userId, path[0]!, body as any), { status: 202 })

@@ -49,7 +49,10 @@ import type { ClipEditorPayload } from '@/lib/clipTypes'
 import { BUILTIN_MEDIA, getBuiltInAsset } from '@/lib/builtinMedia'
 import { browserExportSupport, exportClipMp4 } from '@/lib/browserExport'
 import { detectFaceFocusX } from '@/lib/faceFocus'
+import { downloadEncodedTimeline, saveEncodedTimeline, type EncodedTimelineExport } from '@/lib/hyperframes/browserSave'
 import { loadSegmentObjectUrl } from '@/lib/segmentCache'
+
+type GeneratedMediaRequest = { mediaId: string; savedExport: boolean; requestKey: string }
 
 interface ClipEditorProps {
   clipId: string
@@ -215,28 +218,30 @@ function ReadyClipEditor({
   )
   const [assets, setAssets] = useState(payload.assets)
   const [generatedRevisions, setGeneratedRevisions] = useState(payload.generatedRevisions ?? [])
-  const [appendPending, setAppendPending] = useState<{ revisionId: string; requestKey: string } | null>(null)
+  const [appendPending, setAppendPending] = useState<GeneratedMediaRequest | null>(null)
   const [appendError, setAppendError] = useState<string | null>(null)
   const [appendWorking, setAppendWorking] = useState(false)
   const generatedIds = useMemo(() => new Set(generatedRevisions.map(revision => revision.assetId)), [generatedRevisions])
 
+  const mediaRefresh = useRef(0)
+  const refreshGeneratedMedia = useCallback(async (signal?: AbortSignal) => {
+    const request = ++mediaRefresh.current
+    try {
+      const response = await fetch(`/api/clips/${clipId}`, { cache: 'no-store', signal })
+      if (!response.ok) return
+      const next = await response.json() as ClipEditorPayload
+      if (request !== mediaRefresh.current || signal?.aborted || !next.generatedRevisions) return
+      const ids = new Set(next.generatedRevisions.map(revision => revision.assetId))
+      setGeneratedRevisions(next.generatedRevisions)
+      setAssets(current => [...current.filter(asset => !ids.has(asset.id)), ...next.assets.filter(asset => ids.has(asset.id))])
+    } catch { /* The timeline remains usable while polling reconnects. */ }
+  }, [clipId])
   useEffect(() => {
     if (!payload.clip.originRevisionId) return
-    let active = true
-    const poll = async () => {
-      try {
-        const response = await fetch(`/api/clips/${clipId}`, { cache: 'no-store' })
-        if (!response.ok) return
-        const next = await response.json() as ClipEditorPayload
-        if (!active || !next.generatedRevisions) return
-        const ids = new Set(next.generatedRevisions.map(revision => revision.assetId))
-        setGeneratedRevisions(next.generatedRevisions)
-        setAssets(current => [...current.filter(asset => !ids.has(asset.id)), ...next.assets.filter(asset => ids.has(asset.id))])
-      } catch { /* The saved timeline remains usable while polling reconnects. */ }
-    }
-    const timer = window.setInterval(() => void poll(), 10000)
-    return () => { active = false; window.clearInterval(timer) }
-  }, [clipId, payload.clip.originRevisionId])
+    const controller = new AbortController()
+    const timer = window.setInterval(() => void refreshGeneratedMedia(controller.signal), 10000)
+    return () => { controller.abort(); window.clearInterval(timer) }
+  }, [payload.clip.originRevisionId, refreshGeneratedMedia])
   const initialTrack = history.present.timeline.tracks.find(
     (track) => track.id === history.present.timeline.primaryTrackId,
   )
@@ -256,7 +261,9 @@ function ReadyClipEditor({
   const { toasts, showToast, dismissToast } = useToasts()
   const [error, setError] = useState<string | null>(null)
   const [expiredMediaError, setExpiredMediaError] = useState<string | null>(null)
-  const [exporting, setExporting] = useState(false)
+  const [exportPhase, setExportPhase] = useState<'encoding' | 'uploading' | null>(null)
+  const [unsavedExports, setUnsavedExports] = useState<Array<{ file: EncodedTimelineExport; error: string }>>([])
+  const exportInProgress = useRef(false)
   const [progress, setProgress] = useState(0)
   const [transitionDragActive, setTransitionDragActive] = useState(false)
   const transportRef = useRef<TimelineTransport | null>(null)
@@ -314,7 +321,12 @@ function ReadyClipEditor({
     spec: history.present,
   })
 
-  async function appendRevision(request: { revisionId: string; requestKey: string }) {
+  function mediaTimelineUrl(mediaId: string, savedExport: boolean) {
+    const source = savedExport ? 'exports' : 'revisions'
+    return `/api/hyperframes/projects/${payload.clip.projectId}/${source}/${mediaId}/timeline`
+  }
+
+  async function appendRevision(request: GeneratedMediaRequest) {
     setAppendPending(request)
     setAppendWorking(true)
     setAppendError(null)
@@ -323,7 +335,7 @@ function ReadyClipEditor({
     try {
       await autosave.flush()
       saved = true
-      const response = await fetch(`/api/hyperframes/projects/${payload.clip.projectId}/revisions/${request.revisionId}/timeline`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clipId, requestKey: request.requestKey }) })
+      const response = await fetch(mediaTimelineUrl(request.mediaId, request.savedExport), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clipId, requestKey: request.requestKey }) })
       const next = await response.json()
       if (!response.ok) throw new Error(next.error?.message ?? 'Versi belum ditambahkan.')
       const result = next as ClipEditorPayload
@@ -354,10 +366,10 @@ function ReadyClipEditor({
     finally { setAppendWorking(false) }
   }
 
-  async function openRevisionTimeline(revisionId: string) {
+  async function openRevisionTimeline(mediaId: string, savedExport: boolean) {
     try {
       await autosave.flush()
-      const response = await fetch(`/api/hyperframes/projects/${payload.clip.projectId}/revisions/${revisionId}/timeline`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      const response = await fetch(mediaTimelineUrl(mediaId, savedExport), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
       const next = await response.json()
       if (!response.ok) throw new Error(next.error?.message ?? 'Timeline gagal dibuka.')
       window.location.assign(`/clips/${next.clipId}`)
@@ -536,12 +548,34 @@ function ReadyClipEditor({
     const response = await fetch(`/api/clips/${clipId}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ editSpec: history.present, renderStatus }),
+      body: JSON.stringify({ renderStatus }),
     })
     if (!response.ok) throw new Error('Status ekspor gagal disimpan.')
   }
 
+  async function uploadTimelineExport(file: EncodedTimelineExport) {
+    setExportPhase('uploading')
+    setProgress(0)
+    try {
+      await saveEncodedTimeline(payload.clip.projectId, clipId, file, setProgress)
+      setUnsavedExports(current => current.filter(item => item.file.requestKey !== file.requestKey))
+      showToast('MP4 siap di Video tersimpan.', 'success')
+      void refreshGeneratedMedia()
+    } catch (cause) {
+      const error = cause instanceof Error ? cause.message : 'Video gagal disimpan.'
+      setUnsavedExports(current => [...current.filter(item => item.file.requestKey !== file.requestKey), { file, error }])
+    }
+  }
+
+  async function retryTimelineExport(file: EncodedTimelineExport) {
+    if (exportInProgress.current) return
+    exportInProgress.current = true
+    try { await uploadTimelineExport(file) }
+    finally { exportInProgress.current = false; setExportPhase(null) }
+  }
+
   async function runExport(): Promise<void> {
+    if (exportInProgress.current) return
     if (payload.segment.status !== 'ready' || payload.segment.isFixture || !mediaUrl) {
       setError(
         payload.segment.errorCode === 'SOURCE_FIXTURE'
@@ -550,28 +584,38 @@ function ReadyClipEditor({
       )
       return
     }
-    setExporting(true)
+    const snapshot = history.present
+    const generated = Boolean(payload.clip.originRevisionId)
+    const requestKey = generated ? crypto.randomUUID() : ''
+    exportInProgress.current = true
+    setExportPhase('encoding')
     setProgress(0)
     setError(null)
     try {
-      await autosave.flush()
-      await markRenderStatus('rendering')
+      if (!generated) {
+        await autosave.flush()
+        await markRenderStatus('rendering')
+      }
       await exportClipMp4({
         assets: assets.map((asset) =>
           asset.id === candidateAssetId ? { ...asset, url: mediaUrl } : asset,
         ),
-        spec: history.present,
+        spec: snapshot,
         words: payload.words,
         title: payload.clip.title,
         onProgress: setProgress,
+        onFile: generated ? (blob, filename) => uploadTimelineExport({ blob, filename, snapshot, requestKey }) : undefined,
       })
-      await markRenderStatus('done')
-      showToast('Ekspor selesai dan file sudah diunduh.', 'success')
+      if (!generated) {
+        await markRenderStatus('done')
+        showToast('Ekspor selesai dan file sudah diunduh.', 'success')
+      }
     } catch (cause) {
-      await markRenderStatus('failed').catch(() => undefined)
+      if (!generated) await markRenderStatus('failed').catch(() => undefined)
       setError(cause instanceof Error ? cause.message : 'Ekspor gagal.')
     } finally {
-      setExporting(false)
+      exportInProgress.current = false
+      setExportPhase(null)
     }
   }
 
@@ -656,7 +700,8 @@ function ReadyClipEditor({
             timingPrecision={payload.clip.timingPrecision}
             saveStatus={autosave.status}
             onRetry={() => void autosave.retry().catch(() => undefined)}
-            exporting={exporting}
+            exporting={exportPhase !== null}
+            uploading={exportPhase === 'uploading'}
             exportProgress={progress}
             exportSupported={support.supported}
             exportReason={support.reason}
@@ -666,6 +711,13 @@ function ReadyClipEditor({
         }
         preview={
           <div className="relative">
+            {unsavedExports.map(({ file, error: uploadError }) => <section key={file.requestKey} className="space-y-2 border-b border-border bg-surface p-3 text-sm">
+              <p role="alert">{file.filename} · {uploadError}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="secondary" disabled={!!exportPhase} onClick={() => void retryTimelineExport(file)}>Coba simpan lagi</Button>
+                <Button type="button" variant="ghost" onClick={() => downloadEncodedTimeline(file)}>Unduh MP4</Button>
+              </div>
+            </section>)}
             <TimelinePreview
               spec={history.present}
               assets={previewAssets}
@@ -707,7 +759,9 @@ function ReadyClipEditor({
         }
         mediaLibrary={
           <div>
-          {payload.clip.originRevisionId && <GeneratedMedia projectId={payload.clip.projectId} originRevisionId={payload.clip.originRevisionId} revisions={generatedRevisions} onAppend={revisionId => void appendRevision({ revisionId, requestKey: crypto.randomUUID() })} onOpen={revisionId => void openRevisionTimeline(revisionId)} />}
+          {payload.clip.originRevisionId && <GeneratedMedia projectId={payload.clip.projectId} originRevisionId={payload.clip.originRevisionId} revisions={generatedRevisions}
+            onAppend={(mediaId, savedExport) => void appendRevision({ mediaId, savedExport, requestKey: crypto.randomUUID() })}
+            onOpen={(mediaId, savedExport) => void openRevisionTimeline(mediaId, savedExport)} />}
           <MediaLibrary
             projectId={payload.clip.projectId}
             assets={uploadedAssets}

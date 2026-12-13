@@ -483,7 +483,7 @@ export async function updateClip(
   const generated = await updateGeneratedClip(sql, userId, clipId, input)
   if (generated) return generated
   const [owned] = await sql`
-    select cl.id, cl.project_id, c.title, c.start_sec, c.end_sec,
+    select cl.id, cl.project_id, cl.edit_spec, c.title, c.start_sec, c.end_sec,
            exists (
              select 1 from media_segments ms
               where ms.source_id = p.source_id
@@ -509,7 +509,8 @@ export async function updateClip(
     bytes: 0,
     url: owned.segment_ready ? `/api/clips/${clipId}/segment` : null,
   })
-  const uploadIds = [...referencedAssetIds(input.editSpec)]
+  const source = input.editSpec === undefined ? owned.edit_spec : input.editSpec
+  const uploadIds = [...referencedAssetIds(source)]
     .filter((id) => id !== candidateAsset.id)
   const uploads = await resolveProjectAssets(
     sql,
@@ -518,7 +519,7 @@ export async function updateClip(
     uploadIds,
   )
   const editSpec = normalizeEditSpecV3(
-    input.editSpec,
+    source,
     timelineContext(
       owned.id,
       owned.start_sec,
@@ -535,7 +536,7 @@ export async function updateClip(
       : 'draft'
   const rows = await sql`
     update clips cl
-       set edit_spec = ${sql.json(jsonValue(editSpec))},
+       set edit_spec = case when ${input.editSpec !== undefined} then ${sql.json(jsonValue(editSpec))}::jsonb else cl.edit_spec end,
            render_status = ${renderStatus},
            updated_at = now()
       from projects p

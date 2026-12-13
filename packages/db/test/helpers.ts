@@ -33,7 +33,7 @@ function withDatabase(url: string, name: string): string {
 }
 
 /** Membuat database bersih dari nol untuk satu berkas tes. */
-export async function freshDb() {
+export async function freshDb(beforeMigration?: string) {
   const name = testDbName()
 
   const admin = postgres(TEST_DB_URL, { max: 1, onnotice: () => {} })
@@ -60,6 +60,7 @@ export async function freshDb() {
   `)
 
   for (const name of readdirSync(join(HERE, '../migrations')).filter((name) => name.endsWith('.sql')).sort()) {
+    if (beforeMigration && name.startsWith(beforeMigration)) break
     await sql.unsafe(readFileSync(join(HERE, '../migrations', name), 'utf8'))
   }
 

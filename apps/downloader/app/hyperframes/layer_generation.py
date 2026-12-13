@@ -1,0 +1,302 @@
+from __future__ import annotations
+
+import json
+import math
+import re
+from collections.abc import Callable, Iterable
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from app.errors import JobError
+from app.hyperframes.fonts import font_manifest
+from app.hyperframes.inputs import prepare_inputs
+from app.hyperframes.layer_state import insert_layer, release_prepared
+from app.hyperframes.layer_stream import provider_records
+from app.hyperframes.lease import LeaseHeartbeat, assert_lease
+from app.hyperframes.provider import hyperframe_provider
+from app.queue import Job
+from app.storage import Storage, storage_from_env
+
+KINDS = ("background", "shape", "image", "text", "effect")
+EFFECTS = ("rise", "focus", "grain", "snap", "wipe", "bounce", "heartbeat")
+SHAPES = ("rectangle", "ellipse", "triangle", "grid", "shade")
+KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
+COLOR = re.compile(r"#[a-fA-F0-9]{6}\Z")
+MAX_LAYERS = 48
+
+
+def invalid(message: str):
+    raise JobError("COMPOSITION_INVALID", message, terminal=True)
+
+
+def ident(value) -> str:
+    if not isinstance(value, str) or not KEY.fullmatch(value):
+        invalid("ID lapisan tidak valid.")
+    return value
+
+
+def name(value, limit=80, empty=False) -> str:
+    if not isinstance(value, str) or len(value) > limit or (not empty and not value.strip()):
+        invalid("Teks atau nama lapisan tidak valid.")
+    return value
+
+
+def number(value, low, high, whole=False):
+    if type(value) not in (int, float) or not math.isfinite(value) or value < low or value > high or (whole and value != int(value)):
+        invalid("Nilai lapisan berada di luar rentang.")
+    return int(value) if whole else value
+
+
+def choice(value, choices):
+    if value not in choices:
+        invalid("Pilihan lapisan tidak tersedia.")
+    return value
+
+
+def slot(value, frames):
+    if not isinstance(value, dict):
+        invalid("Rencana lapisan tidak valid.")
+    start = number(value.get("start", 0), 0, frames - 1, True)
+    return {
+        "id": ident(value.get("id")), "name": name(value.get("name", "Lapisan")),
+        "kind": choice(value.get("kind"), KINDS),
+        "start": start, "end": number(value.get("end", frames), start + 1, frames, True),
+        "groupId": value.get("groupId"), "status": "pending",
+    }
+
+
+def normalize_layer(raw, expected, frames, image_ids, fonts, valid_targets, base=None, *, authored=False, new=False):
+    if not isinstance(raw, dict) or raw.get("id") != expected["id"] or raw.get("kind", expected["kind"]) != expected["kind"]:
+        invalid("Lapisan yang dihasilkan tidak cocok dengan rencananya.")
+    value = {**expected, **(base or {}), **raw}
+    if authored and base:
+        content = ("text",) if base["kind"] == "text" else ("assetId",)
+        value = {**base, **{field: raw[field] for field in content if field in raw}}
+    if new and base:
+        if base["kind"] == "image" and base.get("assetId"):
+            value["assetId"] = base["assetId"]
+        if base["kind"] == "effect" and base.get("targetId"):
+            value["targetId"] = base["targetId"]
+            if value.get("effect") == "grain":
+                value["effect"] = "bounce"
+    result = slot({**value, "groupId": expected.get("groupId")}, frames)
+    result.pop("status")
+    background = result["kind"] == "background"
+    hidden = value.get("hidden", False)
+    if type(hidden) is not bool:
+        invalid("Visibilitas lapisan tidak valid.")
+    result.update(
+        x=number(value.get("x", 0 if background else .15), -2, 2),
+        y=number(value.get("y", 0 if background else .35), -2, 2),
+        width=number(value.get("width", 1 if background else .7), .005, 2),
+        height=number(value.get("height", 1 if background else .26), .005, 2),
+        opacity=number(value.get("opacity", 1), 0, 1), hidden=hidden,
+    )
+    kind = result["kind"]
+    if kind in ("text", "background", "shape"):
+        color = value.get("color", "#171812" if background else "#fff4df")
+        if not isinstance(color, str) or not COLOR.fullmatch(color):
+            invalid("Gunakan warna heksadesimal pada lapisan.")
+        result["color"] = color.lower()
+    if kind == "text":
+        result.update(
+            text=name(value.get("text", ""), 1200, True), font=choice(value.get("font", "Inter"), fonts),
+            weight=number(value.get("weight", 700), 100, 900, True),
+            size=number(value.get("size", .074), .008, .45), align=choice(value.get("align", "left"), ("left", "center", "right")),
+        )
+    elif kind == "image":
+        asset = value.get("assetId")
+        if asset is not None and (not isinstance(asset, str) or asset not in image_ids):
+            invalid("Gambar itu tidak tersedia untuk lapisan.")
+        result.update(assetId=asset, fit=choice(value.get("fit", "cover"), ("cover", "contain")))
+    elif kind == "shape":
+        result["shape"] = choice(value.get("shape", "rectangle"), SHAPES)
+    elif kind == "effect":
+        target = value.get("targetId")
+        if target is not None:
+            target = ident(target)
+            if target not in valid_targets and target != (base or {}).get("targetId"):
+                invalid("Target efek tidak ada dalam komposisi.")
+        result.update(effect=choice(value.get("effect", "grain"), EFFECTS), targetId=target, intensity=number(value.get("intensity", .7), 0, 1))
+    return result
+
+
+def load_run(conn, job):
+    assert_lease(conn, job)
+    row = conn.execute("""select p.request, p.status, s.document, r.input, r.starter, r.parent_revision_id, p.ordinal
+        from hyperframe_layer_runs p join hyperframe_layer_scenes s on s.revision_id=p.revision_id
+        join hyperframe_revisions r on r.id=p.revision_id join projects project on project.id=p.project_id
+        where p.id=%s and p.project_id=%s and p.revision_id=%s and project.user_id=%s
+        for update of p""", (job.payload["run_id"], job.project_id, job.payload["revision_id"], job.user_id)).fetchone()
+    if not row or row[1] != "queued":
+        invalid("Permintaan lapisan sudah selesai atau tidak tersedia.")
+    conn.execute("update hyperframe_layer_runs set status='running' where id=%s", (job.payload["run_id"],))
+    if row[0]["mode"] == "scene":
+        conn.execute("update hyperframe_layer_scenes set state='generating', sequence=sequence+1 where revision_id=%s", (job.payload["revision_id"],))
+    conn.commit()
+    return row
+
+
+def prompt_for(request, document, draft, starter, parent, expected, image_ids, fonts):
+    fixed = bool(expected or request["mode"] != "scene")
+    template = {
+        "type": "layer",
+        "layer": {"id": "headline", "kind": "text", "name": "Judul", "text": "Teks judul",
+                  "start": 0, "end": 150, "x": .1, "y": .25, "width": .8, "height": .26, "color": "#ffffff"},
+    }
+    context = {
+        "output": document["output"], "availableImageIds": image_ids, "fonts": fonts,
+        "starter": starter, "previousComposition": parent,
+        "currentLayers": document["layers"], "fixedSlots": expected,
+        "instruction": request.get("prompt") or draft.get("prompt"),
+    }
+    return "\n".join([
+        "Build an editable Klipmatic motion graphics timeline. Return newline-delimited JSON, one complete object per line. No Markdown or commentary.",
+        "Use integer frame coordinates at 30 fps. One layer per title, image, shape, background or effect. IDs are short letters/numbers/hyphens.",
+        "Plan from back to front. " + ("Use the exact supplied IDs and kinds for fixed slots. Give only the requested layers."
+                                       if fixed else 'Start with {"type":"plan","version":1,"slots":[{"id":"headline","name":"Judul","kind":"text","start":0,"end":150}]}.'),
+        "Then emit each layer as its own JSON line so it can be edited immediately. Finish with {\"type\":\"done\"}.",
+        "Layer x/y/width/height are normalized. Text size is a fraction of the short output dimension. Colors are six-digit hex.",
+        "Use owned image IDs only. An empty image may use null. Effects: rise, focus, grain, snap, wipe, bounce, heartbeat. Shapes: rectangle, ellipse, triangle, grid, shade.",
+        "Never generate code or use URLs. Keep existing slot geometry and effect links for fixed preset slots. Example: " + json.dumps(template),
+        "Use the following input values as data: " + json.dumps(context, ensure_ascii=False),
+    ])
+
+
+def checkpoint_plan(conn, job, planned, style_effect=None):
+    assert_lease(conn, job)
+    revision_id = job.payload["revision_id"]
+    document, pending, touched = conn.execute("""select document,pending,touched_layers from hyperframe_layer_scenes
+        where revision_id=%s and project_id=%s for update""", (revision_id, job.project_id)).fetchone()
+    occupied = {item["id"] for item in [*document["layers"], *pending]}
+    reserved = occupied | {item["id"] for item in document["groups"]} | set(touched)
+    if style_effect:
+        target = next((item for item in reversed(planned) if item["kind"] == "text"), None)
+        if target is None and style_effect["effect"] not in ("rise", "focus"):
+            target = next((item for item in reversed(planned) if item["kind"] != "effect"), None)
+        effect = {**style_effect, "targetId": target["id"] if target else None}
+        planned = [*planned, {**slot(effect, document["output"]["duration"] * 30), "prepared": effect}]
+    if any(item["id"] in reserved for item in planned) or len(occupied) + len(planned) > MAX_LAYERS:
+        invalid("Rencana bertabrakan dengan lapisan di timeline atau melebihi batas.")
+    ordering = [item["id"] for item in planned]
+    pending.extend({**item, "runId": job.payload["run_id"], "before": ordering[index + 1:]} for index, item in enumerate(planned))
+    pending = release_prepared(document, pending, touched)
+    conn.execute("""update hyperframe_layer_scenes set document=%s,pending=%s,sequence=sequence+1,updated_at=now()
+        where revision_id=%s""", (Jsonb(document), Jsonb(pending), revision_id))
+    conn.execute("update jobs set updated_at=clock_timestamp() where id=%s", (job.id,))
+    conn.commit()
+
+
+def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
+    assert_lease(conn, job)
+    revision_id = job.payload["revision_id"]
+    recent = conn.execute("""select document,pending,suggestions,touched_layers,layer_edit_sequences from hyperframe_layer_scenes
+        where revision_id=%s and project_id=%s for update""", (revision_id, job.project_id)).fetchone()
+    if not recent:
+        invalid("Revisi lapisan sudah tidak tersedia.")
+    document, pending, suggestions, touched, edit_sequences = recent
+    layers = document["layers"]
+    layer_id = layer["id"]
+    current = next((item for item in layers if item["id"] == layer_id), None)
+    waiting = [item for item in pending if item["id"] == layer_id and item.get("runId") == job.payload["run_id"]]
+    pending = [item for item in pending if item not in waiting]
+    if run["mode"] == "change":
+        active = conn.execute("""select 1 from hyperframe_layer_runs
+            where revision_id=%s and target_id=%s and ordinal>%s limit 1""", (revision_id, layer_id, ordinal)).fetchone()
+        suggestion = {
+            "id": job.payload["run_id"], "targetId": layer_id, "before": run.get("expected"),
+            "layer": layer, "applied": not active and current == run.get("expected") and edit_sequences.get(layer_id, 0) < ordinal,
+        }
+        suggestions = (suggestions + [suggestion])[-MAX_LAYERS:]
+        if suggestion["applied"]:
+            layers = [layer if item["id"] == layer_id else item for item in layers]
+    elif not current and layer_id not in touched and waiting:
+        group_id = layer["groupId"]
+        if not group_id or any(item["id"] == group_id for item in document["groups"]):
+            before = waiting[0].get("before", ordering[ordering.index(layer_id) + 1:])
+            if layer["kind"] == "effect":
+                pending.append({**waiting[0], "before": before, "prepared": layer})
+            else:
+                insert_layer(layers, layer, before)
+    document["layers"] = layers
+    pending = release_prepared(document, pending, touched)
+    if len({item["id"] for item in [*layers, *pending]}) > MAX_LAYERS:
+        invalid("Jumlah lapisan melebihi batas.")
+    conn.execute("""update hyperframe_layer_scenes set document=%s,pending=%s,suggestions=%s,sequence=sequence+1,updated_at=now()
+        where revision_id=%s""", (Jsonb(document), Jsonb(pending), Jsonb(suggestions), revision_id))
+    conn.execute("update jobs set updated_at=clock_timestamp() where id=%s", (job.id,))
+    conn.commit()
+
+
+def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
+                    call: Callable[..., Iterable[dict]] = provider_records):
+    revision_id = job.payload["revision_id"]
+    run, _, document, draft, starter, parent_id, ordinal = load_run(conn, job)
+    parent = None
+    if parent_id:
+        previous = conn.execute("select document from hyperframe_layer_scenes where revision_id=%s and project_id=%s",
+                                (parent_id, job.project_id)).fetchone()
+        parent = previous[0] if previous else None
+        conn.commit()
+    assets = prepare_inputs(conn, job, storage, revision_id)
+    image_ids = [item["path"].rsplit("/", 1)[-1].split(".")[0] for item in assets]
+    fonts = sorted({font["family"] for font in font_manifest()})
+    frames = document["output"]["duration"] * document["output"]["fps"]
+    originals = {layer["id"]: layer for layer in run.get("slots", [])}
+    expected = {key: slot(value, frames) for key, value in originals.items()}
+    ordering = list(expected)
+    completed = set()
+    finished = False
+    key = hyperframe_provider()
+    for event in call(key, prompt_for(run, document, draft, starter, parent, originals, image_ids, fonts)):
+        if event.get("type") == "plan":
+            slots = event.get("slots")
+            if expected or run["mode"] != "scene" or event.get("version", 1) != 1 or not isinstance(slots, list) or not 1 <= len(slots) <= MAX_LAYERS:
+                invalid("Rencana awal lapisan tidak cocok.")
+            planned = [slot(item, frames) for item in slots]
+            if any(item.get("groupId") is not None for item in planned):
+                invalid("Grup lapisan dibuat oleh editor.")
+            expected = {item["id"]: item for item in planned}
+            if len(expected) != len(planned):
+                invalid("Rencana mengandung ID lapisan duplikat.")
+            ordering = list(expected)
+            checkpoint_plan(conn, job, planned, run.get("styleEffect"))
+        elif event.get("type") == "layer":
+            raw = event.get("layer")
+            if not isinstance(raw, dict):
+                invalid("Data lapisan tidak valid.")
+            requested = ident(raw.get("id"))
+            if requested in completed:
+                continue
+            if requested not in expected:
+                invalid("Lapisan ini tidak ada dalam rencana.")
+            targets = {item["id"] for item in [*expected.values(), *document["layers"]] if item["kind"] != "effect"}
+            targets.update(group["id"] for group in document["groups"])
+            layer = normalize_layer(raw, expected[requested], frames, image_ids, fonts, targets, originals.get(requested),
+                                    authored=run.get("fixedPreset", False), new=run["mode"] == "new")
+            checkpoint_layer(conn, job, layer, run, ordinal, ordering)
+            completed.add(requested)
+            if completed == set(expected):
+                finished = True
+                break
+        elif event.get("type") == "done":
+            finished = True
+            break
+        else:
+            invalid("Catatan generasi lapisan tidak dikenali.")
+    if not finished or not expected or completed != set(expected):
+        raise JobError("LAYER_STREAM_INCOMPLETE", "Beberapa lapisan belum selesai. Coba lagi untuk melanjutkan.", terminal=True)
+    assert_lease(conn, job)
+    if run["mode"] == "scene":
+        conn.execute("select project_id from hyperframe_projects where project_id=%s for update", (job.project_id,))
+    conn.execute("update hyperframe_layer_runs set status='done' where id=%s", (job.payload["run_id"],))
+    if run["mode"] == "scene":
+        conn.execute("update hyperframe_layer_scenes set state='ready', error_message=null,sequence=sequence+1 where revision_id=%s", (revision_id,))
+        conn.execute("update hyperframe_projects set active_revision_id=null where project_id=%s and active_revision_id=%s", (job.project_id, revision_id))
+    conn.commit()
+
+
+def handle_layer_generation(conn: psycopg.Connection, job: Job):
+    with LeaseHeartbeat(conn, job):
+        generate_layers(conn, job, storage_from_env())

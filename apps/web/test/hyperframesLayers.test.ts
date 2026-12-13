@@ -1,0 +1,78 @@
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type postgres from 'postgres'
+import { freshDb, makeUser } from '../../../packages/db/test/helpers'
+import { makeLayer } from '../../../packages/hyperframes/src/layers'
+import { renderLayerSnapshot, listSavedVideos, retryLayerExport } from '../lib/hyperframes/exports'
+import { forkLayerScene, getLayerScene, promptLayer, saveLayerEdit } from '../lib/hyperframes/layers'
+import { createHyperframeProject } from '../lib/hyperframes/projects'
+import { submitHyperframeRevision } from '../lib/hyperframes/revisions'
+import { DEFAULT_DRAFT } from '../lib/hyperframes/types'
+
+let sql: postgres.Sql
+let owner: string
+let visitor: string
+
+beforeAll(async () => {
+  sql = await freshDb()
+  owner = await makeUser(sql, 'layers-owner@example.test')
+  visitor = await makeUser(sql, 'layers-visitor@example.test')
+}, 120_000)
+afterAll(async () => { await sql?.end() })
+
+test('generation and scoped prompts reserve editable rows without creating MP4 work', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
+    draft: { ...DEFAULT_DRAFT, prompt: 'Berita pagi', layerStyleId: 'caption-news', layerPresentation: 'grouped' },
+    requestKey: randomUUID(), expectedVersion: 0,
+  })
+  const scene = await getLayerScene(sql, owner, projectId, revisionId)
+  expect(scene.document.groups[0]?.presentation).toBe('grouped')
+  expect(scene.document.layers.some(layer => layer.kind === 'shape')).toBe(true)
+  expect(scene.pending.some(layer => layer.kind === 'effect')).toBe(true)
+  expect(scene.pending.every(layer => !('prepared' in layer))).toBe(true)
+  const input = { requestKey: randomUUID(), kind: 'text', prompt: 'Jam buka', frame: 25 }
+  const queued = await promptLayer(sql, owner, projectId, revisionId, input)
+  expect(await promptLayer(sql, owner, projectId, revisionId, input)).toEqual(queued)
+  expect((await getLayerScene(sql, owner, projectId, revisionId)).pending).toContainEqual(expect.objectContaining({
+    id: queued.layerId, kind: 'text', start: 25, status: 'pending',
+  }))
+  expect(await sql`select type from jobs where project_id=${projectId}`).toEqual([{ type: 'hyperframes_layers' }, { type: 'hyperframes_layers' }])
+  expect(await listSavedVideos(sql, owner, projectId)).toEqual([])
+  await expect(getLayerScene(sql, visitor, projectId, revisionId)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+})
+
+test('manual snapshots include unsaved edits and remain immutable across saves and explicit retries', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
+    draft: { ...DEFAULT_DRAFT, prompt: 'Kopi pagi' }, requestKey: randomUUID(), expectedVersion: 0,
+  })
+  const scene = await getLayerScene(sql, owner, projectId, revisionId)
+  const headline = { ...makeLayer('text', 'headline', 0, 300), text: 'Draf di editor' }
+  const request = { requestKey: randomUUID(), document: { ...scene.document, layers: [headline] } }
+  const [first, repeated] = await Promise.all([
+    renderLayerSnapshot(sql, owner, projectId, revisionId, request),
+    renderLayerSnapshot(sql, owner, projectId, revisionId, request),
+  ])
+  expect(repeated).toEqual(first)
+  expect((await getLayerScene(sql, owner, projectId, revisionId)).document.layers).toEqual([])
+  const saved = await saveLayerEdit(sql, owner, projectId, revisionId, {
+    expectedVersion: scene.version, changes: [{ id: headline.id, value: { ...headline, text: 'Edit berikutnya' } }],
+  })
+  await expect(saveLayerEdit(sql, owner, projectId, revisionId, {
+    expectedVersion: scene.version, changes: [],
+  })).rejects.toMatchObject({ code: 'LAYER_CONFLICT' })
+  const fork = await forkLayerScene(sql, owner, projectId, revisionId, { ...request, requestKey: randomUUID() })
+  expect((await getLayerScene(sql, owner, projectId, fork.revisionId)).document).toEqual(request.document)
+  expect(saved.document.layers).toContainEqual(expect.objectContaining({ text: 'Edit berikutnya' }))
+  const [exported] = await sql`select snapshot from hyperframe_exports where id=${first.exportId}`
+  expect(exported!.snapshot).toEqual(request.document)
+  await expect(sql`update hyperframe_exports set snapshot='{}' where id=${first.exportId}`).rejects.toThrow('immutable')
+  expect(await listSavedVideos(sql, visitor, projectId)).toEqual([])
+  await expect(renderLayerSnapshot(sql, visitor, projectId, revisionId, { ...request, requestKey: randomUUID() })).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  await sql`update hyperframe_exports set status='failed' where id=${first.exportId}`
+  expect(await renderLayerSnapshot(sql, owner, projectId, revisionId, { ...request, requestKey: randomUUID() })).toEqual(first)
+  expect(await sql`select id from jobs where project_id=${projectId} and type='hyperframes_export'`).toHaveLength(1)
+  await retryLayerExport(sql, owner, projectId, first.exportId, randomUUID())
+  expect(await sql`select id from jobs where project_id=${projectId} and type='hyperframes_export'`).toHaveLength(2)
+}, 30_000)

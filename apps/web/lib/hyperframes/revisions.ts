@@ -3,6 +3,7 @@ import type { Sql, TransactionSql } from 'postgres'
 import { getStarter } from '../../../../packages/hyperframes/src/catalogue'
 import { getGuidance } from '../../../../packages/hyperframes/src/guidance'
 import { HyperframeError, notFound, requireId } from './errors'
+import { startLayerGeneration } from './layers'
 import { lockProject } from './projects'
 import { reserveRequest, finishRequest } from './requests'
 import { validateDraft, requireVersion } from './validation'
@@ -10,7 +11,8 @@ import type { HyperframeDraft, SubmittedRevision, SubmitHyperframeInput } from '
 
 async function ensureBase(tx: TransactionSql, projectId: string, id: string | null) {
   if (!id) return
-  const [base] = await tx`select id from hyperframe_revisions where id = ${id} and project_id = ${projectId} and source_status = 'ready'`
+  const [base] = await tx`select r.id from hyperframe_revisions r left join hyperframe_layer_scenes s on s.revision_id=r.id
+    where r.id = ${id} and r.project_id = ${projectId} and (r.source_status = 'ready' or s.state = 'ready')`
   if (!base) throw new HyperframeError('BASE_NOT_READY', 'Choose a revision with validated source.')
 }
 
@@ -41,9 +43,9 @@ async function insertRevision(tx: TransactionSql, userId: string, projectId: str
       } else await holdInput(tx, userId, projectId, revisionId, assetId, `input-${index + 1}`)
     }
   }
-  const [job] = await tx`insert into jobs (type, payload, user_id, project_id) values ('hyperframes_generate', ${tx.json({ revision_id: revisionId, stage_key: 'generation-0', attempt: 0 })}, ${userId}, ${projectId}) returning id`
+  const jobId = await startLayerGeneration(tx, userId, projectId, revisionId, draft)
   await tx`update hyperframe_projects set active_revision_id = ${revisionId}, selected_revision_id = ${revisionId}, updated_at = now() where project_id = ${projectId}`
-  return { revisionId, jobId: String(job!.id) }
+  return { revisionId, jobId }
 }
 
 async function holdInput(tx: TransactionSql, userId: string, projectId: string, revisionId: string, assetId: string, name: string): Promise<void> {
@@ -99,8 +101,8 @@ export async function retryHyperframeRender(sql: Sql, userId: string, projectId:
     if (!revision) notFound()
     if (revision.source_status !== 'ready') throw new HyperframeError('SOURCE_NOT_READY', 'This revision has no validated source to render.')
     if (project.active_revision_id) throw new HyperframeError('PROJECT_BUSY', 'This project is already processing a revision.', 409)
-    if (revision.render_status !== 'failed') throw new HyperframeError('RETRY_UNAVAILABLE', 'This render does not need a retry.')
-    const [job] = await tx`insert into jobs (type, payload, user_id, project_id) values ('hyperframes_render', ${tx.json({ revision_id: revisionId, stage_key: `retry-${requestKey}`, candidate_hash: revision.source_hash, bundle_key: revision.source_key, render_only: true })}, ${userId}, ${projectId}) returning id`
+    if (!['failed', 'pending'].includes(String(revision.render_status))) throw new HyperframeError('RETRY_UNAVAILABLE', 'This video is already rendered or in progress.')
+    const [job] = await tx`insert into jobs (type, payload, user_id, project_id, max_attempts) values ('hyperframes_render', ${tx.json({ revision_id: revisionId, stage_key: `manual-${requestKey}`, candidate_hash: revision.source_hash, bundle_key: revision.source_key, render_only: true })}, ${userId}, ${projectId}, 1) returning id`
     await tx`update hyperframe_revisions set render_status = 'pending', error_code = null, error_message = null, updated_at = now() where id = ${revisionId}`
     await tx`update hyperframe_projects set active_revision_id = ${revisionId}, updated_at = now() where project_id = ${projectId}`
     const result = { revisionId, jobId: String(job!.id) }

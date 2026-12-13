@@ -5,6 +5,8 @@ import { bundleHash, sha256 } from '../../../packages/hyperframes/src/server'
 import { validateBundle } from '../../../packages/hyperframes/src/bundle'
 import { claimRenderJob, failRenderJob } from '../src/queue'
 import { processHyperframeJob } from '../src/coordinator'
+import { retryHyperframeRender } from '../../web/lib/hyperframes/revisions'
+import { randomUUID } from 'node:crypto'
 
 let sql: postgres.Sql
 let user: string
@@ -36,9 +38,14 @@ async function setup() {
   return { id, projectId, job, dependencies: { storage, renderer }, objects }
 }
 
-test('seals source before rendering and publishes only one ready asset', async () => {
+test('validation seals the source and an explicit request publishes one ready asset', async () => {
   const { id, job, projectId, dependencies } = await setup()
   await processHyperframeJob(sql, job, dependencies)
+  expect(dependencies.renderer.run.mock.calls.map(([, stage]) => stage)).toEqual(['validate'])
+  expect(await sql`select id from media_assets where revision_id = ${id}`).toHaveLength(0)
+  await retryHyperframeRender(sql, user, projectId, id, randomUUID())
+  const render = (await claimRenderJob(sql, 'render-worker'))!
+  await processHyperframeJob(sql, render, dependencies)
   const [revision] = await sql`select source_status, render_status from hyperframe_revisions where id = ${id}`
   expect(revision).toMatchObject({ source_status: 'ready', render_status: 'ready' })
   expect((await sql`select sha256 from media_assets where revision_id = ${id}`)[0]!.sha256).toBe(sha256(video))
@@ -46,7 +53,7 @@ test('seals source before rendering and publishes only one ready asset', async (
   await expect(sql`update hyperframe_revisions set resolved_style = '{}'::jsonb where id = ${id}`).rejects.toThrow('immutable')
   expect(await sql`select id from media_assets where revision_id = ${id}`).toHaveLength(1)
   expect((await sql`select active_revision_id from hyperframe_projects where project_id = ${projectId}`)[0]!.active_revision_id).toBeNull()
-  await expect(processHyperframeJob(sql, job, dependencies)).rejects.toMatchObject({ code: 'LEASE_LOST' })
+  await expect(processHyperframeJob(sql, render, dependencies)).rejects.toMatchObject({ code: 'LEASE_LOST' })
   expect(await sql`select id from media_assets where revision_id = ${id}`).toHaveLength(1)
 }, 30_000)
 
@@ -60,23 +67,29 @@ test('failed preflight schedules one repair without publishing media', async () 
 }, 30_000)
 
 test('a replaced lease cannot publish a completed render', async () => {
-  const { id, job, dependencies } = await setup()
+  const { id, job, projectId, dependencies } = await setup()
+  await processHyperframeJob(sql, job, dependencies)
+  await retryHyperframeRender(sql, user, projectId, id, randomUUID())
+  const render = (await claimRenderJob(sql, 'render-worker'))!
   const original = dependencies.renderer.run.getMockImplementation()!
   dependencies.renderer.run.mockImplementation(async (value, stage) => {
     const result = await original(value, stage)
-    if (stage === 'render') await sql`update jobs set locked_by = 'replacement', attempts = attempts + 1 where id = ${job.id}`
+    if (stage === 'render') await sql`update jobs set locked_by = 'replacement', attempts = attempts + 1 where id = ${render.id}`
     return result
   })
-  await expect(processHyperframeJob(sql, job, dependencies)).rejects.toMatchObject({ code: 'LEASE_LOST' })
+  await expect(processHyperframeJob(sql, render, dependencies)).rejects.toMatchObject({ code: 'LEASE_LOST' })
   expect(await sql`select id from media_assets where revision_id = ${id}`).toHaveLength(0)
 }, 30_000)
 
 test('upload failure preserves validated source for a render-only retry', async () => {
   const { id, job, projectId, dependencies } = await setup()
+  await processHyperframeJob(sql, job, dependencies)
+  await retryHyperframeRender(sql, user, projectId, id, randomUUID())
+  const render = (await claimRenderJob(sql, 'render-worker'))!
   const original = dependencies.storage.put.getMockImplementation()!
   dependencies.storage.put.mockImplementation(async (key, bytes) => { if (key.endsWith('.mp4')) throw new Error('Object storage unavailable'); return original(key, bytes) })
-  await expect(processHyperframeJob(sql, job, dependencies)).rejects.toThrow('storage')
-  await failRenderJob(sql, { ...job, maxAttempts: job.attempts }, 'RENDER_FAILED')
+  await expect(processHyperframeJob(sql, render, dependencies)).rejects.toThrow('storage')
+  await failRenderJob(sql, render, 'RENDER_FAILED')
   expect((await sql`select source_status, render_status from hyperframe_revisions where id = ${id}`)[0]).toMatchObject({ source_status: 'ready', render_status: 'failed' })
   expect((await sql`select active_revision_id from hyperframe_projects where project_id = ${projectId}`)[0]!.active_revision_id).toBeNull()
   expect(await sql`select id from media_assets where revision_id = ${id}`).toHaveLength(0)

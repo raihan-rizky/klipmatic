@@ -40,6 +40,7 @@ test('reopening a generated timeline preserves edits after a newer revision exis
   edited.timeline.tracks[1]!.clips.push({ id: 'sound-clip', assetId: sound.id, timelineStart: 1, sourceIn: 0, sourceOut: Math.min(sound.duration ?? 2, 2), muted: false })
   await updateClip(sql, user, opened.clipId, { editSpec: edited })
   const [before] = await sql`select edit_spec from clips where id = ${opened.clipId}`
+  await updateClip(sql, user, opened.clipId, { renderStatus: 'done' })
   await readyRevision(2, 1920, 1080)
   expect(await openHyperframeTimeline(sql, user, project, first)).toEqual(opened)
   const [after] = await sql`select edit_spec from clips where id = ${opened.clipId}`

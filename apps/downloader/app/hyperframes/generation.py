@@ -126,7 +126,7 @@ def generate_revision(conn: psycopg.Connection, job: Job, storage: Storage, call
     tracked_write(conn, job, storage, key, json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), "application/json")
     assert_lease(conn, job)
     conn.execute("update hyperframe_revisions set source_status = 'validating', candidate_key = %s, candidate_hash = %s, updated_at = now() where id = %s and source_status <> 'ready'", (key, digest, revision_id))
-    conn.execute("insert into jobs (type, payload, user_id, project_id) values ('hyperframes_render', %s::jsonb, %s, %s) on conflict do nothing", (json.dumps({"revision_id": revision_id, "stage_key": f"candidate-{digest}", "candidate_hash": digest, "bundle_key": key, "render_only": False}), job.user_id, job.project_id))
+    conn.execute("insert into jobs (type, payload, user_id, project_id) values ('hyperframes_validate', %s::jsonb, %s, %s) on conflict do nothing", (json.dumps({"revision_id": revision_id, "stage_key": f"candidate-{digest}", "candidate_hash": digest, "bundle_key": key, "render_only": False}), job.user_id, job.project_id))
     conn.execute("update jobs set status = 'done', progress = 100, locked_at = null, locked_by = null, updated_at = now() where id = %s", (job.id,))
     conn.commit()
 

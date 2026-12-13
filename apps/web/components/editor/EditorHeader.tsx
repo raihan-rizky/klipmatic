@@ -38,6 +38,7 @@ export function EditorHeader({
   exportReason,
   onExport,
   generated = false,
+  uploading = false,
 }: {
   title: string
   duration: number
@@ -50,7 +51,11 @@ export function EditorHeader({
   exportReason: string | null
   onExport: () => void
   generated?: boolean
+  uploading?: boolean
 }) {
+  const action = exporting
+    ? `${uploading ? 'Menyimpan video' : generated ? 'Merender' : 'Mengekspor'}… ${Math.round(exportProgress * 100)}%`
+    : generated ? 'Render & simpan edit' : 'Ekspor MP4'
   return (
     <TooltipProvider delayDuration={200}>
       <header className="border-b border-border bg-surface px-4 py-3 sm:px-6 lg:px-8">
@@ -89,15 +94,8 @@ export function EditorHeader({
               type="button"
               onClick={onExport}
               disabled={exporting || !exportSupported}
-              aria-label={
-                exporting
-                  ? `Mengekspor… ${Math.round(exportProgress * 100)}%`
-                  : generated ? 'Ekspor edit MP4' : 'Ekspor MP4'
-              }
             >
-              {exporting
-                ? `Mengekspor… ${Math.round(exportProgress * 100)}%`
-                : generated ? 'Ekspor edit MP4' : 'Ekspor MP4'}
+              {action}
             </Button>
           </div>
         </div>

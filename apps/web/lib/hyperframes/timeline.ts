@@ -8,37 +8,41 @@ import { HyperframeError, notFound, requireId } from './errors'
 import { lockProject } from './projects'
 import { finishRequest, reserveRequest } from './requests'
 
-async function readyAsset(tx: TransactionSql, userId: string, projectId: string, revisionId: string) {
-  const [row] = await tx`select ma.id, r.input from hyperframe_revisions r join media_assets ma on ma.revision_id = r.id and ma.project_id = r.project_id where r.id = ${revisionId} and r.project_id = ${projectId} and r.render_status = 'ready' and ma.status = 'ready' and ma.source = 'hyperframes' and ma.user_id = ${userId}`
+async function readyAsset(tx: TransactionSql, userId: string, projectId: string, id: string, savedExport: boolean) {
+  const [row] = await tx`select ma.id from media_assets ma where ma.project_id=${projectId} and ma.status='ready' and ma.source='hyperframes' and ma.user_id=${userId}
+    and (case when ${savedExport} then ma.export_id else ma.revision_id end)=${id}`
   if (!row) throw new HyperframeError('RENDER_NOT_READY', 'Render this revision before opening it in the timeline.', 409)
   const [asset] = await resolveProjectAssets(tx as unknown as Sql, userId, projectId, [String(row.id)])
   if (!asset) notFound()
   return asset
 }
 
-export async function openHyperframeTimeline(sql: Sql, userId: string, projectId: string, revisionId: string): Promise<{ clipId: string }> {
+export async function openHyperframeTimeline(sql: Sql, userId: string, projectId: string, revisionId: string, savedExport = false): Promise<{ clipId: string }> {
   requireId(revisionId)
   return sql.begin(async tx => {
     await lockProject(tx, userId, projectId)
-    const asset = await readyAsset(tx, userId, projectId, revisionId)
-    const [existing] = await tx`select id from clips where project_id = ${projectId} and origin_revision_id = ${revisionId}`
+    const asset = await readyAsset(tx, userId, projectId, revisionId, savedExport)
+    const [existing] = await tx`select id from clips where project_id = ${projectId} and (case when ${savedExport} then origin_export_id else origin_revision_id end) = ${revisionId}`
     if (existing) return { clipId: String(existing.id) }
     const clipId = randomUUID()
     const legacy = normalizeEditSpec({ output: { width: asset.width, height: asset.height, frameRate: 30 }, captions: { enabled: false } })
     const editSpec = createDefaultEditSpecV3(generatedTimelineContext(clipId, asset, [asset]), legacy)
-    await tx`insert into clips (id, project_id, origin_revision_id, edit_spec, duration_sec) values (${clipId}, ${projectId}, ${revisionId}, ${tx.json(JSON.parse(JSON.stringify(editSpec)))}, ${asset.duration})`
+    await tx`insert into clips (id, project_id, origin_revision_id, origin_export_id, edit_spec, duration_sec)
+      values (${clipId}, ${projectId}, ${savedExport ? null : revisionId}, ${savedExport ? revisionId : null}, ${tx.json(JSON.parse(JSON.stringify(editSpec)))}, ${asset.duration})`
     return { clipId }
   }) as Promise<{ clipId: string }>
 }
 
-export async function appendHyperframeRevision(sql: Sql, userId: string, projectId: string, clipId: string, revisionId: string, requestKey: string): Promise<ClipEditorPayload> {
+export async function appendHyperframeRevision(sql: Sql, userId: string, projectId: string, clipId: string, revisionId: string, requestKey: string, savedExport = false): Promise<ClipEditorPayload> {
   requireId(clipId); requireId(revisionId)
   await sql.begin(async tx => {
-    const request = await reserveRequest(tx, userId, requestKey, 'append-revision', { projectId, clipId, revisionId })
+    const request = await reserveRequest(tx, userId, requestKey, savedExport ? 'append-export' : 'append-revision', { projectId, clipId, revisionId })
     await lockProject(tx, userId, projectId)
     if (request.result) return
-    const asset = await readyAsset(tx, userId, projectId, revisionId)
-    const [clip] = await tx`select cl.*, ma.id as base_asset_id from clips cl join media_assets ma on ma.revision_id = cl.origin_revision_id where cl.id = ${clipId} and cl.project_id = ${projectId} and ma.user_id = ${userId} for update of cl`
+    const asset = await readyAsset(tx, userId, projectId, revisionId, savedExport)
+    const [clip] = await tx`select cl.*, ma.id as base_asset_id from clips cl join media_assets ma
+      on ma.project_id=cl.project_id and (ma.revision_id = cl.origin_revision_id or ma.export_id=cl.origin_export_id)
+      where cl.id = ${clipId} and cl.project_id = ${projectId} and ma.user_id = ${userId} for update of cl`
     if (!clip) notFound()
     const ids = [...new Set([String(clip.base_asset_id), asset.id, ...referencedAssetIds(clip.edit_spec)])]
     const assets = await resolveProjectAssets(tx as unknown as Sql, userId, projectId, ids)

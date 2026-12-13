@@ -1,0 +1,220 @@
+import fonts from '../assets/fonts.json'
+import { validateOutput } from './bundle'
+import type { OutputSettings } from './contracts'
+
+export const LAYER_KINDS = ['background', 'shape', 'image', 'text', 'effect'] as const
+export const EFFECTS = ['rise', 'focus', 'grain', 'snap', 'wipe', 'bounce', 'heartbeat'] as const
+export const SHAPES = ['rectangle', 'ellipse', 'triangle', 'grid', 'shade'] as const
+export const LAYER_FONTS = [...new Set(fonts.map(font => font.family))]
+export const MAX_LAYERS = 48
+export type LayerKind = typeof LAYER_KINDS[number]
+export type LayerEffect = typeof EFFECTS[number]
+export type Presentation = 'separate' | 'grouped'
+
+interface Timing { start: number; end: number }
+
+export interface LayerBase extends Timing {
+  id: string
+  name: string
+  x: number
+  y: number
+  width: number
+  height: number
+  opacity: number
+  hidden: boolean
+  groupId: string | null
+}
+
+export type Layer =
+  | (LayerBase & { kind: 'text'; text: string; font: string; weight: number; size: number; color: string; align: 'left' | 'center' | 'right' })
+  | (LayerBase & { kind: 'image'; assetId: string | null; fit: 'cover' | 'contain' })
+  | (LayerBase & { kind: 'shape'; shape: typeof SHAPES[number]; color: string })
+  | (LayerBase & { kind: 'background'; color: string })
+  | (LayerBase & { kind: 'effect'; effect: LayerEffect; targetId: string | null; intensity: number })
+
+export interface LayerGroup extends Timing {
+  id: string
+  name: string
+  styleId: string
+  presentation: Presentation
+  x: number
+  y: number
+  scale: number
+  opacity: number
+  hidden: boolean
+}
+
+export interface Composition {
+  version: 1
+  output: OutputSettings
+  layers: Layer[]
+  groups: LayerGroup[]
+}
+
+export interface PendingLayer extends Timing {
+  id: string
+  name: string
+  kind: LayerKind
+  status: 'pending' | 'failed'
+  groupId?: string | null
+  before?: string[]
+}
+
+export const FRAME_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
+const OBJECT_ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
+
+function object(input: unknown): Record<string, unknown> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Lapisan tidak valid.')
+  return input as Record<string, unknown>
+}
+
+function number(input: unknown, min: number, max: number, whole = false): number {
+  if (typeof input !== 'number' || !Number.isFinite(input) || input < min || input > max || (whole && !Number.isInteger(input))) {
+    throw new Error('Nilai lapisan di luar rentang.')
+  }
+  return input
+}
+
+function option<T extends string>(input: unknown, values: readonly T[]): T {
+  if (typeof input !== 'string' || !values.includes(input as T)) throw new Error('Pilihan lapisan tidak tersedia.')
+  return input as T
+}
+
+function id(input: unknown): string {
+  if (typeof input !== 'string' || !FRAME_ID.test(input)) throw new Error('ID lapisan tidak valid.')
+  return input
+}
+
+function text(input: unknown, max: number, empty = false): string {
+  if (typeof input !== 'string' || input.length > max || (!empty && !input.trim())) throw new Error('Teks lapisan tidak valid.')
+  return input
+}
+
+function flag(input: unknown): boolean {
+  if (typeof input !== 'boolean') throw new Error('Visibilitas lapisan tidak valid.')
+  return input
+}
+
+function color(input: unknown): string {
+  if (typeof input !== 'string' || !/^#[a-f0-9]{6}$/i.test(input)) throw new Error('Gunakan warna heksadesimal.')
+  return input.toLowerCase()
+}
+
+function timing(input: Record<string, unknown>, frames: number): Timing {
+  const start = number(input.start, 0, frames - 1, true)
+  return { start, end: number(input.end, start + 1, frames, true) }
+}
+
+export function parseLayer(input: unknown, frames: number): Layer {
+  const value = object(input)
+  const base: LayerBase = {
+    id: id(value.id), name: text(value.name, 80), ...timing(value, frames),
+    x: number(value.x, -2, 2), y: number(value.y, -2, 2),
+    width: number(value.width, .005, 2), height: number(value.height, .005, 2),
+    opacity: number(value.opacity, 0, 1), hidden: flag(value.hidden),
+    groupId: value.groupId == null ? null : id(value.groupId),
+  }
+  const kind = option(value.kind, LAYER_KINDS)
+  switch (kind) {
+    case 'text':
+      return {
+        ...base, kind, text: text(value.text, 1200, true), font: option(value.font, LAYER_FONTS),
+        weight: number(value.weight, 100, 900, true), size: number(value.size, .008, .45),
+        color: color(value.color), align: option(value.align, ['left', 'center', 'right']),
+      }
+    case 'image': {
+      const assetId = value.assetId == null ? null : text(value.assetId, 36)
+      if (assetId !== null && !OBJECT_ID.test(assetId)) throw new Error('Aset gambar tidak valid.')
+      return { ...base, kind, assetId, fit: option(value.fit, ['cover', 'contain']) }
+    }
+    case 'shape':
+      return { ...base, kind, color: color(value.color), shape: option(value.shape, SHAPES) }
+    case 'background':
+      return { ...base, kind, color: color(value.color) }
+    case 'effect':
+      return {
+        ...base, kind, effect: option(value.effect, EFFECTS),
+        targetId: value.targetId == null ? null : id(value.targetId), intensity: number(value.intensity, 0, 1),
+      }
+  }
+}
+
+export function parseLayerGroup(input: unknown, frames: number): LayerGroup {
+  const value = object(input)
+  return {
+    id: id(value.id), name: text(value.name, 80), styleId: id(value.styleId),
+    presentation: option(value.presentation, ['separate', 'grouped']),
+    ...timing(value, frames), x: number(value.x, -2, 2), y: number(value.y, -2, 2),
+    scale: number(value.scale, .05, 4), opacity: number(value.opacity, 0, 1), hidden: flag(value.hidden),
+  }
+}
+
+export function parseComposition(input: unknown): Composition {
+  const value = object(input)
+  if (value.version !== 1 || !Array.isArray(value.layers) || value.layers.length > MAX_LAYERS ||
+      !Array.isArray(value.groups) || value.groups.length > MAX_LAYERS) throw new Error('Komposisi tidak valid.')
+  const output = validateOutput(value.output)
+  const frames = output.duration * output.fps
+  const groups = value.groups.map(group => parseLayerGroup(group, frames))
+  const layers = value.layers.map(layer => parseLayer(layer, frames))
+  const groupIds = new Set(groups.map(group => group.id))
+  const ids = new Set([...groupIds, ...layers.map(layer => layer.id)])
+  if (groupIds.size !== groups.length || ids.size !== groups.length + layers.length ||
+      layers.some(layer => layer.groupId && !groupIds.has(layer.groupId))) throw new Error('Susunan lapisan tidak valid.')
+  const assets = new Set(layers.flatMap(layer => layer.kind === 'image' && layer.assetId ? [layer.assetId] : []))
+  if (assets.size > 5) throw new Error('Gunakan hingga 5 gambar per komposisi.')
+  return { version: 1, output, layers, groups }
+}
+
+export function createComposition(output: OutputSettings): Composition {
+  return { version: 1, output: validateOutput(output), layers: [], groups: [] }
+}
+
+export function mergeLayerOrder(layers: Iterable<Layer>, order: string[]): Layer[] {
+  const originals = [...layers]
+  const byId = new Map(originals.map(layer => [layer.id, layer]))
+  const chosen = new Set(order.filter(id => byId.has(id)))
+  const anchored = new Map<string, Layer[]>()
+  let waiting: Layer[] = []
+  for (const layer of originals) {
+    if (chosen.has(layer.id)) {
+      if (waiting.length) anchored.set(layer.id, waiting)
+      waiting = []
+    } else waiting.push(layer)
+  }
+  return [...[...chosen].flatMap(id => [...(anchored.get(id) ?? []), byId.get(id)!]), ...waiting]
+}
+
+export function makeLayer<K extends LayerKind>(kind: K, layerId: string, start: number, end: number): Extract<Layer, { kind: K }>
+export function makeLayer(kind: LayerKind, layerId: string, start: number, end: number): Layer {
+  const common = { id: layerId, start, end, x: .14, y: .36, width: .72, height: .25, opacity: 1, hidden: false, groupId: null }
+  switch (kind) {
+    case 'text':
+      return { ...common, kind, name: 'Teks', text: 'Tulis judul', font: 'Inter', weight: 700, size: .074, color: '#fff4df', align: 'left' }
+    case 'image':
+      return { ...common, kind, name: 'Gambar', height: .42, assetId: null, fit: 'cover' }
+    case 'shape':
+      return { ...common, kind, name: 'Bentuk', width: .24, height: .16, shape: 'rectangle', color: '#daff69' }
+    case 'background':
+      return { ...common, kind, name: 'Latar', x: 0, y: 0, width: 1, height: 1, color: '#121310' }
+    case 'effect':
+      return { ...common, kind, name: 'Efek', effect: 'grain', intensity: .3, targetId: null }
+  }
+}
+
+export function detachLayer(scene: Composition, layerId: string): Composition {
+  const layer = scene.layers.find(item => item.id === layerId)
+  const group = layer?.groupId ? scene.groups.find(item => item.id === layer.groupId) : undefined
+  if (!layer || !group) return scene
+  const start = Math.max(layer.start, group.start)
+  const end = Math.max(start + 1, Math.min(layer.end, group.end))
+  const detached = parseLayer({
+    ...layer, start, end, groupId: null,
+    x: group.x + .5 + (layer.x - .5) * group.scale, y: group.y + .5 + (layer.y - .5) * group.scale,
+    width: layer.width * group.scale, height: layer.height * group.scale,
+    ...(layer.kind === 'text' ? { size: layer.size * group.scale } : {}),
+    hidden: layer.hidden || group.hidden || layer.start >= group.end || layer.end <= group.start,
+    opacity: layer.opacity * group.opacity,
+  }, scene.output.duration * scene.output.fps)
+  return { ...scene, layers: scene.layers.map(item => item.id === layerId ? detached : item) }
+}

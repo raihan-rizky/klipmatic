@@ -34,5 +34,5 @@ export interface ClipEditorPayload {
     errorCode: string | null
   }
   assets: ResolvedMediaAsset[]
-  generatedRevisions?: Array<{ revisionId: string; number: number; assetId: string }>
+  generatedRevisions?: Array<{ revisionId: string; number: number; assetId: string; exportId?: string; name?: string }>
 }

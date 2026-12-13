@@ -6,6 +6,8 @@ export interface HyperframeDraft {
   output: OutputSettings
   assetIds: string[]
   baseRevisionId: string | null
+  layerStyleId?: string | null
+  layerPresentation?: 'separate' | 'grouped'
 }
 
 export const DEFAULT_DRAFT: HyperframeDraft = { prompt: '', starterId: null, output: DEFAULT_OUTPUT, assetIds: [], baseRevisionId: null }
@@ -23,6 +25,7 @@ export interface HyperframeRevisionDto {
   clipId: string | null
   error: { code: string; message: string } | null
   createdAt: string
+  layered?: boolean
 }
 
 export interface HyperframeProjectDto {

@@ -10,8 +10,9 @@ import styles from './hyperframes.module.css'
 
 type Controller = ReturnType<typeof useHyperframeProject>
 
-export function EditorPromptPanel({ state, enabled, target, collapsible, initiallyOpen = false }: {
+export function EditorPromptPanel({ state, enabled, target, collapsible, initiallyOpen = false, onSelectRevision }: {
   state: Controller; enabled: boolean; target?: HyperframeRevisionDto | null; collapsible?: boolean; initiallyOpen?: boolean
+  onSelectRevision?: (revision: HyperframeRevisionDto) => void
 }) {
   const active = state.project?.revisions.find(item => item.id === state.project?.activeRevisionId)
   const revision = target ?? state.selected
@@ -29,19 +30,20 @@ export function EditorPromptPanel({ state, enabled, target, collapsible, initial
       {conflict && <button type="button" className={styles.secondary} onClick={() => void state.reloadDraft()}>Muat draft tersimpan</button>}
     </div>}
     {(state.busy || active) && <p className={styles.notice} role="status">{state.busy ?? (active && `v${active.number} · ${revisionStatus(active)}`)}</p>}
-    {revision?.error && <div className={styles.error} role="alert">
+    {revision?.error && !revision.layered && <div className={styles.error} role="alert">
       <p>{revision.error.message}</p>
       <button type="button" className={styles.secondary} disabled={!enabled || !!active || !!state.busy}
         onClick={() => void state.retry(revision, revision.sourceStatus === 'ready' ? 'render' : 'generation')}>
         {revision.sourceStatus === 'ready' ? 'Coba render lagi' : 'Ulangi generasi sebagai versi baru'}
       </button>
     </div>}
+    {revision?.sourceStatus === 'ready' && !revision.layered && revision.renderStatus === 'pending' && <button type="button" className={styles.primary} disabled={!!active || !!state.busy} onClick={() => void state.retry(revision, 'render')}>Render MP4</button>}
     <PromptComposer compact draft={state.draft} files={state.files} onFiles={state.setFiles}
       onChange={state.edit} onSubmit={() => void state.generate()}
       disabled={!!state.busy || state.loading} canGenerate={enabled && !active && !conflict}
       busy={state.busy} hasRevisions={!!state.project?.revisions.length} />
     {!!state.project?.revisions.length && <RevisionHistory revisions={state.project.revisions}
-      selectedId={state.selected?.id} onSelect={state.restore} disabled={!!state.busy} />}
+      selectedId={target?.id ?? state.selected?.id} onSelect={onSelectRevision ?? state.restore} disabled={!!state.busy} />}
   </section>
   if (!collapsible) return panel
   return <details ref={disclosure} open={initiallyOpen} className="border-b border-border bg-surface px-4">

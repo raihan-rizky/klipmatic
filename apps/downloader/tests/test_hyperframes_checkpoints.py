@@ -65,7 +65,8 @@ def test_model_response_is_checkpointed_before_render_handoff(conn, monkeypatch)
     assert len(digest) == 64
     assert conn.execute("select status from hyperframe_generation_runs where revision_id = %s", (revision,)).fetchone()[0] == "responded"
     assert conn.execute("select source_status from hyperframe_revisions where id = %s", (revision,)).fetchone()[0] == "validating"
-    assert conn.execute("select count(*) from jobs where type = 'hyperframes_render'").fetchone()[0] == 1
+    assert conn.execute("select count(*) from jobs where type = 'hyperframes_validate'").fetchone()[0] == 1
+    assert conn.execute("select count(*) from jobs where type = 'hyperframes_render'").fetchone()[0] == 0
     assert any(key.endswith('.txt') for key in storage.objects)
 
 

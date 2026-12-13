@@ -150,6 +150,7 @@ def default_handlers() -> dict[str, Handler]:
     from app.handlers.analyze import handle_analyze
     from app.handlers.fetch_segments import handle_fetch_segments
     from app.handlers.generate_hyperframes import handle_generate_hyperframes
+    from app.hyperframes.layer_generation import handle_layer_generation
     from app.handlers.ingest import handle_ingest
     from app.handlers.prepare_thumbnails import handle_prepare_thumbnails
     from app.handlers.probe_asset import handle_probe_asset
@@ -165,6 +166,7 @@ def default_handlers() -> dict[str, Handler]:
         "probe_asset": handle_probe_asset,
         "render_previews": handle_render_previews,
         "hyperframes_generate": handle_generate_hyperframes,
+        "hyperframes_layers": handle_layer_generation,
     }
 
 

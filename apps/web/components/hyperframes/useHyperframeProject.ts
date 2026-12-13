@@ -16,7 +16,9 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
 }
 
 export function sameDraft(a: HyperframeDraft, b: HyperframeDraft): boolean {
-  return a.prompt === b.prompt && a.starterId === b.starterId && a.output.width === b.output.width && a.output.height === b.output.height && a.output.duration === b.output.duration && a.assetIds.join(',') === b.assetIds.join(',')
+  return a.prompt === b.prompt && a.starterId === b.starterId && (a.layerStyleId ?? null) === (b.layerStyleId ?? null) &&
+    (a.layerPresentation ?? 'separate') === (b.layerPresentation ?? 'separate') && a.output.width === b.output.width &&
+    a.output.height === b.output.height && a.output.duration === b.output.duration && a.assetIds.join(',') === b.assetIds.join(',')
 }
 
 interface ProjectOptions {
@@ -204,6 +206,29 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     return result
   }
 
+  const creatingProject = useRef<Promise<string> | null>(null)
+  const ensureProject = async (): Promise<string> => {
+    if (projectRef.current) return projectRef.current.id
+    if (creatingProject.current) return creatingProject.current
+    const pendingProject = (async () => {
+      const draftId = window.history.state?.hyperframeDraftId ?? crypto.randomUUID()
+      window.history.replaceState({ ...window.history.state, hyperframeDraftId: draftId }, '')
+      const storageKey = `hyperframes:${options.ownerId ?? 'workspace'}:${draftId}:create`
+      createKey.current ??= sessionStorage.getItem(storageKey) ?? crypto.randomUUID()
+      sessionStorage.setItem(storageKey, createKey.current)
+      const created = await request<{ projectId: string }>('/api/hyperframes/projects', 'POST', { requestKey: createKey.current })
+      if (options.onProjectCreated) options.onProjectCreated(created.projectId)
+      else window.history.replaceState(null, '', `/projects/${created.projectId}`)
+      const createdProject = await request<HyperframeProjectDto>(`/api/hyperframes/projects/${created.projectId}`)
+      draftVersion.current = createdProject.draftVersion
+      accept(createdProject)
+      sessionStorage.removeItem(storageKey)
+      return createdProject.id
+    })()
+    creatingProject.current = pendingProject
+    try { return await pendingProject } finally { creatingProject.current = null }
+  }
+
   const generate = () => perform(async () => {
     const existingId = projectRef.current?.id
     const outstanding = existingId && recover(existingId)
@@ -221,21 +246,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     if (!draftRef.current.prompt.trim()) throw new RequestError('Tulis ide videomu terlebih dahulu.', 'PROMPT_REQUIRED')
     if (projectRef.current?.activeRevisionId) throw new RequestError('Tunggu versi yang sedang dibuat selesai.', 'PROJECT_BUSY')
     setBusy('Menyiapkan gambar')
-    if (!projectRef.current) {
-      const draftId = window.history.state?.hyperframeDraftId ?? crypto.randomUUID()
-      window.history.replaceState({ hyperframeDraftId: draftId }, '')
-      const storageKey = `hyperframes:${options.ownerId ?? 'workspace'}:${draftId}:create`
-      createKey.current ??= sessionStorage.getItem(storageKey) ?? crypto.randomUUID()
-      sessionStorage.setItem(storageKey, createKey.current)
-      const created = await request<{ projectId: string }>('/api/hyperframes/projects', 'POST', { requestKey: createKey.current })
-      if (options.onProjectCreated) options.onProjectCreated(created.projectId)
-      else window.history.replaceState(null, '', `/projects/${created.projectId}`)
-      const createdProject = await request<HyperframeProjectDto>(`/api/hyperframes/projects/${created.projectId}`)
-      draftVersion.current = createdProject.draftVersion
-      accept(createdProject)
-      sessionStorage.removeItem(storageKey)
-    }
-    const id = projectRef.current!.id
+    const id = await ensureProject()
     if (!pending.current) await save(draftRef.current)
     const assetIds = [...draftRef.current.assetIds]
     for (const file of files) {
@@ -295,5 +306,5 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     return result.clipId
   }, [])
 
-  return { project, draft, selected, dirty, files, setFiles, edit, restore, generate, retry, reloadDraft, openTimeline, canOpenTarget, refresh, busy, saving, saved: JSON.stringify(draft) === savedDraft.current && !files.length, error, setError, connected, loading }
+  return { project, draft, selected, dirty, files, setFiles, edit, restore, generate, retry, reloadDraft, openTimeline, ensureProject, canOpenTarget, refresh, busy, saving, saved: JSON.stringify(draft) === savedDraft.current && !files.length, error, setError, connected, loading }
 }

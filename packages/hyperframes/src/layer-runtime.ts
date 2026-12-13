@@ -1,0 +1,245 @@
+import type { Composition, Layer } from './layers'
+
+// The isolated renderer embeds this function. Keep browser dependencies inside it.
+export function mountComposition(root: HTMLElement, scene: Composition, images: Record<string, string>): { seek(frame: number): void } {
+  const nodes = new Map<string, HTMLElement>()
+  const groupNodes = new Map<string, HTMLElement>()
+  const effects = scene.layers.filter(layer => layer.kind === 'effect')
+  const splitting = new Map<string, Set<'letters' | 'words'>>()
+  const textTargets = new Map<string, string[]>()
+  const grains = new Map<string, CanvasRenderingContext2D>()
+  const stage = root.ownerDocument
+  const width = scene.output.width
+  const height = scene.output.height
+  const baseSize = Math.min(width, height)
+  root.replaceChildren()
+  Object.assign(root.style, {
+    width: width + 'px', height: height + 'px', position: 'relative', overflow: 'hidden', isolation: 'isolate', background: '#121310',
+  })
+
+  const length = (fraction: number, base: number) => fraction * base + 'px'
+  const visible = (layer: { start: number; end: number; hidden: boolean }, frame: number) =>
+    !layer.hidden && frame >= layer.start && frame < layer.end
+  const ease = (time: number) => {
+    const progress = Math.max(0, Math.min(time, 1))
+    return 1 - (1 - progress) ** 3
+  }
+  const piecewise = (time: number, keys: number[][]) => {
+    let last = keys[0]!
+    for (const key of keys.slice(1)) {
+      if (time <= key[0]!) {
+        const proportion = Math.max(0, (time - last[0]!) / (key[0]! - last[0]!))
+        return last[1]! + (key[1]! - last[1]!) * proportion
+      }
+      last = key
+    }
+    return last[1]!
+  }
+
+  function parent(layer: Layer): HTMLElement {
+    const group = scene.groups.find(item => item.id === layer.groupId)
+    if (!group) return root
+    const existing = groupNodes.get(group.id)
+    if (existing) return existing
+    const node = stage.createElement('div')
+    node.dataset.group = group.id
+    Object.assign(node.style, {
+      position: 'absolute', inset: '0',
+      transform: 'translate(' + length(group.x, width) + ',' + length(group.y, height) + ') scale(' + group.scale + ')',
+      opacity: String(group.opacity), isolation: 'isolate',
+    })
+    groupNodes.set(group.id, node)
+    root.append(node)
+    return node
+  }
+
+  for (const effect of effects) {
+    if (effect.kind === 'effect' && effect.targetId && (effect.effect === 'rise' || effect.effect === 'focus')) {
+      const targets = scene.layers.filter(layer => layer.kind === 'text' &&
+        (layer.id === effect.targetId || layer.groupId === effect.targetId)).map(layer => layer.id)
+      textTargets.set(effect.id, targets)
+      for (const id of targets) {
+        const modes = splitting.get(id) ?? new Set()
+        modes.add(effect.effect === 'rise' ? 'letters' : 'words')
+        splitting.set(id, modes)
+      }
+    }
+  }
+
+  for (const layer of scene.layers) {
+    if (layer.kind === 'effect') {
+      if (layer.effect === 'grain') {
+        const container = parent(layer)
+        const grain = stage.createElement('canvas')
+        grain.width = 144
+        grain.height = 144
+        grain.dataset.layer = layer.id
+        Object.assign(grain.style, {
+          position: 'absolute', inset: '0', width: '100%', height: '100%',
+          mixBlendMode: 'soft-light', pointerEvents: 'none',
+        })
+        container.append(grain)
+        nodes.set(layer.id, grain)
+        const context = grain.getContext('2d')
+        if (context) grains.set(layer.id, context)
+      }
+      continue
+    }
+    const node = stage.createElement(layer.kind === 'image' && layer.assetId && Object.hasOwn(images, layer.assetId) ? 'img' : 'div')
+    node.dataset.layer = layer.id
+    Object.assign(node.style, {
+      position: 'absolute', boxSizing: 'border-box', left: length(layer.x, width), top: length(layer.y, height),
+      width: length(layer.width, width), height: length(layer.height, height), opacity: String(layer.opacity),
+    })
+    switch (layer.kind) {
+      case 'background':
+        node.style.backgroundColor = layer.color
+        break
+      case 'shape':
+        if (layer.shape === 'grid') {
+          node.style.backgroundImage = 'linear-gradient(' + layer.color + ' 1px, transparent 1px),linear-gradient(90deg,' + layer.color + ' 1px, transparent 1px)'
+          node.style.backgroundSize = length(.07, baseSize) + ' ' + length(.052, baseSize)
+        } else if (layer.shape === 'shade') {
+          node.style.backgroundImage = 'linear-gradient(transparent,' + layer.color + ')'
+        } else {
+          node.style.backgroundColor = layer.color
+          if (layer.shape === 'ellipse') node.style.borderRadius = '50%'
+          if (layer.shape === 'triangle') node.style.clipPath = 'polygon(50% 0, 100% 100%, 0 100%)'
+        }
+        break
+      case 'image':
+        if (node.tagName === 'IMG' && layer.assetId) {
+          const image = node as HTMLImageElement
+          image.src = images[layer.assetId]!
+          image.alt = ''
+          image.style.objectFit = layer.fit
+        }
+        break
+      case 'text': {
+        Object.assign(node.style, {
+          fontFamily: '"' + layer.font + '",sans-serif', fontWeight: String(layer.weight),
+          fontSize: length(layer.size, baseSize), color: layer.color, textAlign: layer.align,
+          lineHeight: '1.08', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+        })
+        const modes = splitting.get(layer.id)
+        if (!modes) node.textContent = layer.text
+        else {
+          for (const part of layer.text.split(/(\s+)/).filter(Boolean)) {
+            if (!/\S/.test(part)) {
+              node.append(stage.createTextNode(part))
+              continue
+            }
+            const word = stage.createElement('span')
+            word.style.display = 'inline-block'
+            word.dataset.word = ''
+            if (modes.has('letters')) {
+              for (const letter of Array.from(part)) {
+                const span = stage.createElement('span')
+                span.style.display = 'inline-block'
+                span.dataset.letter = ''
+                span.textContent = letter
+                word.append(span)
+              }
+            } else word.textContent = part
+            node.append(word)
+          }
+        }
+        break
+      }
+    }
+    parent(layer).append(node)
+    nodes.set(layer.id, node)
+  }
+
+  function seek(frame: number): void {
+    for (const group of scene.groups) {
+      const node = groupNodes.get(group.id)
+      if (!node) continue
+      node.style.display = visible(group, frame) ? '' : 'none'
+      node.style.transform = 'translate(' + length(group.x, width) + ',' + length(group.y, height) + ') scale(' + group.scale + ')'
+      node.style.opacity = String(group.opacity)
+      node.style.clipPath = ''
+    }
+    for (const layer of scene.layers) {
+      const node = nodes.get(layer.id)
+      if (!node) continue
+      node.style.display = visible(layer, frame) ? '' : 'none'
+      node.style.transform = ''
+      node.style.opacity = String(layer.opacity)
+      node.style.filter = ''
+      node.style.clipPath = layer.kind === 'shape' && layer.shape === 'triangle' ? 'polygon(50% 0, 100% 100%, 0 100%)' : ''
+      if (splitting.has(layer.id)) for (const child of Array.from(node.querySelectorAll<HTMLElement>('[data-word],[data-letter]'))) {
+        child.style.transform = ''
+        child.style.opacity = ''
+        child.style.filter = ''
+      }
+    }
+    for (const effect of effects) {
+      if (effect.kind !== 'effect' || !visible(effect, frame)) continue
+      if (effect.groupId) {
+        const group = scene.groups.find(item => item.id === effect.groupId)
+        if (group && !visible(group, frame)) continue
+      }
+      const amount = effect.intensity * effect.opacity
+      if (!amount) continue
+      const progress = (frame - effect.start) / Math.max(1, effect.end - effect.start - 1)
+      if (effect.effect === 'grain') {
+        const context = grains.get(effect.id)
+        if (!context) continue
+        const pixels = context.createImageData(context.canvas.width, context.canvas.height)
+        let seed = Math.imul(1 + Math.floor(frame / 2), 16777619)
+        for (let i = 0; i < pixels.data.length; i += 4) {
+          seed = Math.imul(seed, 1664525) + 1013904223 | 0
+          const tone = seed >>> 24
+          pixels.data[i] = tone
+          pixels.data[i + 1] = tone
+          pixels.data[i + 2] = tone
+          pixels.data[i + 3] = 255
+        }
+        context.putImageData(pixels, 0, 0)
+        context.canvas.style.opacity = String(amount * .38)
+        continue
+      }
+      if (effect.effect === 'rise' || effect.effect === 'focus') {
+        const selector = effect.effect === 'rise' ? '[data-letter]' : '[data-word]'
+        for (const id of textTargets.get(effect.id) ?? []) {
+          const children = nodes.get(id)?.querySelectorAll<HTMLElement>(selector)
+          if (!children) continue
+          children.forEach((child, index) => {
+            const phase = ease((progress - .48 * index / Math.max(1, children.length)) / .52)
+            child.style.opacity = String(1 - amount * (1 - phase))
+            if (effect.effect === 'rise') child.style.transform = 'translateY(' + (1 - phase) * amount + 'em)'
+            else child.style.filter = 'blur(' + (1 - phase) * 25 * amount + 'px)'
+          })
+        }
+        continue
+      }
+      if (!effect.targetId) continue
+      const node = nodes.get(effect.targetId) ?? groupNodes.get(effect.targetId)
+      if (!node) continue
+      switch (effect.effect) {
+        case 'snap':
+          node.style.transform += ' translateY(' + (1 - ease(progress)) * amount * 75 + 'px)'
+          node.style.opacity = String(Number(node.style.opacity || 1) * (1 - (1 - ease(progress)) * amount))
+          break
+        case 'wipe':
+          node.style.clipPath = 'inset(0 ' + (1 - ease(progress)) * amount * 100 + '% 0 0)'
+          break
+        case 'bounce': {
+          const scale = piecewise(progress, [[0, .3], [.2, 1.1], [.4, .9], [.6, 1.03], [.8, .97], [1, 1]])
+          node.style.transform += ' scale(' + (1 + (scale - 1) * amount) + ')'
+          node.style.opacity = String(Number(node.style.opacity || 1) * (1 - (1 - ease(progress / .6)) * amount))
+          break
+        }
+        case 'heartbeat': {
+          const scale = piecewise(progress, [[0, 1], [.14, 1.3], [.28, 1], [.42, 1.3], [.7, 1], [1, 1]])
+          node.style.transform += ' scale(' + (1 + (scale - 1) * amount) + ')'
+          break
+        }
+      }
+    }
+  }
+
+  seek(0)
+  return { seek }
+}

@@ -1,5 +1,6 @@
 import { validateOutput } from '../../../../packages/hyperframes/src/bundle'
 import { getStarter } from '../../../../packages/hyperframes/src/catalogue'
+import { findLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { HyperframeError, UUID } from './errors'
 import type { HyperframeDraft } from './types'
 
@@ -13,7 +14,13 @@ export function validateDraft(input: unknown, submitting = false): HyperframeDra
   let output
   try { getStarter(draft.starterId as string | null); output = validateOutput(draft.output) }
   catch { throw new HyperframeError('INVALID_DRAFT', 'Choose a valid style, aspect ratio, and duration.') }
-  return { prompt: draft.prompt, starterId: draft.starterId as string | null, output, assetIds: draft.assetIds as string[], baseRevisionId: draft.baseRevisionId as string | null }
+  if (draft.layerStyleId != null && (typeof draft.layerStyleId !== 'string' || !findLayerStyle(draft.layerStyleId))) throw new HyperframeError('INVALID_STYLE', 'Gaya lapisan tidak tersedia.')
+  if (draft.layerPresentation != null && draft.layerPresentation !== 'separate' && draft.layerPresentation !== 'grouped') throw new HyperframeError('INVALID_STYLE', 'Pilih tata letak lapisan.')
+  return {
+    prompt: draft.prompt, starterId: draft.starterId as string | null, output, assetIds: draft.assetIds as string[], baseRevisionId: draft.baseRevisionId as string | null,
+    ...(draft.layerStyleId !== undefined ? { layerStyleId: draft.layerStyleId as string | null } : {}),
+    ...(draft.layerPresentation ? { layerPresentation: draft.layerPresentation as 'separate' | 'grouped' } : {}),
+  }
 }
 
 export function requireVersion(value: unknown): asserts value is number {

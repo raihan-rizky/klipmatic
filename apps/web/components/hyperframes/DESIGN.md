@@ -18,3 +18,5 @@ ENERGY 2 / RHYTHM 2 / MOTION 1.
 - All navigation targets implemented pages. Gallery search, filters, selection and Apply use native controls; Radix manages the modal focus trap and Escape.
 
 The existing shell belongs to the application. This feature does not introduce a new logo, portrait, marketing hero, testimonial, theme toggle or icon set. The user approved the sample artwork, layout and font preparation during design.
+
+The layer editor keeps the preview stage larger than the properties panel. The timeline ruler repeats the film-frame motif as quarter-duration grid marks and a single playhead. Track colors identify layer types, and the lime action identifies the requested render. Pending tracks reserve their timed blocks, then settle to a static skeleton while they wait. On narrow screens, properties sit below the preview, with the timeline and search controls retaining native keyboard interaction.

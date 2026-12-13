@@ -7,7 +7,7 @@ import psycopg
 
 from app.observability import elapsed_ms, emit
 from app.storage import Storage
-from app.queue import settle_hyperframe_failure
+from app.queue import settle_hyperframe_job_failure
 
 log = logging.getLogger(__name__)
 
@@ -36,8 +36,8 @@ def reap_stale_jobs(conn: psycopg.Connection, older_than_sec: int = 300) -> int:
             (older_than_sec,),
         ).fetchall()
         for row in rows:
-            if row[1] in ("hyperframes_generate", "hyperframes_render") and row[3] == "dead":
-                settle_hyperframe_failure(conn, row[2]["revision_id"], "WORKER_LOST", "The worker stopped. Retry this revision.")
+            if row[3] == "dead":
+                settle_hyperframe_job_failure(conn, row[1], row[2], "WORKER_LOST", "Pekerjaan terputus. Coba lagi untuk melanjutkan.")
         conn.commit()
     except Exception as error:
         emit(

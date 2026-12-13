@@ -1,7 +1,8 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FEATURED_STARTERS, getStarter } from '@klipmatic/hyperframes/catalogue'
+import { findLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import type { HyperframeDraft } from '@/lib/hyperframes/types'
 import { StyleGallery } from './StyleGallery'
 import { StyleSample } from './StyleSample'
@@ -14,8 +15,12 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
   const [galleryOpen, setGalleryOpen] = useState(false)
   const [fileError, setFileError] = useState<string | null>(null)
   const [optionsOpen, setOptionsOpen] = useState(false)
+  const [interactive, setInteractive] = useState(false)
+  useEffect(() => setInteractive(true), [])
   const opener = useRef<HTMLButtonElement>(null)
   const starter = getStarter(draft.starterId)
+  const layerStyle = draft.layerStyleId ? findLayerStyle(draft.layerStyleId) : undefined
+  const styleName = layerStyle?.name ?? starter?.name
   const ratio = draft.output.width === draft.output.height ? 'square' : draft.output.width > draft.output.height ? 'landscape' : 'portrait'
   return <form aria-label="Buat animasi" className={compact ? `${styles.composer} ${styles.compactComposer}` : styles.composer} onSubmit={event => { event.preventDefault(); onSubmit() }}>
     <fieldset disabled={disabled}>
@@ -25,7 +30,7 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
       <div className={styles.promptMeta}><p id="prompt-help">Ceritakan pesan, urutan, dan gerakan yang kamu inginkan.</p><span>{draft.prompt.length}/4000</span></div>
       {draft.baseRevisionId && <p className={styles.muted}>Revisi ini memakai animasi yang dipilih sebagai dasar.</p>}
       {compact && <button type="button" className={styles.secondary} aria-expanded={optionsOpen} aria-controls="hyperframe-options" onClick={() => setOptionsOpen(!optionsOpen)}>
-        {starter?.name ?? 'Auto'} · {ratio === 'square' ? '1:1' : ratio === 'landscape' ? '16:9' : '9:16'} · {draft.output.duration} dtk · Gaya & gambar{files.length > 0 ? ` (${files.length})` : ''}
+        {styleName ?? 'Auto'} · {ratio === 'square' ? '1:1' : ratio === 'landscape' ? '16:9' : '9:16'} · {draft.output.duration} dtk · Gaya & gambar{files.length > 0 ? ` (${files.length})` : ''}
       </button>}
       <div id="hyperframe-options" hidden={compact && !optionsOpen}>
       <div className={styles.attachments}>
@@ -46,20 +51,20 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
         </ul>}
       </div>
       <div className={styles.sectionHeading}><h2>Style starter</h2><button ref={opener} type="button" className={styles.textLink} onClick={() => setGalleryOpen(true)}>Lihat 13 gaya</button></div>
-      <button type="button" className={styles.autoChoice} aria-pressed={draft.starterId === null} onClick={() => onChange({ starterId: null })}><span><strong>Auto dari prompt</strong><small>Gaya mengikuti isi prompt.</small></span>{draft.starterId === null && <span aria-hidden="true">✓</span>}</button>
+      <button type="button" className={styles.autoChoice} aria-pressed={draft.starterId === null && !draft.layerStyleId} onClick={() => onChange({ starterId: null, layerStyleId: null })}><span><strong>Auto dari prompt</strong><small>Gaya mengikuti isi prompt.</small></span>{draft.starterId === null && !draft.layerStyleId && <span aria-hidden="true">✓</span>}</button>
       <div className={styles.featured}>{FEATURED_STARTERS.map(id => {
         const item = getStarter(id)!
-        return <button key={id} type="button" className={styles.starterCard} aria-label={`Pakai ${item.name}`} aria-pressed={draft.starterId === id} onClick={() => onChange({ starterId: id })}><StyleSample starter={item} ratio={1.7} /><span className={styles.starterName}>{item.name}{draft.starterId === id && <span aria-hidden="true">✓</span>}</span></button>
+        return <button key={id} type="button" className={styles.starterCard} aria-label={`Pakai ${item.name}`} aria-pressed={draft.starterId === id} onClick={() => onChange({ starterId: id, layerStyleId: null })}><StyleSample starter={item} ratio={1.7} /><span className={styles.starterName}>{item.name}{draft.starterId === id && <span aria-hidden="true">✓</span>}</span></button>
       })}</div>
-      <p className={styles.starterSummary} aria-live="polite"><strong>{starter?.name ?? 'Auto dari prompt'}</strong><span>{starter?.description ?? 'Tanpa starter tetap. Palet dan tipografi mengikuti idemu.'}</span></p>
+      <p className={styles.starterSummary} aria-live="polite"><strong>{styleName ?? 'Auto dari prompt'}</strong><span>{layerStyle?.description ?? starter?.description ?? 'Palet dan tipografi mengikuti idemu.'}</span></p>
       <div className={styles.settings}>
         <label>Format<select value={ratio} onChange={event => { const value = event.target.value; onChange({ output: { ...draft.output, width: value === 'landscape' ? 1920 : 1080, height: value === 'portrait' ? 1920 : 1080 } }) }}><option value="portrait">9:16 · Vertikal</option><option value="landscape">16:9 · Horizontal</option><option value="square">1:1 · Persegi</option></select></label>
         <label>Durasi<select value={draft.output.duration} onChange={event => onChange({ output: { ...draft.output, duration: Number(event.target.value) as 10 | 15 | 30 } })}>{[10, 15, 30].map(duration => <option key={duration} value={duration}>{duration} detik</option>)}</select></label>
       </div>
       <p className={styles.muted}>Video tanpa audio. Tambahkan musik atau suara di timeline.</p>
       </div>
-      <button type="submit" className={styles.primary} disabled={!canGenerate || disabled}>{busy ?? (hasRevisions ? 'Buat versi baru' : 'Buat video')}</button>
+      <button type="submit" className={styles.primary} disabled={!interactive || !canGenerate || disabled}>{busy ?? (hasRevisions ? 'Buat pratinjau baru' : 'Buat pratinjau')}</button>
     </fieldset>
-    <StyleGallery open={galleryOpen} value={draft.starterId} onApply={starterId => onChange({ starterId })} onClose={() => setGalleryOpen(false)} returnFocus={opener} />
+    <StyleGallery open={galleryOpen} value={draft.starterId} onApply={starterId => onChange({ starterId, layerStyleId: null })} onClose={() => setGalleryOpen(false)} returnFocus={opener} />
   </form>
 }

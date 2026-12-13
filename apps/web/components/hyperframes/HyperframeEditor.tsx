@@ -1,12 +1,24 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import { ClipEditor } from '../ClipEditor'
 import { EditorPromptPanel } from './EditorPromptPanel'
 import { useHyperframeProject } from './useHyperframeProject'
 import { editorHref } from '@/lib/hyperframes/editorLocation'
 import type { HyperframeProjectDto } from '@/lib/hyperframes/types'
+import type { Presentation } from '../../../../packages/hyperframes/src/layers'
+import { AddLayerForm } from './AddLayerForm'
+import { layerRequest } from './layerEditorClient'
+import type { InitialLayerAction } from './LayerBoard'
 import styles from './hyperframes.module.css'
+import layerStyles from './layerEditor.module.css'
+
+const LayerBoard = dynamic(() => import('./LayerBoard').then(module => module.LayerBoard), {
+  ssr: false, loading: () => <div className={layerStyles.shelfSkeleton} role="status" aria-label="Memuat editor lapisan" />,
+})
+const SavedVideos = dynamic(() => import('./SavedVideos'), { ssr: false })
+const LayerStyleBrowser = dynamic(() => import('./LayerStyleBrowser'), { ssr: false })
 
 export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, generationEnabled }: {
   ownerId: string; initialProject?: HyperframeProjectDto; targetRevisionId?: string; generationEnabled: boolean
@@ -15,6 +27,13 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ge
   const [targetId, setTargetId] = useState(targetRevisionId ?? initialProject?.activeRevisionId ?? initialProject?.selectedRevisionId)
   const [openError, setOpenError] = useState(false)
   const [openAttempt, setOpenAttempt] = useState(0)
+  const [savedOpen, setSavedOpen] = useState(false)
+  const [stylesOpen, setStylesOpen] = useState(false)
+  const savedOpener = useRef<HTMLButtonElement>(null)
+  const styleOpener = useRef<HTMLButtonElement>(null)
+  const [blankBusy, setBlankBusy] = useState(false)
+  const [blankError, setBlankError] = useState('')
+  const [initialAction, setInitialAction] = useState<InitialLayerAction>()
   const opening = useRef<{ id: string; promise: Promise<string> } | null>(null)
   const onSubmitted = useCallback((project: string, revision: string) => {
     if (clipId) return
@@ -30,7 +49,7 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ge
   const target = state.project?.revisions.find(item => item.id === targetId)
   const openTimeline = state.openTimeline
   useEffect(() => {
-    if (clipId || !state.canOpenTarget || target?.renderStatus !== 'ready') return
+    if (clipId || target?.layered || !state.canOpenTarget || target?.renderStatus !== 'ready') return
     let live = true
     if (opening.current?.id !== target.id) opening.current = { id: target.id, promise: openTimeline(target) }
     void opening.current.promise.then(id => {
@@ -41,29 +60,71 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ge
     return () => { live = false }
   }, [clipId, target, openTimeline, openAttempt, state.canOpenTarget])
 
-  const panel = <EditorPromptPanel state={state} enabled={generationEnabled} target={clipId ? undefined : target} collapsible={!!clipId} initiallyOpen />
+  function openRevision(project: string, revision: string) {
+    history.replaceState(null, '', editorHref(project, revision))
+    setTargetId(revision)
+  }
+  async function startBlank(action: InitialLayerAction) {
+    setBlankBusy(true)
+    setBlankError('')
+    try {
+      const project = await state.ensureProject()
+      const result = await layerRequest<{ revisionId: string }>('/api/hyperframes/projects/' + project + '/layers', 'POST', {
+        requestKey: crypto.randomUUID(), draft: state.draft,
+      })
+      setInitialAction(action)
+      openRevision(project, result.revisionId)
+      await state.refresh()
+      return true
+    } catch (cause) { setBlankError(cause instanceof Error ? cause.message : 'Timeline gagal dibuat.'); return false }
+    finally { setBlankBusy(false) }
+  }
+  const chooseStyle = (id: string, presentation: Presentation) => state.edit({ layerStyleId: id, layerPresentation: presentation, starterId: null })
+  const panel = <EditorPromptPanel state={state} enabled={generationEnabled} target={clipId ? undefined : target} collapsible={!!clipId} initiallyOpen
+    onSelectRevision={revision => {
+      if (state.project) openRevision(state.project.id, revision.id)
+      state.restore(revision)
+    }} />
   if (clipId) return <ClipEditor key={clipId} clipId={clipId} promptPanel={panel} />
-  return <section aria-label="Editor video" className="editor-workspace overflow-hidden rounded-lg border border-border bg-surface">
-    <header className="flex items-baseline justify-between border-b border-border px-4 py-3">
+  return <section aria-label="Editor video" className={`editor-workspace overflow-hidden rounded-lg border border-border bg-surface ${layerStyles.shell}`}>
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
       <h1 className="text-lg font-bold">Editor</h1>
-      <span className="text-sm text-muted">{state.project?.title ?? 'Project baru'}</span>
+      <div className={layerStyles.actions}><span className="self-center text-sm text-muted">{state.project?.title ?? 'Project baru'}</span>
+        <button ref={savedOpener} type="button" className={layerStyles.button} onClick={event => {
+          savedOpener.current = event.currentTarget
+          setSavedOpen(true)
+        }}>Video tersimpan</button></div>
     </header>
     {openError && <div role="alert" className={styles.error}>Timeline belum terbuka. <button type="button" onClick={() => {
       opening.current = null; setOpenError(false); setOpenAttempt(value => value + 1)
     }}>Coba buka lagi</button></div>}
     <div className="grid lg:grid-cols-[minmax(18rem,23rem)_minmax(0,1fr)]">
       <div className="min-w-0 p-3 lg:max-h-[60vh] lg:overflow-y-auto lg:border-r lg:border-border">{panel}</div>
-      <section aria-label="Pratinjau" className="grid place-items-center bg-background p-3 sm:min-h-40 lg:min-h-80">
+      {target?.layered && state.project ? <LayerBoard key={target.id} projectId={state.project.id} revisionId={target.id}
+        draft={state.draft} generationEnabled={generationEnabled} initialAction={initialAction} onAction={() => setInitialAction(undefined)}
+        onSaved={opener => { savedOpener.current = opener; setSavedOpen(true) }} onStyle={chooseStyle} onFork={id => {
+          openRevision(state.project!.id, id)
+          void state.refresh()
+        }} /> : <section aria-label="Pratinjau" className="grid place-items-center bg-background p-3 sm:min-h-40 lg:min-h-80">
         <div className={`${styles.emptyFrame} grid max-w-full place-items-center border border-border bg-surface text-xs text-muted`}
           style={{ aspectRatio: state.draft.output.width / state.draft.output.height }}>
           {target?.posterUrl ? <img src={target.posterUrl} alt="Poster versi pertama" className="max-h-full max-w-full object-contain" /> : 'Pratinjau'}
         </div>
-      </section>
+      </section>}
     </div>
-    <section aria-label="Timeline kosong" className="border-t border-border p-4">
-      <h2 className="mb-3 text-sm font-bold">Timeline</h2>
+    {!target?.layered && <section aria-label="Timeline kosong" className="border-t border-border p-4">
+      <div className={layerStyles.actions}><h2 className="mr-auto text-sm font-bold">Timeline</h2>
+        <button ref={styleOpener} type="button" className={layerStyles.button} onClick={() => setStylesOpen(true)}>Gaya lapisan</button>
+        <AddLayerForm images={{}} targets={[]} enabled={generationEnabled} busy={blankBusy} onAdd={layer => void startBlank({ kind: 'manual', layer })}
+          onPrompt={input => startBlank({ kind: 'prompt', input })} />
+      </div>
+      {blankError && <p className={layerStyles.error} role="alert">{blankError}</p>}
+      {(blankBusy || (targetId && !target)) && <div className={layerStyles.shelfSkeleton} role="status" aria-label="Menyiapkan timeline" />}
       <div className="border-b border-border pb-1 font-mono text-xs text-muted">0:00</div>
-      <div className="mt-2 h-9 border-l-2 border-primary bg-background" />
-    </section>
+      <p className="mt-2 min-h-9 border-l-2 border-primary bg-background p-2 text-xs text-muted">Tambahkan lapisan untuk memulai.</p>
+    </section>}
+    {stylesOpen && <LayerStyleBrowser output={state.draft.output} returnFocus={styleOpener} onClose={() => setStylesOpen(false)} onChoose={chooseStyle}
+      onInsert={(id, presentation) => void startBlank({ kind: 'preset', id, presentation })} />}
+    {savedOpen && <SavedVideos projectId={state.project?.id} returnFocus={savedOpener} onClose={() => setSavedOpen(false)} />}
   </section>
 }

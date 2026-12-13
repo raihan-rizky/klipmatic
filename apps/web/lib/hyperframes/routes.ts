@@ -10,7 +10,9 @@ export function hyperframeRoute(handler: (request: Request, path: string[], user
     try {
       if (!['GET', 'HEAD'].includes(request.method)) {
         const origin = request.headers.get('origin')
-        const appOrigin = process.env.HYPERFRAMES_APP_ORIGIN ?? new URL(request.url).origin
+        const requestUrl = new URL(request.url)
+        const host = request.headers.get('host') ?? requestUrl.host
+        const appOrigin = process.env.HYPERFRAMES_APP_ORIGIN ?? requestUrl.protocol + '//' + host
         if (origin && origin !== appOrigin) throw new HyperframeError('ORIGIN_DENIED', 'Kirim permintaan dari halaman project.', 403)
       }
       const user = await currentAppUser()
@@ -27,7 +29,7 @@ export function hyperframeRoute(handler: (request: Request, path: string[], user
   })
 }
 
-export async function requestBody(request: Request): Promise<Record<string, any>> {
+export async function requestBody(request: Request, limit = 24 * 1024): Promise<Record<string, any>> {
   const reader = request.body?.getReader()
   if (!reader) throw new HyperframeError('INVALID_REQUEST', 'A request body is required.')
   const chunks: Uint8Array[] = []
@@ -36,7 +38,7 @@ export async function requestBody(request: Request): Promise<Record<string, any>
     const { done, value } = await reader.read()
     if (done) break
     size += value.length
-    if (size > 24 * 1024) { await reader.cancel(); throw new HyperframeError('REQUEST_TOO_LARGE', 'This request exceeds the prompt size limit.', 413) }
+    if (size > limit) { await reader.cancel(); throw new HyperframeError('REQUEST_TOO_LARGE', 'Permintaan melebihi batas ukuran.', 413) }
     chunks.push(value)
   }
   try {

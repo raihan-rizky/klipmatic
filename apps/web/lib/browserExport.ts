@@ -19,6 +19,7 @@ type ExportArgs = {
   words: TranscriptWord[]
   title: string
   onProgress?: (progress: number) => void
+  onFile?: (file: Blob, filename: string) => Promise<void>
   allowEmptyVisual?: boolean
 }
 
@@ -96,6 +97,7 @@ export function createTimelineExporter(runtime: TimelineExportRuntime) {
     words,
     title,
     onProgress,
+    onFile,
     allowEmptyVisual = false,
   }: ExportArgs): Promise<void> {
     const visibleVideoTracks = spec.timeline.tracks.filter(
@@ -221,7 +223,8 @@ export function createTimelineExporter(runtime: TimelineExportRuntime) {
 
       const buffer = await output.finalize()
       onProgress?.(1)
-      runtime.download(buffer, safeFilename(title))
+      if (onFile) await onFile(new Blob([buffer], { type: 'video/mp4' }), safeFilename(title))
+      else runtime.download(buffer, safeFilename(title))
     } finally {
       for (const source of sources.values()) source.close?.()
     }
