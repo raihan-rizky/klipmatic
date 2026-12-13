@@ -8,7 +8,7 @@ A direct 403, expired handoff or transient network failure returns to the queue.
 
 The worker image includes Node 24.23.0, Chrome 159.0.8154.59 (archive SHA256 in `browser-runtime/runtime-lock.json`), Chrome DevTools MCP 1.16.0, proxy-chain 3.0.4, youtubei.js 14.0.0, undici 6.29.2, Deno 2.9.4 and locked Python dependencies. Production runs `uv run --no-sync`; it installs nothing on startup. Chrome automation uses MCP only. No debugging port is published.
 
-Store the account configuration on the worker host in a regular mode-0600 file owned by the container's operator. Set `CLIPROXY_SESSION_CONFIG_HOST_PATH` to its absolute path in the deployment environment. Compose binds it read-only at `/run/secrets/cliproxy-session.json` and refuses to create a missing host path. Keep the file out of logs, repository variables, issues and PRs.
+Store the account configuration on the worker host in a regular mode-0600 file owned by the container's operator. Production defaults to `/root/.config/klipmatic/cliproxy-session.json`. To override it, set `CLIPROXY_SESSION_CONFIG_HOST_PATH` to the file's absolute path in the deployment environment. Compose binds it read-only at `/run/secrets/cliproxy-session.json` and refuses to create a missing host path. Keep the file out of logs, repository variables, issues and PRs.
 
 Development Compose defaults to the ignored `output/deployment/cliproxy-session.json` path and accepts the same host-path override. Rebuild the worker image after changes to browser helper code or locked dependencies. The app, scripts, tests and packages mount separately so the pinned Node dependencies stay visible.
 

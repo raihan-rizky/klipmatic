@@ -239,7 +239,7 @@ services:
     volumes:
       - model-cache:/cache
       - type: bind
-        source: ${CLIPROXY_SESSION_CONFIG_HOST_PATH:?Set the private CLIProxy session config path}
+        source: ${CLIPROXY_SESSION_CONFIG_HOST_PATH:-/root/.config/klipmatic/cliproxy-session.json}
         target: /run/secrets/cliproxy-session.json
         read_only: true
         bind:

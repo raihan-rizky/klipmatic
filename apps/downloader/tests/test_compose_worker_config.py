@@ -59,6 +59,8 @@ def test_production_uses_private_source_config_and_keeps_global_proxy_out_of_wor
     worker = worker_service(compose)
     assert 'SOURCE_SESSION_MODE: always' in worker
     assert 'CLIPROXY_SESSION_CONFIG_FILE: /run/secrets/cliproxy-session.json' in worker
+    # Coolify rejects :? here. An empty bind source would mount the project directory.
+    assert 'source: ${CLIPROXY_SESSION_CONFIG_HOST_PATH:-/root/.config/klipmatic/cliproxy-session.json}' in worker
     assert 'read_only: true' in worker and 'create_host_path: false' in worker
     assert '*proxy' not in worker
     assert 'ports:' not in worker
