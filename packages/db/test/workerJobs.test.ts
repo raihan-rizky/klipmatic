@@ -70,6 +70,20 @@ test('minute checkpoints keep eligibility and attempts stable even across concur
   expect(passes.flat()).toEqual([expect.objectContaining({ job_id: job!.id, wait_minute: 1 })])
   const [control] = await sql`select attempts, progress, status from jobs where id=${job!.id}`
   expect(control).toEqual({ attempts: 0, progress: 0, status: 'queued' })
+  for (const minute of [2, 3, 4]) {
+    await sql`update jobs set created_at=now()-make_interval(secs => ${60 * minute + 1}),
+      updated_at=now()-make_interval(secs => ${60 * minute + 1}),
+      run_after=now()-make_interval(secs => ${60 * minute + 1}) where id=${job!.id}`
+    expect(await sql`select * from worker_queue_checkpoint(array['analyze']::text[])`).toEqual([
+      expect.objectContaining({ job_id: job!.id, wait_minute: minute }),
+    ])
+  }
+  const original = (await sql`select worker_ready_at(j) as age from jobs j where id=${job!.id}`)[0]
+  const claimed = await claim('analyze-ready', 'analyze')
+  await sql`select defer_worker_job(${job!.id},'analyze-ready',${claimed!.attempts})`
+  expect((await sql`select worker_ready_at(j) as age, attempts, queue_checkpoint, status
+    from jobs j where id=${job!.id}`)[0]).toEqual({ ...original, attempts: 0, queue_checkpoint: 4, status: 'queued' })
+  expect(await sql`select * from worker_queue_checkpoint(array['analyze']::text[])`).toHaveLength(0)
   await sql`update jobs set run_after=now()+interval '5 minutes' where id=${job!.id}`
   expect(await sql`select * from worker_queue_checkpoint(array['analyze']::text[])`).toHaveLength(0)
 })
@@ -85,6 +99,11 @@ test('availability counts fresh compatible idle lanes and shared resources once'
   await claim('render-first', 'hyperframes_export', 'test-renderer')
   const [busy] = await sql`select * from worker_availability('hyperframes_export')`
   expect(busy).toMatchObject({ available: 0, state: 'busy' })
+  await sql`select report_worker_capacity('media-health',array['ingest','analyze'],null,true,array['ingest'])`
+  expect((await sql`select * from worker_availability('ingest')`)[0]).toMatchObject({ available: 0, state: 'unavailable' })
+  expect((await sql`select * from worker_availability('analyze')`)[0]).toMatchObject({ available: 1, state: 'available' })
+  await sql`update worker_capacity set reported_at=now()-interval '31 seconds' where worker_id='media-health'`
+  expect((await sql`select * from worker_availability('analyze')`)[0]).toMatchObject({ available: 0, state: 'unavailable' })
   const user = await makeUser(sql, 'worker-private@example.test')
   await expect(asUser(sql, user, tx => tx`select * from worker_availability('hyperframes_export')`)).rejects.toMatchObject({ code: '42501' })
 })

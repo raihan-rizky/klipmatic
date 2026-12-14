@@ -6,6 +6,7 @@ import { HyperframeError, notFound, requireId } from './errors'
 import { authorizeLayerImages, validComposition } from './layers'
 import { lockProject } from './projects'
 import { finishRequest, reserveRequest } from './requests'
+import { ownedWorkerProgress, recoverOwnedWorkerJob, type WorkerAvailabilitySnapshot } from '../workerJobs'
 
 export interface SavedVideo {
   id: string
@@ -20,6 +21,7 @@ export interface SavedVideo {
   error: string | null
   dimensions?: { width: number; height: number }
   createdAt: string
+  workerProgress?: { timedOut: boolean; availability: WorkerAvailabilitySnapshot }
 }
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -36,16 +38,20 @@ export async function listSavedVideos(sql: Sql, userId: string, projectId?: stri
   const legacyScope = projectId ? sql`and p.id=${projectId}` : sql``
   const legacy = await sql`select r.id,r.number,r.project_id,r.created_at,r.probe,p.title from hyperframe_revisions r
     join projects p on p.id=r.project_id where p.user_id=${userId} and r.render_status='ready' ${legacyScope} order by r.created_at desc limit 100`
-  const output: SavedVideo[] = rows.map(row => {
+  const output: SavedVideo[] = await Promise.all(rows.map(async row => {
     const base = '/api/hyperframes/projects/' + row.project_id + '/exports/' + row.id
+    const progress = row.kind === 'layers' && (row.status === 'queued' || row.status === 'rendering')
+      ? await ownedWorkerProgress(sql, userId, String(row.project_id), 'export_id', String(row.id), ['hyperframes_export'])
+      : null
     return {
       id: String(row.id), projectId: String(row.project_id), revisionId: String(row.revision_id), title: String(row.label),
       project: String(row.project), status: row.status, kind: row.kind, videoUrl: row.status === 'ready' ? base + '/video' : null,
       downloadUrl: row.status === 'ready' ? base + '/download' : null, error: row.error_message ?? null,
       dimensions: dimensions(row.probe),
       createdAt: new Date(row.completed_at ?? row.created_at).toISOString(),
+      ...(progress ? { workerProgress: { timedOut: progress.timedOut, availability: progress.availability } } : {}),
     }
-  })
+  }))
   for (const row of legacy) {
     const base = '/api/hyperframes/projects/' + row.project_id + '/revisions/' + row.id
     output.push({
@@ -92,11 +98,20 @@ export async function renderLayerSnapshot(sql: Sql, userId: string, projectId: s
 }
 
 export async function retryLayerExport(sql: Sql, userId: string, projectId: string, exportId: string, requestKey: string) {
+  requireId(projectId)
   requireId(exportId)
   return sql.begin(async tx => {
     const receipt = await reserveRequest(tx, userId, requestKey, 'retry-export', { projectId, exportId })
+    if (receipt.result) {
+      await lockProject(tx, userId, projectId)
+      return receipt.result
+    }
+    const recovered = await recoverOwnedWorkerJob(tx, userId, projectId, 'export_id', exportId, ['hyperframes_export'])
+    if (recovered) {
+      await finishRequest(tx, receipt.id, projectId, { exportId })
+      return { exportId }
+    }
     await lockProject(tx, userId, projectId)
-    if (receipt.result) return receipt.result
     const [updated] = await tx`update hyperframe_exports set status='queued',attempt=attempt+1,error_message=null
       where id=${exportId} and user_id=${userId} and project_id=${projectId} and status='failed' and kind='layers' returning attempt`
     if (!updated) throw new HyperframeError('RETRY_UNAVAILABLE', 'Render ini belum dapat diulang.', 409)

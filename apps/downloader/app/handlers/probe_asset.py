@@ -9,6 +9,7 @@ import psycopg
 
 from app.errors import JobError
 from app.ffmpeg import MediaProbe, probe_media
+from app.job_execution import lock_attempt
 from app.queue import Job
 from app.storage import Storage, storage_from_env
 
@@ -45,6 +46,7 @@ def handle_probe_asset(
         return
     if status != "uploading":
         raise JobError("ASSET_INVALID", f"status asset tidak dapat diproses: {status}", terminal=True)
+    conn.commit()
 
     owns_temp = workdir is None
     root = workdir or Path(tempfile.mkdtemp(prefix="cc-probe-asset-"))
@@ -60,13 +62,15 @@ def handle_probe_asset(
                 f"tipe terdeteksi {metadata.media_type}, bukan {expected_type}",
                 terminal=True,
             )
+        if job.worker_id:
+            lock_attempt(conn, job)
         conn.execute(
             """
             update media_assets
                set status = 'ready', duration_sec = %s, width = %s, height = %s,
                    has_audio = %s, last_used_at = now(),
                    expires_at = now() + interval '3 days', updated_at = now()
-             where id = %s
+             where id = %s and status = 'uploading'
             """,
             (
                 metadata.duration_sec,
@@ -78,8 +82,10 @@ def handle_probe_asset(
         )
         conn.commit()
     except JobError:
+        if job.worker_id:
+            lock_attempt(conn, job)
         conn.execute(
-            "update media_assets set status = 'failed', updated_at = now() where id = %s",
+            "update media_assets set status = 'failed', updated_at = now() where id = %s and status = 'uploading'",
             (asset_id,),
         )
         conn.commit()

@@ -164,6 +164,8 @@ def handle_ingest(
         finish_pipeline_job(conn, job, next_type='transcribe', next_payload=job.payload)
     except JobError as error:
         conn.rollback()
+        if error.waits_for_capacity:
+            raise
         try:
             lock_project_attempt(conn, job, source_id=source_id)
             conn.execute("update sources set status='failed',error_code=%s,updated_at=now() where id=%s", (error.code, source_id))

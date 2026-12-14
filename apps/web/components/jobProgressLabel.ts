@@ -1,5 +1,6 @@
 import type { ErrorCode } from '@klipmatic/shared'
 import { messageFor } from '@/lib/errorMessages'
+import type { WorkerRetryReason } from '@/lib/workerJobs'
 
 export interface JobState {
   status: 'queued' | 'running' | 'done' | 'failed' | 'dead'
@@ -11,6 +12,7 @@ export interface JobState {
   phase?: string | null
   reason?: string | null
   canRetry?: boolean
+  timeout?: WorkerRetryReason | null
 }
 
 /**
@@ -18,6 +20,8 @@ export interface JobState {
  * menyambung ke Realtime.
  */
 export function progressLabel(job: JobState, nowMs = Date.now()): string {
+  if (job.timeout === 'queue_wait') return messageFor('QUEUE_WAIT_TIMEOUT')
+  if (job.timeout === 'execution') return messageFor('JOB_EXECUTION_TIMEOUT')
   const attempts=job.attempts ?? 0
   const maximum=Math.min(3,job.maxAttempts ?? 3)
   switch (job.status) {

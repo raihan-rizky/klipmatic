@@ -161,6 +161,8 @@ def run_media_batch(conn, job, url, items, *, limits, session_factory, resolve_m
         raise
     except Exception as error:  # noqa: BLE001 - sanitize boundary failures and preserve item state
         conn.rollback()
+        if isinstance(error, JobError) and error.waits_for_capacity:
+            raise
         for item in items:
             if item.key not in recorded:
                 failure(item, error)

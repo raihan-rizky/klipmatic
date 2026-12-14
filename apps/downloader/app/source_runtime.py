@@ -14,7 +14,7 @@ def source_limits():
     return SessionLimits(root=Path(os.environ.get('SOURCE_SESSION_ROOT', '/tmp/klipmatic-source-sessions')), heartbeat_sec=5)
 
 
-def validate_source_runtime():
+def validate_source_runtime(*, check_capacity: bool = True):
     if not os.environ.get('CLIPROXY_SESSION_CONFIG_FILE'):
         raise session_error('PROXY_CONFIG')
     if sys.platform != 'linux':
@@ -30,4 +30,5 @@ def validate_source_runtime():
             raise session_error(reason if reason in {'PROXY_CONFIG', 'BROWSER_CONFIG'} else 'BROWSER_CONFIG')
     except (OSError, ValueError, subprocess.TimeoutExpired):
         raise session_error('BROWSER_CONFIG') from None
-    ensure_capacity(source_limits())
+    if check_capacity:
+        ensure_capacity(source_limits())

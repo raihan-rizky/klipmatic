@@ -18,11 +18,19 @@ export interface RuntimeOptions {
   ffmpegPath?: string
   ffprobePath?: string
   deadlineMs?: number
+  signal?: AbortSignal
   diagnostic?: (event: string, detail: string) => void
 }
 
 export class CompositionError extends Error {
   readonly code = 'COMPOSITION_INVALID'
+}
+export class RenderDeadlineError extends Error {
+  readonly code = 'RENDER_TIMEOUT'
+}
+
+export class RenderCleanupTimeout extends Error {
+  readonly code = 'RENDER_CLEANUP_TIMEOUT'
 }
 
 const execute = promisify(execFile)
@@ -40,9 +48,11 @@ async function seek(page: Page, time: number): Promise<Buffer> {
 }
 
 export async function runComposition(request: RenderRequest, options: RuntimeOptions = {}): Promise<RenderResult> {
+  options.signal?.throwIfAborted()
   if (!['validate', 'render'].includes(request.stage)) throw new CompositionError('Unknown rendering stage.')
   const bundle = verifyBundle(request.bundle)
   const files = await trustedFiles()
+  options.signal?.throwIfAborted()
   const dir = await mkdtemp(join(tmpdir(), 'hyperframes-'))
   const prefix = `/bundle/${randomUUID()}/`
   for (const [path, content] of Object.entries(bundle.files)) files.set(path, Buffer.from(path.endsWith('.html') ? withRuntime(content, prefix) : content))
@@ -66,9 +76,17 @@ export async function runComposition(request: RenderRequest, options: RuntimeOpt
   let encoder: ReturnType<typeof spawn> | undefined
   let deadline: ReturnType<typeof setTimeout> | undefined
   const abort = new AbortController()
+  const cancel = (reason: unknown) => {
+    abort.abort(reason)
+    encoder?.kill('SIGKILL')
+    browser?.process()?.kill('SIGKILL')
+  }
+  const cancelExternal = () => cancel(options.signal?.reason)
+  options.signal?.addEventListener('abort', cancelExternal, { once: true })
   let running: Promise<RenderResult> | undefined
   try {
     await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })
+    options.signal?.throwIfAborted()
     origin = `http://127.0.0.1:${(server.address() as {port: number}).port}`
     allow = createResourcePolicy(origin, prefix, new Set(files.keys()))
     const work = async (): Promise<RenderResult> => {
@@ -149,19 +167,36 @@ export async function runComposition(request: RenderRequest, options: RuntimeOpt
       const rate = String(videoStream?.avg_frame_rate).split('/').map(Number)
       const probe: RenderProbe = { width: videoStream?.width, height: videoStream?.height, fps: rate[0]! / rate[1]!, duration: Number(inspected.format.duration), codec: videoStream?.codec_name, pixelFormat: videoStream?.pix_fmt, hasAudio: inspected.streams.some((stream: any) => stream.codec_type === 'audio') }
       validateRenderProbe(probe, bundle.output)
-      const video = await readFile(output)
+      const video = await readFile(output, { signal: abort.signal })
       return { ...result, probe, video: { base64: video.toString('base64'), sha256: sha256(video), bytes: video.length, mimeType: 'video/mp4' } }
     }
+    const interrupted = new Promise<never>((_, reject) => {
+      abort.signal.addEventListener('abort', () => reject(abort.signal.reason), { once: true })
+      deadline = setTimeout(() => cancel(new RenderDeadlineError('Render deadline exceeded.')), options.deadlineMs ?? 600_000)
+    })
     running = work()
-    return await Promise.race([running, new Promise<never>((_, reject) => { deadline = setTimeout(() => { abort.abort(); encoder?.kill('SIGKILL'); browser?.process()?.kill('SIGKILL'); reject(new Error('Render deadline exceeded.')) }, options.deadlineMs ?? 600_000) })])
+    return await Promise.race([running, interrupted])
   } finally {
     if (deadline) clearTimeout(deadline)
+    options.signal?.removeEventListener('abort', cancelExternal)
     abort.abort()
     encoder?.kill('SIGKILL')
-    await running?.catch(() => {})
-    await browser?.close().catch(() => browser?.process()?.kill('SIGKILL'))
+    const closed = new Promise<void>(resolve => server.close(() => resolve()))
     server.closeAllConnections()
-    await new Promise<void>(resolve => server.close(() => resolve()))
-    await rm(dir, { recursive: true, force: true, maxRetries: 3 })
+    const cleanup = async () => {
+      await running?.catch(() => {})
+      await browser?.close().catch(() => browser?.process()?.kill('SIGKILL'))
+      await closed
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 })
+    }
+    let cleanupTimer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([cleanup(), new Promise<never>((_, reject) => {
+        cleanupTimer = setTimeout(() => {
+          browser?.process()?.kill('SIGKILL')
+          reject(new RenderCleanupTimeout('Renderer cleanup did not finish.'))
+        }, 14_000)
+      })])
+    } finally { clearTimeout(cleanupTimer) }
   }
 }

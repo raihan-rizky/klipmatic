@@ -9,12 +9,14 @@ import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import type { PublicJob } from '@/lib/projectJobs'
+import { WorkerAvailability } from './WorkerAvailability'
 import { cn } from '@/lib/utils'
 import { type JobState, progressLabel } from './jobProgressLabel'
 
 type PipelineJob = JobState & {
   id: string
   type: PublicJob['type']
+  availability?: PublicJob['availability']
 }
 
 const PIPELINE_TYPES = ['ingest', 'transcribe', 'analyze', 'prepare_thumbnails', 'render_previews'] as const
@@ -41,10 +43,14 @@ export function JobProgress({ projectId }: { projectId: string }) {
   useEffect(() => {
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
+    const abort = new AbortController()
 
     async function refreshJob() {
       try {
-        const response = await fetch(`/api/projects/${projectId}/job`, { cache: 'no-store' })
+        const response = await fetch(`/api/projects/${projectId}/job`, {
+          cache: 'no-store',
+          signal: AbortSignal.any([abort.signal, AbortSignal.timeout(8000)]),
+        })
         if (!response.ok) throw new Error(`JOB_STATUS_${response.status}`)
         const body = await response.json() as {job:PublicJob|null;server_time:string}
         const latest = body.job
@@ -71,13 +77,15 @@ export function JobProgress({ projectId }: { projectId: string }) {
           phase:latest.phase,
           reason:latest.reason,
           canRetry:latest.can_retry,
+          timeout:latest.timeout,
+          availability:latest.availability,
         })
 
         if (latest.status==='done' && !refreshed.current.has(latest.id)) {
           refreshed.current.add(latest.id)
           refreshResults()
         }
-        if (latest.status==='queued' || latest.status==='running') timer=setTimeout(refreshJob,3000)
+        if (latest.status==='queued' || latest.status==='running') timer=setTimeout(refreshJob,latest.timeout ? 10000 : 3000)
       } catch {
         if (active) {
           setInitialLoadDone(true)
@@ -91,6 +99,7 @@ export function JobProgress({ projectId }: { projectId: string }) {
 
     return () => {
       active = false
+      abort.abort()
       clearTimeout(timer)
     }
   }, [projectId, watchVersion, refreshResults])
@@ -102,7 +111,9 @@ export function JobProgress({ projectId }: { projectId: string }) {
     setRetryError(null)
     try {
       const response=await fetch(`/api/projects/${projectId}/retry`,{
-        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jobId:job.id}),
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(job.timeout ? {jobId:job.id,reason:job.timeout} : {jobId:job.id}),
+        signal:AbortSignal.timeout(15000),
       })
       if (!response.ok) {
         setRetryError(response.status===409 ? 'Tahap proyek sudah berubah. Status diperbarui.' : 'Permintaan belum berhasil. Coba lagi.')
@@ -141,7 +152,7 @@ export function JobProgress({ projectId }: { projectId: string }) {
     )
   }
 
-  const failed = job.status === 'failed' || job.status === 'dead'
+  const failed = Boolean(job.timeout) || job.status === 'failed' || job.status === 'dead'
   const currentIndex = Math.min(3,PIPELINE_TYPES.indexOf(job.type))
   const labels = ['Ambil video', 'Transkripsi', 'Cari highlight', 'Siapkan preview']
 
@@ -161,6 +172,7 @@ export function JobProgress({ projectId }: { projectId: string }) {
             <span className="font-mono text-sm font-bold text-primary">{job.progress}%</span>
           )}
         </div>
+        {(job.status === 'queued' || job.status === 'running') && <WorkerAvailability snapshot={job.availability} className="mt-2" />}
         {!failed && <Progress className="mt-4" value={job.progress} aria-label="Progress pipeline" />}
         {pollError && <p role="alert" className="mt-3 text-sm text-danger">{pollError}</p>}
         {retryError && <p role="alert" className="mt-3 text-sm text-danger">{retryError}</p>}

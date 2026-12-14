@@ -7,15 +7,18 @@ import { completeRenderJob, failRenderJob, withLease, type RenderJob } from './q
 import { RUNTIME_ID } from '../../../packages/hyperframes/src/runtimeIdentity'
 import { processLayerExport } from './layerExport'
 
-export interface RenderDependencies { storage: ArtifactStorage; renderer: RendererClient }
+export interface RenderDependencies { storage: ArtifactStorage; renderer: RendererClient; signal?: AbortSignal }
 
-export async function uploadRenderArtifact(sql: Sql, job: RenderJob, storage: ArtifactStorage, key: string, bytes: Buffer, mime: string): Promise<void> {
+export async function uploadRenderArtifact(sql: Sql, job: RenderJob, storage: ArtifactStorage, key: string, bytes: Buffer, mime: string, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted()
   await withLease(sql, job, async tx => { await tx`insert into hyperframe_artifact_gc (object_key, project_id, delete_after) values (${key}, ${job.projectId}, now() + interval '24 hours') on conflict (object_key) do nothing` })
-  await storage.put(key, bytes, mime)
-  if (sha256(await storage.get(key)) !== sha256(bytes)) throw new Error('Object storage checksum did not match.')
+  await storage.put(key, bytes, mime, signal)
+  if (sha256(await storage.get(key, signal)) !== sha256(bytes)) throw new Error('Object storage checksum did not match.')
 }
 
 export async function processHyperframeJob(sql: Sql, job: RenderJob, dependencies: RenderDependencies): Promise<void> {
+  const { signal } = dependencies
+  signal?.throwIfAborted()
   if (job.type === 'hyperframes_export') return processLayerExport(sql, job, dependencies, uploadRenderArtifact)
   const shouldRender = job.type !== 'hyperframes_validate' && job.payload.render_only === true
   const revision = await withLease(sql, job, async tx => {
@@ -37,14 +40,12 @@ export async function processHyperframeJob(sql: Sql, job: RenderJob, dependencie
   const sourceKey = sealed ? revision.source_key : revision.candidate_key
   const expectedHash = sealed ? revision.source_hash : revision.candidate_hash
   if (job.payload.bundle_key !== sourceKey || job.payload.candidate_hash !== expectedHash) throw new Error('The render candidate has been superseded.')
-  const bundle = verifyBundle(JSON.parse((await dependencies.storage.get(sourceKey)).toString('utf8')))
+  const bundle = verifyBundle(JSON.parse((await dependencies.storage.get(sourceKey, signal)).toString('utf8')))
   if (bundleHash(bundle) !== expectedHash || JSON.stringify(bundle.output) !== JSON.stringify(Object.fromEntries(['width', 'height', 'fps', 'duration'].map(key => [key, revision.input.output[key]])))) throw new Error('Source integrity check failed.')
   const prefix = `hyperframes/${job.userId}/${job.projectId}/${revision.id}/renders/${expectedHash}`
-  const posterKey = `${prefix}/poster.png`
-  const videoKey = `${prefix}/video.mp4`
   if (!sealed) {
     let preflight
-    try { preflight = await dependencies.renderer.run(bundle, 'validate') }
+    try { preflight = await dependencies.renderer.run(bundle, 'validate', signal, job) }
     catch (error) {
       if ((error as any)?.code !== 'COMPOSITION_INVALID') throw error
       if (Number(revision.repair_attempt) >= 1) { await failRenderJob(sql, job, 'COMPOSITION_INVALID', true); return }
@@ -59,7 +60,8 @@ export async function processHyperframeJob(sql: Sql, job: RenderJob, dependencie
     const style = preflight.resolvedStyle
     if (!style || !Array.isArray(style.palette) || !Array.isArray(style.fontFamilies) || style.palette.length > 64 || style.fontFamilies.length > 16 || [...style.palette, ...style.fontFamilies].some(value => typeof value !== 'string' || value.length > 256)) throw new Error('Renderer returned invalid style metadata.')
     if (preflight.sourceHash !== expectedHash || poster.length > 8 * 1024 * 1024 || !poster.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) throw new Error('Renderer returned an invalid source preview.')
-    await uploadRenderArtifact(sql, job, dependencies.storage, posterKey, poster, 'image/png')
+    const posterKey = `${prefix}/poster-${sha256(poster)}.png`
+    await uploadRenderArtifact(sql, job, dependencies.storage, posterKey, poster, 'image/png', signal)
     await withLease(sql, job, async tx => {
       await tx`update hyperframe_revisions set resolved_style = ${tx.json(style)} where id = ${revision.id}`
       await tx`update hyperframe_revisions set source_status = 'ready', render_status = 'pending', source_key = ${sourceKey}, source_hash = ${expectedHash}, poster_key = ${posterKey}, runtime_version = ${RUNTIME_ID}, error_code = null, error_message = null, updated_at = now() where id = ${revision.id} and candidate_hash = ${expectedHash}`
@@ -71,13 +73,14 @@ export async function processHyperframeJob(sql: Sql, job: RenderJob, dependencie
     return
   }
   await withLease(sql, job, async tx => { await tx`update hyperframe_revisions set render_status = 'rendering', updated_at = now() where id = ${revision.id}` })
-  const rendered = await dependencies.renderer.run(bundle, 'render')
+  const rendered = await dependencies.renderer.run(bundle, 'render', signal, job)
   if (rendered.sourceHash !== expectedHash || !rendered.video || !rendered.probe) throw new Error('Renderer returned an incomplete video.')
   validateRenderProbe(rendered.probe, bundle.output)
   if (rendered.video.base64.length > 140 * 1024 * 1024) throw new Error('Video exceeds the delivery limit.')
   const bytes = Buffer.from(rendered.video.base64, 'base64')
   if (!bytes.length || bytes.length !== rendered.video.bytes || sha256(bytes) !== rendered.video.sha256 || bytes.toString('ascii', 4, 8) !== 'ftyp') throw new Error('Video integrity check failed.')
-  await uploadRenderArtifact(sql, job, dependencies.storage, videoKey, bytes, 'video/mp4')
+  const videoKey = `${prefix}/${rendered.video.sha256}.mp4`
+  await uploadRenderArtifact(sql, job, dependencies.storage, videoKey, bytes, 'video/mp4', signal)
   await withLease(sql, job, async tx => {
     await tx`insert into media_assets (user_id, project_id, revision_id, source, media_type, status, name, storage_key, mime_type, bytes, width, height, duration_sec, has_audio, sha256) values (${job.userId}, ${job.projectId}, ${revision.id}, 'hyperframes', 'video', 'ready', ${`Revision ${revision.number}`}, ${videoKey}, 'video/mp4', ${bytes.length}, ${bundle.output.width}, ${bundle.output.height}, ${bundle.output.duration}, false, ${rendered.video!.sha256}) on conflict (revision_id) where revision_id is not null do nothing`
     await tx`update hyperframe_revisions set render_status = 'ready', video_key = ${videoKey}, probe = ${tx.json(JSON.parse(JSON.stringify(rendered.probe)))}, error_code = null, error_message = null, updated_at = now() where id = ${revision.id} and source_hash = ${expectedHash}`

@@ -3,6 +3,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useCallback, useEffect, useState, type RefObject } from 'react'
 import type { SavedVideo } from '@/lib/hyperframes/exports'
+import { WorkerAvailability } from '@/components/WorkerAvailability'
 import { editorHref } from '@/lib/hyperframes/editorLocation'
 import { layerCommand, layerRequest } from './layerEditorClient'
 import styles from './layerEditor.module.css'
@@ -56,16 +57,17 @@ export default function SavedVideos({ projectId, onClose, returnFocus }: {
           {videos?.map(video => <li key={video.id}>
             <div className={styles.panelTop}>
               <div><strong>{video.title}</strong><p>{video.project} · {new Date(video.createdAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'medium' })}</p></div>
-              <span>{statusLabels[video.status]}</span>
+              <span>{video.workerProgress?.timedOut ? 'Waktu pemrosesan habis.' : statusLabels[video.status]}</span>
             </div>
             {video.status === 'failed' && video.error && <p>{video.error}</p>}
+            {video.workerProgress && <WorkerAvailability snapshot={video.workerProgress.availability} />}
             {playing === video.id && video.videoUrl && <video className={styles.savedPlayer} src={video.videoUrl}
               width={video.dimensions?.width ?? 1080} height={video.dimensions?.height ?? 1920} controls playsInline autoPlay />}
             <div className={styles.actions}>
               {video.videoUrl && <button className={styles.button} type="button" onClick={() => setPlaying(playing === video.id ? null : video.id)}>{playing === video.id ? 'Tutup pemutar' : 'Putar'}</button>}
               {video.downloadUrl && <a className={styles.button} href={video.downloadUrl}>Unduh MP4</a>}
               {video.status === 'ready' && <button className={styles.button} type="button" onClick={() => void open(video)}>Buka sebagai klip</button>}
-              {video.status === 'failed' && video.kind === 'layers' && <button className={styles.button} type="button" onClick={() => void retry(video)}>Coba render lagi</button>}
+              {(video.status === 'failed' || video.workerProgress?.timedOut) && video.kind === 'layers' && <button className={styles.button} type="button" onClick={() => void retry(video)}>Coba render lagi</button>}
               <a className={styles.button} href={editorHref(video.projectId, video.revisionId)}>Buka project</a>
             </div>
           </li>)}

@@ -47,6 +47,7 @@ def test_tidak_ada_job_diproses_dua_kali_saat_concurrent(conn):
                 if job is None:
                     return got
                 got.append(job.id)
+                assert complete_job(c, job.id, worker_id=worker_id, attempt=job.attempts)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
         results = list(pool.map(drain, [f"w{i}" for i in range(5)]))

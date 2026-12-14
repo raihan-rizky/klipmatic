@@ -23,6 +23,10 @@ class JobError(Exception):
         self.retry_after = retry_after
 
     @property
+    def waits_for_capacity(self) -> bool:
+        return self.code == 'RESOURCE_LIMIT' and self.reason == 'CAPACITY'
+
+    @property
     def blocks_source_fallback(self) -> bool:
         """Let the queue enforce upstream cooldowns across all source providers."""
         return self.terminal or self.http_status == 429 or self.retry_after is not None

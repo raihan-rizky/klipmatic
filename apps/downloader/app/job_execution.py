@@ -30,7 +30,8 @@ def safe_phase(phase: str, reason: str | None = None, http_status: int | None = 
 
 
 def lock_attempt(conn: psycopg.Connection, job: Job, *, allow_done: bool = False) -> str:
-    row = conn.execute('select status,locked_by,attempts from jobs where id=%s for update', (job.id,)).fetchone()
+    row = conn.execute("""select status,locked_by,attempts from jobs where id=%s
+        and (status='done' or worker_deadline_at is null or worker_deadline_at > clock_timestamp()) for update""", (job.id,)).fetchone()
     if (not job.worker_id or not row or row[1] != job.worker_id or row[2] != job.attempts
             or row[0] not in (('running', 'done') if allow_done else ('running',))):
         raise StaleAttempt('Job lease is no longer owned')
@@ -115,7 +116,8 @@ def pipeline_progress(conn, job, progress, *, phase=None):
         row = conn.execute('''update jobs set progress=%s,locked_at=clock_timestamp(),updated_at=now(),
             execution_meta=case when %s::jsonb is null then execution_meta else
                 %s::jsonb || jsonb_build_object('updated_at',clock_timestamp()) end
-            where id=%s and status='running' and locked_by=%s and attempts=%s returning id''',
+            where id=%s and status='running' and locked_by=%s and attempts=%s
+                and (worker_deadline_at is null or worker_deadline_at > clock_timestamp()) returning id''',
             (max(0, min(100, progress)), json.dumps(meta) if meta else None,
              json.dumps(meta) if meta else None, job.id, job.worker_id, job.attempts)).fetchone()
         if row is None or not job.worker_id:

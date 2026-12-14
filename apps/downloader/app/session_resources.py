@@ -88,7 +88,7 @@ def is_alive(identity: ProcessIdentity | None) -> bool:
     return identity is not None and process_identity(identity.pid) == identity
 
 
-def discover_owned(profile: Path, seeds: list[ProcessIdentity]) -> list[ProcessIdentity]:
+def discover_owned(profile: Path | None, seeds: list[ProcessIdentity]) -> list[ProcessIdentity]:
     """Find descendants and exact-profile Chrome/MCP groups, never a PID by name alone."""
     records = {}
     matched = {item.pid for item in seeds if is_alive(item)}
@@ -100,7 +100,7 @@ def discover_owned(profile: Path, seeds: list[ProcessIdentity]) -> list[ProcessI
         if ident is None:
             continue
         try:
-            argv = (entry/'cmdline').read_bytes().decode(errors='replace').split('\0')
+            argv = (entry/'cmdline').read_bytes().decode(errors='replace').split('\0') if profile is not None else []
             stat = (entry/'stat').read_text()
             parent = int(stat[stat.rfind(')')+2:].split()[1])
         except (FileNotFoundError, ProcessLookupError, PermissionError):
@@ -108,6 +108,8 @@ def discover_owned(profile: Path, seeds: list[ProcessIdentity]) -> list[ProcessI
         if process_identity(ident.pid) != ident:
             continue
         records[ident.pid] = (ident, parent)
+        if profile is None:
+            continue
         def argument(name, argv=argv):
             inline = next((a[len(name)+1:] for a in argv if a.startswith(name+'=')), None)
             if inline is not None:

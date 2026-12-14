@@ -2,12 +2,17 @@ from __future__ import annotations
 
 import logging
 import os
+import signal
+import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from uuid import uuid4
 
 import psycopg
 
+from app.attempt_supervision import supervise_attempt
 from app.errors import JobError, StaleAttempt
 from app.observability import (
     bind_context,
@@ -21,16 +26,20 @@ from app.queue import (
     BACKOFF_BASE_SEC,
     BACKOFF_FACTOR,
     Job,
+    PYTHON_JOB_TYPES,
     claim_job,
     complete_job,
+    defer_job,
     fail_job,
 )
-from app.reaper import reap_expired_media_assets, reap_stale_jobs
-from app.source_runtime import validate_source_runtime
+from app.reaper import reap_expired_media_assets, reap_stale_jobs, recover_queue_waits
+from app.session_resources import available_memory, ensure_capacity
+from app.source_runtime import source_limits, validate_source_runtime
 
 log = logging.getLogger(__name__)
 
 Handler = Callable[[psycopg.Connection, Job], None]
+SOURCE_JOBS = {"ingest", "prepare_thumbnails", "fetch_segments", "render_previews"}
 
 
 def _retry_delay(attempt: int) -> int:
@@ -44,9 +53,14 @@ def run_once(
     job = claim_job(conn, worker_id, tuple(handlers))
     if job is None:
         return False
+    return run_claimed(conn, job, handlers)
 
+
+def run_claimed(conn: psycopg.Connection, job: Job, handlers: dict[str, Handler]) -> bool:
+    worker_id = job.worker_id
     started = time.monotonic()
     token = bind_context(
+        service="media-worker",
         worker_id=worker_id,
         job_id=job.id,
         job_type=job.type,
@@ -55,7 +69,7 @@ def run_once(
     )
     reset_progress_milestones()
     try:
-        emit(log, "job.claimed")
+        emit(log, "job.claimed", queue_wait_ms=job.queue_wait_ms, timeout_sec=job.timeout_seconds)
         handler = handlers.get(job.type)
         if handler is None:
             fail_job(
@@ -74,7 +88,7 @@ def run_once(
             )
             return True
 
-        emit(log, "job.handler.started")
+        emit(log, "job.handler.started", timeout_sec=job.timeout_seconds)
         handler(conn, job)
         completed = complete_job(conn, job.id, worker_id=worker_id, attempt=job.attempts)
         emit(log, 'job.completed' if completed else 'job.lease_lost', duration_ms=elapsed_ms(started))
@@ -83,6 +97,11 @@ def run_once(
         emit(log, 'job.lease_lost', duration_ms=elapsed_ms(started))
     except JobError as error:
         conn.rollback()
+        if error.waits_for_capacity:
+            deferred = defer_job(conn, job)
+            emit(log, 'job.capacity_wait' if deferred else 'job.lease_lost',
+                 reason='CAPACITY', duration_ms=elapsed_ms(started))
+            return True
         decision = fail_job(
             conn,
             job.id,
@@ -115,6 +134,7 @@ def run_once(
                 error_code=error.code,
                 next_attempt=job.attempts + 1,
                 retry_delay_sec=max(_retry_delay(job.attempts), round((decision.run_after - datetime.now(timezone.utc)).total_seconds())),
+                retry_at=decision.run_after.isoformat(),
                 duration_ms=elapsed_ms(started),
             )
     except Exception as error:  # noqa: BLE001 - last-resort worker boundary
@@ -132,6 +152,7 @@ def run_once(
         if not terminal:
             fields["next_attempt"] = job.attempts + 1
             fields["retry_delay_sec"] = _retry_delay(job.attempts)
+            fields["retry_at"] = decision.run_after.isoformat()
         emit(
             log,
             "job.failed" if terminal else "job.retry_scheduled",
@@ -170,35 +191,135 @@ def default_handlers() -> dict[str, Handler]:
     }
 
 
+def _connect():
+    return psycopg.connect(os.environ["DATABASE_URL"], prepare_threshold=None, connect_timeout=5,
+                           options="-c statement_timeout=10000 -c lock_timeout=3000")
+
+def _execute_job(job: Job) -> None:
+    configure_logging()
+    with _connect() as conn:
+        run_claimed(conn, job, default_handlers())
+
+def _report_capacity(conn, owner, kinds, eligible, *, ready=True):
+    blocked = [kind for kind in kinds if kind not in eligible]
+    conn.execute("select report_worker_capacity(%s,%s::text[],null,%s,%s::text[])",
+                 (owner, list(kinds), ready, blocked))
+    conn.commit()
+
+
+def _supervise_job(conn, job, kinds, eligible, stop):
+    started = time.monotonic()
+
+    def renew():
+        row = conn.execute("""update jobs set locked_at=clock_timestamp(), updated_at=clock_timestamp()
+            where id=%s and locked_by=%s and attempts=%s and status='running'
+              and (worker_deadline_at is null or worker_deadline_at > clock_timestamp()) returning id""",
+            (job.id, job.worker_id, job.attempts)).fetchone()
+        _report_capacity(conn, job.worker_id, kinds, eligible)
+        return row is not None
+
+    result = supervise_attempt(_execute_job, (job,), job.remaining_seconds, renew=renew, cancelled=stop.is_set)
+    if result.reason == "finished":
+        return
+    token = bind_context(service="media-worker", worker_id=job.worker_id, job_id=job.id,
+                         job_type=job.type, project_id=job.project_id, attempt=job.attempts)
+    try:
+        exit_row = conn.execute("""select status,run_after from settle_worker_job(%s,'JOB_EXECUTION_TIMEOUT',%s,%s,%s)""",
+            (job.id, job.worker_id, job.attempts, result.reason == "timed_out" and result.stopped)).fetchone()
+        conn.commit()
+        if exit_row:
+            emit(log, "job.execution_timed_out", level=logging.WARNING, error_code="JOB_EXECUTION_TIMEOUT",
+                 timeout_sec=job.timeout_seconds, duration_ms=elapsed_ms(started), status=exit_row[0],
+                 retry_at=exit_row[1].isoformat() if exit_row[0] == "queued" else None)
+        elif result.reason in ("cancelled", "crashed") and result.stopped:
+            decision = fail_job(conn, job.id, "WORKER_LOST", "Proses terputus sebelum selesai.", terminal=False,
+                                worker_id=job.worker_id, attempt=job.attempts)
+            emit(log, "job.worker_lost", level=logging.WARNING, error_code="WORKER_LOST",
+                 status=decision.status if decision else None, duration_ms=elapsed_ms(started))
+        else:
+            emit(log, "job.lease_lost", duration_ms=elapsed_ms(started))
+        if not result.stopped:
+            emit(log, "worker.cleanup.failed", level=logging.ERROR, error_code="BROWSER_CLEANUP")
+            os._exit(1)
+    finally:
+        reset_context(token)
+
+def _claim_loop(owner, kinds, stop, poll):
+    next_error = 0.0
+    while not stop.is_set():
+        try:
+            with _connect() as conn:
+                last_report = 0.0
+                last_eligible = None
+                while not stop.is_set():
+                    eligible = kinds
+                    if SOURCE_JOBS.intersection(kinds):
+                        try:
+                            ensure_capacity(source_limits())
+                        except JobError:
+                            eligible = tuple(kind for kind in kinds if kind not in SOURCE_JOBS)
+                    now = time.monotonic()
+                    if eligible != last_eligible or now >= last_report + 10:
+                        _report_capacity(conn, owner, kinds, eligible)
+                        last_report = now
+                        last_eligible = eligible
+                    job = claim_job(conn, owner, eligible)
+                    if job:
+                        _supervise_job(conn, job, kinds, eligible, stop)
+                    else:
+                        stop.wait(poll)
+                _report_capacity(conn, owner, kinds, (), ready=False)
+        except psycopg.Error as error:
+            now = time.monotonic()
+            if now >= next_error:
+                emit(log, "worker.claim.failed", level=logging.ERROR, service="media-worker",
+                     worker_id=owner, error_class=type(error).__name__)
+                next_error = now + 30
+            stop.wait(poll)
+
 def main() -> None:
     from app.storage import storage_from_env
 
-    validate_source_runtime()
-    handlers = default_handlers()
-    worker_id = os.environ.get("WORKER_ID", "worker-1")
-    poll = float(os.environ.get("WORKER_POLL_INTERVAL_SEC", "2"))
-    reap_every = 60.0
-    last_reap = 0.0
-    asset_reap_every = 60.0 * 60.0
-    last_asset_reap = 0.0
-
     configure_logging()
-    emit(log, "worker.started", worker_id=worker_id)
+    try:
+        validate_source_runtime(check_capacity=False)
+    except JobError as error:
+        emit(log, "worker.startup.failed", service="media-worker", level=logging.ERROR,
+             error_code=error.code, reason=error.reason)
+        raise
+    worker_id = os.environ.get("WORKER_ID", "worker-1") + "-" + uuid4().hex[:12]
+    poll = float(os.environ.get("WORKER_POLL_INTERVAL_SEC", "2"))
+    lanes = max(1, min(3, int(os.environ.get("WORKER_CONCURRENCY", "3"))))
+    media_lanes = max(1, min(lanes, available_memory() // source_limits().rss_bytes))
+    light_jobs = tuple(kind for kind in PYTHON_JOB_TYPES if kind not in SOURCE_JOBS)
+    stop = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: stop.set())
+    emit(log, "worker.started", service="media-worker", worker_id=worker_id, available_slots=lanes)
 
-    with psycopg.connect(
-        os.environ["DATABASE_URL"], prepare_threshold=None
-    ) as conn:
-        storage = storage_from_env()
-        while True:
-            now = time.monotonic()
-            if now - last_reap > reap_every:
-                reap_stale_jobs(conn)
-                last_reap = now
-            if now - last_asset_reap > asset_reap_every:
-                reap_expired_media_assets(conn, storage)
-                last_asset_reap = now
-            if not run_once(conn, worker_id, handlers):
-                time.sleep(poll)
+    storage = storage_from_env()
+    next_assets = 0.0
+    with ThreadPoolExecutor(max_workers=lanes) as pool:
+        running = [pool.submit(_claim_loop, f"{worker_id}:{lane}", PYTHON_JOB_TYPES if lane < media_lanes else light_jobs, stop, poll)
+                   for lane in range(lanes)]
+        try:
+            while not stop.is_set():
+                for lane in running:
+                    if lane.done():
+                        lane.result()
+                try:
+                    with _connect() as conn:
+                        reap_stale_jobs(conn, supported_types=PYTHON_JOB_TYPES)
+                        recover_queue_waits(conn, PYTHON_JOB_TYPES)
+                        if time.monotonic() >= next_assets:
+                            reap_expired_media_assets(conn, storage)
+                            next_assets = time.monotonic() + 3600
+                except Exception as error:
+                    emit(log, "worker.recovery.failed", service="media-worker", worker_id=worker_id,
+                         level=logging.ERROR, error_class=type(error).__name__)
+                stop.wait(15)
+        finally:
+            stop.set()
 
 
 if __name__ == "__main__":

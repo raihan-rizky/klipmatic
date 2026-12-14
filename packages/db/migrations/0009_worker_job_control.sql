@@ -2,8 +2,10 @@ alter table jobs
   add column worker_deadline_at timestamptz,
   add column worker_cleanup_until timestamptz,
   add column worker_resource_key text,
+  add column worker_queue_ready_at timestamptz,
   add column worker_wait_ms integer not null default 0,
-  add column queue_checkpoint smallint not null default 0 check (queue_checkpoint between 0 and 4);
+  add column queue_checkpoint smallint not null default 0 check (queue_checkpoint between 0 and 4),
+  add column queue_timeout_logged_for timestamptz;
 
 create index jobs_worker_feature_idx on jobs (type, worker_cleanup_until)
   where status = 'running' or worker_cleanup_until is not null;
@@ -15,6 +17,7 @@ create table worker_capacity (
   supported_types text[] not null,
   resource_key text,
   ready boolean not null,
+  blocked_types text[] not null default '{}',
   reported_at timestamptz not null default clock_timestamp()
 );
 alter table worker_capacity enable row level security;
@@ -38,17 +41,19 @@ create function worker_ready_at(job jobs) returns timestamptz
 language sql immutable strict
 as $$ select greatest(job.created_at, job.updated_at, job.run_after) $$;
 
-create function report_worker_capacity(owner_id text, kinds text[], resource_id text, is_ready boolean)
+create function report_worker_capacity(owner_id text, kinds text[], resource_id text, is_ready boolean,
+  blocked text[] default '{}')
 returns void language sql
 as $$
-  insert into worker_capacity (worker_id, supported_types, resource_key, ready)
-  values (owner_id, kinds, resource_id, is_ready)
+  insert into worker_capacity (worker_id, supported_types, resource_key, ready, blocked_types)
+  values (owner_id, kinds, resource_id, is_ready, blocked)
   on conflict (worker_id) do update set supported_types=excluded.supported_types,
-    resource_key=excluded.resource_key, ready=excluded.ready, reported_at=clock_timestamp()
+    resource_key=excluded.resource_key, ready=excluded.ready, blocked_types=excluded.blocked_types,
+    reported_at=clock_timestamp()
 $$;
 
 create function worker_availability(feature text)
-returns table (available integer, state text, observed_at timestamptz)
+returns table (available integer, state text, observed_at timestamptz, active_count integer)
 language sql stable
 as $$
   with feature_load as (
@@ -58,6 +63,7 @@ as $$
     select w.* from worker_capacity w where feature = any(w.supported_types)
   ), live as (
     select * from lanes where ready and reported_at > statement_timestamp() - interval '30 seconds'
+      and not (feature = any(blocked_types))
   ), free as (
     select count(distinct case when resource_key is null then 'worker:' || worker_id else 'resource:' || resource_key end)::int as seats
     from live w
@@ -72,7 +78,7 @@ as $$
   select seats, case when seats > 0 then 'available'
     when occupied >= 3 or exists (select 1 from live) then 'busy'
     when exists (select 1 from lanes) then 'unavailable'
-    else 'unknown' end, statement_timestamp() from snapshot
+    else 'unknown' end, statement_timestamp(), occupied from snapshot
 $$;
 
 create function claim_worker_job(owner_id text, supported text[], resource_id text default null)
@@ -106,8 +112,8 @@ begin
     update jobs j set status='running', locked_by=owner_id, locked_at=claimed_at, updated_at=claimed_at,
       attempts=j.attempts+1, worker_resource_key=resource_id, worker_cleanup_until=null,
       worker_deadline_at=claimed_at+make_interval(secs => worker_deadline_seconds(feature)),
-      worker_wait_ms=least(2147483647, greatest(0, extract(epoch from (claimed_at-worker_ready_at(j)))*1000))::int,
-      queue_checkpoint=0
+      worker_queue_ready_at=worker_ready_at(j),
+      worker_wait_ms=least(2147483647, greatest(0, extract(epoch from (claimed_at-worker_ready_at(j)))*1000))::int
     where j.id = (
       select candidate.id from jobs candidate
       where candidate.type=feature and candidate.status='queued' and candidate.run_after <= claimed_at
@@ -118,6 +124,16 @@ begin
     if found then return next picked; return; end if;
   end loop;
 end $$;
+
+create function defer_worker_job(job_id uuid, owner_id text, claim_attempt integer) returns setof uuid
+language sql
+as $$
+  update jobs j set status='queued', attempts=j.attempts-1, locked_by=null, locked_at=null,
+    updated_at=j.worker_queue_ready_at, worker_deadline_at=null, worker_resource_key=null, worker_queue_ready_at=null
+  where j.id=job_id and j.status='running' and j.locked_by=owner_id and j.attempts=claim_attempt
+    and j.worker_queue_ready_at is not null and j.worker_deadline_at > clock_timestamp()
+  returning j.id
+$$;
 
 create function worker_job_uuid(value text) returns uuid language sql immutable strict
 as $$
@@ -207,7 +223,8 @@ begin
 end $$;
 
 create function settle_worker_job(job_id uuid, code text, owner_id text default null,
-  claim_attempt integer default null, stopped boolean default false, stale_seconds integer default 300)
+  claim_attempt integer default null, stopped boolean default false, stale_seconds integer default 300,
+  observed_timeout boolean default false)
 returns setof jobs language plpgsql
 as $$
 declare job jobs;
@@ -215,12 +232,14 @@ declare settled_at timestamptz;
 declare exhausted boolean;
 begin
   select j.* into job from jobs j where j.id=job_id and j.status='running' for update;
-  if not found or (owner_id is not null and (job.locked_by is distinct from owner_id or job.attempts is distinct from claim_attempt))
-    or (stopped and owner_id is null) then return; end if;
+  if not found or (owner_id is not null and job.locked_by is distinct from owner_id)
+    or (claim_attempt is not null and job.attempts is distinct from claim_attempt)
+    or ((stopped or observed_timeout) and (owner_id is null or claim_attempt is null)) then return; end if;
 
   settled_at := clock_timestamp();
   if code='JOB_EXECUTION_TIMEOUT' then
-    if not stopped and (job.worker_deadline_at is null or job.worker_deadline_at > settled_at) then return; end if;
+    if not stopped and not observed_timeout and (job.worker_deadline_at is null or job.worker_deadline_at > settled_at)
+    then return; end if;
   elsif code='WORKER_LOST' then
     if job.locked_at is null or job.locked_at >= settled_at-make_interval(secs => stale_seconds) then return; end if;
   else return;
@@ -240,7 +259,7 @@ begin
       else settled_at+make_interval(secs => case when j.attempts<=1 then 60 else 300 end) end,
     execution_meta=jsonb_build_object('phase',case when exhausted then 'failed' else 'retry_wait' end,
       'reason',code,'updated_at',settled_at),
-    queue_checkpoint=0, updated_at=settled_at
+    queue_checkpoint=0, worker_queue_ready_at=null, updated_at=settled_at
   where j.id=job_id returning j.* into job;
   perform settle_worker_item(job);
   return next job;
@@ -284,7 +303,7 @@ as $$
   returning j.id, j.project_id, j.type, due.minute
 $$;
 
-revoke all on function worker_availability(text), report_worker_capacity(text,text[],text,boolean),
-  claim_worker_job(text,text[],text), settle_worker_item(jobs),
-  settle_worker_job(uuid,text,text,integer,boolean,integer), recover_worker_jobs(text[],integer),
+revoke all on function worker_availability(text), report_worker_capacity(text,text[],text,boolean,text[]),
+  claim_worker_job(text,text[],text), defer_worker_job(uuid,text,integer), settle_worker_item(jobs),
+  settle_worker_job(uuid,text,text,integer,boolean,integer,boolean), recover_worker_jobs(text[],integer),
   worker_queue_checkpoint(text[]) from public;

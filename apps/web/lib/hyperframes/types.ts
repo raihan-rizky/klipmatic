@@ -1,4 +1,5 @@
 import { DEFAULT_OUTPUT, type OutputSettings } from '../../../../packages/hyperframes/src/contracts'
+import type { WorkerAvailabilitySnapshot } from '../workerJobs'
 
 export interface HyperframeDraft {
   prompt: string
@@ -26,6 +27,7 @@ export interface HyperframeRevisionDto {
   error: { code: string; message: string } | null
   createdAt: string
   layered?: boolean
+  workerProgress?: { timedOut: boolean; availability: WorkerAvailabilitySnapshot }
 }
 
 export interface HyperframeProjectDto {

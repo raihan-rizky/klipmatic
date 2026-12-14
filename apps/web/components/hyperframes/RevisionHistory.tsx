@@ -4,6 +4,7 @@ import type { HyperframeRevisionDto } from '@/lib/hyperframes/types'
 import styles from './hyperframes.module.css'
 
 export function revisionStatus(revision: HyperframeRevisionDto): string {
+  if (revision.workerProgress?.timedOut) return 'Waktu pemrosesan habis.'
   if (revision.sourceStatus === 'failed') return 'Generasi gagal'
   if (revision.renderStatus === 'failed') return 'Render gagal'
   if (revision.renderStatus === 'ready') return 'MP4 siap'

@@ -7,39 +7,22 @@ import psycopg
 
 from app.observability import elapsed_ms, emit
 from app.storage import Storage
-from app.queue import settle_hyperframe_job_failure
+from app.queue import PYTHON_JOB_TYPES, RENDER_JOB_TYPES
 
 log = logging.getLogger(__name__)
 
 
-def reap_stale_jobs(conn: psycopg.Connection, older_than_sec: int = 300) -> int:
-    """Mengembalikan job yang worker-nya mati mendadak ke antrian.
-
-    Deteksinya adalah lock yang tidak diperbarui: heartbeat menyegarkan
-    locked_at setiap 30 detik, jadi lock yang lebih tua dari older_than_sec
-    berarti worker sudah tidak hidup.
-    """
+def reap_stale_jobs(conn: psycopg.Connection, older_than_sec: int = 300, *,
+                    supported_types: tuple[str, ...] = PYTHON_JOB_TYPES + RENDER_JOB_TYPES) -> int:
     started = time.monotonic()
     try:
         rows = conn.execute(
-            """
-            update jobs
-               set status = case when attempts >= max_attempts then 'dead' else 'queued' end,
-                   locked_at = null,
-                   locked_by = null,
-                   error_code = 'WORKER_LOST',
-                   updated_at = now()
-             where status = 'running'
-               and locked_at < now() - make_interval(secs => %s)
-            returning id, type, payload, status
-            """,
-            (older_than_sec,),
+            "select * from recover_worker_jobs(%s::text[],%s)",
+            (list(supported_types), older_than_sec),
         ).fetchall()
-        for row in rows:
-            if row[3] == "dead":
-                settle_hyperframe_job_failure(conn, row[1], row[2], "WORKER_LOST", "Pekerjaan terputus. Coba lagi untuk melanjutkan.")
         conn.commit()
     except Exception as error:
+        conn.rollback()
         emit(
             log,
             "reaper.jobs.failed",
@@ -49,6 +32,11 @@ def reap_stale_jobs(conn: psycopg.Connection, older_than_sec: int = 300) -> int:
             duration_ms=elapsed_ms(started),
         )
         raise
+    for job_id, project_id, kind, owner, attempt, code, status, retry_at in rows:
+        emit(log, "job.execution_timed_out" if code == "JOB_EXECUTION_TIMEOUT" else "job.worker_lost",
+             level=logging.WARNING, service="media-worker", job_id=str(job_id), project_id=project_id and str(project_id),
+             job_type=kind, worker_id=owner, attempt=attempt, error_code=code, status=status,
+             retry_at=retry_at.isoformat() if retry_at else None)
     count = len(rows)
     emit(
         log,
@@ -58,6 +46,17 @@ def reap_stale_jobs(conn: psycopg.Connection, older_than_sec: int = 300) -> int:
         duration_ms=elapsed_ms(started),
     )
     return count
+
+
+def recover_queue_waits(conn: psycopg.Connection, supported_types: tuple[str, ...]) -> None:
+    rows = conn.execute("""select q.*, a.available, a.state, a.active_count
+        from worker_queue_checkpoint(%s::text[]) q cross join lateral worker_availability(q.job_type) a""",
+        (list(supported_types),)).fetchall()
+    conn.commit()
+    for job_id, project_id, kind, minute, available, state, active in rows:
+        emit(log, "job.queue_checkpoint", service="media-worker", job_id=str(job_id),
+             project_id=project_id and str(project_id), job_type=kind, wait_minute=minute,
+             available_slots=available, active_count=active, feature_limit=3, status=state)
 
 
 def reap_expired_media_assets(

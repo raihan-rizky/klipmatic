@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type postgres from 'postgres'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
 import { getProjectJob, retryProjectJob } from '../lib/projectJobs'
@@ -30,7 +30,7 @@ test('legacy exhausted SOURCE_BLOCKED exposes safe recovery without leaking diag
   const job = await getProjectJob(sql, alice, f.pid)
   expect(job).toMatchObject({ id:f.jid, status:'dead', attempts:3, max_attempts:3, can_retry:true })
   expect(Object.keys(job!).sort()).toEqual(['id','type','status','progress','error_code','attempts',
-    'max_attempts','run_after','phase','reason','can_retry'].sort())
+    'max_attempts','run_after','phase','reason','can_retry','timeout','queue_deadline_at','availability'].sort())
   expect(JSON.stringify(job)).not.toMatch(/cookie|signature|private|payload|error_msg|worker/)
 })
 
@@ -91,6 +91,39 @@ test.each([
 test.each(['queued','running','done'])('nonfailed %s job cannot be retried', async status => {
   const f = await fixture('ingest',status)
   await expect(retryProjectJob(sql,alice,f.pid,f.jid)).rejects.toMatchObject({status:409})
+})
+
+test('five minutes of eligible waiting allows a single replacement', async () => {
+  const f = await fixture('ingest', 'queued')
+  await sql`update jobs set created_at=now()-interval '5 minutes', updated_at=now()-interval '4 minutes 59 seconds',
+    run_after=now()-interval '4 minutes 59 seconds' where id=${f.jid}`
+  expect(await getProjectJob(sql, alice, f.pid)).toMatchObject({ status: 'queued', timeout: null, can_retry: false })
+  await expect(retryProjectJob(sql, alice, f.pid, f.jid, 'queue_wait')).rejects.toMatchObject({ status: 409 })
+  await sql`update jobs set updated_at=now()-interval '5 minutes 1 second',
+    run_after=now()-interval '5 minutes 1 second' where id=${f.jid}`
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const snapshots = await Promise.all(Array.from({ length: 5 }, () => getProjectJob(sql, alice, f.pid)))
+    expect(snapshots).toEqual(Array.from({ length: 5 }, () => expect.objectContaining({
+      status: 'queued', timeout: 'queue_wait', can_retry: true,
+    })))
+    expect(log.mock.calls.filter(([message]) => String(message).includes('job.queue_timed_out'))).toHaveLength(1)
+  } finally { log.mockRestore() }
+  const replies = await Promise.all(Array.from({ length: 5 }, () => retryProjectJob(sql, alice, f.pid, f.jid, 'queue_wait')))
+  expect(new Set(replies.map(reply => reply.jobId)).size).toBe(1)
+  expect(replies.filter(reply => reply.created)).toHaveLength(1)
+  expect((await sql`select error_code from jobs where id=${f.jid}`)[0]?.error_code).toBe('QUEUE_WAIT_TIMEOUT')
+})
+
+test('an expired executing job can be recovered by its owner while the worker is away', async () => {
+  const f = await fixture('analyze', 'running')
+  await sql`update jobs set attempts=1,worker_deadline_at=now()-interval '2 seconds' where id=${f.jid}`
+  expect(await getProjectJob(sql, alice, f.pid)).toMatchObject({ status: 'running', timeout: 'execution', can_retry: true })
+  await expect(retryProjectJob(sql, alice, f.pid, f.jid, 'queue_wait')).rejects.toMatchObject({ status: 409 })
+  expect(await retryProjectJob(sql, alice, f.pid, f.jid, 'execution')).toEqual({ jobId: f.jid, created: false })
+  expect(await getProjectJob(sql, alice, f.pid)).toMatchObject({
+    status: 'queued', error_code: 'JOB_EXECUTION_TIMEOUT', timeout: null, can_retry: false, attempts: 1,
+  })
 })
 
 test('session expiry is retryable but unrelated job types and mismatched sources are rejected', async () => {

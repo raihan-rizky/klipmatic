@@ -68,3 +68,21 @@ test('configuration failures provide settings instead of retry',async()=>{
   expect(screen.queryByRole('button',{name:'Coba lagi'})).toBeNull()
   expect(screen.getByRole('link',{name:/Pengaturan/})).toHaveAttribute('href','/settings/keys')
 })
+
+test('an overdue queued stage offers a retry and reports available worker slots', async () => {
+  fetcher.mockImplementation(async (_url: string, init?: RequestInit) => init?.method === 'POST'
+    ? Response.json({ jobId: 'job-2', created: true }, { status: 201 })
+    : Response.json({
+        job: { ...base, status: 'queued', attempts: 0, timeout: 'queue_wait', availability: {
+          state: 'available', available: 2, observedAt: '2026-12-12T12:00:00Z',
+        } },
+        server_time: '2026-12-12T12:00:00Z',
+      }))
+  await mount()
+  expect(screen.getByRole('status')).toHaveTextContent('Waktu tunggu antrean habis.')
+  expect(screen.getByText('2 slot worker tersedia')).toBeVisible()
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Coba lagi' })))
+  expect(fetcher).toHaveBeenCalledWith('/api/projects/project-1/retry', expect.objectContaining({
+    body: JSON.stringify({ jobId: 'job-1', reason: 'queue_wait' }),
+  }))
+})

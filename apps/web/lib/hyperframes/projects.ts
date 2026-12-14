@@ -3,6 +3,7 @@ import { HyperframeError, notFound, requireId } from './errors'
 import { reserveRequest, finishRequest } from './requests'
 import { validateDraft, requireVersion } from './validation'
 import type { HyperframeProjectDto, HyperframeDraft, HyperframeRevisionDto } from './types'
+import { ownedWorkerProgress } from '../workerJobs'
 
 export async function lockProject(tx: TransactionSql, userId: string, projectId: string) {
   requireId(projectId)
@@ -32,11 +33,14 @@ export async function getHyperframeProject(sql: Sql, userId: string, projectId: 
   const revisions = await sql`select r.*, cl.id as clip_id, s.state as layer_state, s.error_message as layer_error
     from hyperframe_revisions r left join clips cl on cl.origin_revision_id = r.id
     left join hyperframe_layer_scenes s on s.revision_id=r.id where r.project_id = ${projectId} order by r.number desc`
+  const workerProgress = row.active_revision_id ? await ownedWorkerProgress(sql, userId, projectId, 'revision_id',
+    String(row.active_revision_id), ['hyperframes_generate', 'hyperframes_layers', 'hyperframes_validate', 'hyperframes_render']) : null
   return {
     id: projectId, title: String(row.title), draft: row.draft as HyperframeDraft, draftVersion: Number(row.draft_version),
     activeRevisionId: row.active_revision_id as string | null, selectedRevisionId: row.selected_revision_id as string | null,
     revisions: revisions.map(revision => {
       const base = `/api/hyperframes/projects/${projectId}/revisions/${revision.id}`
+      const progress = revision.id === row.active_revision_id ? workerProgress : null
       const errorMessage = revision.error_code === 'BYOK_INVALID'
         ? 'Generasi sebelumnya gagal. Ulangi generasi untuk memakai GPT-6 Luna.'
         : revision.error_message ?? 'This revision could not complete. Retry when you are ready.'
@@ -48,7 +52,10 @@ export async function getHyperframeProject(sql: Sql, userId: string, projectId: 
         videoUrl: revision.render_status === 'ready' ? `${base}/video` : null,
         downloadUrl: revision.render_status === 'ready' ? `${base}/download` : null,
         clipId: revision.clip_id ?? null,
-        error: revision.layer_error ? { code: 'LAYER_GENERATION', message: String(revision.layer_error) } : revision.error_code ? { code: String(revision.error_code), message: String(errorMessage) } : null,
+        error: progress?.timedOut ? { code: 'JOB_EXECUTION_TIMEOUT', message: 'Waktu pemrosesan habis.' }
+          : revision.layer_error ? { code: 'LAYER_GENERATION', message: String(revision.layer_error) }
+            : revision.error_code ? { code: String(revision.error_code), message: String(errorMessage) } : null,
+        ...(progress ? { workerProgress: { timedOut: progress.timedOut, availability: progress.availability } } : {}),
         ...(revision.layer_state ? { layered: true } : {}),
         createdAt: new Date(revision.created_at).toISOString(),
       } as HyperframeRevisionDto

@@ -55,6 +55,9 @@ def test_reaper_preserves_private_egress_for_next_attempt(conn):
     conn.execute("update jobs set locked_at=now()-interval '10 minutes'")
     conn.commit()
     reap_stale_jobs(conn)
+    assert claim_job(conn, 'next-owner') is None
+    conn.execute("update jobs set worker_cleanup_until=now()-interval '1 second'")
+    conn.commit()
     new = claim_job(conn, 'next-owner')
     assert new.attempts == 2
     assert excluded_egress(conn, new) == ('a' * 64,)

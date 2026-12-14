@@ -6,6 +6,7 @@ import { detachLayer, FRAME_ID, makeLayer, parseComposition, type Composition, t
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import type { HyperframeDraft } from '@/lib/hyperframes/types'
 import type { SavedVideo } from '@/lib/hyperframes/exports'
+import { WorkerAvailability } from '@/components/WorkerAvailability'
 import { uploadMediaAsset } from '../editor/assetUpload'
 import { AddLayerForm, type LayerPrompt } from './AddLayerForm'
 import { LayerTimeline } from './LayerTimeline'
@@ -219,6 +220,9 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
     } catch (cause) { setError(cause) } finally { setRendering(false) }
   }
   const promptsPending = remote?.pending.some(item => item.status === 'pending') || remote?.state === 'generating' || remote?.state === 'pending'
+  const workerProgress = remote?.workerProgress
+  const renderProgress = render && 'workerProgress' in render ? render.workerProgress : undefined
+  const expiredLayerRun = workerProgress?.timedOut ? workerProgress.runId : null
   const renderLabel = promptsPending ? 'Render lapisan siap' : 'Render MP4'
   const readyCount = scene?.layers.length ?? 0
   const preview = scene && readyCount > 0
@@ -258,10 +262,21 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
         await editor.refresh()
       })}>Ulangi generasi</button>}
     </div>}
+    {promptsPending && workerProgress && <div className={styles.status}>
+      {expiredLayerRun && <><span>Waktu pemrosesan habis.</span>
+        <button type="button" className={styles.button} disabled={busy} onClick={() => void perform(async () => {
+          await layerCommand(editor.path + '/retry', { runId: expiredLayerRun })
+          await editor.refresh()
+        })}>Coba lagi</button></>}
+      <WorkerAvailability snapshot={workerProgress.availability} />
+    </div>}
     {render && <div className={styles.status} role="status">
       {render.status === 'ready' ? <>MP4 siap. <button type="button" className={styles.button} onClick={event => onSaved(event.currentTarget)}>Video tersimpan</button></>
-        : render.status === 'failed' ? <>Render gagal. <button type="button" className={styles.button} disabled={rendering} onClick={() => void retryRender(render.id)}>Coba render lagi</button></>
+        : render.status === 'failed' || renderProgress?.timedOut ? <>
+          {renderProgress?.timedOut ? 'Waktu pemrosesan habis.' : 'Render gagal.'}{' '}
+          <button type="button" className={styles.button} disabled={rendering} onClick={() => void retryRender(render.id)}>Coba render lagi</button></>
           : render.status === 'rendering' ? 'Merender MP4' : 'Render dalam antrean'}
+      {renderProgress && <WorkerAvailability snapshot={renderProgress.availability} />}
     </div>}
     <div className={styles.editGrid}>
       <div className={styles.previewArea}>

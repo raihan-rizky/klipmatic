@@ -1,5 +1,7 @@
 import type { Sql, TransactionSql } from 'postgres'
 import { ERROR_CODES } from '@klipmatic/shared'
+import { writeEvent } from './observability'
+import { readWorkerAvailability, type WorkerAvailabilitySnapshot, type WorkerRetryReason } from './workerJobs'
 
 export const PIPELINE_TYPES = ['ingest','transcribe','analyze','prepare_thumbnails','render_previews'] as const
 type JobType = (typeof PIPELINE_TYPES)[number]
@@ -8,6 +10,9 @@ export type PublicJob = {
   id:string; type:JobType; status:Status; progress:number; error_code:string|null;
   attempts:number; max_attempts:number; run_after:string|null; phase:string|null;
   reason:string|null; can_retry:boolean;
+  timeout: WorkerRetryReason | null
+  queue_deadline_at: string | null
+  availability: WorkerAvailabilitySnapshot | null
 }
 export class ProjectJobError extends Error {
   constructor(public readonly status:number) { super('Project job request unavailable') }
@@ -26,11 +31,12 @@ const REASONS = new Set([...TRANSIENT_REASONS,...CONFIG_REASONS,'SOURCE_UNSUPPOR
   'SOURCE_RESTRICTED','INVALID_RANGE','PROJECT_MISMATCH','CLIP_MISMATCH','STATE_CHANGED',
   'CAPACITY','STAGING_LIMIT','MEMORY_LIMIT','DISK_LIMIT','PROFILE_LIMIT'])
 const CODES = new Set<string>([...ERROR_CODES,'RESOURCE_LIMIT'])
+const MAX_QUEUE_WAIT_MS = 5 * 60_000
 
 function retryable(job: {status:string;error_code:string|null;reason:string|null}) {
   if (!['dead','failed'].includes(job.status) || CONFIG_REASONS.has(job.reason ?? '')
       || PERMANENT_REASONS.has(job.reason ?? '')) return false
-  if (['SOURCE_BLOCKED','TRANSCRIBE_FAILED','WORKER_LOST','RESOURCE_LIMIT'].includes(job.error_code ?? '')) return true
+  if (['SOURCE_BLOCKED','TRANSCRIBE_FAILED','WORKER_LOST','RESOURCE_LIMIT','QUEUE_WAIT_TIMEOUT','JOB_EXECUTION_TIMEOUT'].includes(job.error_code ?? '')) return true
   return job.error_code === 'INTERNAL' && TRANSIENT_REASONS.has(job.reason ?? '')
 }
 
@@ -58,42 +64,84 @@ async function advanced(sql:DB,userId:string,projectId:string,job:StageJob,ignor
 export async function getProjectJob(sql:Sql,userId:string,projectId:string):Promise<PublicJob|null> {
   const sourceId = await ownedProject(sql,userId,projectId)
   const [row] = await sql`select id,type,status,progress,error_code,attempts,max_attempts,run_after,created_at,
+      worker_ready_at(j) as ready_at,worker_deadline_at,clock_timestamp() as database_now,
+      queue_timeout_logged_for is not distinct from worker_ready_at(j) as wait_logged,
       execution_meta->>'phase' as phase,execution_meta->>'reason' as reason,
       payload->>'source_id' as source_id,payload->>'project_id' as payload_project
-    from jobs where project_id=${projectId} and user_id=${userId}
+    from jobs j where project_id=${projectId} and user_id=${userId}
       and type=any(${sql.array([...PIPELINE_TYPES])}::text[]) order by created_at desc,id desc limit 1`
   if (!row) return null
+  const queueDeadline = row.status === 'queued' ? new Date(new Date(row.ready_at).getTime() + MAX_QUEUE_WAIT_MS) : null
+  const now = new Date(row.database_now).getTime()
+  const timeout: WorkerRetryReason | null = queueDeadline && queueDeadline.getTime() <= now ? 'queue_wait'
+    : row.status === 'running' && row.worker_deadline_at && new Date(row.worker_deadline_at).getTime() <= now ? 'execution' : null
   const eligible = row.source_id === sourceId && row.payload_project === projectId.toLowerCase()
-    && retryable({status:row.status,error_code:row.error_code,reason:row.reason})
+    && (timeout !== null || retryable({status:row.status,error_code:row.error_code,reason:row.reason}))
     && !await advanced(sql,userId,projectId,row as StageJob)
+  const queueDeadlineAt = queueDeadline?.toISOString() ?? null
+  if (timeout === 'queue_wait' && !row.wait_logged) {
+    const [notice] = await sql`with waiting as (
+      select j.id,worker_ready_at(j) as ready_at from jobs j
+      where j.id=${row.id} and j.project_id=${projectId} and j.user_id=${userId} and j.status='queued'
+        and worker_ready_at(j) <= clock_timestamp() - interval '5 minutes'
+        and j.queue_timeout_logged_for is distinct from worker_ready_at(j) for update skip locked
+    ) update jobs j set queue_timeout_logged_for=waiting.ready_at from waiting
+      where j.id=waiting.id returning waiting.ready_at`
+    if (notice) writeEvent('WARNING', 'job.queue_timed_out', { project_id: projectId, job_id: row.id,
+      job_type: row.type, error_code: 'QUEUE_WAIT_TIMEOUT', queue_wait_ms: now - new Date(notice.ready_at).getTime() })
+  }
   return {
     id:row.id,type:row.type,status:row.status,progress:Number(row.progress),
     error_code:row.error_code == null ? null : CODES.has(row.error_code) ? row.error_code : 'INTERNAL',
     attempts:Number(row.attempts),max_attempts:Math.min(3,Number(row.max_attempts)),
     run_after:row.status === 'queued' && row.run_after ? new Date(row.run_after).toISOString() : null,
     phase:PHASES.has(row.phase) ? row.phase : null,reason:REASONS.has(row.reason) ? row.reason : null,
-    can_retry:eligible,
+    can_retry:eligible, timeout, queue_deadline_at:queueDeadlineAt,
+    availability: row.status === 'queued' || row.status === 'running' ? await readWorkerAvailability(sql, row.type) : null,
   }
 }
 
-export async function retryProjectJob(sql:Sql,userId:string,projectId:string,failedJobId:string):Promise<{jobId:string;created:boolean}> {
+export async function retryProjectJob(sql:Sql,userId:string,projectId:string,failedJobId:string,
+                                      intent?: WorkerRetryReason):Promise<{jobId:string;created:boolean}> {
   if (!UUID.test(failedJobId)) throw new ProjectJobError(409)
   return await sql.begin(async tx => {
     await ownedProject(tx,userId,projectId)
     const [job] = await tx`select id,type,status,created_at,payload,error_code,priority,
-      execution_meta->>'reason' as reason from jobs
+      worker_ready_at(j) as ready_at,worker_deadline_at,attempts,
+      execution_meta->>'reason' as reason from jobs j
       where id=${failedJobId} and project_id=${projectId} and user_id=${userId} for update`
     if (!job) throw new ProjectJobError(404)
     // Match the worker's job -> project lock order. An invalid old request
     // must not hold the project while a worker finalizes its own job.
     const sourceId = await ownedProject(tx,userId,projectId,true)
-    if (!PIPELINE_TYPES.includes(job.type) || !retryable({status:job.status,error_code:job.error_code,reason:job.reason})
+    if (!PIPELINE_TYPES.includes(job.type)
         || job.payload?.source_id !== sourceId || job.payload?.project_id !== projectId.toLowerCase()) {
       throw new ProjectJobError(409)
     }
     const [replacement] = await tx`select id,status from jobs where retry_of=${failedJobId}
       and user_id=${userId} and project_id=${projectId}`
     if (await advanced(tx,userId,projectId,job as StageJob,replacement?.id ?? null)) throw new ProjectJobError(409)
+
+    if (job.status === 'running' && intent === 'execution') {
+      const [settled] = await tx`select status,error_code from settle_worker_job(${job.id},'JOB_EXECUTION_TIMEOUT',null,${job.attempts})`
+      if (!settled) throw new ProjectJobError(409)
+      if (settled.status === 'queued') return {jobId:String(job.id),created:false}
+      job.status = settled.status
+      job.error_code = settled.error_code
+    }
+    if (job.status === 'queued' && intent === 'execution' && job.error_code === 'JOB_EXECUTION_TIMEOUT') {
+      return {jobId:String(job.id),created:false}
+    }
+    const queuedRetry = job.status === 'queued' && intent === 'queue_wait'
+    if (queuedRetry) {
+      const [retired] = await tx`update jobs set status='failed',error_code='QUEUE_WAIT_TIMEOUT',
+        error_msg='Waktu tunggu antrean habis.',updated_at=clock_timestamp()
+        where id=${job.id} and status='queued'
+          and ${job.ready_at}::timestamptz <= clock_timestamp() - interval '5 minutes' returning id`
+      if (!retired) throw new ProjectJobError(409)
+    } else if (!retryable({status:job.status,error_code:job.error_code,reason:job.reason})) {
+      throw new ProjectJobError(409)
+    }
     if (replacement) {
       if (!['queued','running'].includes(replacement.status)) throw new ProjectJobError(409)
       return {jobId:String(replacement.id),created:false}

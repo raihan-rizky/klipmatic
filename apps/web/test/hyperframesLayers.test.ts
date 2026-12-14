@@ -29,6 +29,10 @@ test('generation and scoped prompts reserve editable rows without creating MP4 w
   })
   const scene = await getLayerScene(sql, owner, projectId, revisionId)
   expect(await getLayerScene(sql, owner, projectId, revisionId, scene.sequence)).toBeNull()
+  await sql`select report_worker_capacity('layer-fixture',array['hyperframes_layers'],null,true)`
+  expect((await getLayerScene(sql, owner, projectId, revisionId, scene.sequence, true))?.workerProgress).toMatchObject({
+    availability: { available: 1, state: 'available' }, timedOut: false,
+  })
   expect(scene.document.groups[0]?.presentation).toBe('grouped')
   expect(scene.document.layers.some(layer => layer.kind === 'shape')).toBe(true)
   expect(scene.pending.some(layer => layer.kind === 'effect')).toBe(true)

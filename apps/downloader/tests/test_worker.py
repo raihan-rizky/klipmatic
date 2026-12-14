@@ -20,6 +20,21 @@ def test_run_once_mengembalikan_false_saat_antrian_kosong(conn):
     assert run_once(conn, "w1", {}) is False
 
 
+def test_busy_source_leaves_job_and_checkpoint_in_the_same_queue_period(conn):
+    job_id = enqueue(conn, 'ingest', {})
+    original = conn.execute("""update jobs set updated_at=now()-interval '3 minutes',
+        created_at=now()-interval '3 minutes',run_after=now()-interval '3 minutes',queue_checkpoint=3
+        where id=%s returning updated_at""", (job_id,)).fetchone()[0]
+    conn.commit()
+
+    def handler(*_):
+        raise JobError('RESOURCE_LIMIT', terminal=True, reason='CAPACITY')
+
+    assert run_once(conn, 'worker', {'ingest': handler})
+    assert conn.execute("""select status,attempts,queue_checkpoint,worker_ready_at(j),error_code
+        from jobs j where id=%s""", (job_id,)).fetchone() == ('queued', 0, 3, original, None)
+
+
 def test_stale_handler_never_completes_or_fails_new_owner(conn, caplog):
     from app.errors import StaleAttempt
 

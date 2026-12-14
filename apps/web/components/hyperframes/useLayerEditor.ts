@@ -30,7 +30,17 @@ export function useLayerEditor(projectId: string, revisionId: string) {
   const accept = useCallback((next: LayerSceneDto, acknowledged?: Composition) => {
     if (!live.current || (remoteRef.current && next.sequence < remoteRef.current.sequence && !acknowledged)) return
     if (!acknowledged && remoteRef.current?.sequence === next.sequence &&
-      JSON.stringify(remoteRef.current.images) === JSON.stringify(next.images)) return
+      JSON.stringify(remoteRef.current.images) === JSON.stringify(next.images)) {
+      const previous = remoteRef.current.workerProgress
+      const progress = next.workerProgress
+      if ((!progress && previous) || (progress && (!previous ||
+        progress.availability.observedAt > previous.availability.observedAt))) {
+        const updated = { ...remoteRef.current, workerProgress: next.workerProgress }
+        remoteRef.current = updated
+        setRemote(updated)
+      }
+      return
+    }
     const latest = remoteRef.current && next.sequence < remoteRef.current.sequence ? remoteRef.current : next
     const previous = remoteRef.current?.document
     const baseline = acknowledged ?? previous
@@ -68,7 +78,7 @@ export function useLayerEditor(projectId: string, revisionId: string) {
   const refresh = useCallback(async () => {
     try {
       const cursor = remoteRef.current?.sequence
-      const next = await layerRequest<LayerSceneDto | null>(cursor === undefined ? path : path + '?after=' + cursor)
+      const next = await layerRequest<LayerSceneDto | null>(cursor === undefined ? path : path + '?after=' + cursor + '&worker=1')
       if (next) accept(next)
     }
     catch (cause) {

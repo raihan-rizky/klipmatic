@@ -326,8 +326,10 @@ export const jobs = pgTable(
     workerDeadlineAt: timestamp('worker_deadline_at', { withTimezone: true }),
     workerCleanupUntil: timestamp('worker_cleanup_until', { withTimezone: true }),
     workerResourceKey: text('worker_resource_key'),
+    workerQueueReadyAt: timestamp('worker_queue_ready_at', { withTimezone: true }),
     workerWaitMs: integer('worker_wait_ms').notNull().default(0),
     queueCheckpoint: smallint('queue_checkpoint').notNull().default(0),
+    queueTimeoutLoggedFor: timestamp('queue_timeout_logged_for', { withTimezone: true }),
     progress: integer('progress').notNull().default(0),
     errorCode: text('error_code'),
     errorMsg: text('error_msg'),
@@ -385,6 +387,7 @@ export const workerCapacity = pgTable('worker_capacity', {
   supportedTypes: text('supported_types').array().notNull(),
   resourceKey: text('resource_key'),
   ready: boolean('ready').notNull(),
+  blockedTypes: text('blocked_types').array().notNull().default(sql`'{}'`),
   reportedAt: timestamp('reported_at', { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
 }).enableRLS()
 

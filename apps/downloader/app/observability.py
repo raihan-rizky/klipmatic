@@ -26,6 +26,14 @@ _SAFE_FIELD_KEYS = {
     'phase',
     'reason',
     'http_status',
+    'service',
+    'status',
+    'queue_wait_ms',
+    'wait_minute',
+    'active_count',
+    'available_slots',
+    'feature_limit',
+    'retry_at',
     "worker_id",
     "job_id",
     "job_type",
@@ -69,6 +77,8 @@ _MILESTONES = (0, 25, 50, 75, 100)
 
 
 def _safe_string(key: str, value: str) -> bool:
+    if key == "retry_at":
+        return bool(re.fullmatch(r"\d{4}-\d\d-\d\dT[0-9:.]+(?:Z|[+-]\d\d:\d\d)", value))
     pattern = _SAFE_ROUTE if key == "route" else _SAFE_TOKEN
     return bool(pattern.fullmatch(value))
 

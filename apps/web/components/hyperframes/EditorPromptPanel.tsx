@@ -7,6 +7,7 @@ import { StarterFonts } from './StyleSample'
 import { useHyperframeProject } from './useHyperframeProject'
 import { editorHref } from '@/lib/hyperframes/editorLocation'
 import type { HyperframeRevisionDto } from '@/lib/hyperframes/types'
+import { WorkerAvailability } from '@/components/WorkerAvailability'
 import styles from './hyperframes.module.css'
 
 type Controller = ReturnType<typeof useHyperframeProject>
@@ -32,9 +33,11 @@ export function EditorPromptPanel({ state, enabled, target, collapsible, initial
       {conflict && <button type="button" className={styles.secondary} onClick={() => void state.reloadDraft()}>Muat draft tersimpan</button>}
     </div>}
     {(state.busy || active) && <p className={styles.notice} role="status">{state.busy ?? (active && `v${active.number} · ${revisionStatus(active)}`)}</p>}
+    {active?.workerProgress && <WorkerAvailability snapshot={active.workerProgress.availability} />}
     {revision?.error && !revision.layered && <div className={styles.error} role="alert">
       <p>{revision.error.message}</p>
-      <button type="button" className={styles.secondary} disabled={(!enabled && revision.sourceStatus !== 'ready') || !!active || !!state.busy}
+      <button type="button" className={styles.secondary} disabled={(!enabled && revision.sourceStatus !== 'ready') ||
+        Boolean(active && (active.id !== revision.id || !active.workerProgress?.timedOut)) || !!state.busy}
         onClick={() => void state.retry(revision, revision.sourceStatus === 'ready' ? 'render' : 'generation')}>
         {revision.sourceStatus === 'ready' ? 'Coba render lagi' : 'Ulangi generasi sebagai versi baru'}
       </button>

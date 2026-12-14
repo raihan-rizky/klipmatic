@@ -3,7 +3,7 @@ import type postgres from 'postgres'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
 import { bundleHash, sha256 } from '../../../packages/hyperframes/src/server'
 import { validateBundle } from '../../../packages/hyperframes/src/bundle'
-import { claimRenderJob, failRenderJob } from '../src/queue'
+import { claimRenderJob, expireRenderJob, failRenderJob } from '../src/queue'
 import { processHyperframeJob } from '../src/coordinator'
 import { retryHyperframeRender } from '../../web/lib/hyperframes/revisions'
 import { randomUUID } from 'node:crypto'
@@ -79,6 +79,17 @@ test('a replaced lease cannot publish a completed render', async () => {
   })
   await expect(processHyperframeJob(sql, render, dependencies)).rejects.toMatchObject({ code: 'LEASE_LOST' })
   expect(await sql`select id from media_assets where revision_id = ${id}`).toHaveLength(0)
+}, 30_000)
+
+test('a renderer transport timeout keeps the resource reserved during cleanup', async () => {
+  const { job } = await setup()
+  await sql`update jobs set worker_resource_key='cutoff-fixture' where id=${job.id}`
+  const result = await expireRenderJob(sql, job, false, true)
+  expect(result?.status).toBe('queued')
+  const [row] = await sql`select worker_cleanup_until > clock_timestamp() as reserved,error_code
+    from jobs where id=${job.id}`
+  expect(row).toEqual({ reserved: true, error_code: 'JOB_EXECUTION_TIMEOUT' })
+  expect(await expireRenderJob(sql, job, true, true)).toBeUndefined()
 }, 30_000)
 
 test('upload failure preserves validated source for a render-only retry', async () => {

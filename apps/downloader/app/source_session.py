@@ -279,7 +279,8 @@ def job_source_session(conn, job, url, *, runner=None, limits=None):
     def beat():
         with state_connection() as state:
             row = state.execute('''update jobs set locked_at=clock_timestamp(),updated_at=now()
-                where id=%s and locked_by=%s and attempts=%s and status='running' returning id''',
+                where id=%s and locked_by=%s and attempts=%s and status='running'
+                    and (worker_deadline_at is null or worker_deadline_at > clock_timestamp()) returning id''',
                 (job.id, job.worker_id, job.attempts)).fetchone()
             if row is None:
                 raise StaleAttempt('Source job lease was reclaimed')

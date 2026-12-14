@@ -19,6 +19,8 @@ log = logging.getLogger(__name__)
 BACKOFF_BASE_SEC = 60
 BACKOFF_FACTOR = 5
 LEGACY_JOB_TYPES = ("ingest", "transcribe", "analyze", "prepare_thumbnails", "fetch_segments", "probe_asset", "render_previews")
+PYTHON_JOB_TYPES = LEGACY_JOB_TYPES + ("hyperframes_generate", "hyperframes_layers")
+RENDER_JOB_TYPES = ("hyperframes_validate", "hyperframes_render", "hyperframes_export")
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,9 @@ class Job:
     project_id: str | None
     user_id: str | None
     worker_id: str | None = None
+    remaining_seconds: float = 0
+    timeout_seconds: int = 0
+    queue_wait_ms: int = 0
 
 
 def enqueue(
@@ -55,35 +60,12 @@ def enqueue(
 
 
 def claim_job(conn: psycopg.Connection, worker_id: str, supported_types: tuple[str, ...] | None = None) -> Job | None:
-    """Mengambil satu job secara atomik.
-
-    Penguncian baris di subquery adalah syarat kebenaran: tanpa itu lima
-    worker yang berebut dua puluh job menghasilkan sekitar 55 klaim, artinya
-    job yang sama diproses berkali-kali dan biayanya ditagih berkali-kali.
-
-    `skip locked` sendiri bukan syarat kebenaran — `for update` polos pun aman
-    karena Postgres mengevaluasi ulang predikat `status = 'queued'` setelah
-    lock dilepas, sehingga baris yang sudah diambil terlewat. Yang diberikan
-    `skip locked` adalah throughput: worker tidak saling memblokir menunggu
-    giliran, yang penting ketika job berjalan lama.
-    """
+    """Claim one job and its share of feature capacity in the same transaction."""
     row = conn.execute(
         """
-        update jobs
-           set status = 'running',
-               locked_at = now(),
-               locked_by = %s,
-               attempts = attempts + 1,
-               updated_at = now()
-         where id = (
-             select id from jobs
-              where status = 'queued' and run_after <= now()
-                and type = any(%s::text[])
-              order by priority desc, id
-              for update skip locked
-              limit 1
-         )
-        returning id, type, payload, attempts, max_attempts, project_id, user_id
+        select id,type,payload,attempts,max_attempts,project_id,user_id,
+          extract(epoch from worker_deadline_at-clock_timestamp()), worker_deadline_seconds(type), worker_wait_ms
+        from claim_worker_job(%s,%s::text[])
         """,
         (worker_id, list(LEGACY_JOB_TYPES if supported_types is None else supported_types)),
     ).fetchone()
@@ -99,7 +81,17 @@ def claim_job(conn: psycopg.Connection, worker_id: str, supported_types: tuple[s
         project_id=str(row[5]) if row[5] else None,
         user_id=str(row[6]) if row[6] else None,
         worker_id=worker_id,
+        remaining_seconds=float(row[7]),
+        timeout_seconds=row[8],
+        queue_wait_ms=row[9],
     )
+
+
+def defer_job(conn: psycopg.Connection, job: Job) -> bool:
+    row = conn.execute("select * from defer_worker_job(%s,%s,%s)",
+                       (job.id, job.worker_id, job.attempts)).fetchone()
+    conn.commit()
+    return row is not None
 
 
 def complete_job(conn: psycopg.Connection, job_id: str, *, worker_id: str | None = None, attempt: int | None = None) -> bool:
@@ -110,6 +102,7 @@ def complete_job(conn: psycopg.Connection, job_id: str, *, worker_id: str | None
                locked_by = case when status = 'done' then locked_by else null end, updated_at = now()
          where id = %s
            and (%s::text is null or (locked_by = %s and attempts = %s and status in ('running','done')))
+           and (status='done' or worker_deadline_at is null or worker_deadline_at > clock_timestamp())
         returning id
         """,
         (job_id, worker_id, worker_id, attempt),
@@ -132,7 +125,8 @@ def fail_job(
     try:
         row = conn.execute('''select attempts,max_attempts,type,payload,clock_timestamp()
             from jobs where id=%s and (%s::text is null or
-            (locked_by=%s and attempts=%s and status='running')) for update''',
+            (locked_by=%s and attempts=%s and status='running'))
+            and (worker_deadline_at is null or worker_deadline_at > clock_timestamp()) for update''',
             (job_id, worker_id, worker_id, attempt)).fetchone()
         if row is None:
             conn.commit()
@@ -140,7 +134,7 @@ def fail_job(
         decision = retry_decision(row[0], row[1], terminal=terminal, now=row[4], retry_after=retry_after)
         meta = safe_phase('retry_wait' if decision.status == 'queued' else 'failed', reason, http_status)
         conn.execute('''update jobs set status=%s,run_after=coalesce(%s,run_after),error_code=%s,error_msg=%s,
-            locked_at=null,locked_by=null,updated_at=now(),
+            locked_at=null,locked_by=null,updated_at=clock_timestamp(),queue_checkpoint=0,worker_queue_ready_at=null,
             execution_meta=%s::jsonb || jsonb_build_object('updated_at',clock_timestamp()) where id=%s''',
             (decision.status, decision.run_after, code, msg[:2000], json.dumps(meta), job_id))
         if decision.status in ('failed', 'dead'):
@@ -152,14 +146,14 @@ def fail_job(
         raise
 
 
-def heartbeat(conn: psycopg.Connection, job_id: str, progress: int, *, worker_id: str | None = None, attempt: int | None = None) -> None:
+def heartbeat(conn: psycopg.Connection, job_id: str, progress: int, *, worker_id: str | None = None, attempt: int | None = None) -> bool:
     """Memperbarui progress sekaligus memperpanjang lock.
 
     Reaper memakai umur lock untuk mendeteksi worker mati, jadi heartbeat
     harus menyegarkannya. Perubahan kolom inilah yang didorong Supabase
     Realtime ke browser.
     """
-    conn.execute(
+    row = conn.execute(
         """
         update jobs
            set progress = greatest(0, least(100, %s)),
@@ -167,11 +161,15 @@ def heartbeat(conn: psycopg.Connection, job_id: str, progress: int, *, worker_id
                updated_at = now()
          where id = %s
            and (%s::text is null or (locked_by = %s and attempts = %s and status = 'running'))
+           and (worker_deadline_at is null or worker_deadline_at > clock_timestamp())
+        returning id
         """,
         (progress, job_id, worker_id, worker_id, attempt),
-    )
+    ).fetchone()
     conn.commit()
-    emit_progress_milestones(log, progress)
+    if row:
+        emit_progress_milestones(log, progress)
+    return row is not None
 
 
 def settle_hyperframe_job_failure(conn: psycopg.Connection, job_type: str, payload: dict, code: str, message: str) -> None:

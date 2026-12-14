@@ -15,3 +15,4 @@ apply_if_missing "select 1 from information_schema.columns where table_schema='p
 apply_if_missing "select 1 where to_regclass('public.hyperframe_projects') is not null" 0006_hyperframes
 apply_if_missing "select 1 where to_regclass('public.download_session_state') is not null" 0007_browser_retry
 apply_if_missing "select 1 where to_regclass('public.hyperframe_layer_scenes') is not null" 0008_hyperframe_layers
+apply_if_missing "select 1 where to_regclass('public.worker_capacity') is not null" 0009_worker_job_control

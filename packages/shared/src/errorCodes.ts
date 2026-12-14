@@ -9,6 +9,8 @@ export const ERROR_CODES = [
   'BYOK_INVALID',
   'LLM_BAD_OUTPUT',
   'WORKER_LOST',
+  'QUEUE_WAIT_TIMEOUT',
+  'JOB_EXECUTION_TIMEOUT',
   'INTERNAL',
 ] as const
 

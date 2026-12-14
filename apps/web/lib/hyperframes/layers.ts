@@ -8,6 +8,7 @@ import { lockProject } from './projects'
 import { finishRequest, reserveRequest } from './requests'
 import type { HyperframeDraft } from './types'
 import { requireVersion, validateDraft } from './validation'
+import { ownedWorkerProgress, recoverOwnedWorkerJob, type WorkerAvailabilitySnapshot } from '../workerJobs'
 
 export interface LayerSuggestion { id: string; targetId: string; before: Layer; layer: Layer; applied: boolean }
 export interface LayerSceneDto {
@@ -20,6 +21,7 @@ export interface LayerSceneDto {
   pending: Array<PendingLayer & { runId: string }>
   suggestions: LayerSuggestion[]
   images: Record<string, string>
+  workerProgress?: { timedOut: boolean; runId: string | null; availability: WorkerAvailabilitySnapshot }
 }
 
 type LayerRunMode = 'scene' | 'new' | 'change'
@@ -52,14 +54,19 @@ export async function authorizeLayerImages(sql: Sql, userId: string, projectId: 
 const json = (input: unknown) => JSON.parse(JSON.stringify(input))
 
 export function getLayerScene(sql: Sql, userId: string, projectId: string, revisionId: string): Promise<LayerSceneDto>
-export function getLayerScene(sql: Sql, userId: string, projectId: string, revisionId: string, after: number): Promise<LayerSceneDto | null>
-export async function getLayerScene(sql: Sql, userId: string, projectId: string, revisionId: string, after?: number): Promise<LayerSceneDto | null> {
+export function getLayerScene(sql: Sql, userId: string, projectId: string, revisionId: string, after: number, watchWorkers?: boolean): Promise<LayerSceneDto | null>
+export async function getLayerScene(sql: Sql, userId: string, projectId: string, revisionId: string, after?: number,
+  watchWorkers = false): Promise<LayerSceneDto | null> {
   requireId(projectId)
   requireId(revisionId)
   const [row] = await sql`select s.* from hyperframe_layer_scenes s join projects p on p.id=s.project_id
     where s.project_id=${projectId} and s.revision_id=${revisionId} and p.user_id=${userId}`
   if (!row) notFound()
-  if (after === Number(row.sequence)) return null
+  const pending = row.pending as Pending[]
+  const working = row.state === 'generating' || row.state === 'pending' || pending.some(item => item.status === 'pending')
+  if (after === Number(row.sequence) && !(watchWorkers && working)) return null
+  const progress = working
+    ? await ownedWorkerProgress(sql, userId, projectId, 'revision_id', revisionId, ['hyperframes_layers']) : null
   const assets = await layerAssets(sql, userId, projectId, revisionId)
   const document = validComposition(row.document)
   const frames = document.output.duration * document.output.fps
@@ -69,7 +76,8 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
     suggestions: (row.suggestions as LayerSuggestion[]).map(item => ({
       ...item, before: parseLayer(item.before, frames), layer: parseLayer(item.layer, frames),
     })),
-    pending: (row.pending as Pending[]).map(({ prepared: _prepared, ...item }) => item),
+    pending: pending.map(({ prepared: _prepared, ...item }) => item),
+    ...(progress ? { workerProgress: progress } : {}),
     images: Object.fromEntries(assets.map(asset => [
       asset.assetId, '/api/hyperframes/projects/' + projectId + '/revisions/' + revisionId + '/layers/assets/' + asset.assetId,
     ])),
@@ -230,11 +238,27 @@ export async function promptLayer(sql: Sql, userId: string, projectId: string, r
 
 export async function retryLayerRun(sql: Sql, userId: string, projectId: string, revisionId: string, runId: string | null, requestKey: string) {
   requireId(revisionId)
+  requireId(projectId)
   if (runId !== null) requireId(runId)
   return sql.begin(async tx => {
     const receipt = await reserveRequest(tx, userId, requestKey, 'layers-retry', { projectId, revisionId, runId })
+    if (receipt.result) {
+      await lockProject(tx, userId, projectId)
+      return receipt.result
+    }
+    const [activeRun] = await tx`select id from hyperframe_layer_runs
+      where project_id=${projectId} and revision_id=${revisionId} and status in ('queued','running')
+        and (id=${runId}::uuid or (${runId}::uuid is null and request->>'mode'='scene'))
+      order by ordinal desc limit 1`
+    if (activeRun) {
+      const recovered = await recoverOwnedWorkerJob(tx, userId, projectId, 'run_id', String(activeRun.id), ['hyperframes_layers'])
+      if (recovered) {
+        const result = { jobId: recovered.jobId }
+        await finishRequest(tx, receipt.id, projectId, result)
+        return result
+      }
+    }
     await lockProject(tx, userId, projectId)
-    if (receipt.result) return receipt.result
     const [row] = await tx`select p.id,p.request,p.status,s.pending from hyperframe_layer_runs p join hyperframe_layer_scenes s on s.revision_id=p.revision_id
       where (p.id=${runId}::uuid or (${runId}::uuid is null and p.request->>'mode'='scene'))
       and p.revision_id=${revisionId} and p.project_id=${projectId}

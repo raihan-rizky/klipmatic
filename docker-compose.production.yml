@@ -235,6 +235,7 @@ services:
       BROWSER_ALLOW_NO_SANDBOX: '1'
       LOG_FORMAT: json
       WORKER_ID: coolify-worker-1
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-3}
       TRANSCRIBE_PROVIDERS: ''
       GUEST_FALLBACK_ON_SOURCE_BLOCKED: 'false'
       HF_HOME: /cache/huggingface
@@ -282,6 +283,7 @@ services:
       R2_SECRET_ACCESS_KEY: ${MINIO_SECRET_KEY}
       R2_BUCKET: klipmatic
       HYPERFRAMES_RENDERER_URL: http://hyperframes-renderer:9020
+      HYPERFRAMES_RENDERER_URLS: ${HYPERFRAMES_RENDERER_URLS:-}
     networks: [default, hyperframes-render]
     depends_on:
       migrate:

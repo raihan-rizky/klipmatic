@@ -8,7 +8,7 @@ import type { RenderDependencies, uploadRenderArtifact } from './coordinator'
 import { completeRenderJob, withLease, type RenderJob } from './queue'
 
 export async function processLayerExport(
-  sql: Sql, job: RenderJob, { storage, renderer }: RenderDependencies, upload: typeof uploadRenderArtifact,
+  sql: Sql, job: RenderJob, { storage, renderer, signal }: RenderDependencies, upload: typeof uploadRenderArtifact,
 ) {
   const exportId = job.payload.export_id
   const attempt = job.payload.attempt
@@ -32,7 +32,7 @@ export async function processLayerExport(
   const images: Record<string, string> = {}
   const assets: BundleAsset[] = []
   for (const image of available) {
-    const content = await storage.get(String(image.snapshot_key))
+    const content = await storage.get(String(image.snapshot_key), signal)
     if (content.length !== Number(image.bytes) || sha256(content) !== image.sha256) throw new Error('Image snapshot checksum did not match.')
     const path = String(image.path)
     const mimeType = image.mime_type as BundleAsset['mimeType']
@@ -40,7 +40,7 @@ export async function processLayerExport(
     assets.push({ path, mimeType, sha256: String(image.sha256), base64: content.toString('base64') })
   }
   const bundle = compileLayerBundle(scene, assets, images)
-  const rendered = await renderer.run(bundle, 'render')
+  const rendered = await renderer.run(bundle, 'render', signal, job)
   if (rendered.sourceHash !== bundleHash(bundle) || !rendered.video || !rendered.probe) throw new Error('Renderer returned an incomplete video.')
   validateRenderProbe(rendered.probe, scene.output)
   if (rendered.video.base64.length > 140 * 1024 * 1024) throw new Error('Video exceeds the delivery limit.')
@@ -50,7 +50,7 @@ export async function processLayerExport(
     throw new Error('Export integrity check failed.')
   }
   const key = ['hyperframes', job.userId, job.projectId, 'exports', exportId, digest + '.mp4'].join('/')
-  await upload(sql, job, storage, key, bytes, 'video/mp4')
+  await upload(sql, job, storage, key, bytes, 'video/mp4', signal)
   await withLease(sql, job, async tx => {
     await tx`update hyperframe_exports set status='ready',video_key=${key},bytes=${bytes.length},sha256=${digest},
       probe=${tx.json({ ...rendered.probe! })},completed_at=now(),error_message=null where id=${exportId} and attempt=${attempt}`

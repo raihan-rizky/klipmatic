@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
+import { recoverOwnedWorkerJob } from '../workerJobs'
 import { getStarter } from '../../../../packages/hyperframes/src/catalogue'
 import { getGuidance } from '../../../../packages/hyperframes/src/guidance'
 import { HyperframeError, notFound, requireId } from './errors'
@@ -76,11 +77,22 @@ export async function submitHyperframeRevision(sql: Sql, userId: string, project
 }
 
 export async function retryHyperframeGeneration(sql: Sql, userId: string, projectId: string, revisionId: string, requestKey: string): Promise<SubmittedRevision> {
+  requireId(projectId)
   requireId(revisionId)
   return sql.begin(async tx => {
     const request = await reserveRequest(tx, userId, requestKey, 'retry-generation', { projectId, revisionId })
+    if (request.result) {
+      await lockProject(tx, userId, projectId)
+      return request.result
+    }
+    const recovered = await recoverOwnedWorkerJob(tx, userId, projectId, 'revision_id', revisionId,
+      ['hyperframes_generate', 'hyperframes_validate'])
+    if (recovered) {
+      const result = { revisionId, jobId: recovered.jobId }
+      await finishRequest(tx, request.id, projectId, result)
+      return result
+    }
     const project = await lockProject(tx, userId, projectId)
-    if (request.result) return request.result
     if (project.active_revision_id) throw new HyperframeError('PROJECT_BUSY', 'This project is already generating a revision.', 409)
     const [revision] = await tx`select * from hyperframe_revisions where id = ${revisionId} and project_id = ${projectId}`
     if (!revision) notFound()
@@ -92,11 +104,21 @@ export async function retryHyperframeGeneration(sql: Sql, userId: string, projec
 }
 
 export async function retryHyperframeRender(sql: Sql, userId: string, projectId: string, revisionId: string, requestKey: string): Promise<SubmittedRevision> {
+  requireId(projectId)
   requireId(revisionId)
   return sql.begin(async tx => {
     const request = await reserveRequest(tx, userId, requestKey, 'retry-render', { projectId, revisionId })
+    if (request.result) {
+      await lockProject(tx, userId, projectId)
+      return request.result
+    }
+    const recovered = await recoverOwnedWorkerJob(tx, userId, projectId, 'revision_id', revisionId, ['hyperframes_render'])
+    if (recovered) {
+      const result = { revisionId, jobId: recovered.jobId }
+      await finishRequest(tx, request.id, projectId, result)
+      return result
+    }
     const project = await lockProject(tx, userId, projectId)
-    if (request.result) return request.result
     const [revision] = await tx`select * from hyperframe_revisions where id = ${revisionId} and project_id = ${projectId}`
     if (!revision) notFound()
     if (revision.source_status !== 'ready') throw new HyperframeError('SOURCE_NOT_READY', 'This revision has no validated source to render.')

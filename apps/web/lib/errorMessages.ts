@@ -14,6 +14,8 @@ const MESSAGES: Record<ErrorCode, string> = {
   LLM_BAD_OUTPUT:
     'AI memberi jawaban yang tidak bisa kami baca. Coba pilih model lain di Pengaturan.',
   WORKER_LOST: 'Proses terputus sebelum selesai.',
+  QUEUE_WAIT_TIMEOUT: 'Waktu tunggu antrean habis.',
+  JOB_EXECUTION_TIMEOUT: 'Waktu pemrosesan habis.',
   INTERNAL: 'Terjadi kesalahan di sistem kami.',
 }
 
