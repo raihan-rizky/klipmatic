@@ -1,0 +1,69 @@
+# Queue and worker timeouts
+
+December 14, 2026 · Proposed design
+
+## Intent
+
+A clip creator waiting on **Kandidat klip** should get a clear recovery action if a worker never picks up a stage. Jobs that start also need a finite time to finish. An operator should be able to follow a job from the queue through execution and retry using its ID.
+
+The five-minute queue wait and retry apply to all stages on **Kandidat klip**. Execution limits cover every job type claimed by the Python media and generation worker and the HyperFrames render worker. The renderer's own browser and encoder limit is part of the same recovery flow. Worker capacity and scheduling priority are outside this change.
+
+## Approaches
+
+| Approach | Behavior and tradeoff |
+| --- | --- |
+| Five-minute timeout with safe retry | The page offers a replacement for a stage that has waited too long. The user can recover, and a job that a worker has already claimed keeps running. This is the chosen queue behavior. |
+| Informational wait notice | The page explains the delay and lets the original job continue. A creator still needs another recovery path if the workers stay unavailable. |
+| One limit for all running jobs | The setup is simple. A five-minute execution cutoff would cut short currently supported work. The isolated renderer allows ten minutes, and some media transfers allow thirty. |
+| Execution limits by job type | Keep the five-minute waiting deadline and give each worker job a fixed execution limit suited to its work. This is the proposed execution policy. |
+
+## Five-minute queue wait
+
+Use the latest owned pipeline stage and PostgreSQL time. A wait begins at the most recent of job creation, entry into the current queued period, and the scheduled run time. Keep a scheduled retry countdown until the job is eligible. Start a fresh five-minute wait when a running attempt is requeued. Opening another tab or reloading uses the same deadline.
+
+```text
+Proses terhenti
+Waktu tunggu antrean habis.
+[Coba lagi]
+```
+
+Return the deadline and recovery eligibility in the status response. The status route keeps the job's underlying queued state available to workers while the page shows the timeout. Keep checking at a slower rate in the timeout state so a late claim or a newer stage can refresh the page. Bound each status request and show the existing connection error treatment if status cannot be checked.
+
+On **Coba lagi**, use the existing owner-scoped retry transaction. Lock the original job before the project and check the deadline, current stage, and source again. If the original is still queued and overdue, retire it with `QUEUE_WAIT_TIMEOUT` and create or return a single replacement for the same stage. Preserve the original attempt in the job history. If a worker has started the original or a newer stage has advanced, return the current conflict response and refresh the page. An ordinary failed job continues to use its existing retry rules.
+
+## Execution limits
+
+| Job type | Proposed maximum per attempt |
+| --- | --- |
+| `ingest`, `fetch_segments`, `prepare_thumbnails`, `render_previews` | 45 minutes, including source setup and media transfer |
+| `probe_asset` | 10 minutes |
+| `transcribe` | 30 minutes |
+| `analyze` | 15 minutes |
+| `hyperframes_generate`, `hyperframes_layers` | 20 minutes |
+| `hyperframes_validate`, `hyperframes_render`, `hyperframes_export` | 15 minutes, including coordinator storage and validation |
+| Isolated HyperFrames browser and encoder | 10 minutes within the coordinator limit |
+
+Record a fixed attempt deadline at claim time, independent of any heartbeat. Use the database clock for claiming and checking ownership, and a monotonic clock for worker execution. Keep existing tighter operation timeouts. Record worker loss separately from reaching the execution limit. Use a nullable deadline during the transition so old claims can finish or recover through their existing leases.
+
+Give the Python worker a stoppable execution boundary around each claimed job. Give the render coordinator an execution deadline covering storage, renderer requests, and results. Pass cancellation into the renderer and its browser and encoder cleanup. After a deadline, stop or isolate the attempt and allow at most 15 seconds for cleanup before releasing or replacing its execution process. Use independent recovery checks so a hung job cannot prevent its own deadline from being handled, and a surviving worker can recover an expired claim in its queue.
+
+Use each worker's existing ownership and attempt checks when recording progress and publishing results. Guard those writes against an expired deadline. Use attempt-scoped staging or verified content-addressed objects for uploads so late writes and cleanup cannot replace a published result. Settle a timeout as `JOB_EXECUTION_TIMEOUT` through the existing retry policy and attempt cap. On exhaustion, settle the related candidate stage, uploaded asset, HyperFrames revision, layer run, or export as appropriate. Preserve already committed candidates, ready layers, and saved exports.
+
+The owner-facing clip and HyperFrames status surfaces report an expired execution attempt as a timeout even when its worker is unavailable. If the user requests recovery before a worker has settled it, first recheck the fixed deadline and settle the expired claim inside the existing owner-scoped retry operation. If automatic attempts remain, return the normal requeued attempt with its scheduled delay. If the attempt cap is reached, use the existing manual retry action for that stage or HyperFrames item. A worker settling the same job and a user recovering it must reach one authoritative outcome.
+
+## Logs
+
+Extend the current structured event logs. The web app records a queue wait timeout with rate limiting per job and queue period. It records accepted, rejected, and repeated manual retry requests with the original job ID and replacement ID when available. Record time spent waiting when a worker claims a job.
+
+Both workers log claims, starts, execution timeouts, lease loss, retry scheduling, and final outcomes. The renderer reports its own timeout and cleanup result using the coordinator's job ID and attempt. Include service, worker ID when applicable, project and job IDs, job type, attempt, phase, elapsed and configured limit, status or reason code, and the next eligible retry time when available. Log a bounded worker startup, claim, or recovery error when it blocks processing. Reuse redaction and field allowlists, and restrict job diagnostics to structured values. Keep regular polling and heartbeat chatter out of the timeout stream.
+
+## Acceptance
+
+- Keep the waiting state through 4 minutes 59 seconds, show timeout at 5 minutes, and preserve the deadline on reload. Advance the clock past a scheduled retry and check that its five-minute window begins at eligibility.
+- Click **Coba lagi** from two tabs as a worker claims the old job. Assert exactly one active attempt, correct ownership, correct retry history, and valid recovery when a worker wins the race.
+- Force blocked Python and HyperFrames attempts to exceed short test deadlines. Verify cancellation and cleanup, successful pickup of the next job, correct retry state, and rejection of late writes from an expired attempt. Cross a deadline while sending heartbeats and test the existing recovery path for older claims.
+- Take a worker offline while it owns a job. Verify that the status surface reports the deadline and retry settles once when the user and a recovering worker act at the same time.
+- Confirm that successful jobs representative of long media and render work can run past five minutes within their execution limits. Cover a terminal timeout, retained ready layers, and a saved export.
+- Follow one job ID across the queue, worker, renderer, and retry logs. Verify bounded event volume and redaction with fixtures containing sensitive inputs.
+
+The builder can choose the supervisor primitives, the exact policy and log module boundaries, and the storage mechanism for a per-attempt deadline. The behaviors above define the contract they must preserve.
