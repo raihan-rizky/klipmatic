@@ -9,6 +9,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  smallint,
   text,
   timestamp,
   unique,
@@ -322,6 +323,11 @@ export const jobs = pgTable(
     runAfter: timestamp('run_after', { withTimezone: true }).notNull().defaultNow(),
     lockedAt: timestamp('locked_at', { withTimezone: true }),
     lockedBy: text('locked_by'),
+    workerDeadlineAt: timestamp('worker_deadline_at', { withTimezone: true }),
+    workerCleanupUntil: timestamp('worker_cleanup_until', { withTimezone: true }),
+    workerResourceKey: text('worker_resource_key'),
+    workerWaitMs: integer('worker_wait_ms').notNull().default(0),
+    queueCheckpoint: smallint('queue_checkpoint').notNull().default(0),
     progress: integer('progress').notNull().default(0),
     errorCode: text('error_code'),
     errorMsg: text('error_msg'),
@@ -373,6 +379,14 @@ export const downloadSessionState = pgTable('download_session_state', {
     and jsonb_array_length(${t.fingerprints}) <= 6
     and not jsonb_path_exists(${t.fingerprints}, '$[*] ? (@.type() != "string" || !(@ like_regex "^[a-f0-9]{64}$"))')`),
 ]).enableRLS()
+
+export const workerCapacity = pgTable('worker_capacity', {
+  workerId: text('worker_id').primaryKey(),
+  supportedTypes: text('supported_types').array().notNull(),
+  resourceKey: text('resource_key'),
+  ready: boolean('ready').notNull(),
+  reportedAt: timestamp('reported_at', { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}).enableRLS()
 
 export const downloadWorkerState = pgTable('download_worker_state', {
   workerId: text('worker_id').primaryKey(),
