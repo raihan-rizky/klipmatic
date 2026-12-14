@@ -1,6 +1,6 @@
 # Queue recovery, worker timeouts, and parallel processing
 
-December 14, 2026 · Proposed design
+December 14, 2026 · Approved design
 
 ## Intent
 
