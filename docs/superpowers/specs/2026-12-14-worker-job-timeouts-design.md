@@ -6,7 +6,7 @@ December 14, 2026 · Proposed design
 
 A clip creator waiting on **Kandidat klip** should get a clear recovery action if a worker never picks up a stage. Jobs that start also need a finite time to finish. An operator should be able to follow a job from the queue through execution and retry using its ID.
 
-The five-minute queue wait and retry apply to all stages on **Kandidat klip**. Execution limits cover every job type claimed by the Python media and generation worker and the HyperFrames render worker. The renderer's own browser and encoder limit is part of the same recovery flow. Worker capacity and scheduling priority are outside this change.
+The five-minute queue wait and retry apply to all stages on **Kandidat klip**. Both worker pools use the minute-by-minute recovery checks for their eligible waiting jobs. Execution limits cover every job type claimed by the Python media and generation worker and the HyperFrames render worker. The renderer's own browser and encoder limit is part of the same recovery flow.
 
 ## Approaches
 
@@ -14,12 +14,26 @@ The five-minute queue wait and retry apply to all stages on **Kandidat klip**. E
 | --- | --- |
 | Five-minute timeout with safe retry | The page offers a replacement for a stage that has waited too long. The user can recover, and a job that a worker has already claimed keeps running. This is the chosen queue behavior. |
 | Informational wait notice | The page explains the delay and lets the original job continue. A creator still needs another recovery path if the workers stay unavailable. |
+| Recover the original job each minute | Release expired claims when possible and give older eligible work a turn within its existing priority. The original job stays available to compatible workers. |
 | One limit for all running jobs | The setup is simple. A five-minute execution cutoff would cut short currently supported work. The isolated renderer allows ten minutes, and some media transfers allow thirty. |
 | Execution limits by job type | Keep the five-minute waiting deadline and give each worker job a fixed execution limit suited to its work. This is the proposed execution policy. |
 
 ## Five-minute queue wait
 
-Use the latest owned pipeline stage and PostgreSQL time. A wait begins at the most recent of job creation, entry into the current queued period, and the scheduled run time. Keep a scheduled retry countdown until the job is eligible. Start a fresh five-minute wait when a running attempt is requeued. Opening another tab or reloading uses the same deadline.
+Use PostgreSQL time in both worker pools and use the latest owned pipeline stage for the page. A wait begins at the most recent of job creation, entry into the current queued period, and the scheduled run time. Keep a scheduled retry countdown until the job is eligible. Start a fresh five-minute wait when a running attempt is requeued. Opening another tab or reloading uses the same deadline.
+
+### Automatic recovery before the deadline
+
+| Eligible wait | Action |
+| --- | --- |
+| Minutes 1, 2, 3, and 4 | Check that the original job is still eligible and waiting. Let the compatible worker pool recover any expired claims blocking capacity, then give older eligible jobs first claim within their priority. |
+| Minute 5 | Show the queue timeout and offer **Coba lagi** on **Kandidat klip**. |
+
+Run the checkpoints on the server, even when the page is closed. Use the independent worker recovery loop and a bounded pass in each pool. Recheck lease expiry at the point of recovery. A waiting job keeps its existing ID, priority, scheduled delay, and attempt count. A claim or a newer stage ends its waiting checkpoints. When no compatible worker can act, the page still moves toward the same deadline using server time.
+
+Store the last processed minute against the current queue period so competing workers and page reloads cannot repeat a recovery pass for that job at the same minute. Record the latest due checkpoint once when workers come back after an outage. Status reads may show elapsed minutes even when the recovery pass is still pending.
+
+### At five minutes
 
 ```text
 Proses terhenti
@@ -29,7 +43,7 @@ Waktu tunggu antrean habis.
 
 Return the deadline and recovery eligibility in the status response. The status route keeps the job's underlying queued state available to workers while the page shows the timeout. Keep checking at a slower rate in the timeout state so a late claim or a newer stage can refresh the page. Bound each status request and show the existing connection error treatment if status cannot be checked.
 
-On **Coba lagi**, use the existing owner-scoped retry transaction. Lock the original job before the project and check the deadline, current stage, and source again. If the original is still queued and overdue, retire it with `QUEUE_WAIT_TIMEOUT` and create or return a single replacement for the same stage. Preserve the original attempt in the job history. If a worker has started the original or a newer stage has advanced, return the current conflict response and refresh the page. An ordinary failed job continues to use its existing retry rules.
+On **Coba lagi**, use the existing owner-scoped retry transaction. Lock the original job before the project and check the deadline, current stage, and source again. If the original is still queued and overdue, retire it with `QUEUE_WAIT_TIMEOUT` and create or return a single replacement for the same stage. Preserve the original attempt in the job history. If a worker has started the original or a newer stage has advanced, return the current conflict response and refresh the page. Treat a queue-wait retry and a request to recover an expired execution attempt as distinct operations. An ordinary failed job continues to use its existing retry rules.
 
 ## Execution limits
 
@@ -53,13 +67,14 @@ The owner-facing clip and HyperFrames status surfaces report an expired executio
 
 ## Logs
 
-Extend the current structured event logs. The web app records a queue wait timeout with rate limiting per job and queue period. It records accepted, rejected, and repeated manual retry requests with the original job ID and replacement ID when available. Record time spent waiting when a worker claims a job.
+Extend the current structured event logs. Record the elapsed minute and recovery outcome once per queue checkpoint. The web app records a queue wait timeout with rate limiting per job and queue period. It records accepted, rejected, and repeated manual retry requests with the original job ID and replacement ID when available. Record time spent waiting when a worker claims a job.
 
 Both workers log claims, starts, execution timeouts, lease loss, retry scheduling, and final outcomes. The renderer reports its own timeout and cleanup result using the coordinator's job ID and attempt. Include service, worker ID when applicable, project and job IDs, job type, attempt, phase, elapsed and configured limit, status or reason code, and the next eligible retry time when available. Log a bounded worker startup, claim, or recovery error when it blocks processing. Reuse redaction and field allowlists, and restrict job diagnostics to structured values. Keep regular polling and heartbeat chatter out of the timeout stream.
 
 ## Acceptance
 
 - Keep the waiting state through 4 minutes 59 seconds, show timeout at 5 minutes, and preserve the deadline on reload. Advance the clock past a scheduled retry and check that its five-minute window begins at eligibility.
+- Advance through minutes 1 to 4 with two recovery loops and no page open. Verify one recovery result per minute, that a compatible worker can reclaim capacity from an expired attempt, and that oldest-ready selection respects priority. Check that pickup ends the checkpoints and a missed checkpoint preserves the original deadline.
 - Click **Coba lagi** from two tabs as a worker claims the old job. Assert exactly one active attempt, correct ownership, correct retry history, and valid recovery when a worker wins the race.
 - Force blocked Python and HyperFrames attempts to exceed short test deadlines. Verify cancellation and cleanup, successful pickup of the next job, correct retry state, and rejection of late writes from an expired attempt. Cross a deadline while sending heartbeats and test the existing recovery path for older claims.
 - Take a worker offline while it owns a job. Verify that the status surface reports the deadline and retry settles once when the user and a recovering worker act at the same time.
