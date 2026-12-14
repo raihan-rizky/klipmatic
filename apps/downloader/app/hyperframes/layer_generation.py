@@ -151,8 +151,11 @@ def prompt_for(request, document, draft, starter, parent, expected, image_ids, f
         "currentLayers": document["layers"], "fixedSlots": expected,
         "instruction": request.get("prompt") or draft.get("prompt"),
     }
+    task = ("Edit only the single layer in fixedSlots. Keep its ID, kind, and group membership. "
+            "Preserve fields the edit does not require changing, including timing and visibility."
+            if request["mode"] == "change" else "Build an editable Klipmatic motion graphics timeline.")
     return "\n".join([
-        "Build an editable Klipmatic motion graphics timeline. Return newline-delimited JSON, one complete object per line. No Markdown or commentary.",
+        task + " Return newline-delimited JSON, one complete object per line. No Markdown or commentary.",
         "Use integer frame coordinates at 30 fps. One layer per title, image, shape, background or effect. IDs are short letters/numbers/hyphens.",
         "Plan from back to front. " + ("Use the exact supplied IDs and kinds for fixed slots. Give only the requested layers."
                                        if fixed else 'Start with {"type":"plan","version":1,"slots":[{"id":"headline","name":"Judul","kind":"text","start":0,"end":150}]}.'),

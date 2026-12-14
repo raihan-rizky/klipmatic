@@ -1,21 +1,24 @@
 'use client'
 
+import { Pause, Play, Redo2, Trash2, Undo2 } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { detachLayer, FRAME_ID, makeLayer, parseComposition, type Composition, type Layer, type LayerGroup, type LayerKind, type Presentation } from '../../../../packages/hyperframes/src/layers'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import type { HyperframeDraft } from '@/lib/hyperframes/types'
 import type { SavedVideo } from '@/lib/hyperframes/exports'
+import type { LayerSuggestion } from '@/lib/hyperframes/layers'
 import { uploadMediaAsset } from '../editor/assetUpload'
 import { AddLayerForm, type LayerPrompt } from './AddLayerForm'
 import { LayerTimeline } from './LayerTimeline'
 import { layerCommand, LayerRequestError, layerRequest } from './layerEditorClient'
+import { applyLayerSuggestion, makePendingLayerEditable, timelineRows, toggleLayerVisibility, trimLayer, type LayerTrim } from './layerTimelineState'
 import { useLayerEditor } from './useLayerEditor'
 import styles from './layerEditor.module.css'
 
 const emptyImages: Record<string, string> = {}
-const Canvas = dynamic(() => import('./LayerCanvas'), { ssr: false, loading: () => <div className={styles.canvasSkeleton} role="status" aria-label="Memuat pratinjau" /> })
-const Inspector = dynamic(() => import('./LayerInspector'), { ssr: false, loading: () => <div className={styles.inspectorSkeleton} role="status" aria-label="Memuat properti" /> })
+const Canvas = dynamic(() => import('./LayerCanvas'), { ssr: false, loading: () => <div className={styles.canvasSkeleton} role="status" aria-label="Loading preview" /> })
+const Inspector = dynamic(() => import('./LayerInspector'), { ssr: false, loading: () => <div className={styles.inspectorSkeleton} role="status" aria-label="Loading layer properties" /> })
 const StyleBrowser = dynamic(() => import('./LayerStyleBrowser'), { ssr: false })
 
 export type InitialLayerAction = { kind: 'manual'; layer: LayerKind } |
@@ -31,6 +34,10 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
   const remote = editor.remote
   const [selected, setSelected] = useState<string | null>(null)
   const [expanded, setExpanded] = useState(new Set<string>())
+  const [trim, setTrim] = useState<LayerTrim | null>(null)
+  const [promptDrafts, setPromptDrafts] = useState<Record<string, string>>({})
+  const [reviewed, setReviewed] = useState<ReadonlySet<string>>(new Set())
+  const timeline = useRef<HTMLDivElement>(null)
   const [frame, setFrame] = useState(0)
   const frameRef = useRef(0)
   frameRef.current = frame
@@ -44,8 +51,8 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
   const [rendering, setRendering] = useState(false)
   const didInitialAction = useRef(false)
   const images = remote?.images ?? emptyImages
-  const duration = (scene?.output ?? draft.output).duration
-  const fps = 30
+  const output = scene?.output ?? draft.output
+  const { duration, fps } = output
   const limit = duration * fps
 
   useEffect(() => {
@@ -66,7 +73,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
     }
     animation = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(animation)
-  }, [limit, playing])
+  }, [fps, limit, playing])
 
   const pollingExport = render?.status === 'queued' || render?.status === 'rendering'
   useEffect(() => {
@@ -85,7 +92,15 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
 
   const layer = scene?.layers.find(item => item.id === selected)
   const group = scene?.groups.find(item => item.id === selected)
-  const setError = (cause: unknown) => editor.setError(cause instanceof LayerRequestError ? cause : new LayerRequestError(cause instanceof Error ? cause.message : 'Perubahan gagal. Coba lagi.'))
+  const savedLayers = new Set(remote?.document.layers.map(item => item.id))
+  const workingLayers = new Set(scene?.layers.map(item => item.id))
+  const pending = (remote?.pending ?? []).filter(item => savedLayers.has(item.id) === workingLayers.has(item.id) &&
+    (!item.groupId || scene?.groups.some(candidate => candidate.id === item.groupId)))
+  const waiting = pending.find(item => item.id === selected && !workingLayers.has(item.id))
+  const trimItem = trim && (scene?.layers.find(item => item.id === trim.id) ?? scene?.groups.find(item => item.id === trim.id))
+  const timing = trim && trimItem ? { id: trim.id, start: trimItem.start, end: trimItem.end, [trim.edge]: trim.frame } : undefined
+  const previewFrame = timing && trim ? Math.max(0, trim.frame - (trim.edge === 'end' ? 1 : 0)) : frame
+  const setError = (cause: unknown) => editor.setError(cause instanceof LayerRequestError ? cause : new LayerRequestError(cause instanceof Error ? cause.message : 'The edit failed. Try again.'))
   const perform = async (action: () => Promise<void>) => {
     if (acting.current) return false
     acting.current = true
@@ -95,14 +110,41 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
     catch (cause) { setError(cause); return false }
     finally { acting.current = false; setBusy(false) }
   }
-  const change = (build: (current: Composition) => Composition) => {
+  const change = (build: (current: Composition) => Composition, session?: string) => {
     const current = editor.current()
-    if (current) {
-      try { editor.edit(parseComposition(build(current))) } catch (cause) { setError(cause) }
-    }
+    if (!current) return false
+    try { editor.edit(parseComposition(build(current)), session); return true }
+    catch (cause) { setError(cause); return false }
   }
-  const updateLayer = (newLayer: Layer) => change(current => ({ ...current, layers: current.layers.map(item => item.id === newLayer.id ? newLayer : item) }))
-  const updateGroup = (newGroup: LayerGroup) => change(current => ({ ...current, groups: current.groups.map(item => item.id === newGroup.id ? newGroup : item) }))
+  const updateLayer = (id: string, patch: Partial<Layer>, session?: string) => change(current => ({
+    ...current, layers: current.layers.map(item => item.id === id ? { ...item, ...patch } as Layer : item),
+  }), session)
+  const updateGroup = (id: string, patch: Partial<LayerGroup>) => change(current => ({
+    ...current, groups: current.groups.map(item => item.id === id ? { ...item, ...patch } : item),
+  }))
+  const selectLayer = (id: string) => {
+    setSelected(id)
+    const target = scene?.layers.find(item => item.id === id) ?? scene?.groups.find(item => item.id === id)
+    if (target && !playing && (frame < target.start || frame >= target.end)) setFrame(target.start)
+  }
+  const finishTrim = (edit: LayerTrim) => {
+    setTrim(null)
+    setPlaying(false)
+    if (change(current => trimLayer(current, edit))) setFrame(Math.max(0, edit.frame - (edit.edge === 'end' ? 1 : 0)))
+  }
+  const removeSelection = () => {
+    if (!scene || (!layer && !group)) return
+    const position = timelineRows(scene, pending, expanded).findIndex(row => row.item.id === selected)
+    if (!change(current => ({ ...current, groups: current.groups.filter(item => item.id !== selected),
+      layers: current.layers.filter(item => item.id !== selected && (!group || item.groupId !== selected)),
+    }))) return
+    const next = timelineRows(editor.current()!, pending.filter(item => item.id !== selected), expanded)
+    const nextId = next[Math.max(0, Math.min(position, next.length - 1))]?.item.id ?? null
+    setSelected(nextId)
+    requestAnimationFrame(() => {
+      (timeline.current?.querySelector<HTMLElement>(`[data-layer-id="${nextId}"] [data-select-layer]`) ?? timeline.current?.querySelector('summary'))?.focus({ preventScroll: true })
+    })
+  }
   const shiftGroup = (start: number) => {
     if (!group) return
     const shift = start - group.start
@@ -114,25 +156,29 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
   }
   const add = (kind: LayerKind) => {
     const fresh = makeLayer(kind, crypto.randomUUID(), frame, limit)
-    change(current => ({ ...current, layers: kind === 'background' ? [fresh, ...current.layers] : [...current.layers, fresh] }))
-    setSelected(fresh.id)
+    const added = change(current => ({ ...current, layers: kind === 'background' ? [fresh, ...current.layers] : [...current.layers, fresh] }))
+    if (added) setSelected(fresh.id)
+    return added
   }
   const insert = (id: string, presentation: Presentation) => {
     const instance = crypto.randomUUID()
     const chosen = findLayerStyle(id)
-    change(current => {
-      if (chosen?.effect && chosen.effect !== 'grain' && !selected) {
-        const first = current.layers.find(item => chosen.effect === 'rise' || chosen.effect === 'focus' ? item.kind === 'text' : item.kind !== 'effect')
-        if (!first) {
-          const text = makeLayer('text', crypto.randomUUID(), frame, limit)
-          return insertLayerStyle({ ...current, layers: [...current.layers, text] }, id, instance, frame, presentation, text.id)
-        }
-        return insertLayerStyle(current, id, instance, frame, presentation, first.id)
-      }
-      const target = current.groups.find(item => item.id === selected) ?? current.layers.find(item => item.id === selected)
-      return insertLayerStyle(current, id, instance, frame, presentation, target && (!('kind' in target) || target.kind !== 'effect') ? target.id : null)
+    if (!chosen) return
+    const inserted = change(current => {
+      if (!chosen.effect || chosen.effect === 'grain') return insertLayerStyle(current, id, instance, frame, presentation)
+      const textOnly = chosen.effect === 'rise' || chosen.effect === 'focus'
+      const accepts = (item: Layer) => textOnly ? item.kind === 'text' : item.kind !== 'effect'
+      const ready = current.layers.filter(accepts)
+      const targetGroup = current.groups.find(item => item.id === selected && ready.some(candidate => candidate.groupId === item.id))
+      const target = targetGroup ?? ready.find(item => item.id === selected) ?? ready.find(item => !item.hidden) ?? ready[0]
+      if (target) return insertLayerStyle(current, id, instance, frame, presentation, target.id)
+      const text = makeLayer('text', crypto.randomUUID(), frame, limit)
+      return insertLayerStyle({ ...current, layers: [...current.layers, text] }, id, instance, frame, presentation, text.id)
     })
-    setSelected(instance + (chosen?.effect ? '-effect' : '-style'))
+    if (!inserted) return
+    const groupId = instance + '-style'
+    const separate = presentation === 'separate' && editor.current()?.layers.find(item => item.groupId === groupId && item.kind === 'text')
+    setSelected(chosen.effect ? instance + '-effect' : separate ? separate.id : groupId)
   }
   const prompt = ({ file, ...input }: LayerPrompt) => perform(async () => {
     if (file) {
@@ -141,9 +187,24 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
     }
     await editor.flush()
     const item = await layerCommand<{ layerId: string }>(editor.path + '/prompt', { ...input, frame })
-    setSelected(item.layerId)
+    if (!input.targetId) setSelected(current => current === selected ? item.layerId : current)
     await editor.refresh()
   })
+  const retryPrompt = (runId: string) => {
+    if (FRAME_ID.test(runId)) void perform(async () => {
+      await layerCommand(editor.path + '/retry', { runId })
+      await editor.refresh()
+    })
+  }
+  const sendLayerPrompt = () => {
+    if (!layer) return
+    const id = layer.id
+    const value = promptDrafts[id]
+    if (!value?.trim() || pending.some(item => item.id === id && item.status === 'pending')) return
+    void prompt({ prompt: value, targetId: id }).then(sent => {
+      if (sent) setPromptDrafts(drafts => drafts[id] === value ? { ...drafts, [id]: '' } : drafts)
+    })
+  }
   useEffect(() => {
     if (!scene || !initialAction || didInitialAction.current) return
     didInitialAction.current = true
@@ -155,14 +216,14 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
 
   async function uploadImage(file: File) {
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || !file.size || file.size > 10 * 1024 * 1024) {
-      throw new LayerRequestError('Gunakan PNG, JPEG, atau WebP hingga 10 MiB.')
+      throw new LayerRequestError('Choose a PNG, JPEG, or WebP image up to 10 MiB.')
     }
     const uploaded = await uploadMediaAsset(projectId, file, () => {})
     const deadline = Date.now() + 60000
     do {
       const response = await layerRequest<{ assets: Array<{ id: string; status: string }> }>('/api/projects/' + projectId + '/assets')
       const status = response.assets.find(item => item.id === uploaded.id)?.status
-      if (status === 'failed') throw new LayerRequestError('Gambar gagal diperiksa.')
+      if (status === 'failed') throw new LayerRequestError('The image could not be verified.')
       if (status === 'ready') {
         await layerRequest(editor.path + '/assets', 'POST', { assetId: uploaded.id })
         await editor.refresh()
@@ -170,7 +231,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
       }
       await new Promise(resolve => setTimeout(resolve, 900))
     } while (Date.now() < deadline)
-    throw new LayerRequestError('Gambar masih diproses. Coba lagi.')
+    throw new LayerRequestError('The image is still processing. Try again.')
   }
 
   function move(direction: number) {
@@ -202,7 +263,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
     })
   }
   async function renderNow() {
-    const snapshot = scene
+    const snapshot = editor.current()
     if (!snapshot || rendering) return
     setRendering(true)
     editor.setError(null)
@@ -218,114 +279,148 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
       setRender({ id: exportId, status: 'queued' })
     } catch (cause) { setError(cause) } finally { setRendering(false) }
   }
-  const promptsPending = remote?.pending.some(item => item.status === 'pending') || remote?.state === 'generating' || remote?.state === 'pending'
-  const renderLabel = promptsPending ? 'Render lapisan siap' : 'Render MP4'
+  const promptsPending = pending.some(item => item.status === 'pending') || remote?.state === 'generating' || remote?.state === 'pending'
+  const renderLabel = promptsPending ? 'Render ready layers' : 'Render MP4'
   const readyCount = scene?.layers.length ?? 0
   const preview = scene && readyCount > 0
-  const suggestions = remote?.suggestions.filter(item => {
-    const current = scene?.layers.find(candidate => candidate.id === item.targetId)
-    return (item.targetId === selected || !current) &&
-      (!item.applied || JSON.stringify(item.layer) !== JSON.stringify(current))
+  const canRender = scene?.layers.some(item => {
+    const parent = scene.groups.find(candidate => candidate.id === item.groupId)
+    return !item.hidden && item.kind !== 'effect' && (!parent || (!parent.hidden && item.start < parent.end && item.end > parent.start))
   })
+  const latestSuggestions = new Map((remote?.suggestions ?? []).map(item => [item.targetId, item]))
+  const latest = selected && !pending.some(item => item.id === selected && item.status === 'pending') ? latestSuggestions.get(selected) : undefined
+  const suggestion = latest && !reviewed.has(latest.id) && (!latest.applied || JSON.stringify(latest.layer) === JSON.stringify(layer)) ? latest : undefined
+  const orphans = [...latestSuggestions.values()].filter(item => !item.applied && !workingLayers.has(item.targetId) && !reviewed.has(item.id))
+  const markReviewed = (id: string) => setReviewed(current => new Set([...current, id]))
+  const copySuggestion = (result: LayerSuggestion) => {
+    const id = crypto.randomUUID()
+    if (change(current => ({ ...current, layers: [...current.layers, { ...result.layer, id, groupId: null }] }))) {
+      markReviewed(result.id)
+      setSelected(id)
+    }
+  }
+  const accepting = (result: LayerSuggestion) => {
+    if (change(current => ({ ...current, layers: current.layers.map(item => item.id === result.targetId ? applyLayerSuggestion(item, result) : item) }))) markReviewed(result.id)
+  }
+  const generating = pending.filter(item => item.status === 'pending').length
 
-  return <div className={styles.board}>
+  return <div className={styles.board} onKeyDown={event => {
+    if ((event.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
+    if (event.key === 'Delete' && (layer || group)) { event.preventDefault(); removeSelection() }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+      event.preventDefault()
+      if (event.shiftKey) editor.redo()
+      else editor.undo()
+    }
+  }}>
     <div className={styles.panelTop}>
-      <h2>Komposisi</h2>
+      <h2>Composition</h2>
       <div className={styles.actions}>
-        <button ref={styleOpener} type="button" className={styles.button} onClick={() => setStylesOpen(true)}>Gaya lapisan</button>
-        <button type="button" className={styles.primary} onClick={() => void renderNow()} disabled={!scene?.layers.some(item => !item.hidden && item.kind !== 'effect') || rendering}>
-          {rendering ? 'Menjadwalkan render' : renderLabel}
+        <button ref={styleOpener} type="button" className={styles.button} onClick={() => setStylesOpen(true)}>Layer styles</button>
+        <button type="button" className={styles.primary} onClick={() => void renderNow()} disabled={!canRender || rendering}>
+          {rendering ? 'Queuing render' : renderLabel}
         </button>
       </div>
     </div>
     {editor.error && <div role="alert" className={styles.error}>
       <p>{editor.error.message}</p>
       {editor.error.code === 'LAYER_CONFLICT'
-        ? <div className={styles.actions}><button type="button" className={styles.button} onClick={editor.reload}>Muat versi tersimpan</button><button type="button" className={styles.button} onClick={() => void perform(async () => {
+        ? <div className={styles.actions}><button type="button" className={styles.button} onClick={editor.reload}>Reload saved version</button><button type="button" className={styles.button} onClick={() => void perform(async () => {
           const result = await layerCommand<{ revisionId: string }>(editor.path + '/fork', { document: editor.current() })
           onFork(result.revisionId)
-        })}>Simpan sebagai versi baru</button></div>
+        })}>Save as a new version</button></div>
         : <button type="button" className={styles.button} onClick={() => {
           editor.setError(null)
           if (editor.dirty) void editor.flush().catch(() => undefined)
           else void editor.refresh()
-        }}>Coba lagi</button>}
+        }}>Retry</button>}
     </div>}
-    {remote?.error && <div role="status" className={styles.status}>
+    {remote?.error && remote.state === 'failed' && !pending.some(item => item.status === 'failed') && <div role="status" className={styles.status}>
       {remote.error}
-      {remote.state === 'failed' && !remote.pending.some(item => item.status === 'failed') && <button type="button" className={styles.button} onClick={() => void perform(async () => {
+      <button type="button" className={styles.button} onClick={() => void perform(async () => {
         await layerCommand(editor.path + '/resume', {})
         await editor.refresh()
-      })}>Ulangi generasi</button>}
+      })}>Resume generation</button>
     </div>}
     {render && <div className={styles.status} role="status">
-      {render.status === 'ready' ? <>MP4 siap. <button type="button" className={styles.button} onClick={event => onSaved(event.currentTarget)}>Video tersimpan</button></>
-        : render.status === 'failed' ? <>Render gagal. <button type="button" className={styles.button} disabled={rendering} onClick={() => void retryRender(render.id)}>Coba render lagi</button></>
-          : render.status === 'rendering' ? 'Merender MP4' : 'Render dalam antrean'}
+      {render.status === 'ready' ? <>MP4 ready <button type="button" className={styles.button} onClick={event => onSaved(event.currentTarget)}>Saved videos</button></>
+        : render.status === 'failed' ? <>Render failed <button type="button" className={styles.button} disabled={rendering} onClick={() => void retryRender(render.id)}>Retry render</button></>
+          : render.status === 'rendering' ? 'Rendering MP4' : 'Render queued'}
     </div>}
     <div className={styles.editGrid}>
-      <div className={styles.previewArea}>
-        <div className={styles.previewFrame} style={{ '--frame-ratio': (scene?.output.width ?? draft.output.width) / (scene?.output.height ?? draft.output.height) } as React.CSSProperties}>
-          {preview ? <Canvas scene={scene} images={images} frame={frame} />
-            : (!scene && !editor.error) || promptsPending ? <div className={styles.canvasSkeleton} role="status" aria-label="Memuat pratinjau lapisan" />
-              : <p className={styles.previewEmpty}>{scene ? 'Tambahkan lapisan untuk memulai.' : 'Pratinjau belum tersedia.'}</p>}
+      <section className={styles.previewArea} aria-label="Preview">
+        <div className={styles.monitorBar}><h3>Preview</h3><span>{output.width} × {output.height} · {fps} fps</span></div>
+        <div className={styles.monitorWell}>
+          <div className={styles.previewFrame} style={{ '--frame-ratio': output.width / output.height } as React.CSSProperties}>
+            {preview ? <Canvas scene={scene} images={images} frame={previewFrame} timing={timing} />
+              : (!scene && !editor.error) || promptsPending ? <div className={styles.canvasSkeleton} role="status" aria-label="Preparing preview" />
+                : <p className={styles.previewEmpty}>{scene ? 'Add a layer to start the preview.' : 'Preview unavailable.'}</p>}
+          </div>
         </div>
         <div className={styles.transport}>
-          <button type="button" className={styles.button} disabled={!preview} onClick={() => {
+          <button type="button" className={styles.iconButton} disabled={!preview} aria-label={playing ? 'Pause preview' : 'Play preview'} onClick={() => {
             if (!playing && frame >= limit - 1) setFrame(0)
             setPlaying(!playing)
-          }}>{playing ? 'Jeda' : 'Putar'}</button>
-          <span>{(frame / fps).toFixed(2)} / {duration} dtk</span>
-          <span>{editor.saving ? 'Menyimpan' : editor.dirty ? 'Perubahan belum tersimpan' : remote ? 'Tersimpan' : ''}</span>
+          }}>{playing ? <Pause aria-hidden size={17} /> : <Play aria-hidden size={17} />}</button>
+          <span className={styles.timecode}>{(previewFrame / fps).toFixed(2)} / {duration}s</span>
+          <span className={styles.saveStatus} role="status">{editor.saving ? 'Saving' : editor.dirty ? 'Unsaved changes' : remote ? 'Saved' : ''}</span>
         </div>
+      </section>
+
+      <div ref={timeline} className={styles.timelineSection}>
+        <div className={styles.timelineTools}>
+          <div className={styles.timelineHeading}><h3>Timeline</h3><span role="status">{readyCount} ready{generating > 0 ? ' · ' + generating + ' generating' : ''}</span></div>
+          <div className={styles.timelineActions}>
+            {scene && <>
+              <button type="button" className={styles.iconButton} disabled={!editor.canUndo} onClick={editor.undo} aria-label="Undo" title="Undo"><Undo2 aria-hidden size={16} /></button>
+              <button type="button" className={styles.iconButton} disabled={!editor.canRedo} onClick={editor.redo} aria-label="Redo" title="Redo"><Redo2 aria-hidden size={16} /></button>
+              <button type="button" className={styles.deleteButton} disabled={!layer && !group} onClick={removeSelection} aria-label="Delete selected layer or group" title="Delete selection">
+                <Trash2 aria-hidden size={16} />
+              </button>
+            </>}
+            <AddLayerForm images={images} enabled={generationEnabled} busy={busy || !scene} onAdd={add} onPrompt={prompt}
+              targets={scene ? [...scene.layers.filter(item => item.kind !== 'effect'), ...scene.groups] : []} />
+          </div>
+        </div>
+        {scene ? <LayerTimeline scene={scene} pending={pending} loading={Boolean(promptsPending)} frame={previewFrame} selected={selected} expanded={expanded} trim={trim}
+          onSeek={next => { setPlaying(false); setFrame(next) }} onSelect={selectLayer}
+          onExpand={id => setExpanded(old => {
+            const next = new Set(old)
+            if (next.has(id)) next.delete(id)
+            else next.add(id)
+            return next
+          })}
+          onVisibility={id => change(current => toggleLayerVisibility(current, id))}
+          onTrimPreview={next => { if (next) setPlaying(false); setTrim(next) }} onTrim={finishTrim}
+          onRetry={retryPrompt} /> : <div className={styles.shelfSkeleton} role="status" aria-label="Loading timeline" />}
+        {(layer || group || waiting) && <a className={styles.mobileProperties} href="#layer-properties">Layer properties <span aria-hidden="true">↓</span></a>}
+        {orphans.map(result => <div key={result.id} className={styles.status}>
+          The prompt result for {result.layer.name} is available.
+          <button type="button" className={styles.button} onClick={() => copySuggestion(result)}>Add as a new layer</button>
+        </div>)}
       </div>
-      {scene && <Inspector key={selected ?? 'empty'} scene={scene} layer={layer} group={group} images={images}
-        onLayer={updateLayer} onGroup={updateGroup} onGroupShift={shiftGroup} pending={remote?.pending ?? []}
+
+      {scene && <Inspector key={selected ?? 'empty'} scene={scene} layer={layer} group={group} waiting={waiting} images={images}
+        pending={pending} prompt={layer ? promptDrafts[layer.id] ?? '' : ''} suggestion={suggestion}
+        onLayer={updateLayer} onGroup={updateGroup} onGroupShift={shiftGroup} onEndEdit={editor.endEditSession}
         onMove={move} onDetach={() => { if (layer) change(current => detachLayer(current, layer.id)) }}
-        onSelect={setSelected}
-        onRemove={() => { change(current => ({
-          ...current, groups: current.groups.filter(item => item.id !== selected),
-          layers: current.layers.filter(item => item.id !== selected && (!group || item.groupId !== selected)),
-        })); setSelected(null) }}
-        onPrompt={prompt} onImage={file => {
+        onSelect={selectLayer} onRemove={removeSelection} onVisibility={id => change(current => toggleLayerVisibility(current, id))}
+        onEditPending={() => {
+          if (waiting && change(current => makePendingLayerEditable(current, waiting))) {
+            setPlaying(false)
+            setFrame(waiting.start)
+          }
+        }} onRetry={retryPrompt}
+        onPromptChange={value => { if (layer) setPromptDrafts(drafts => ({ ...drafts, [layer.id]: value })) }} onSendPrompt={sendLayerPrompt}
+        onAcceptSuggestion={accepting} onCopySuggestion={copySuggestion}
+        onImage={file => {
           const id = layer?.id
-          if (!id) return
-          void perform(async () => {
+          if (id) void perform(async () => {
             const assetId = await uploadImage(file)
-            const current = editor.current()?.layers.find(item => item.id === id)
-            if (current?.kind === 'image') updateLayer({ ...current, assetId })
+            if (editor.current()?.layers.find(item => item.id === id)?.kind === 'image') updateLayer(id, { assetId })
           })
         }} busy={busy} generationEnabled={generationEnabled} />}
     </div>
-    {suggestions?.map(suggestion => <div key={suggestion.id} className={styles.status}>
-      Hasil prompt untuk {suggestion.layer.name} siap.
-      <div className={styles.actions}>
-        {layer?.id === suggestion.targetId && <button type="button" className={styles.button} onClick={() => updateLayer({ ...suggestion.layer, groupId: layer.groupId })}>Terapkan</button>}
-        <button type="button" className={styles.button} onClick={() => {
-          const id = crypto.randomUUID()
-          change(current => ({ ...current, layers: [...current.layers, { ...suggestion.layer, id, groupId: null }] }))
-          setSelected(id)
-        }}>Tambahkan sebagai lapisan baru</button>
-      </div>
-    </div>)}
-    <div className={styles.timelineTools}>
-      <AddLayerForm images={images} enabled={generationEnabled} busy={busy || !scene} onAdd={add} onPrompt={prompt}
-        targets={scene ? [...scene.layers.filter(item => item.kind !== 'effect'), ...scene.groups] : []} />
-      {scene && <div className={styles.actions}>
-        <button type="button" className={styles.button} disabled={!editor.canUndo} onClick={editor.undo}>Urungkan</button>
-        <button type="button" className={styles.button} disabled={!editor.canRedo} onClick={editor.redo}>Ulangi</button>
-      </div>}
-    </div>
-    {scene ? <LayerTimeline scene={scene} pending={remote?.pending ?? []} loading={Boolean(promptsPending)} frame={frame} selected={selected} expanded={expanded} onSelect={setSelected}
-      onSeek={next => { setPlaying(false); setFrame(next) }} onExpand={id => setExpanded(old => {
-        const next = new Set(old)
-        if (next.has(id)) next.delete(id); else next.add(id)
-        return next
-      })}
-      onRetry={runId => { if (FRAME_ID.test(runId)) void perform(async () => {
-        await layerCommand(editor.path + '/retry', { runId })
-        await editor.refresh()
-      }) }} /> : <div className={styles.shelfSkeleton} role="status" aria-label="Memuat timeline" />}
-    {stylesOpen && <StyleBrowser output={scene?.output ?? draft.output} returnFocus={styleOpener} onChoose={onStyle} onInsert={insert} onClose={() => setStylesOpen(false)} />}
+    {stylesOpen && <StyleBrowser output={output} returnFocus={styleOpener} onChoose={onStyle} onInsert={insert} onClose={() => setStylesOpen(false)} />}
   </div>
 }

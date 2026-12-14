@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import { LAYER_KINDS, type LayerKind } from '../../../../packages/hyperframes/src/layers'
 import { layerNames } from './LayerTimeline'
 import styles from './layerEditor.module.css'
@@ -16,15 +16,22 @@ export interface LayerPrompt {
 
 export function AddLayerForm({ images, targets, onAdd, onPrompt, enabled, busy }: {
   images: Record<string, string>; targets: Array<{ id: string; name: string }>
-  onAdd: (kind: LayerKind) => void; onPrompt: (input: LayerPrompt) => Promise<boolean>; enabled: boolean; busy: boolean
+  onAdd: (kind: LayerKind) => boolean | Promise<boolean>; onPrompt: (input: LayerPrompt) => Promise<boolean>; enabled: boolean; busy: boolean
 }) {
   const formId = useId()
+  const disclosure = useRef<HTMLDetailsElement>(null)
   const [kind, setKind] = useState<LayerKind>('text')
   const [prompt, setPrompt] = useState('')
   const [assetId, setAssetId] = useState('')
   const [effectTarget, setEffectTarget] = useState('')
   const [file, setFile] = useState<File>()
   const imageIds = Object.keys(images)
+
+  function close() {
+    if (!disclosure.current) return
+    disclosure.current.open = false
+    disclosure.current.querySelector('summary')?.focus({ preventScroll: true })
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -39,35 +46,36 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, enabled, busy }
     if (sent) {
       setPrompt(current => current === prompt ? '' : current)
       setFile(current => current === file ? undefined : current)
+      close()
     }
   }
 
-  return <details className={styles.addBox}>
-    <summary>Tambah lapisan</summary>
+  return <details className={styles.addBox} ref={disclosure}>
+    <summary>Add layer</summary>
     <form onSubmit={event => void submit(event)} className={styles.addForm}>
-      <label className={styles.label} htmlFor={formId}>Jenis lapisan<select className={styles.field} id={formId} value={kind} onChange={event => setKind(event.target.value as LayerKind)}>
+      <label className={styles.label} htmlFor={formId}>Layer type<select className={styles.field} id={formId} value={kind} onChange={event => setKind(event.target.value as LayerKind)}>
         {LAYER_KINDS.map(name => <option key={name} value={name}>{layerNames[name]}</option>)}
       </select></label>
       {enabled && <>
         {kind === 'image' && <>
-          {imageIds.length > 0 && <label className={styles.label}>Gambar<select className={styles.field} value={assetId} disabled={!!file} onChange={event => setAssetId(event.target.value)}>
-            <option value="">Slot gambar kosong</option>{imageIds.map((id, index) => <option key={id} value={id}>Gambar {index + 1}</option>)}
+          {imageIds.length > 0 && <label className={styles.label}>Image<select className={styles.field} value={assetId} disabled={!!file} onChange={event => setAssetId(event.target.value)}>
+            <option value="">Empty image slot</option>{imageIds.map((id, index) => <option key={id} value={id}>Image {index + 1}</option>)}
           </select></label>}
-          <label className={styles.label}>Unggah gambar<input type="file" className={styles.field} accept="image/png,image/jpeg,image/webp" disabled={busy}
+          <label className={styles.label}>Upload image<input type="file" className={styles.field} accept="image/png,image/jpeg,image/webp" disabled={busy}
             onChange={event => {
               setFile(event.currentTarget.files?.[0])
               event.currentTarget.value = ''
             }} /></label>
-          {file && <div className={styles.actions}><span>{file.name}</span><button className={styles.button} type="button" onClick={() => setFile(undefined)}>Lepas gambar</button></div>}
+          {file && <div className={styles.actions}><span>{file.name}</span><button className={styles.button} type="button" onClick={() => setFile(undefined)}>Remove image</button></div>}
         </>}
-        {kind === 'effect' && targets.length > 0 && <label className={styles.label}>Target efek<select className={styles.field} value={effectTarget} onChange={event => setEffectTarget(event.target.value)}>
-          <option value="">Seluruh komposisi</option>{targets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        {kind === 'effect' && targets.length > 0 && <label className={styles.label}>Effect target<select className={styles.field} value={effectTarget} onChange={event => setEffectTarget(event.target.value)}>
+          <option value="">Entire composition</option>{targets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>}
-        <label className={styles.label}>Instruksi lapisan<textarea className={styles.field} maxLength={4000} value={prompt} onChange={event => setPrompt(event.target.value)} /></label>
+        <label className={styles.label}>New layer prompt<textarea className={styles.field} maxLength={4000} value={prompt} onChange={event => setPrompt(event.target.value)} /></label>
       </>}
       <div className={styles.actions}>
-        <button className={styles.button} disabled={busy} type="button" onClick={() => onAdd(kind)}>Tambah manual</button>
-        {enabled && <button className={styles.primary} disabled={busy || !prompt.trim()} type="submit">Tambah dengan prompt</button>}
+        <button className={styles.button} disabled={busy} type="button" onClick={() => { void Promise.resolve(onAdd(kind)).then(added => { if (added) close() }) }}>Add manually</button>
+        {enabled && <button className={styles.primary} disabled={busy || !prompt.trim()} type="submit">Generate layer</button>}
       </div>
     </form>
   </details>

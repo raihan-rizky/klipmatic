@@ -7,7 +7,7 @@ export class LayerRequestError extends Error {
 export async function layerRequest<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(path, { method, cache: 'no-store', headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
   const result = await response.json().catch(() => null)
-  if (!response.ok) throw new LayerRequestError(result?.error?.message ?? 'Permintaan belum selesai. Coba lagi.', result?.error?.code, response.status)
+  if (!response.ok) throw new LayerRequestError(result?.error?.message ?? 'The request failed. Try again.', result?.error?.code, response.status)
   return result as T
 }
 

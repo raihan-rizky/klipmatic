@@ -1,7 +1,9 @@
 import type { Composition, Layer } from './layers'
 
+export type LayerTiming = Pick<Layer, 'id' | 'start' | 'end'>
+
 // The isolated renderer embeds this function. Keep browser dependencies inside it.
-export function mountComposition(root: HTMLElement, scene: Composition, images: Record<string, string>): { seek(frame: number): void } {
+export function mountComposition(root: HTMLElement, scene: Composition, images: Record<string, string>): { seek(frame: number, preview?: LayerTiming): void } {
   const nodes = new Map<string, HTMLElement>()
   const groupNodes = new Map<string, HTMLElement>()
   const effects = scene.layers.filter(layer => layer.kind === 'effect')
@@ -18,8 +20,6 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
   })
 
   const length = (fraction: number, base: number) => fraction * base + 'px'
-  const visible = (layer: { start: number; end: number; hidden: boolean }, frame: number) =>
-    !layer.hidden && frame >= layer.start && frame < layer.end
   const ease = (time: number) => {
     const progress = Math.max(0, Math.min(time, 1))
     return 1 - (1 - progress) ** 3
@@ -151,11 +151,16 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
     nodes.set(layer.id, node)
   }
 
-  function seek(frame: number): void {
+  function seek(frame: number, preview?: LayerTiming): void {
+    const timing = (item: LayerTiming) => item.id === preview?.id ? preview : item
+    const visible = (item: LayerTiming & { hidden: boolean }) => {
+      const { start, end } = timing(item)
+      return !item.hidden && frame >= start && frame < end
+    }
     for (const group of scene.groups) {
       const node = groupNodes.get(group.id)
       if (!node) continue
-      node.style.display = visible(group, frame) ? '' : 'none'
+      node.style.display = visible(group) ? '' : 'none'
       node.style.transform = 'translate(' + length(group.x, width) + ',' + length(group.y, height) + ') scale(' + group.scale + ')'
       node.style.opacity = String(group.opacity)
       node.style.clipPath = ''
@@ -163,7 +168,7 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
     for (const layer of scene.layers) {
       const node = nodes.get(layer.id)
       if (!node) continue
-      node.style.display = visible(layer, frame) ? '' : 'none'
+      node.style.display = visible(layer) ? '' : 'none'
       node.style.transform = ''
       node.style.opacity = String(layer.opacity)
       node.style.filter = ''
@@ -175,14 +180,15 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
       }
     }
     for (const effect of effects) {
-      if (effect.kind !== 'effect' || !visible(effect, frame)) continue
+      if (effect.kind !== 'effect' || !visible(effect)) continue
       if (effect.groupId) {
         const group = scene.groups.find(item => item.id === effect.groupId)
-        if (group && !visible(group, frame)) continue
+        if (group && !visible(group)) continue
       }
       const amount = effect.intensity * effect.opacity
       if (!amount) continue
-      const progress = (frame - effect.start) / Math.max(1, effect.end - effect.start - 1)
+      const { start, end } = timing(effect)
+      const progress = (frame - start) / Math.max(1, end - start - 1)
       if (effect.effect === 'grain') {
         const context = grains.get(effect.id)
         if (!context) continue
