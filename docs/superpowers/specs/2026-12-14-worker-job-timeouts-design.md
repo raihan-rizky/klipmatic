@@ -4,7 +4,7 @@ December 14, 2026 · Proposed design
 
 ## Intent
 
-A clip creator waiting on **Kandidat klip** should get a clear recovery action if a worker never picks up a stage. Independent jobs should run in parallel with at most three active jobs per feature. Jobs that start need a finite time to finish. An operator should be able to follow a job from the queue through execution and retry using its ID.
+A clip creator waiting on **Kandidat klip** should see how many worker slots can take that stage and get a recovery action when the queue wait expires. Independent jobs should run in parallel with at most three active jobs per feature. Jobs that start need a finite time to finish. An operator should be able to follow a job from the queue through execution and retry using its ID.
 
 The five-minute queue wait and retry apply to all stages on **Kandidat klip**. Both worker pools use the minute-by-minute recovery checks for their eligible waiting jobs. Execution limits cover every job type claimed by the Python media and generation worker and the HyperFrames render worker. The renderer's own browser and encoder limit is part of the same recovery flow.
 
@@ -19,6 +19,8 @@ The five-minute queue wait and retry apply to all stages on **Kandidat klip**. B
 | Execution limits by job type | Keep the five-minute waiting deadline and give each worker job a fixed execution limit suited to its work. This is the proposed execution policy. |
 | Three dedicated workers for every feature | The worker count is easy to inspect. Empty feature queues leave their capacity idle, and the count alone cannot enforce the limit during retries or overlap between worker versions. |
 | Shared worker pools with a database limit | Workers can take any job they support. PostgreSQL enforces three active jobs per feature across instances and releases capacity along with the existing claim. This is the proposed parallel execution policy. |
+| Estimate availability from active jobs | Subtract the number of active attempts from three. This is cheap and can show open places when the workers or their required resources are offline. |
+| Report live, compatible worker capacity | Count ready execution slots that can take the current job type, including required shared resources. This requires idle worker health reports and gives the user a count grounded in current capacity. |
 
 ## Five-minute queue wait
 
@@ -57,6 +59,21 @@ Release capacity once the current attempt finishes or its cleanup and ownership 
 
 Both worker services can run multiple independent attempts. Give each attempt its own execution and database context, temporary files, and timeout. Preserve existing stage prerequisites and ownership rules when several jobs use the same project or source. Keep each renderer instance single-session and let the coordinator use distinct available renderer instances for parallel renders. Apply the existing browser, storage, and host resource limits before admitting more work. If renderer or browser capacity is temporarily full, leave the job available for a later claim with its original queue age and attempt count.
 
+## Worker availability in the queue
+
+Show the number of available worker slots beside the current waiting status on **Kandidat klip** and the existing HyperFrames generation and render progress views. Count available execution slots for the current stage, since one worker instance can run several jobs.
+
+```text
+Menunggu giliran…
+2 slot worker tersedia
+```
+
+When the compatible slots or feature places are full, show **0 slot worker tersedia · Semua slot terpakai**. When live capacity confirms that the stage has no ready worker or required resource, show **0 slot worker tersedia · Worker tahap ini belum siap**. During initial measurement or after the status snapshot goes stale, show **Ketersediaan worker belum diketahui**.
+
+Both pools report their supported job types and readiness while idle and while active. Proposed reporting is every ten seconds, with a thirty-second expiry. Count only fresh and idle slots that can claim this feature, account for required browser or renderer capacity without double-counting a shared instance, and cap the result at the free places out of three for this job type. A slot in timeout cleanup remains occupied. A job adds no capacity simply by reaching a recovery checkpoint.
+
+Return the numeric count, availability state, and observation time through the existing owner-checked status response. Return aggregate capacity fields for the stage. Keep worker identities and other users' jobs in the private operational data. Refresh the number with the current queue polling and age out an old value if the poll fails. Actual assignments continue through the atomic claim.
+
 ## Execution limits
 
 | Job type | Proposed maximum per attempt |
@@ -79,7 +96,7 @@ The owner-facing clip and HyperFrames status surfaces report an expired executio
 
 ## Logs
 
-Extend the current structured event logs. Record the elapsed minute, recovery outcome, active job count, and feature limit once per queue checkpoint. Distinguish a full feature from an unavailable shared resource using observed capacity. The web app records a queue wait timeout with rate limiting per job and queue period. It records accepted, rejected, and repeated manual retry requests with the original job ID and replacement ID when available. Record time spent waiting when a worker claims a job.
+Extend the current structured event logs. Record the elapsed minute, recovery outcome, active job count, available worker slots, and feature limit once per queue checkpoint. Distinguish a full feature from an unavailable shared resource using observed capacity. The web app records a queue wait timeout with rate limiting per job and queue period. It records accepted, rejected, and repeated manual retry requests with the original job ID and replacement ID when available. Record time spent waiting when a worker claims a job.
 
 Both workers log claims, starts, execution timeouts, lease loss, retry scheduling, and final outcomes. The renderer reports its own timeout and cleanup result using the coordinator's job ID and attempt. Include service, worker ID when applicable, project and job IDs, job type, attempt, phase, elapsed and configured limit, status or reason code, and the next eligible retry time when available. Log a bounded worker startup, claim, or recovery error when it blocks processing. Reuse redaction and field allowlists, and restrict job diagnostics to structured values. Keep regular polling and heartbeat chatter out of the timeout stream.
 
@@ -89,6 +106,7 @@ Both workers log claims, starts, execution timeouts, lease loss, retry schedulin
 - Advance through minutes 1 to 4 with two recovery loops and no page open. Verify one recovery result per minute, that a compatible worker can reclaim capacity from an expired attempt, and that oldest-ready selection respects priority. Check that pickup ends the checkpoints and a missed checkpoint preserves the original deadline.
 - Start more than three competing workers across separate database connections. Hold three jobs of one feature running and verify that a fourth waits without spending an attempt. Run three jobs of a second feature at the same time with sufficient worker capacity. Release or expire a place and verify one waiting job advances, including during a race with cleanup and a late completion.
 - Exercise separate local execution contexts and multiple isolated renderer instances. Check that a busy shared resource preserves the queued job's age and attempt count and does not prevent an unrelated supported feature from running.
+- Verify the displayed count as a worker joins, becomes busy, frees a slot, and stops reporting. Check the three-place cap, a resource that is shared by several workers, no ready workers, and an expired status snapshot. Confirm the response contains only aggregate availability for an owned job's stage.
 - Click **Coba lagi** from two tabs as a worker claims the old job. Assert exactly one active attempt, correct ownership, correct retry history, and valid recovery when a worker wins the race.
 - Force blocked Python and HyperFrames attempts to exceed short test deadlines. Verify cancellation and cleanup, successful pickup of the next job, correct retry state, and rejection of late writes from an expired attempt. Cross a deadline while sending heartbeats and test the existing recovery path for older claims.
 - Take a worker offline while it owns a job. Verify that the status surface reports the deadline and retry settles once when the user and a recovering worker act at the same time.
