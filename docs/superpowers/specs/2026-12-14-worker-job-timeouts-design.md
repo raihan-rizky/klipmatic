@@ -1,10 +1,10 @@
-# Queue and worker timeouts
+# Queue recovery, worker timeouts, and parallel processing
 
 December 14, 2026 · Proposed design
 
 ## Intent
 
-A clip creator waiting on **Kandidat klip** should get a clear recovery action if a worker never picks up a stage. Jobs that start also need a finite time to finish. An operator should be able to follow a job from the queue through execution and retry using its ID.
+A clip creator waiting on **Kandidat klip** should get a clear recovery action if a worker never picks up a stage. Independent jobs should run in parallel with at most three active jobs per feature. Jobs that start need a finite time to finish. An operator should be able to follow a job from the queue through execution and retry using its ID.
 
 The five-minute queue wait and retry apply to all stages on **Kandidat klip**. Both worker pools use the minute-by-minute recovery checks for their eligible waiting jobs. Execution limits cover every job type claimed by the Python media and generation worker and the HyperFrames render worker. The renderer's own browser and encoder limit is part of the same recovery flow.
 
@@ -17,6 +17,8 @@ The five-minute queue wait and retry apply to all stages on **Kandidat klip**. B
 | Recover the original job each minute | Release expired claims when possible and give older eligible work a turn within its existing priority. The original job stays available to compatible workers. |
 | One limit for all running jobs | The setup is simple. A five-minute execution cutoff would cut short currently supported work. The isolated renderer allows ten minutes, and some media transfers allow thirty. |
 | Execution limits by job type | Keep the five-minute waiting deadline and give each worker job a fixed execution limit suited to its work. This is the proposed execution policy. |
+| Three dedicated workers for every feature | The worker count is easy to inspect. Empty feature queues leave their capacity idle, and the count alone cannot enforce the limit during retries or overlap between worker versions. |
+| Shared worker pools with a database limit | Workers can take any job they support. PostgreSQL enforces three active jobs per feature across instances and releases capacity along with the existing claim. This is the proposed parallel execution policy. |
 
 ## Five-minute queue wait
 
@@ -26,7 +28,7 @@ Use PostgreSQL time in both worker pools and use the latest owned pipeline stage
 
 | Eligible wait | Action |
 | --- | --- |
-| Minutes 1, 2, 3, and 4 | Check that the original job is still eligible and waiting. Let the compatible worker pool recover any expired claims blocking capacity, then give older eligible jobs first claim within their priority. |
+| Minutes 1, 2, 3, and 4 | Check that the original job is still eligible and waiting. Let the compatible worker pool recover expired claims and their capacity, then give older eligible jobs first claim within their priority. |
 | Minute 5 | Show the queue timeout and offer **Coba lagi** on **Kandidat klip**. |
 
 Run the checkpoints on the server, even when the page is closed. Use the independent worker recovery loop and a bounded pass in each pool. Recheck lease expiry at the point of recovery. A waiting job keeps its existing ID, priority, scheduled delay, and attempt count. A claim or a newer stage ends its waiting checkpoints. When no compatible worker can act, the page still moves toward the same deadline using server time.
@@ -44,6 +46,16 @@ Waktu tunggu antrean habis.
 Return the deadline and recovery eligibility in the status response. The status route keeps the job's underlying queued state available to workers while the page shows the timeout. Keep checking at a slower rate in the timeout state so a late claim or a newer stage can refresh the page. Bound each status request and show the existing connection error treatment if status cannot be checked.
 
 On **Coba lagi**, use the existing owner-scoped retry transaction. Lock the original job before the project and check the deadline, current stage, and source again. If the original is still queued and overdue, retire it with `QUEUE_WAIT_TIMEOUT` and create or return a single replacement for the same stage. Preserve the original attempt in the job history. If a worker has started the original or a newer stage has advanced, return the current conflict response and refresh the page. Treat a queue-wait retry and a request to recover an expired execution attempt as distinct operations. An ordinary failed job continues to use its existing retry rules.
+
+## Parallel workers
+
+For the concurrency limit, a feature means one of the twelve queued job types in the execution limits table. Ingest, transcription, and highlight analysis each have their own three places, for example. The cap applies across all users and worker instances that share the database. Different features can each reach three if their workers and shared resources have room.
+
+Reserve a feature place and claim the job atomically in PostgreSQL. Serialize capacity reservations per feature so two workers cannot take the last place. A full feature leaves its remaining jobs queued with their original eligibility time, and workers can pick another supported feature. Claim in priority order, then oldest eligible first within the same priority. Waiting for capacity spends neither a processing attempt nor any of the execution deadline.
+
+Release capacity once the current attempt finishes or its cleanup and ownership recovery settle. Count a timed-out attempt during its cleanup window so reclaiming it cannot briefly create a fourth running job. Use the claim's owner and attempt number to release capacity, so a late completion or retried request cannot free a place belonging to a newer attempt. Enforce the same reservation rule on both claimers and account for existing running jobs when enabling it.
+
+Both worker services can run multiple independent attempts. Give each attempt its own execution and database context, temporary files, and timeout. Preserve existing stage prerequisites and ownership rules when several jobs use the same project or source. Keep each renderer instance single-session and let the coordinator use distinct available renderer instances for parallel renders. Apply the existing browser, storage, and host resource limits before admitting more work. If renderer or browser capacity is temporarily full, leave the job available for a later claim with its original queue age and attempt count.
 
 ## Execution limits
 
@@ -67,7 +79,7 @@ The owner-facing clip and HyperFrames status surfaces report an expired executio
 
 ## Logs
 
-Extend the current structured event logs. Record the elapsed minute and recovery outcome once per queue checkpoint. The web app records a queue wait timeout with rate limiting per job and queue period. It records accepted, rejected, and repeated manual retry requests with the original job ID and replacement ID when available. Record time spent waiting when a worker claims a job.
+Extend the current structured event logs. Record the elapsed minute, recovery outcome, active job count, and feature limit once per queue checkpoint. Distinguish a full feature from an unavailable shared resource using observed capacity. The web app records a queue wait timeout with rate limiting per job and queue period. It records accepted, rejected, and repeated manual retry requests with the original job ID and replacement ID when available. Record time spent waiting when a worker claims a job.
 
 Both workers log claims, starts, execution timeouts, lease loss, retry scheduling, and final outcomes. The renderer reports its own timeout and cleanup result using the coordinator's job ID and attempt. Include service, worker ID when applicable, project and job IDs, job type, attempt, phase, elapsed and configured limit, status or reason code, and the next eligible retry time when available. Log a bounded worker startup, claim, or recovery error when it blocks processing. Reuse redaction and field allowlists, and restrict job diagnostics to structured values. Keep regular polling and heartbeat chatter out of the timeout stream.
 
@@ -75,6 +87,8 @@ Both workers log claims, starts, execution timeouts, lease loss, retry schedulin
 
 - Keep the waiting state through 4 minutes 59 seconds, show timeout at 5 minutes, and preserve the deadline on reload. Advance the clock past a scheduled retry and check that its five-minute window begins at eligibility.
 - Advance through minutes 1 to 4 with two recovery loops and no page open. Verify one recovery result per minute, that a compatible worker can reclaim capacity from an expired attempt, and that oldest-ready selection respects priority. Check that pickup ends the checkpoints and a missed checkpoint preserves the original deadline.
+- Start more than three competing workers across separate database connections. Hold three jobs of one feature running and verify that a fourth waits without spending an attempt. Run three jobs of a second feature at the same time with sufficient worker capacity. Release or expire a place and verify one waiting job advances, including during a race with cleanup and a late completion.
+- Exercise separate local execution contexts and multiple isolated renderer instances. Check that a busy shared resource preserves the queued job's age and attempt count and does not prevent an unrelated supported feature from running.
 - Click **Coba lagi** from two tabs as a worker claims the old job. Assert exactly one active attempt, correct ownership, correct retry history, and valid recovery when a worker wins the race.
 - Force blocked Python and HyperFrames attempts to exceed short test deadlines. Verify cancellation and cleanup, successful pickup of the next job, correct retry state, and rejection of late writes from an expired attempt. Cross a deadline while sending heartbeats and test the existing recovery path for older claims.
 - Take a worker offline while it owns a job. Verify that the status surface reports the deadline and retry settles once when the user and a recovering worker act at the same time.
