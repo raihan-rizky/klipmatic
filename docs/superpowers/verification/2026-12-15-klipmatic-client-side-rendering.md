@@ -7,6 +7,7 @@
 - Chrome 159, Edge 159, and Firefox 162 encoded the 30-second portrait reference with 48 layers and a 10 MiB image. FFprobe confirmed 900 H.264 frames at 1080×1920 and 30 fps in each file. The reference used a bundled font, an image trim, both title and grain effects, and grouped opacity. The separate-layer presentation was exercised in the landscape fixture.
 - The Swiss Motion Graphics sample was checked at frames 29, 30, 44, 69, and 90 in the previous DOM compositor, canvas preview, and decoded MP4. The accent matched within two pixels, the settled title within three pixels, and the canvas redraw of frame 44 matched byte for byte after seeking back. This sampled the trim and snap animation on one preset.
 - A local production build in `paused` mode served a previously saved MP4 and returned `EXPORTS_PAUSED` for an explicit retry. The browser-mode endpoint then reopened the exact frozen composition under a new lease.
+- An older HTML project link opened and downloaded its original MP4. **Create editable copy** opened a separate layered revision and kept the original source and video associated with the older revision.
 
 ## Automated checks
 

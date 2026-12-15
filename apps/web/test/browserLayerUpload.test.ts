@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { BufferSource, BufferTarget, EncodedPacketSink, EncodedVideoPacketSource, Input, MP4, Mp4OutputFormat, Output } from 'mediabunny'
+import { BufferSource, BufferTarget, EncodedPacketSink, EncodedVideoPacketSource, Input, MP4, Mp4OutputFormat, Output, type EncodedPacket } from 'mediabunny'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { Sql } from 'postgres'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
@@ -45,7 +45,8 @@ test('accepts an encoder presentation offset of one frame and still rejects gaps
   const input = new Input({ source: new BufferSource(fixture), formats: [MP4] })
   const video = (await input.getPrimaryVideoTrack())!
   const decoderConfig = (await video.getDecoderConfig())!
-  const frames = await Array.fromAsync(new EncodedPacketSink(video).packets())
+  const frames: EncodedPacket[] = []
+  for await (const frame of new EncodedPacketSink(video).packets()) frames.push(frame)
   input.dispose()
 
   async function probe(startFrames: number, gap = false) {
