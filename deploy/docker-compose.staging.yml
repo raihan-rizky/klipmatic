@@ -1,0 +1,24 @@
+services:
+  edge:
+    ports: !reset []
+  web:
+    ports: !reset []
+    environment:
+      R2_BUCKET: ${COMPOSE_PROJECT_NAME}-smoke
+  supabase-gateway:
+    ports: !reset []
+  minio:
+    ports: !reset []
+  storage-init:
+    environment:
+      R2_BUCKET: ${COMPOSE_PROJECT_NAME}-smoke
+  worker:
+    environment:
+      R2_BUCKET: ${COMPOSE_PROJECT_NAME}-smoke
+  hyperframes-worker:
+    environment:
+      R2_BUCKET: ${COMPOSE_PROJECT_NAME}-smoke
+
+networks:
+  default: !override
+    internal: true

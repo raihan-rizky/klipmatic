@@ -4,6 +4,10 @@ services:
     networks: !override [default, hyperframes-render]
   hyperframes-renderer:
     networks: !override [hyperframes-render]
+  hyperframes-renderer-2:
+    networks: !override [hyperframes-render]
+  hyperframes-renderer-3:
+    networks: !override [hyperframes-render]
 
 networks:
   default: !override

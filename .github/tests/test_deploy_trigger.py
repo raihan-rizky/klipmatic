@@ -92,7 +92,7 @@ class TriggerTests(unittest.TestCase):
         self.assertEqual(overlay['services']['hyperframes-renderer']['networks'], ['hyperframes-render'])
         self.assertEqual(overlay['networks']['default']['external'], 'true')
         self.assertIn('COMPOSE_PROJECT_NAME', overlay['networks']['default']['name'])
-        self.assertEqual(path.read_text().count('!override'), 3)
+        self.assertEqual(path.read_text().count('!override'), 5)
         self.assertIn('-f docker-compose.production.yml -f deploy/docker-compose.coolify.yml up',
                       (ROOT / 'deploy/trigger.py').read_text())
 

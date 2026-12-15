@@ -34,6 +34,44 @@ def resolve_environment(value, context):
 
 
 class CoolifyDeploymentTests(unittest.TestCase):
+    def test_renderer_profile_preserves_isolation(self):
+        runtime = yaml.safe_load((ROOT / "docker-compose.production.yml").read_text(encoding="utf-8"))
+        overlay = yaml.load((ROOT / "deploy/docker-compose.coolify.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        services = runtime["services"]
+        names = ["hyperframes-renderer", "hyperframes-renderer-2", "hyperframes-renderer-3"]
+        self.assertFalse(services[names[0]].get("profiles"))
+        self.assertEqual(services[names[1]]["profiles"], ["renderer-2", "renderer-3"])
+        self.assertEqual(services[names[2]]["profiles"], ["renderer-3"])
+        for name in names:
+            renderer = services[name]
+            self.assertEqual(renderer["networks"], ["hyperframes-render"])
+            self.assertEqual(overlay["services"][name]["networks"], ["hyperframes-render"])
+            self.assertFalse(renderer.get("ports"))
+            for field in ("image", "mem_limit", "cpus", "pids_limit", "read_only", "security_opt"):
+                self.assertEqual(renderer[field], services[names[0]][field])
+        self.assertTrue(runtime["networks"]["hyperframes-render"]["internal"])
+
+    def test_staging_projects_isolate_ports_network_and_volumes(self):
+        class ComposeLoader(yaml.SafeLoader):
+            pass
+
+        ComposeLoader.add_constructor("!reset", lambda loader, node: loader.construct_sequence(node))
+        ComposeLoader.add_constructor("!override", lambda loader, node: loader.construct_mapping(node))
+        overlay_path = ROOT / "deploy/docker-compose.staging.yml"
+        overlay = yaml.load(overlay_path.read_text(encoding="utf-8"), Loader=ComposeLoader)
+        production = yaml.safe_load((ROOT / "docker-compose.production.yml").read_text(encoding="utf-8"))
+        self.assertEqual(overlay["networks"]["default"], {"internal": True})
+        self.assertTrue(production["networks"]["hyperframes-render"]["internal"])
+        for service, spec in production["services"].items():
+            if spec.get("ports"):
+                self.assertEqual(overlay["services"][service]["ports"], [], service)
+        for volume in production["volumes"].values():
+            self.assertIsNone(volume)
+        self.assertEqual({name: entry["environment"]["R2_BUCKET"] for name, entry in overlay["services"].items()
+                          if "R2_BUCKET" in entry.get("environment", {})},
+                         {name: "${COMPOSE_PROJECT_NAME}-smoke" for name in
+                          ("web", "worker", "hyperframes-worker", "storage-init")})
+
     def run_deployment(self, ssh_exit_code):
         workflow_file = ROOT / ".github/workflows/coolify.yml"
         self.assertTrue(workflow_file.is_file(), "Klipmatic needs its separate Coolify workflow")
