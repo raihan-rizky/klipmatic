@@ -12,6 +12,9 @@ from typing import Literal
 from app.errors import JobError
 from app.session_resources import discover_owned, process_identity, stop_owned
 
+CLEANUP_SECONDS = 15
+RENEWAL_INTERVAL_SECONDS = 10
+
 
 @dataclass(frozen=True)
 class AttemptResult:
@@ -30,21 +33,43 @@ def _run(target, args):
     target(*args)
 
 
-def _stop(process) -> bool:
-    owner = process_identity(process.pid) if sys.platform.startswith("linux") else None
-    owned = discover_owned(None, [owner]) if owner is not None else []
-    if process.is_alive():
-        process.terminate()
-        process.join(2)
-    if process.is_alive():
-        process.kill()
-        process.join(2)
-    if owned:
-        try:
-            stop_owned(owned)
-        except JobError:
-            return False
-    return not process.is_alive()
+def _renew(renew: Callable[[], bool], first_check: float) -> None:
+    time.sleep(max(0, first_check - time.monotonic()))
+    while renew():
+        time.sleep(RENEWAL_INTERVAL_SECONDS)
+
+
+def _stop(process, renewal, deadline: float) -> bool:
+    owned = []
+    processes = (process,) if renewal is None else (process, renewal)
+    stopped = True
+    try:
+        if sys.platform.startswith("linux"):
+            owner = process_identity(process.pid)
+            owned = discover_owned(None, [owner] if owner else [], session=process.pid)
+        for child in processes:
+            if child.is_alive():
+                child.terminate()
+        grace = min(deadline, time.monotonic() + 2)
+        for child in processes:
+            child.join(max(0, grace - time.monotonic()))
+        if sys.platform.startswith("linux"):
+            owned = list(set(owned + discover_owned(None, owned, session=process.pid)))
+        for child in processes:
+            if child.is_alive():
+                child.kill()
+        if owned:
+            stop_owned(owned, deadline=deadline)
+    except (JobError, OSError):
+        stopped = False
+    finally:
+        for child in processes:
+            child.join(max(0, deadline - time.monotonic()))
+            if child.is_alive():
+                stopped = False
+            else:
+                child.close()
+    return stopped
 
 
 def supervise_attempt(
@@ -57,25 +82,33 @@ def supervise_attempt(
 ) -> AttemptResult:
     if timeout_sec <= 0:
         return AttemptResult("timed_out", True)
-    deadline = time.monotonic() + timeout_sec
-    next_check = time.monotonic() + 10
-    process = multiprocessing.get_context("spawn").Process(target=_run, args=(target, args))
+    started = time.monotonic()
+    deadline = started + timeout_sec
+    first_check = started + RENEWAL_INTERVAL_SECONDS
+    context = multiprocessing.get_context("spawn")
+    process = context.Process(target=_run, args=(target, args))
     process.start()
+    renewal = None
     try:
-        while process.is_alive():
+        if renew is not None and first_check < deadline:
+            child = context.Process(target=_renew, args=(renew, first_check))
+            child.start()
+            renewal = child
+        while True:
             now = time.monotonic()
+            if not process.is_alive():
+                reason = "finished" if process.exitcode == 0 else "crashed"
+                break
             if now >= deadline:
-                return AttemptResult("timed_out", _stop(process))
+                reason = "timed_out"
+                break
             if cancelled is not None and cancelled():
-                return AttemptResult("cancelled", _stop(process))
-            if renew is not None and now >= next_check:
-                if not renew():
-                    return AttemptResult("lease_lost", _stop(process))
-                next_check = time.monotonic() + 10
+                reason = "cancelled"
+                break
+            if renewal is not None and not renewal.is_alive():
+                reason = "lease_lost"
+                break
             process.join(min(0.2, deadline - now))
-        return AttemptResult("finished" if process.exitcode == 0 else "crashed", True)
     finally:
-        if process.is_alive():
-            _stop(process)
-        if not process.is_alive():
-            process.close()
+        stopped = _stop(process, renewal, time.monotonic() + CLEANUP_SECONDS)
+    return AttemptResult(reason, stopped)

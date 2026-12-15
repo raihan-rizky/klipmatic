@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from functools import partial
 from uuid import uuid4
 
 import psycopg
@@ -193,6 +194,7 @@ def default_handlers() -> dict[str, Handler]:
 
 def _connect():
     return psycopg.connect(os.environ["DATABASE_URL"], prepare_threshold=None, connect_timeout=5,
+                           keepalives_idle=5, keepalives_interval=3, keepalives_count=2,
                            options="-c statement_timeout=10000 -c lock_timeout=3000")
 
 def _execute_job(job: Job) -> None:
@@ -207,40 +209,62 @@ def _report_capacity(conn, owner, kinds, eligible, *, ready=True):
     conn.commit()
 
 
+def _renew_claim(job: Job, kinds: tuple[str, ...], eligible: tuple[str, ...]) -> bool:
+    try:
+        with _connect() as conn:
+            row = conn.execute("""update jobs set locked_at=clock_timestamp(), updated_at=clock_timestamp()
+                where id=%s and locked_by=%s and attempts=%s and status='running'
+                  and worker_deadline_at=%s and worker_deadline_at > clock_timestamp() returning id""",
+                (job.id, job.worker_id, job.attempts, job.deadline_at)).fetchone()
+            if row is None:
+                return False
+            _report_capacity(conn, job.worker_id, kinds, eligible)
+            return True
+    except psycopg.Error as error:
+        configure_logging()
+        emit(log, "job.renewal.failed", level=logging.ERROR, service="media-worker",
+             worker_id=job.worker_id, job_id=job.id, job_type=job.type, project_id=job.project_id,
+             attempt=job.attempts, error_class=type(error).__name__)
+        return False
+
+
 def _supervise_job(conn, job, kinds, eligible, stop):
     started = time.monotonic()
-
-    def renew():
-        row = conn.execute("""update jobs set locked_at=clock_timestamp(), updated_at=clock_timestamp()
-            where id=%s and locked_by=%s and attempts=%s and status='running'
-              and (worker_deadline_at is null or worker_deadline_at > clock_timestamp()) returning id""",
-            (job.id, job.worker_id, job.attempts)).fetchone()
-        _report_capacity(conn, job.worker_id, kinds, eligible)
-        return row is not None
-
+    renew = partial(_renew_claim, job, kinds, eligible)
     result = supervise_attempt(_execute_job, (job,), job.remaining_seconds, renew=renew, cancelled=stop.is_set)
-    if result.reason == "finished":
+    if result.reason == "finished" and result.stopped:
         return
     token = bind_context(service="media-worker", worker_id=job.worker_id, job_id=job.id,
                          job_type=job.type, project_id=job.project_id, attempt=job.attempts)
     try:
+        if not result.stopped:
+            emit(log, "worker.cleanup.failed", level=logging.ERROR, error_code="BROWSER_CLEANUP",
+                 reason=result.reason, duration_ms=elapsed_ms(started))
+            os._exit(1)
+        if result.reason == "lease_lost":
+            emit(log, "job.lease_lost", duration_ms=elapsed_ms(started))
+            return
+        if result.reason == "timed_out":
+            emit(log, "job.execution_timed_out", level=logging.WARNING, error_code="JOB_EXECUTION_TIMEOUT",
+                 timeout_sec=job.timeout_seconds, duration_ms=elapsed_ms(started))
         exit_row = conn.execute("""select status,run_after from settle_worker_job(%s,'JOB_EXECUTION_TIMEOUT',%s,%s,%s)""",
-            (job.id, job.worker_id, job.attempts, result.reason == "timed_out" and result.stopped)).fetchone()
+            (job.id, job.worker_id, job.attempts, result.reason == "timed_out")).fetchone()
         conn.commit()
         if exit_row:
-            emit(log, "job.execution_timed_out", level=logging.WARNING, error_code="JOB_EXECUTION_TIMEOUT",
+            emit(log, "job.timeout_settled", level=logging.WARNING, error_code="JOB_EXECUTION_TIMEOUT",
                  timeout_sec=job.timeout_seconds, duration_ms=elapsed_ms(started), status=exit_row[0],
                  retry_at=exit_row[1].isoformat() if exit_row[0] == "queued" else None)
-        elif result.reason in ("cancelled", "crashed") and result.stopped:
+        elif result.reason in ("cancelled", "crashed"):
             decision = fail_job(conn, job.id, "WORKER_LOST", "Proses terputus sebelum selesai.", terminal=False,
                                 worker_id=job.worker_id, attempt=job.attempts)
             emit(log, "job.worker_lost", level=logging.WARNING, error_code="WORKER_LOST",
                  status=decision.status if decision else None, duration_ms=elapsed_ms(started))
         else:
             emit(log, "job.lease_lost", duration_ms=elapsed_ms(started))
-        if not result.stopped:
-            emit(log, "worker.cleanup.failed", level=logging.ERROR, error_code="BROWSER_CLEANUP")
-            os._exit(1)
+    except psycopg.Error as error:
+        emit(log, "job.settlement.failed", level=logging.ERROR, reason=result.reason,
+             error_class=type(error).__name__, duration_ms=elapsed_ms(started))
+        raise
     finally:
         reset_context(token)
 

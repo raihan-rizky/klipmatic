@@ -88,7 +88,7 @@ def is_alive(identity: ProcessIdentity | None) -> bool:
     return identity is not None and process_identity(identity.pid) == identity
 
 
-def discover_owned(profile: Path | None, seeds: list[ProcessIdentity]) -> list[ProcessIdentity]:
+def discover_owned(profile: Path | None, seeds: list[ProcessIdentity], *, session: int | None = None) -> list[ProcessIdentity]:
     """Find descendants and exact-profile Chrome/MCP groups, never a PID by name alone."""
     records = {}
     matched = {item.pid for item in seeds if is_alive(item)}
@@ -108,6 +108,8 @@ def discover_owned(profile: Path | None, seeds: list[ProcessIdentity]) -> list[P
         if process_identity(ident.pid) != ident:
             continue
         records[ident.pid] = (ident, parent)
+        if ident.session == session:
+            matched.add(ident.pid)
         if profile is None:
             continue
         def argument(name, argv=argv):
@@ -132,7 +134,7 @@ def discover_owned(profile: Path | None, seeds: list[ProcessIdentity]) -> list[P
     return [item for item, _ in records.values() if (item.group, item.session) in groups and item.group != os.getpgrp()]
 
 
-def stop_owned(identities: list[ProcessIdentity]) -> None:
+def stop_owned(identities: list[ProcessIdentity], *, deadline: float = float("inf")) -> None:
     for sig, grace in ((signal.SIGTERM, .7), (signal.SIGKILL, 1.0)):
         groups = {item.group for item in identities if is_alive(item) and item.group > 1 and item.group != os.getpgrp()}
         for group in groups:
@@ -140,9 +142,9 @@ def stop_owned(identities: list[ProcessIdentity]) -> None:
                 os.killpg(group, sig)
             except ProcessLookupError:
                 pass
-        until = time.monotonic() + grace
+        until = min(deadline, time.monotonic() + grace)
         while any(is_alive(item) for item in identities) and time.monotonic() < until:
-            time.sleep(.02)
+            time.sleep(max(0, min(.02, until - time.monotonic())))
         if not any(is_alive(item) for item in identities):
             return
     raise JobError('INTERNAL', 'Source session cleanup did not finish.', reason='BROWSER_CLEANUP')

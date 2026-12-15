@@ -36,6 +36,7 @@ class Job:
     remaining_seconds: float = 0
     timeout_seconds: int = 0
     queue_wait_ms: int = 0
+    deadline_at: datetime | None = None
 
 
 def enqueue(
@@ -64,7 +65,8 @@ def claim_job(conn: psycopg.Connection, worker_id: str, supported_types: tuple[s
     row = conn.execute(
         """
         select id,type,payload,attempts,max_attempts,project_id,user_id,
-          extract(epoch from worker_deadline_at-clock_timestamp()), worker_deadline_seconds(type), worker_wait_ms
+          extract(epoch from worker_deadline_at-clock_timestamp()), worker_deadline_seconds(type), worker_wait_ms,
+          worker_deadline_at
         from claim_worker_job(%s,%s::text[])
         """,
         (worker_id, list(LEGACY_JOB_TYPES if supported_types is None else supported_types)),
@@ -84,6 +86,7 @@ def claim_job(conn: psycopg.Connection, worker_id: str, supported_types: tuple[s
         remaining_seconds=float(row[7]),
         timeout_seconds=row[8],
         queue_wait_ms=row[9],
+        deadline_at=row[10],
     )
 
 
