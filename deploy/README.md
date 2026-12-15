@@ -83,6 +83,11 @@ commit, then runs a worker probe and a real editor export in an isolated Compose
 project. The version 2 staging receipt records the tested image digests, probe job,
 saved export, MP4 checksum and frame metadata, and the count of server render jobs.
 
+A push to `candidate-check/**` runs the candidate's release workflow in staging.
+Use it to qualify release workflow changes before merging to `main`. The normal
+CI workflow also runs for the candidate commit, and both checks must pass before
+cutover.
+
 The production job uses the artifact from its own workflow run and requires the
 tested revision on `main`. The server checks the current head and verifies the
 pulled images against the tested digests. The trigger waits for the application's
@@ -124,9 +129,9 @@ passes. Docker images referenced by running or stopped containers are retained.
 The same scoped cleanup includes unused historical renderer tags. Staging runs
 on a GitHub runner.
 
-Worker startup fixes can reuse the pinned media worker layers
-already on the VPS. The build compares the release with that base, copies the
-changed startup files into the worker, and checks the published layer digests.
+Worker startup and release smoke fixes can reuse the pinned media worker layers
+already on the VPS. The build compares worker inputs with that base, copies the
+changed files into the worker, and checks the published layer digests.
 Changes outside the allowed files use the full builds. Both paths run the same
 staging checks before deployment.
 

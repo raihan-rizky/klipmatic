@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import yaml
 from deploy import build_release_image
@@ -63,13 +64,33 @@ class CoolifyDeploymentTests(unittest.TestCase):
                 self.assertIsNone(build_release_image.compact_dockerfile('worker', {path}))
                 self.assertIsNone(build_release_image.compact_dockerfile('hyperframes-renderer', {path}))
 
+    def test_browser_cutover_preserves_worker_layers_and_updates_the_storage_probe(self):
+        changes = {'apps/web/lib/browserMp4.ts', 'docker-compose.build.yml', 'packages/db/migrations/0011_client_render_cutover.sql',
+                   'apps/downloader/scripts/release_smoke.py', 'apps/downloader/scripts/fixtures/browser-smoke.mp4'}
+        worker = build_release_image.compact_dockerfile('worker', changes)
+        for source in sorted(changes & build_release_image.WORKER_FILES.keys()):
+            self.assertIn(f'COPY {source} {build_release_image.WORKER_FILES[source]}', worker)
+        self.assertEqual(worker.count('\nCOPY '), 2)
+        for source in ('apps/downloader/Dockerfile', 'apps/downloader/app/worker.py', 'packages/hyperframes/assets/fonts.json'):
+            self.assertIsNone(build_release_image.compact_dockerfile('worker', changes | {source}))
+
+    def test_worker_layer_reuse_requires_the_expected_bake_recipe(self):
+        worker = {'context': '.', 'dockerfile': 'apps/downloader/Dockerfile', 'args': {'SOURCE_REVISION': TESTED_COMMIT},
+                  'tags': [f'{trigger.IMAGE_PREFIX}worker:{TESTED_COMMIT}']}
+        for recipe, expected in ((worker, True), ({**worker, 'args': {**worker['args'], 'WORKER_BASE': 'other'}}, False)):
+            with patch.object(build_release_image.subprocess, 'check_output', return_value=json.dumps({'target': {'worker': recipe}})):
+                self.assertEqual(build_release_image.uses_worker_recipe(TESTED_COMMIT), expected)
+
     def test_release_check_ref_can_enter_staging_and_only_main_can_deploy(self):
         data = yaml.load((ROOT / ".github/workflows/coolify.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
         self.assertIn("release-check/**", data["on"]["workflow_run"]["branches"])
+        self.assertEqual(data["on"]["push"]["branches"], ["candidate-check/**"])
         jobs = data["jobs"]
+        self.assertIn("github.event_name == 'push' && startsWith(github.ref, 'refs/heads/candidate-check/')", jobs["images"]["if"])
         self.assertEqual(jobs["staging-smoke"]["needs"], "images")
         self.assertEqual(jobs["deploy"]["needs"], ["images", "staging-smoke"])
         self.assertIn("head_branch == 'main'", jobs["deploy"]["if"])
+        self.assertIn("github.event_name == 'workflow_run'", jobs["deploy"]["if"])
         self.assertIn("needs.staging-smoke.outputs.revision", jobs["deploy"]["if"])
         steps = jobs["deploy"]["steps"]
         verify = next(index for index, step in enumerate(steps) if "--verify-staging" in step.get("run", ""))

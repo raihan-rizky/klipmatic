@@ -17,6 +17,8 @@ BASE_DIGESTS = {
 WORKER_FILES = {
     'apps/downloader/app/source_runtime.py': '/work/apps/downloader/app/source_runtime.py',
     'apps/downloader/browser-runtime/preflight.mjs': '/work/apps/downloader/browser-runtime/preflight.mjs',
+    'apps/downloader/scripts/release_smoke.py': '/work/apps/downloader/scripts/release_smoke.py',
+    'apps/downloader/scripts/fixtures/browser-smoke.mp4': '/work/apps/downloader/scripts/fixtures/browser-smoke.mp4',
 }
 RELEASE_FILES = {
     '.github/tests/test_coolify_deployment.py',
@@ -32,7 +34,27 @@ PLATFORM = 'linux/amd64'
 REPOSITORY_LABEL = 'org.opencontainers.image.source=https://github.com/raihan-rizky/klipmatic'
 
 
+def worker_changes(changes):
+    shared = {'.dockerignore', 'packages/hyperframes/assets/fonts.json', 'packages/shared/src/workerEvents.ts'}
+    return {path for path in changes if path in shared or
+            (path.startswith('apps/downloader/') and not path.startswith('apps/downloader/tests/'))}
+
+
+def uses_worker_recipe(revision):
+    definitions = json.loads(subprocess.check_output(
+        ['docker', 'buildx', 'bake', '-f', 'docker-compose.build.yml', '--print', 'worker'], text=True,
+    ))
+    return definitions['target']['worker'] == {
+        'context': '.',
+        'dockerfile': 'apps/downloader/Dockerfile',
+        'args': {'SOURCE_REVISION': revision},
+        'tags': [f'{IMAGE_PREFIX}worker:{revision}'],
+    }
+
+
 def compact_dockerfile(service, changes):
+    if service == 'worker':
+        changes = worker_changes(changes)
     if service not in BASE_DIGESTS or changes - (RELEASE_FILES | WORKER_FILES.keys()):
         return None
     lines = [f'FROM {IMAGE_PREFIX}{service}@{BASE_DIGESTS[service]}']
@@ -76,6 +98,8 @@ def main():
         ], encoding='utf-8')
         changes = set(changed_paths.split('\0')) - {''}
         dockerfile = compact_dockerfile(service, changes)
+        if dockerfile and service == 'worker' and not uses_worker_recipe(revision):
+            dockerfile = None
 
     revision_label = f'{REVISION_LABEL}={revision}'
     if dockerfile is None:

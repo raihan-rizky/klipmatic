@@ -1,6 +1,8 @@
 name: Klipmatic Coolify
 
 on:
+  push:
+    branches: ['candidate-check/**']
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -10,18 +12,23 @@ permissions:
   contents: read
 
 concurrency:
-  group: klipmatic-coolify-${{ github.event.workflow_run.head_branch }}
+  group: klipmatic-coolify-${{ github.event.workflow_run.head_branch || github.ref_name }}
   cancel-in-progress: false
+
+env:
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
   images:
     if: >-
       github.repository == 'raihan-rizky/klipmatic' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      (github.event.workflow_run.head_branch == 'main' || startsWith(github.event.workflow_run.head_branch, 'release-check/')) &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.path == '.github/workflows/ci.yml'
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/candidate-check/')) ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        (github.event.workflow_run.head_branch == 'main' || startsWith(github.event.workflow_run.head_branch, 'release-check/')) &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.path == '.github/workflows/ci.yml'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -32,13 +39,13 @@ jobs:
       matrix:
         service: [postgres, migrate, supabase-gateway, edge, minio, storage-init, youtube-adapter, web, worker, hyperframes-worker]
     env:
-      IMAGE_TAG: ${{ github.event.workflow_run.head_sha }}
+      IMAGE_TAG: ${{ github.event.workflow_run.head_sha || github.sha }}
       APP_URL: ${{ vars.APP_URL }}
       SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: docker/setup-buildx-action@v3
@@ -65,7 +72,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
@@ -79,10 +86,10 @@ jobs:
       - name: Verify the release images in isolated staging
         id: qualification
         env:
-          REVISION: ${{ github.event.workflow_run.head_sha }}
           COMPOSE_PROFILES: ''
         run: |
           set -euo pipefail
+          REVISION="$RELEASE_SHA"
           mkdir -p "$RUNNER_TEMP/staging"
           touch "$RUNNER_TEMP/staging/compose.env"
           project="klipmatic-stage-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -93,7 +100,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: staging-smoke-${{ github.event.workflow_run.head_sha }}-${{ github.run_attempt }}
+          name: staging-smoke-${{ env.RELEASE_SHA }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/staging/report.json
           if-no-files-found: error
           retention-days: 14
@@ -101,6 +108,7 @@ jobs:
   deploy:
     needs: [images, staging-smoke]
     if: >-
+      github.event_name == 'workflow_run' &&
       github.event.workflow_run.head_branch == 'main' &&
       needs.staging-smoke.outputs.revision == github.event.workflow_run.head_sha
     runs-on: ubuntu-latest
