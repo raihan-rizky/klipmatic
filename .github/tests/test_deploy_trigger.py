@@ -70,6 +70,40 @@ class TriggerTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'superseded'):
             trigger.check_main('a' * 40)
 
+    def test_waits_for_both_smoke_claimers_to_report_capacity(self):
+        observations = [subprocess.TimeoutExpired([], 10), 'hyperframes_export\n',
+                        'hyperframes_export\nprobe_asset\n']
+        with patch.object(trigger, 'container_ids', return_value=['1' * 64]), \
+             patch.object(trigger.subprocess, 'check_output', side_effect=observations) as query, \
+             patch.object(trigger.time, 'sleep') as wait:
+            self.assertTrue(trigger.wait_for_smoke_claimers('application'))
+
+        self.assertEqual(query.call_count, 3)
+        self.assertEqual(wait.call_count, 2)
+
+    def test_smoke_timeout_waiting_for_claimers_does_not_enqueue_fixtures(self):
+        commit = 'a' * 40
+        elapsed = 0
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        with patch.object(trigger, 'SMOKE_DEADLINE', 12), \
+             patch.object(trigger, 'container_ids', return_value=['1' * 64]), \
+             patch.object(trigger, 'container_revision', return_value=commit), \
+             patch.object(trigger.subprocess, 'check_output', return_value='hyperframes_export\n'), \
+             patch.object(trigger.time, 'monotonic', side_effect=lambda: elapsed), \
+             patch.object(trigger.time, 'sleep', side_effect=advance), \
+             patch.object(trigger.subprocess, 'run', return_value=subprocess.CompletedProcess([], 124, '', '')) as run:
+            report = trigger.run_release_smoke('application', commit, 'live-deployment')
+
+        self.assertEqual(report['stage'], 'worker_readiness')
+        self.assertEqual(report['status'], 'failed')
+        self.assertEqual(report['job_ids'], {})
+        self.assertEqual(elapsed, 12)
+        run.assert_not_called()
+
     def test_live_smoke_uses_fixed_command_and_reports_failures_with_last_stage(self):
         commit = "a" * 40
         deployment = "live-deployment"
@@ -78,6 +112,7 @@ class TriggerTests(unittest.TestCase):
         failed = subprocess.CompletedProcess([], 1, stdout=json.dumps(report), stderr=stage)
         hung = subprocess.TimeoutExpired([], 310, stderr=stage.encode())
         with patch.object(trigger, "container_ids", return_value=["1" * 64]), \
+             patch.object(trigger, "wait_for_smoke_claimers", return_value=True), \
              patch.object(trigger, "container_revision", return_value=commit), \
              patch.object(trigger.subprocess, "run", side_effect=[failed, hung]) as run:
             for _ in range(2):
@@ -95,6 +130,44 @@ class TriggerTests(unittest.TestCase):
         commit = "a" * 40
         smoke_failure = {**staging_receipt(commit)["smoke"], "status": "failed"}
         self.check_deployment(commit, smoke_failure=smoke_failure)
+
+    def test_successful_live_smoke_releases_the_previous_image_set(self):
+        self.check_deployment("a" * 40)
+
+    def test_image_cleanup_only_removes_obsolete_unused_release_tags(self):
+        live, staged, old = [letter * 40 for letter in "abc"]
+        digest = "sha256:" + "1" * 64
+        old_web, old_worker, old_edge = [trigger.IMAGE_PREFIX + service for service in ("web", "worker", "edge")]
+        live_id, staged_id, old_web_id, old_worker_id, old_edge_id = ["sha256:" + char * 64 for char in "23456"]
+        inventory = "\n".join((
+            f"{old_web} {live} {digest} {live_id}",
+            f"{old_worker} {staged} {digest} {staged_id}",
+            f"{old_web} {old} {digest} {old_web_id}",
+            f"{old_worker} {old} {digest} {old_worker_id}",
+            f"{old_edge} {old} {digest} {old_edge_id}",
+            f"{old_edge} {'d' * 40} <none> {old_edge_id}",
+            f"{old_web} latest {digest} {old_web_id}",
+            f"{trigger.IMAGE_PREFIX}custom {old} {digest} {old_web_id}",
+            f"ghcr.io/another-project/web {old} {digest} {old_web_id}",
+        ))
+        attached = f"{old_worker_id} other-tag\n{live_id} {old_edge}:{old}"
+        with patch.object(trigger.subprocess, "check_output", side_effect=[inventory, "stopped\nrunning", attached]) as inspect, \
+             patch.object(trigger.subprocess, "run") as remove:
+            self.assertTrue(trigger.prune_release_images(live, staged))
+
+        self.assertIn("--all", inspect.call_args_list[1].args[0])
+        self.assertEqual(inspect.call_args_list[2].args[0][-2:], ["stopped", "running"])
+        self.assertEqual(remove.call_args.args[0], ["docker", "image", "rm", "--no-prune", f"{old_web}:{old}"])
+
+    def test_image_cleanup_skips_removal_if_live_or_container_inventory_is_unknown(self):
+        revision = "a" * 40
+        inventory = f"{trigger.IMAGE_PREFIX}web {'b' * 40} sha256:{'1' * 64} sha256:{'2' * 64}"
+        with patch.object(trigger.subprocess, "check_output", side_effect=[inventory, OSError("Docker unavailable")]) as inspect, \
+             patch.object(trigger.subprocess, "run") as remove:
+            self.assertFalse(trigger.prune_release_images(None, revision))
+            inspect.assert_not_called()
+            self.assertFalse(trigger.prune_release_images(revision))
+            remove.assert_not_called()
 
     def test_trigger_waits_for_scoped_claimer_exit(self):
         old_python, old_hyperframes = "1" * 64, "2" * 64
@@ -126,31 +199,45 @@ class TriggerTests(unittest.TestCase):
         prior = "b" * 40
         events = Mock()
         live = ("4" * 64, commit) if switch_status == "finished" else ("3" * 64, prior)
-        events.web.side_effect = [("3" * 64, prior), live, live]
+        events.web.side_effect = [("3" * 64, prior), ("3" * 64, prior), live, live]
         events.claimers.side_effect = [["1" * 64, "2" * 64], []]
         events.wait.return_value = {"commit": commit, "status": switch_status}
         events.api.return_value = {"deployments": [{"deployment_uuid": "deployment"}]}
         if switch_status == "rejected":
             events.api.side_effect = HTTPError("http://localhost/deploy", 422, "unconfirmed input", None, None)
-        events.smoke.return_value = smoke_failure
+        events.smoke.return_value = smoke_failure or staging_receipt(commit)["smoke"]
         config = {"token": "api-token", "application_uuid": "application"}
         with patch.multiple(trigger, load_config=Mock(return_value=config), check_main=events.check,
-                            pull_images=events.pull, web_identity=events.web, claimer_ids=events.claimers,
+                            prune_release_images=events.retention, pull_images=events.pull,
+                            web_identity=events.web, claimer_ids=events.claimers,
                             drain_claimers=events.drain, configure_release=events.configure,
                             api=events.api, wait_deployment=events.wait, wait_for_web=events.health,
                             run_release_smoke=events.smoke), patch.object(trigger.subprocess, "run") as start:
-            expected = (
-                f"active revision {commit}.*hyperframes_export.verify" if smoke_failure else "Coolify deployment failed"
-            )
             if switch_status == "rejected":
                 expected = "Coolify rejected the deployment request"
-            with self.assertRaisesRegex(SystemExit, expected):
+            elif switch_status == "failed":
+                expected = "Coolify deployment failed"
+            elif smoke_failure:
+                expected = f"active revision {commit}.*hyperframes_export.verify"
+            else:
+                expected = None
+            if expected:
+                with self.assertRaisesRegex(SystemExit, expected):
+                    trigger.deploy(self.request())
+            else:
                 trigger.deploy(self.request())
         names = [call[0] for call in events.mock_calls]
+        self.assertLess(names.index("retention"), names.index("pull"))
+        self.assertEqual(events.retention.call_args_list[0].args, (prior, commit))
+        if expected:
+            events.retention.assert_called_once()
+        else:
+            self.assertEqual(names[-1], "retention")
+            self.assertEqual(events.retention.call_args_list[1].args, (commit,))
         self.assertLess(names.index("pull"), names.index("drain"))
         self.assertLess(names.index("drain"), names.index("configure"))
         self.assertEqual(events.configure.call_args_list[0].args, ("api-token", "application", commit))
-        if smoke_failure:
+        if switch_status == "finished":
             self.assertLess(names.index("health"), names.index("smoke"))
             start.assert_not_called()
         else:

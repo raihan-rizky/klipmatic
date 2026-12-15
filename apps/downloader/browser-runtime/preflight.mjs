@@ -17,7 +17,8 @@ try {
     const installed = JSON.parse(await readFile(new URL(`./node_modules/${name}/package.json`, import.meta.url), 'utf8'));
     if (installed.version !== version) throw new Error();
   }
-  const result = await promisify(execFile)(process.env.BROWSER_EXECUTABLE || '/opt/chrome/chrome-linux64/chrome', ['--version'], { timeout: 5000 });
+  // The worker enforces a single deadline for Node and Chrome together.
+  const result = await promisify(execFile)(process.env.BROWSER_EXECUTABLE || '/opt/chrome/chrome-linux64/chrome', ['--version']);
   if (!result.stdout.includes(pins.chrome.version)) throw new Error();
   process.stdout.write(JSON.stringify({ ok: true }));
 } catch {

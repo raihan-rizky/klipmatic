@@ -87,7 +87,8 @@ tested revision on `main`. The server checks the current head and verifies the
 pulled images against the tested digests. The trigger waits for the application's
 two queue claimers to exit before starting the deployment. In-flight HyperFrames
 exports can finish within their execution deadline during this drain. After migration and
-web liveness, it runs the five-minute probe and HyperFrames export check inside
+web liveness, the trigger waits up to five minutes for both workers to report
+capacity. It then runs the five-minute probe and HyperFrames export check inside
 the tagged worker. A smoke failure fails the release job and logs the active
 revision, stage and available job IDs. Coolify can already be serving the
 candidate at that point.
@@ -114,6 +115,12 @@ Coolify adds its application bridge when it parses the primary file. The overrid
 All dependency images are also pulled before deployment. This avoids retaining
 compiler layers and build caches on the 25 GB VPS. Keep the trigger's service
 and dependency lists in sync with production Compose when adding a service.
+
+The VPS retains the live image set and the staging-qualified candidate while a
+release is in progress. Before pulling a candidate, the trigger removes older
+local release tags. It releases the previous set after the live smoke check
+passes. Docker images referenced by running or stopped containers are retained.
+Each Klipmatic release has eleven images, and staging runs on a GitHub runner.
 
 ### Prepare the worker check
 
@@ -164,7 +171,8 @@ The trigger attempts to restart the exact prior claimer containers after a
 pre-switch failure if the old web container remains active and no replacement
 claimers are running. If the candidate is active or the switch state is
 uncertain, use a separately authorized restore. Take the prior revision from
-the deploy log and verify that its GHCR images are available. Through the
+the deploy log and verify that its GHCR images are available. Pull any missing
+images for that SHA onto the VPS with authorized GHCR credentials. Through the
 application's Coolify configuration, set `git_commit_sha` and `IMAGE_TAG` to
 that revision and redeploy with the same Compose project and retained
 PostgreSQL and MinIO volumes. Check web health, confirm saved assets open,

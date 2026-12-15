@@ -150,7 +150,7 @@ timeout --kill-after=5s 45s "${own_binds[@]}" >&2
 launched=true
 preflight=("${compose[@]}" run --rm --no-deps --pull never --entrypoint uv worker
   run --no-sync python -c 'from app.source_runtime import validate_source_runtime; validate_source_runtime(check_capacity=False)')
-timeout --kill-after=5s 45s "${preflight[@]}" >&2
+timeout --kill-after=5s 310s "${preflight[@]}" >&2
 
 stage=startup
 "${compose[@]}" up -d --wait --wait-timeout 300 --no-build --pull never >&2

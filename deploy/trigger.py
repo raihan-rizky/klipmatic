@@ -157,12 +157,12 @@ def configure_release(token, app_id, commit):
     }]}, 'PATCH')
 
 
-def container_ids(app_id, service):
+def container_ids(app_id, service, *, timeout=20):
     return subprocess.check_output([
         'docker', 'ps', '--quiet', '--no-trunc',
         '--filter', 'label=com.docker.compose.project=' + app_id,
         '--filter', 'label=com.docker.compose.service=' + service,
-    ], timeout=20, text=True).split()
+    ], timeout=timeout, text=True).split()
 
 
 def container_revision(container):
@@ -176,6 +176,51 @@ def container_revision(container):
 def web_identity(app_id):
     web = container_ids(app_id, 'web')
     return (web[0], container_revision(web[0])) if len(web) == 1 else (None, None)
+
+
+def prune_release_images(live_revision, staged_revision=None, *, dry_run=False):
+    if not live_revision:
+        print('Skipped Klipmatic image cleanup because the live revision is unknown', flush=True)
+        return False
+
+    repositories = {IMAGE_PREFIX + service for service in SERVICES}
+    keep = {live_revision, staged_revision}
+    try:
+        images = subprocess.check_output([
+            'docker', 'image', 'ls', '--no-trunc', '--digests', '--format',
+            '{{.Repository}} {{.Tag}} {{.Digest}} {{.ID}}',
+        ], timeout=60, text=True)
+        obsolete = {}
+        for line in images.splitlines():
+            repository, tag, digest, image_id = line.split()
+            if (repository in repositories and tag not in keep and re.fullmatch(r'[0-9a-f]{40}', tag)
+                    and re.fullmatch(r'sha256:[0-9a-f]{64}', digest)):
+                obsolete[repository + ':' + tag] = image_id
+
+        removable = []
+        if obsolete:
+            containers = subprocess.check_output([
+                'docker', 'container', 'ls', '--all', '--quiet', '--no-trunc',
+            ], timeout=60, text=True).split()
+            in_use = set()
+            if containers:
+                in_use = set(subprocess.check_output([
+                    'docker', 'container', 'inspect', '--format', '{{.Image}} {{.Config.Image}}', *containers,
+                ], timeout=60, text=True).split())
+            removable = sorted(ref for ref, image_id in obsolete.items() if ref not in in_use and image_id not in in_use)
+
+        if removable and not dry_run:
+            subprocess.run(['docker', 'image', 'rm', '--no-prune', *removable],
+                           check=True, capture_output=True, text=True, timeout=120)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        detail = getattr(error, 'stderr', None) or str(error)
+        print('Klipmatic image cleanup failed:', detail.strip()[-1000:], flush=True)
+        return False
+
+    print(json.dumps({'event': 'release.image_cleanup', 'live_revision': live_revision,
+                      'staged_revision': staged_revision, 'retained_in_use': len(obsolete) - len(removable),
+                      **({'would_remove': removable} if dry_run else {'removed': len(removable)})}), flush=True)
+    return True
 
 
 def claimer_ids(app_id):
@@ -265,9 +310,43 @@ def _last_smoke_stage(stderr, revision, deployment_id):
     return latest
 
 
+def wait_for_smoke_claimers(app_id):
+    query = """
+        select distinct kind
+        from worker_capacity cross join unnest(supported_types) as supported(kind)
+        where kind in ('probe_asset', 'hyperframes_export')
+          and ready and not (kind = any(blocked_types))
+          and reported_at > statement_timestamp() - interval '30 seconds'
+    """
+    deadline = time.monotonic() + SMOKE_DEADLINE
+    previous_missing = None
+    while (remaining := deadline - time.monotonic()) > 0:
+        ready = set()
+        try:
+            databases = container_ids(app_id, 'postgres', timeout=min(remaining, 20))
+            remaining = deadline - time.monotonic()
+            if len(databases) == 1 and remaining > 0:
+                ready = set(subprocess.check_output([
+                    'docker', 'exec', databases[0], 'psql', '-XqAt', '-U', 'postgres', '-d', 'postgres',
+                    '-v', 'ON_ERROR_STOP=1', '-c', query,
+                ], timeout=min(remaining, 20), text=True, stderr=subprocess.DEVNULL).split())
+        except (OSError, subprocess.SubprocessError):
+            pass
+        missing = sorted(SMOKE_JOBS - ready)
+        if missing != previous_missing:
+            print(json.dumps({'event': 'release.worker_readiness', 'waiting_for': missing}), flush=True)
+            previous_missing = missing
+        if not missing and time.monotonic() < deadline:
+            return True
+        time.sleep(min(5, max(0, deadline - time.monotonic())))
+    return False
+
+
 def run_release_smoke(app_id: str, revision: str, deployment_id: str) -> dict[str, object]:
     failure = {'revision': revision, 'deployment_id': deployment_id, 'status': 'failed',
                'stage': 'worker_container', 'job_ids': {}}
+    if not wait_for_smoke_claimers(app_id):
+        return {**failure, 'stage': 'worker_readiness', 'reason': 'worker_capacity_timeout'}
     try:
         workers = container_ids(app_id, 'worker')
         if len(workers) != 1 or container_revision(workers[0]) != revision:
@@ -310,13 +389,15 @@ def main():
 
 def deploy(request):
     commit = request['commit']
-    pull_images(request)
-    check_main(commit)
     config = load_config()
     app_id = config['application_uuid']
     token = config['token']
     if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,80}', app_id):
         raise SystemExit('The installed Coolify application ID is invalid')
+
+    prune_release_images(web_identity(app_id)[1], commit)
+    pull_images(request)
+    check_main(commit)
     previous_web = web_identity(app_id)
     old_claimers = claimer_ids(app_id)
     requested = False
@@ -365,6 +446,7 @@ def deploy(request):
         print(json.dumps({'event': 'release.failed', 'active_revision': active, 'smoke': smoke}), flush=True)
         raise SystemExit(f"Worker smoke failed for active revision {active} at {smoke['stage']}")
     print(json.dumps({'event': 'release.verified', 'active_revision': active, 'smoke': smoke}), flush=True)
+    prune_release_images(active)
 
 
 if __name__ == '__main__':
