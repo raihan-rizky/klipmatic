@@ -5,8 +5,16 @@ import { mountComposition } from '../src/layer-runtime'
 import { insertLayerStyle, LAYER_STYLES } from '../src/layer-styles'
 import { compileLayerBundle } from '../src/layer-bundle'
 import { DEFAULT_OUTPUT } from '../src/contracts'
+import { sha256 } from '../src/server'
+import smokeFixture from '../../../apps/downloader/scripts/fixtures/release-smoke-scene.json'
 
 describe('editable Hyperframes layers', () => {
+  it('checksums the offline release smoke snapshot exactly as the export worker does', () => {
+    const scene = parseComposition(smokeFixture.snapshot)
+    expect(sha256(JSON.stringify(scene))).toBe(smokeFixture.sha256)
+    expect(compileLayerBundle(scene, [], {}).assets).toEqual([])
+  })
+
   it('validates frame boundaries and renders authored copy as text', () => {
     const scene = createComposition(DEFAULT_OUTPUT)
     scene.layers.push({ ...makeLayer('text', 'headline', 0, 450), text: '<script>example</script>' })
