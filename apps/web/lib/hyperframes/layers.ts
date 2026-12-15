@@ -174,6 +174,11 @@ export async function saveLayerEdit(sql: Sql, userId: string, projectId: string,
       if (!change || typeof change.id !== 'string' || !FRAME_ID.test(change.id) || (change.value && change.value.id !== change.id)) {
         throw new HyperframeError('INVALID_LAYERS', 'ID perubahan lapisan tidak valid.')
       }
+      const { value, fields } = change
+      if (fields !== undefined && (!value || !Array.isArray(fields) || fields.length === 0 ||
+        fields.some(field => typeof field !== 'string' || field === 'id' || field === 'kind' || !Object.hasOwn(value, field)))) {
+        throw new HyperframeError('INVALID_LAYERS', 'The layer edit contains invalid fields.')
+      }
     }
     const groups = input.groups === undefined ? undefined : validComposition({ ...doc, layers: [], groups: input.groups }).groups
     const order = Array.isArray(input.order) ? input.order.filter((id): id is string => typeof id === 'string') : undefined

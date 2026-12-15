@@ -17,9 +17,12 @@ function setup() {
   const onTrimPreview = vi.fn()
   const onSelect = vi.fn()
   const onVisibility = vi.fn()
-  render(<LayerTimeline scene={scene} pending={[later]} loading frame={60} selected={headline.id} expanded={new Set()} trim={null}
-    onSeek={vi.fn()} onSelect={onSelect} onExpand={vi.fn()} onVisibility={onVisibility} onTrim={onTrim} onTrimPreview={onTrimPreview} onRetry={vi.fn()} />)
-  return { scene, onTrim, onTrimPreview, onSelect, onVisibility }
+  const timeline = (document = scene, selected = headline.id) => <LayerTimeline
+    scene={document} pending={[later]} loading frame={60} selected={selected} expanded={new Set()} trim={null}
+    onSeek={vi.fn()} onSelect={onSelect} onExpand={vi.fn()} onVisibility={onVisibility} onTrim={onTrim} onTrimPreview={onTrimPreview} onRetry={vi.fn()} />
+  const view = render(timeline())
+  const show = (document: typeof scene, selected: string) => view.rerender(timeline(document, selected))
+  return { scene, onTrim, onTrimPreview, onSelect, onVisibility, show }
 }
 
 test('a trim is previewed while dragging and committed once on release', () => {
@@ -49,6 +52,42 @@ test('the timeline keeps pending rows selectable and visibility targets the righ
   fireEvent.click(screen.getByRole('button', { name: 'Hide Headline' }))
   expect(onVisibility.mock.calls).toEqual([['headline']])
   expect(screen.queryByRole('slider', { name: 'Trim end of Caption' })).toBeNull()
+})
+
+test('changing selection mid-drag clears its preview and lets the next layer be trimmed', () => {
+  const { scene, show, onTrim, onTrimPreview } = setup()
+  const original = screen.getByRole('slider', { name: 'Trim end of Headline' })
+  vi.spyOn(original.parentElement!, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ width: 450 }))
+  fireEvent.pointerDown(original, { clientX: 180, pointerId: 1, button: 0 })
+  fireEvent.pointerMove(original, { clientX: 240, pointerId: 1 })
+  expect(onTrimPreview).toHaveBeenLastCalledWith({ id: 'headline', edge: 'end', frame: 240 })
+
+  const caption = { ...makeLayer('text', later.id, later.start, later.end), name: later.name }
+  const ready = { ...scene, layers: [headline, caption] }
+  show(ready, headline.id)
+  expect(onTrimPreview).toHaveBeenLastCalledWith({ id: 'headline', edge: 'end', frame: 240 })
+  show(ready, caption.id)
+  expect(onTrimPreview).toHaveBeenLastCalledWith(null)
+
+  const next = screen.getByRole('slider', { name: 'Trim end of Caption' })
+  vi.spyOn(next.parentElement!, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ width: 450 }))
+  fireEvent.pointerDown(next, { clientX: 210, pointerId: 2, button: 0 })
+  fireEvent.pointerUp(next, { clientX: 270, pointerId: 2 })
+  expect(onTrim.mock.calls).toEqual([[{ id: caption.id, edge: 'end', frame: 270 }]])
+})
+
+test('a drag cannot commit against a timing range that changed during the gesture', () => {
+  const { scene, show, onTrim, onTrimPreview } = setup()
+  const handle = screen.getByRole('slider', { name: 'Trim end of Headline' })
+  vi.spyOn(handle.parentElement!, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ width: 450 }))
+  fireEvent.pointerDown(handle, { clientX: 180, pointerId: 1, button: 0 })
+  fireEvent.pointerMove(handle, { clientX: 130, pointerId: 1 })
+  expect(onTrimPreview).toHaveBeenLastCalledWith({ id: 'headline', edge: 'end', frame: 130 })
+
+  show({ ...scene, layers: [{ ...headline, start: 150 }] }, headline.id)
+  fireEvent.pointerUp(handle, { clientX: 130, pointerId: 1 })
+  expect(onTrimPreview).toHaveBeenLastCalledWith(null)
+  expect(onTrim).not.toHaveBeenCalled()
 })
 
 test('manual skeleton edits preserve layout and scoped suggestions preserve unrelated changes', () => {

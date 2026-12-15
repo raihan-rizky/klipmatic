@@ -4,7 +4,8 @@ import type postgres from 'postgres'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
 import { makeLayer } from '../../../packages/hyperframes/src/layers'
 import { renderLayerSnapshot, listSavedVideos, retryLayerExport } from '../lib/hyperframes/exports'
-import { forkLayerScene, getLayerScene, promptLayer, retryLayerRun, saveLayerEdit } from '../lib/hyperframes/layers'
+import { createBlankLayerScene, forkLayerScene, getLayerScene, promptLayer, retryLayerRun, saveLayerEdit } from '../lib/hyperframes/layers'
+import { layerDelta } from '../components/hyperframes/layerEditorClient'
 import { createHyperframeProject, getHyperframeProject } from '../lib/hyperframes/projects'
 import { submitHyperframeRevision } from '../lib/hyperframes/revisions'
 import { DEFAULT_DRAFT } from '../lib/hyperframes/types'
@@ -20,6 +21,27 @@ beforeAll(async () => {
   visitor = await makeUser(sql, 'layers-visitor@example.test')
 }, 120_000)
 afterAll(async () => { await sql?.end() })
+
+test('saving a trim preserves layer content published after the edit was started', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await createBlankLayerScene(sql, owner, projectId, DEFAULT_DRAFT, randomUUID())
+  const headline = makeLayer('text', 'headline', 0, 150)
+  const initial = await getLayerScene(sql, owner, projectId, revisionId)
+  const baseline = await saveLayerEdit(sql, owner, projectId, revisionId, {
+    expectedVersion: initial.version, changes: [{ id: headline.id, value: headline }],
+  })
+  const trimmed = { ...baseline.document, layers: [{ ...headline, end: 90 }] }
+  const generated = { ...headline, text: 'Generated headline', start: 110 }
+  const caption = makeLayer('text', 'caption', 0, 150)
+  const updated = { ...baseline.document, layers: [generated, caption] }
+  await sql`update hyperframe_layer_scenes set document=${sql.json(JSON.parse(JSON.stringify(updated)))}, sequence=sequence+1
+    where revision_id=${revisionId}`
+
+  const saved = await saveLayerEdit(sql, owner, projectId, revisionId, {
+    ...layerDelta(baseline.document, trimmed), expectedVersion: baseline.version,
+  })
+  expect(saved.document.layers).toEqual([{ ...generated, start: headline.start, end: 90 }, caption])
+})
 
 test('generation and scoped prompts reserve editable rows without creating MP4 work', async () => {
   const { projectId } = await createHyperframeProject(sql, owner, randomUUID())

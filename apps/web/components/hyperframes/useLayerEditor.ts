@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Composition } from '../../../../packages/hyperframes/src/layers'
 import { supabaseBrowser } from '@/lib/supabase/client'
 import type { LayerSceneDto } from '@/lib/hyperframes/layers'
-import { applyLayerDelta, hasLayerDelta, layerDelta, layerRequest, LayerRequestError, type LayerDelta } from './layerEditorClient'
+import { applyLayerDelta, changedLayerFields, hasLayerDelta, isLayerDeltaApplied, layerDelta, layerRequest, LayerRequestError, type LayerDelta } from './layerEditorClient'
+
+type SaveAttempt = { version: number; document: Composition; delta: LayerDelta }
 
 export function useLayerEditor(projectId: string, revisionId: string) {
   const path = '/api/hyperframes/projects/' + projectId + '/revisions/' + revisionId + '/layers'
@@ -19,6 +21,7 @@ export function useLayerEditor(projectId: string, revisionId: string) {
   const redo = useRef<LayerDelta[]>([])
   const editSession = useRef<string | undefined>(undefined)
   const saveRef = useRef<Promise<void> | null>(null)
+  const interruptedSave = useRef<(SaveAttempt & { error: LayerRequestError }) | null>(null)
   const live = useRef(true)
   const conflict = useRef(false)
   const accounted = useRef(new Set<string>())
@@ -29,35 +32,47 @@ export function useLayerEditor(projectId: string, revisionId: string) {
   }, [])
 
   const accept = useCallback((next: LayerSceneDto, acknowledged?: Composition) => {
-    if (!live.current || (remoteRef.current && next.sequence < remoteRef.current.sequence && !acknowledged)) return
-    if (!acknowledged && remoteRef.current?.sequence === next.sequence &&
-      JSON.stringify(remoteRef.current.images) === JSON.stringify(next.images)) {
-      const previous = remoteRef.current.workerProgress
+    const previous = remoteRef.current
+    if (!live.current || (previous && next.sequence < previous.sequence && !acknowledged)) return
+    if (!acknowledged && previous?.sequence === next.sequence &&
+      JSON.stringify(previous.images) === JSON.stringify(next.images)) {
+      const priorProgress = previous.workerProgress
       const progress = next.workerProgress
-      if ((!progress && previous) || (progress && (!previous ||
-        progress.availability.observedAt > previous.availability.observedAt))) {
-        const updated = { ...remoteRef.current, workerProgress: next.workerProgress }
+      if ((!progress && priorProgress) || (progress && (!priorProgress ||
+        progress.availability.observedAt > priorProgress.availability.observedAt))) {
+        const updated = { ...previous, workerProgress: progress }
         remoteRef.current = updated
         setRemote(updated)
       }
       return
     }
-    const latest = remoteRef.current && next.sequence < remoteRef.current.sequence ? remoteRef.current : next
-    const previous = remoteRef.current?.document
-    const baseline = acknowledged ?? previous
-    const outgoing = baseline && documentRef.current ? layerDelta(baseline, documentRef.current) : null
-    if (!acknowledged && remoteRef.current && latest.version > remoteRef.current.version) {
-      if (saveRef.current) return
-      if (outgoing && hasLayerDelta(outgoing)) {
-        conflict.current = true
-        setError(new LayerRequestError('Layers changed in another tab. Reload or save as a new version.', 'LAYER_CONFLICT'))
+    const latest = previous && next.sequence < previous.sequence ? previous : next
+    const newerEdit = !acknowledged && previous && latest.version > previous.version
+    if (newerEdit) {
+      const interrupted = interruptedSave.current
+      if (saveRef.current && !interrupted) return
+      if (interrupted) {
+        interruptedSave.current = null
+        // A lost response can still leave the submitted edit saved on the server.
+        if (latest.version === interrupted.version + 1 && isLayerDeltaApplied(latest.document, interrupted.delta)) {
+          acknowledged = interrupted.document
+          setError(current => current === interrupted.error ? null : current)
+        }
       }
+    }
+    const baseline = acknowledged ?? previous?.document
+    const outgoing = baseline && documentRef.current ? layerDelta(baseline, documentRef.current) : null
+    if (newerEdit && !acknowledged && outgoing && hasLayerDelta(outgoing)) {
+      conflict.current = true
+      setError(new LayerRequestError('Layers changed in another tab. Reload or save as a new version.', 'LAYER_CONFLICT'))
     }
     if (previous) {
       for (const result of latest.suggestions) {
         if (result.applied && !accounted.current.has(result.id) && result.before &&
           !outgoing?.changes.some(change => change.id === result.targetId)) {
-          undo.current = [...undo.current.slice(-49), { changes: [{ id: result.targetId, value: result.before }] }]
+          const fields = changedLayerFields(result.layer, result.before)
+          if (!fields.length) continue
+          undo.current = [...undo.current.slice(-49), { changes: [{ id: result.targetId, value: result.before, fields }] }]
           redo.current = []
           editSession.current = undefined
           updateHistory(value => value + 1)
@@ -67,6 +82,7 @@ export function useLayerEditor(projectId: string, revisionId: string) {
     latest.suggestions.forEach(result => accounted.current.add(result.id))
     remoteRef.current = latest
     setRemote(latest)
+    if (!previous) setError(null)
     if (!outgoing || !hasLayerDelta(outgoing)) write(latest.document)
     else {
       try { write(applyLayerDelta(latest.document, outgoing)) }
@@ -92,7 +108,6 @@ export function useLayerEditor(projectId: string, revisionId: string) {
     live.current = true
     void refresh()
     const interval = window.setInterval(() => void refresh(), 2000)
-    window.addEventListener('online', refresh)
     let unsubscribe: (() => void) | undefined
     try {
       const client = supabaseBrowser()
@@ -105,20 +120,30 @@ export function useLayerEditor(projectId: string, revisionId: string) {
       live.current = false
       unsubscribe?.()
       window.clearInterval(interval)
-      window.removeEventListener('online', refresh)
     }
   }, [projectId, refresh, revisionId])
 
   const flush = useCallback(async () => {
     if (saveRef.current) return saveRef.current
+    let attempt: SaveAttempt | undefined
     const run = async () => {
-      for (;;) {
+      if (interruptedSave.current && !conflict.current) await refresh()
+      while (live.current) {
         if (conflict.current) throw new LayerRequestError('Reload the saved version or save as a new version.', 'LAYER_CONFLICT')
         const scene = documentRef.current
         const base = remoteRef.current
         if (!scene || !base) return
         const delta = layerDelta(base.document, scene)
-        if (!hasLayerDelta(delta)) return
+        if (!hasLayerDelta(delta)) {
+          const interrupted = interruptedSave.current
+          if (interrupted) {
+            interruptedSave.current = null
+            setError(current => current === interrupted.error ? null : current)
+          }
+          return
+        }
+        attempt = { version: base.version, document: scene, delta }
+        interruptedSave.current = null
         setSaving(true)
         const next = await layerRequest<LayerSceneDto>(path, 'PATCH', { ...delta, expectedVersion: base.version })
         accept(next, scene)
@@ -127,16 +152,29 @@ export function useLayerEditor(projectId: string, revisionId: string) {
       }
     }
     const save = run().catch(cause => {
-        if (cause instanceof LayerRequestError && cause.code === 'LAYER_CONFLICT') conflict.current = true
-      if (live.current) setError(cause instanceof LayerRequestError ? cause : new LayerRequestError('Changes could not be saved.'))
-        throw cause
-      }).finally(() => {
-        saveRef.current = null
-        if (live.current) setSaving(false)
-      })
+      const failure = cause instanceof LayerRequestError ? cause : new LayerRequestError('Changes could not be saved.')
+      if (failure.code === 'LAYER_CONFLICT') conflict.current = true
+      else if (attempt && (failure.status === 0 || failure.status === 408 || failure.status === 429 || failure.status >= 500)) {
+        interruptedSave.current = { ...attempt, error: failure }
+      }
+      if (live.current) setError(failure)
+      throw cause
+    }).finally(() => {
+      saveRef.current = null
+      if (live.current) setSaving(false)
+    })
     saveRef.current = save
     await save
-  }, [accept, path])
+  }, [accept, path, refresh])
+
+  useEffect(() => {
+    const reconnect = () => {
+      if (interruptedSave.current && !conflict.current) void flush().catch(() => undefined)
+      else void refresh()
+    }
+    window.addEventListener('online', reconnect)
+    return () => window.removeEventListener('online', reconnect)
+  }, [flush, refresh])
 
   const dirty = !!document && !!remote && hasLayerDelta(layerDelta(remote.document, document))
   useEffect(() => {
@@ -188,6 +226,7 @@ export function useLayerEditor(projectId: string, revisionId: string) {
     reload: () => {
       if (remoteRef.current) write(remoteRef.current.document)
       conflict.current = false
+      interruptedSave.current = null
       editSession.current = undefined
       undo.current = []
       redo.current = []

@@ -1,4 +1,4 @@
-import { mergeComposition, parseComposition, type Composition, type CompositionChanges } from '../../../../packages/hyperframes/src/layers'
+import { mergeComposition, parseComposition, type Composition, type CompositionChanges, type Layer } from '../../../../packages/hyperframes/src/layers'
 
 export class LayerRequestError extends Error {
   constructor(message: string, readonly code = 'NETWORK_ERROR', readonly status = 0) { super(message) }
@@ -34,12 +34,29 @@ export type LayerDelta = CompositionChanges
 
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 
+export function changedLayerFields(before: Layer, after: Layer): string[] {
+  const previous = new Map(Object.entries(before))
+  const fields = new Set(Object.entries(after).flatMap(([field, value]) => previous.get(field) === value ? [] : [field]))
+  // Keep the authored interval together when a generation also changes timing.
+  if (fields.has('start') || fields.has('end')) {
+    fields.add('start')
+    fields.add('end')
+  }
+  return [...fields]
+}
+
 export function layerDelta(before: Composition, after: Composition): LayerDelta {
   const old = new Map(before.layers.map(layer => [layer.id, layer]))
   const next = new Map(after.layers.map(layer => [layer.id, layer]))
-  const changes = [...new Set([...old.keys(), ...next.keys()])].flatMap(id =>
-    same(old.get(id), next.get(id)) ? [] : [{ id, value: next.get(id) ?? null }],
-  )
+  const changes = [...new Set([...old.keys(), ...next.keys()])].flatMap<LayerDelta['changes'][number]>(id => {
+    const prior = old.get(id)
+    const value = next.get(id) ?? null
+    if (prior && value && prior.kind === value.kind) {
+      const fields = changedLayerFields(prior, value)
+      return fields.length ? [{ id, value, fields }] : []
+    }
+    return [{ id, value }]
+  })
   const order = [...next.keys()]
   return { changes, ...(!same(before.groups, after.groups) ? { groups: after.groups } : {}), ...(!same([...old.keys()], order) ? { order } : {}) }
 }
@@ -50,4 +67,11 @@ export function hasLayerDelta(delta: LayerDelta): boolean {
 
 export function applyLayerDelta(scene: Composition, delta: LayerDelta): Composition {
   return parseComposition(mergeComposition(scene, delta))
+}
+
+export function isLayerDeltaApplied(scene: Composition, delta: LayerDelta): boolean {
+  const byId = new Map(scene.layers.map(layer => [layer.id, layer]))
+  if (delta.changes.some(({ id, value }) => value && byId.get(id)?.kind !== value.kind)) return false
+  try { return !hasLayerDelta(layerDelta(scene, applyLayerDelta(scene, delta))) }
+  catch { return false }
 }

@@ -187,16 +187,29 @@ export function mergeLayerOrder(layers: Iterable<Layer>, order: string[]): Layer
 }
 
 export interface CompositionChanges {
-  changes: Array<{ id: string; value: Layer | null }>
+  changes: Array<{ id: string; value: Layer | null; fields?: string[] }>
   groups?: LayerGroup[]
   order?: string[]
 }
 
 export function mergeComposition(scene: Composition, edits: CompositionChanges): Composition {
   const layers = new Map(scene.layers.map(layer => [layer.id, layer]))
-  for (const { id, value } of edits.changes) {
-    if (value) layers.set(id, value)
-    else layers.delete(id)
+  for (const { id, value, fields } of edits.changes) {
+    if (!value) {
+      layers.delete(id)
+      continue
+    }
+    if (!fields) {
+      layers.set(id, value)
+      continue
+    }
+    const current = layers.get(id)
+    if (current?.kind !== value.kind) continue
+    const edited = new Set(fields)
+    const updates = Object.entries(value).filter(([field]) =>
+      field !== 'id' && field !== 'kind' && edited.has(field) && Object.hasOwn(current, field),
+    )
+    layers.set(id, { ...current, ...Object.fromEntries(updates) })
   }
   const groups = edits.groups ?? scene.groups
   const retained = new Set(groups.map(group => group.id))

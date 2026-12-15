@@ -1,7 +1,7 @@
 'use client'
 
 import { ChevronDown, ChevronRight, Eye, EyeOff } from 'lucide-react'
-import { useId, useRef, type CSSProperties, type PointerEvent } from 'react'
+import { useId, useLayoutEffect, useRef, type CSSProperties, type PointerEvent } from 'react'
 import type { Composition, LayerKind } from '../../../../packages/hyperframes/src/layers'
 import { clampTrim, timelineRows, trimLimits, type LayerTrim, type TrimEdge, type WaitingLayer } from './layerTimelineState'
 import styles from './layerEditor.module.css'
@@ -11,7 +11,7 @@ export const layerNames: Record<LayerKind, string> = {
 }
 
 type TimedItem = { id: string; name: string; start: number; end: number }
-type Drag = { pointerId: number; item: TimedItem; edge: TrimEdge; x: number; width: number }
+type Drag = { pointerId: number; handle: HTMLInputElement; item: TimedItem; edge: TrimEdge; x: number; width: number }
 
 export function LayerTimeline({ scene, pending, loading, frame, selected, expanded, trim, onSeek, onSelect, onExpand, onVisibility, onTrimPreview, onTrim, onRetry }: {
   scene: Composition; pending: WaitingLayer[]; loading: boolean; frame: number; selected: string | null; expanded: ReadonlySet<string>; trim: LayerTrim | null
@@ -31,12 +31,12 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
     event.preventDefault()
     event.currentTarget.focus({ preventScroll: true })
     event.currentTarget.setPointerCapture?.(event.pointerId)
-    drag.current = { pointerId: event.pointerId, item, edge, x: event.clientX, width }
+    drag.current = { pointerId: event.pointerId, handle: event.currentTarget, item, edge, x: event.clientX, width }
   }
 
   function pointerTrim(event: PointerEvent<HTMLInputElement>, commit = false) {
     const active = drag.current
-    if (!active || active.pointerId !== event.pointerId) return
+    if (!active || active.pointerId !== event.pointerId || active.handle !== event.currentTarget) return
     const { item, edge, x, width } = active
     const frame = clampTrim(item, edge, item[edge] + (event.clientX - x) / width * total, total)
     const next = frame === item[edge] ? null : { id: item.id, edge, frame }
@@ -46,10 +46,21 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
   }
 
   function cancelTrim(pointerId?: number) {
-    if (!drag.current || (pointerId !== undefined && drag.current.pointerId !== pointerId)) return
+    const active = drag.current
+    if (!active || (pointerId !== undefined && active.pointerId !== pointerId)) return
     drag.current = null
+    if (active.handle.isConnected && active.handle.hasPointerCapture?.(active.pointerId)) {
+      active.handle.releasePointerCapture(active.pointerId)
+    }
     onTrimPreview(null)
   }
+
+  useLayoutEffect(() => {
+    const active = drag.current
+    if (!active) return
+    const item = rows.find(row => row.item.id === active.item.id)?.item
+    if (!active.handle.isConnected || item?.start !== active.item.start || item.end !== active.item.end) cancelTrim()
+  })
 
   return <section aria-label="Layer timeline" className={styles.timeline}>
     <div className={styles.ruler}>
