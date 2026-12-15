@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import unittest
+from urllib.error import HTTPError
 import yaml
 from unittest.mock import Mock, patch
 
@@ -101,7 +102,7 @@ class TriggerTests(unittest.TestCase):
              patch.object(trigger.subprocess, "run") as stop:
             previous = trigger.claimer_ids("application")
             trigger.drain_claimers("application", previous)
-        self.assertEqual(stop.call_args.args[0], ["docker", "stop", old_python, old_hyperframes])
+        self.assertEqual(stop.call_args.args[0], ["docker", "stop", "--time", "960", old_python, old_hyperframes])
         for call in ids.call_args_list:
             self.assertIn("label=com.docker.compose.project=application", call.args[0])
             self.assertTrue(any(f"label=com.docker.compose.service={service}" in call.args[0]
@@ -113,6 +114,14 @@ class TriggerTests(unittest.TestCase):
     def test_failed_switch_recovers_only_previous_claimers(self):
         self.check_deployment("a" * 40, switch_status="failed")
 
+    def test_rejected_trigger_request_recovers_only_previous_claimers(self):
+        self.check_deployment("a" * 40, switch_status="rejected")
+
+    def test_renderer_build_copies_shared_event_source(self):
+        dockerfile = (ROOT / "apps/hyperframes-renderer/Dockerfile").read_text(encoding="utf-8")
+        copy = dockerfile.index("COPY packages/shared")
+        self.assertLess(copy, dockerfile.index("RUN ./node_modules/.bin/esbuild"))
+
     def check_deployment(self, commit, *, switch_status="finished", smoke_failure=None):
         prior = "b" * 40
         events = Mock()
@@ -121,6 +130,8 @@ class TriggerTests(unittest.TestCase):
         events.claimers.side_effect = [["1" * 64, "2" * 64], []]
         events.wait.return_value = {"commit": commit, "status": switch_status}
         events.api.return_value = {"deployments": [{"deployment_uuid": "deployment"}]}
+        if switch_status == "rejected":
+            events.api.side_effect = HTTPError("http://localhost/deploy", 422, "unconfirmed input", None, None)
         events.smoke.return_value = smoke_failure
         config = {"token": "api-token", "application_uuid": "application"}
         with patch.multiple(trigger, load_config=Mock(return_value=config), check_main=events.check,
@@ -131,6 +142,8 @@ class TriggerTests(unittest.TestCase):
             expected = (
                 f"active revision {commit}.*hyperframes_export.verify" if smoke_failure else "Coolify deployment failed"
             )
+            if switch_status == "rejected":
+                expected = "Coolify rejected the deployment request"
             with self.assertRaisesRegex(SystemExit, expected):
                 trigger.deploy(self.request())
         names = [call[0] for call in events.mock_calls]

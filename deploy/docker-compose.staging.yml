@@ -13,6 +13,7 @@ services:
     environment:
       R2_BUCKET: ${COMPOSE_PROJECT_NAME}-smoke
   worker:
+    env_file: !reset []
     environment:
       R2_BUCKET: ${COMPOSE_PROJECT_NAME}-smoke
   hyperframes-worker:

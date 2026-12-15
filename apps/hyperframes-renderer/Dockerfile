@@ -11,6 +11,7 @@ RUN mkdir -p /vendor/fonts /tmp/hyperframes /tmp/player \
     && tar -xzf /tmp/player/hyperframes-player-0.10.35.tgz -C /tmp/player \
     && cp /tmp/player/package/dist/hyperframes-player.global.js /vendor/player.js
 COPY packages/hyperframes packages/hyperframes
+COPY packages/shared/src/workerEvents.ts packages/shared/src/workerEvents.ts
 COPY tsconfig.base.json tsconfig.base.json
 COPY apps/hyperframes-renderer apps/hyperframes-renderer
 RUN ./node_modules/.bin/esbuild apps/hyperframes-renderer/src/server.ts --bundle --platform=node --format=esm --outfile=dist/server.mjs --external:puppeteer-core

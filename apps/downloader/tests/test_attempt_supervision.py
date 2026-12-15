@@ -10,6 +10,7 @@ import pytest
 
 from app.attempt_supervision import AttemptResult, supervise_attempt
 from app import worker
+from app import attempt_supervision
 from app.errors import StaleAttempt
 from app.job_execution import lock_attempt
 from app.queue import claim_job, enqueue
@@ -26,17 +27,13 @@ def _blocked_job(_job):
     _blocked()
 
 
-def _completed():
-    pass
-
-
 def test_blocked_process_stops_and_next_attempt_can_run():
     started = time.monotonic()
     result = supervise_attempt(_blocked, (), 0.3)
     assert result.reason == "timed_out"
     assert result.stopped
     assert time.monotonic() - started < 8
-    assert supervise_attempt(_completed, (), 5).reason == "finished"
+    assert supervise_attempt(time.sleep, (0,), 8).reason == "finished"
 
 
 def _block_heartbeat(marker):
@@ -55,7 +52,20 @@ def test_stalled_renewal_preserves_cleanup_deadline(tmp_path):
     assert result.reason == "timed_out"
     assert result.stopped
     assert elapsed <= 26
-    assert supervise_attempt(_completed, (), 5).reason == "finished"
+    assert supervise_attempt(time.sleep, (0,), 8).reason == "finished"
+
+
+def test_unacknowledged_renewal_stops_job_before_the_lease_can_be_reclaimed(tmp_path, monkeypatch):
+    marker = tmp_path / "unacknowledged"
+    monkeypatch.setattr(attempt_supervision, "RENEWAL_INTERVAL_SECONDS", 3)
+    monkeypatch.setattr(attempt_supervision, "RENEWAL_ACK_TIMEOUT_SECONDS", 2, raising=False)
+    started = time.monotonic()
+
+    result = supervise_attempt(time.sleep, (60,), 12, renew=partial(_block_heartbeat, marker))
+
+    assert marker.is_file()
+    assert result == AttemptResult("lease_lost", True)
+    assert time.monotonic() - started < 10
 
 
 def _run_detached_child(marker):

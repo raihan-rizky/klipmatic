@@ -85,7 +85,8 @@ the image identities and both job IDs in that run's staging artifact.
 The production job uses the artifact from its own workflow run and requires the
 tested revision on `main`. The server checks the current head and verifies the
 pulled images against the tested digests. The trigger waits for the application's
-two queue claimers to exit before starting the deployment. After migration and
+two queue claimers to exit before starting the deployment. In-flight HyperFrames
+exports can finish within their execution deadline during this drain. After migration and
 web liveness, it runs the five-minute probe and HyperFrames export check inside
 the tagged worker. A smoke failure fails the release job and logs the active
 revision, stage and available job IDs. Coolify can already be serving the

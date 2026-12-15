@@ -137,8 +137,22 @@ PY
 
 stage=images
 "${compose[@]}" pull --quiet >&2
-stage=startup
+
+stage=worker_preflight
+worker_image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["services"]["worker"]["image"])' "$work/compose.json")
+# The worker has no DAC_OVERRIDE. Give container root ownership while preserving mode 0600.
+own_binds=(docker run --rm --network none --read-only --user 0:0 --cap-drop ALL --cap-add CHOWN
+  --security-opt no-new-privileges --pull never
+  --mount "type=bind,source=$CLIPROXY_SESSION_CONFIG_HOST_PATH,target=/source.json"
+  --mount "type=bind,source=$HYPERFRAMES_9ROUTER_ENV_FILE,target=/router.env"
+  --entrypoint chown "$worker_image" 0:0 /source.json /router.env)
+timeout --kill-after=5s 45s "${own_binds[@]}" >&2
 launched=true
+preflight=("${compose[@]}" run --rm --no-deps --pull never --entrypoint uv worker
+  run --no-sync python -c 'from app.source_runtime import validate_source_runtime; validate_source_runtime(check_capacity=False)')
+timeout --kill-after=5s 45s "${preflight[@]}" >&2
+
+stage=startup
 "${compose[@]}" up -d --wait --wait-timeout 300 --no-build --pull never >&2
 
 stage=identity
@@ -185,9 +199,11 @@ stage=smoke
 smoke_exit=0
 smoke=("${compose[@]}" exec -T worker timeout --kill-after=5s 300s
   uv run --no-sync python -m scripts.release_smoke --revision "$revision" --deployment-id "$project")
-timeout --kill-after=5s 310s "${smoke[@]}" > "$work/smoke.json" || smoke_exit=$?
+timeout --kill-after=5s 310s "${smoke[@]}" > "$work/smoke.json" 2> "$work/smoke.log" || smoke_exit=$?
+cat "$work/smoke.log" >&2
 python3 - "$revision" "$project" "$work" "$smoke_exit" > "$work/report.json" <<'PY'
 import json
+import re
 import sys
 from pathlib import Path
 from uuid import UUID
@@ -207,6 +223,21 @@ try:
                 len({UUID(value) for value in jobs.values()}) == 2)
 except (KeyError, TypeError, ValueError, AttributeError):
     verified = False
+if smoke is None:
+    for line in reversed((root / "smoke.log").read_text(errors="replace").splitlines()):
+        try:
+            event = json.loads(line)
+            if (event.get("event") != "release_smoke.stage" or event["revision"] != revision
+                    or event["deployment_id"] != project or not re.fullmatch(r"[a-z0-9_.-]{1,80}", event["stage"])):
+                continue
+            jobs = event["job_ids"]
+            if set(jobs) != {"probe_asset", "hyperframes_export"} or len({UUID(value) for value in jobs.values()}) != 2:
+                continue
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        smoke = {"revision": revision, "deployment_id": project, "stage": event["stage"],
+                 "job_ids": jobs, "status": "failed", "reason": "smoke_report_missing"}
+        break
 passed = exit_code == "0" and verified
 print(json.dumps({"revision": revision, "status": "passed" if passed else "failed",
                   "images": images, "smoke": smoke}))

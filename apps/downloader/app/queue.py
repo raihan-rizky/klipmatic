@@ -37,6 +37,7 @@ class Job:
     timeout_seconds: int = 0
     queue_wait_ms: int = 0
     deadline_at: datetime | None = None
+    supervisor_renews: bool = False
 
 
 def enqueue(

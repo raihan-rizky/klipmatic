@@ -103,7 +103,7 @@ jobs:
       github.event.workflow_run.head_branch == 'main' &&
       needs.staging-smoke.outputs.revision == github.event.workflow_run.head_sha
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 75
     environment: production
     permissions:
       contents: read

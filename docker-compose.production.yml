@@ -294,7 +294,7 @@ services:
         condition: service_completed_successfully
       hyperframes-renderer:
         condition: service_healthy
-    stop_grace_period: 10m
+    stop_grace_period: 16m
 
   hyperframes-renderer: &renderer
     image: ghcr.io/raihan-rizky/klipmatic/hyperframes-renderer:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}

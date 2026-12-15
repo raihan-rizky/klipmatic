@@ -7,6 +7,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime, timezone
 from functools import partial
 from uuid import uuid4
@@ -200,7 +201,7 @@ def _connect():
 def _execute_job(job: Job) -> None:
     configure_logging()
     with _connect() as conn:
-        run_claimed(conn, job, default_handlers())
+        run_claimed(conn, replace(job, supervisor_renews=True), default_handlers())
 
 def _report_capacity(conn, owner, kinds, eligible, *, ready=True):
     blocked = [kind for kind in kinds if kind not in eligible]

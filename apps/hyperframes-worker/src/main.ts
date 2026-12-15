@@ -24,8 +24,10 @@ const preview = process.env.HYPERFRAMES_PREVIEW_ORIGIN && process.env.HYPERFRAME
 preview?.listen(Number(process.env.HYPERFRAMES_PREVIEW_PORT ?? 9021), '0.0.0.0')
 const instance = (process.env.WORKER_ID ?? 'hyperframes') + '-' + randomUUID()
 const stop = new AbortController()
-process.on('SIGTERM', () => stop.abort())
-process.on('SIGINT', () => stop.abort())
+const shutdown = new AbortController()
+const drain = () => stop.abort()
+process.on('SIGTERM', drain)
+process.on('SIGINT', drain)
 
 function log(level: 'INFO' | 'WARN' | 'ERROR', event: string, values?: Record<string, unknown>) {
   writeWorkerEvent('render-worker', level, event, values)
@@ -58,7 +60,7 @@ async function runJob(job: RenderJob, renderer: ReturnType<typeof rendererClient
   try {
     log('INFO', 'job.handler.started', { ...details, phase: 'rendering' })
     await runRenderAttempt(job.remainingMs ?? 900_000, signal => processHyperframeJob(sql, job, { storage, renderer, signal }),
-      AbortSignal.any([stop.signal, ownership.signal]))
+      AbortSignal.any([shutdown.signal, ownership.signal]))
     const [current] = await sql`select status,error_code from jobs where id=${job.id}`
     log(current?.status === 'done' ? 'INFO' : 'WARN', current?.status === 'done' ? 'job.completed' : 'job.failed',
       { ...details, status: current?.status, error_code: current?.error_code, duration_ms: Math.round(performance.now() - started) })
@@ -81,7 +83,7 @@ async function runJob(job: RenderJob, renderer: ReturnType<typeof rendererClient
         { ...details, duration_ms: duration, error_code: outcome ? 'JOB_EXECUTION_TIMEOUT' : 'LEASE_LOST',
           status: outcome?.status, retry_at: retryTime(outcome) })
     } else {
-      const code = stop.signal.aborted ? 'WORKER_LOST' : 'RENDER_FAILED'
+      const code = shutdown.signal.aborted ? 'WORKER_LOST' : 'RENDER_FAILED'
       const outcome = await failRenderJob(sql, job, code).catch(ignoreLeaseLoss)
       log('WARN', outcome?.status === 'queued' ? 'job.retry_scheduled' : 'job.failed',
         { ...details, duration_ms: duration, error_code: code, status: outcome?.status, retry_at: retryTime(outcome) })
@@ -96,7 +98,7 @@ async function lane(endpoint: string, index: number) {
   let ready = false
   let nextWarning = 0
   async function report() {
-    await sql`select report_worker_capacity(${workerId}, ${sql.array(renderJobTypes)}::text[], ${key}, ${ready})`
+    await sql`select report_worker_capacity(${workerId}, ${sql.array(renderJobTypes)}::text[], ${key}, ${ready && !stop.signal.aborted})`
   }
   const heartbeat = setInterval(() => { void report().catch(() => {}) }, 10_000)
   try {
@@ -104,9 +106,13 @@ async function lane(endpoint: string, index: number) {
       try {
         ready = await checkRenderer(endpoint)
         await report()
-        if (ready) {
+        if (ready && !stop.signal.aborted) {
           const job = await claimRenderJob(sql, workerId, key)
           if (job) {
+            if (stop.signal.aborted) {
+              await deferRenderJob(sql, job).catch(ignoreLeaseLoss)
+              break
+            }
             if (await runJob(job, renderer) !== 'renderer_busy') continue
             ready = false
             await report()
@@ -164,7 +170,10 @@ log('INFO', 'worker.started', { worker_id: instance, available_slots: endpoints.
 try {
   await Promise.all([...endpoints.map(lane), recover(), cleanup()])
 } finally {
-  stop.abort()
+  drain()
+  shutdown.abort()
+  process.off('SIGTERM', drain)
+  process.off('SIGINT', drain)
   preview?.closeAllConnections()
   preview?.close()
   await sql.end({ timeout: 3 })

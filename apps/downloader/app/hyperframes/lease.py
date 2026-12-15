@@ -37,9 +37,11 @@ class LeaseHeartbeat:
             return
 
     def __enter__(self):
-        self.thread.start()
+        if not self.job.supervisor_renews:
+            self.thread.start()
         return self
 
     def __exit__(self, *_args):
-        self.stop.set()
-        self.thread.join(timeout=5)
+        if self.thread.ident is not None:
+            self.stop.set()
+            self.thread.join(timeout=5)

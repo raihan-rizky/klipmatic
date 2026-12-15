@@ -24,7 +24,8 @@ def test_startup_validates_runtime_before_database_or_claim(monkeypatch):
     from app import worker
     from app.errors import JobError
     seen = []
-    def invalid():
+    def invalid(*, check_capacity):
+        assert check_capacity is False
         seen.append('validation')
         raise JobError('INTERNAL', 'unavailable', True, reason='PROXY_CONFIG')
     monkeypatch.setattr(worker, 'validate_source_runtime', invalid, raising=False)

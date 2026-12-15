@@ -7,6 +7,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from multiprocessing.connection import Connection
 from typing import Literal
 
 from app.errors import JobError
@@ -14,6 +15,7 @@ from app.session_resources import discover_owned, process_identity, stop_owned
 
 CLEANUP_SECONDS = 15
 RENEWAL_INTERVAL_SECONDS = 10
+RENEWAL_ACK_TIMEOUT_SECONDS = 35
 
 
 @dataclass(frozen=True)
@@ -33,10 +35,12 @@ def _run(target, args):
     target(*args)
 
 
-def _renew(renew: Callable[[], bool], first_check: float) -> None:
-    time.sleep(max(0, first_check - time.monotonic()))
-    while renew():
-        time.sleep(RENEWAL_INTERVAL_SECONDS)
+def _renew(renew: Callable[[], bool], first_check: float, interval: float, acknowledgements: Connection) -> None:
+    with acknowledgements:
+        time.sleep(max(0, first_check - time.monotonic()))
+        while renew():
+            acknowledgements.send(time.monotonic())
+            time.sleep(interval)
 
 
 def _stop(process, renewal, deadline: float) -> bool:
@@ -89,11 +93,15 @@ def supervise_attempt(
     process = context.Process(target=_run, args=(target, args))
     process.start()
     renewal = None
+    acknowledgements = None
+    acknowledge_by = first_check + RENEWAL_ACK_TIMEOUT_SECONDS
     try:
         if renew is not None and first_check < deadline:
-            child = context.Process(target=_renew, args=(renew, first_check))
-            child.start()
-            renewal = child
+            acknowledgements, sender = context.Pipe(duplex=False)
+            with sender:
+                child = context.Process(target=_renew, args=(renew, first_check, RENEWAL_INTERVAL_SECONDS, sender))
+                child.start()
+                renewal = child
         while True:
             now = time.monotonic()
             if not process.is_alive():
@@ -105,10 +113,20 @@ def supervise_attempt(
             if cancelled is not None and cancelled():
                 reason = "cancelled"
                 break
-            if renewal is not None and not renewal.is_alive():
-                reason = "lease_lost"
-                break
+            if renewal is not None and acknowledgements is not None:
+                if acknowledgements.poll():
+                    try:
+                        acknowledged_at = acknowledgements.recv()
+                    except EOFError:
+                        reason = "lease_lost"
+                        break
+                    acknowledge_by = acknowledged_at + RENEWAL_INTERVAL_SECONDS + RENEWAL_ACK_TIMEOUT_SECONDS
+                if not renewal.is_alive() or now >= acknowledge_by:
+                    reason = "lease_lost"
+                    break
             process.join(min(0.2, deadline - now))
     finally:
         stopped = _stop(process, renewal, time.monotonic() + CLEANUP_SECONDS)
+        if acknowledgements is not None:
+            acknowledgements.close()
     return AttemptResult(reason, stopped)

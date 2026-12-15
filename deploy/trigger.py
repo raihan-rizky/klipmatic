@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from uuid import UUID
@@ -20,6 +21,8 @@ FAILED_DEPLOYMENT_STATES = {'failed', 'cancelled-by-user', 'cancelled'}
 REVISION_LABEL = 'org.opencontainers.image.revision'
 SMOKE_JOBS = {'probe_asset', 'hyperframes_export'}
 SMOKE_DEADLINE = 300
+DRAIN_SECONDS = 960
+DEPLOY_REJECTION_CODES = {400, 401, 403, 404, 422}
 
 
 def _job_ids(values):
@@ -182,7 +185,8 @@ def claimer_ids(app_id):
 def drain_claimers(app_id, old_claimers):
     if old_claimers:
         print('Draining active queue claimers:', len(old_claimers), flush=True)
-        subprocess.run(['docker', 'stop', *old_claimers], check=True, timeout=630, capture_output=True)
+        subprocess.run(['docker', 'stop', '--time', str(DRAIN_SECONDS), *old_claimers],
+                       check=True, timeout=DRAIN_SECONDS + 30, capture_output=True)
     if claimer_ids(app_id):
         raise SystemExit('Queue claimers are still running; Coolify deployment was not started')
 
@@ -324,7 +328,13 @@ def deploy(request):
         configuration_changed = True
         configure_release(token, app_id, commit)
         requested = True
-        started = api(token, 'deploy', {'uuid': app_id, 'force': False, 'cancel_previous': 'queued'})
+        try:
+            started = api(token, 'deploy', {'uuid': app_id, 'force': False, 'cancel_previous': 'queued'})
+        except urllib.error.HTTPError as error:
+            if error.code in DEPLOY_REJECTION_CODES:
+                requested = False
+                raise SystemExit(f'Coolify rejected the deployment request (HTTP {error.code})') from None
+            raise
         deployment_id = started['deployments'][0]['deployment_uuid']
         if not re.fullmatch(r'[A-Za-z0-9._-]{1,128}', deployment_id):
             raise SystemExit('Coolify returned an invalid deployment ID')

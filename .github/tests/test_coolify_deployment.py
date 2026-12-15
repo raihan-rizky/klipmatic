@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -85,6 +86,40 @@ class CoolifyDeploymentTests(unittest.TestCase):
                           if "R2_BUCKET" in entry.get("environment", {})},
                          {name: "${COMPOSE_PROJECT_NAME}-smoke" for name in
                           ("web", "worker", "hyperframes-worker", "storage-init")})
+
+    def test_staging_preserves_private_binds_for_the_capability_restricted_worker(self):
+        production = yaml.safe_load((ROOT / "docker-compose.production.yml").read_text(encoding="utf-8"))
+        overlay = yaml.load((ROOT / "deploy/docker-compose.staging.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        launcher = (ROOT / "deploy/run-staging-check.sh").read_text(encoding="utf-8")
+        self.assertEqual(production["services"]["worker"]["cap_drop"], ["ALL"])
+        self.assertEqual(overlay["services"]["worker"]["env_file"], [])
+        self.assertIn("umask 077", launcher)
+        ownership = launcher.index("--cap-add CHOWN")
+        preflight = launcher.index("validate_source_runtime(check_capacity=False)")
+        startup = launcher.index("up -d --wait")
+        self.assertLess(ownership, preflight)
+        self.assertLess(preflight, startup)
+        provisioning = launcher[ownership:preflight]
+        self.assertIn("source=$CLIPROXY_SESSION_CONFIG_HOST_PATH,target=/source.json", provisioning)
+        self.assertIn("source=$HYPERFRAMES_9ROUTER_ENV_FILE,target=/router.env", provisioning)
+
+    def test_staging_timeout_receipt_keeps_the_last_stage_and_jobs(self):
+        launcher = (ROOT / "deploy/run-staging-check.sh").read_text(encoding="utf-8")
+        report_script = launcher.split('> "$work/report.json" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
+        stage = {**staging_receipt(TESTED_COMMIT)["smoke"], "event": "release_smoke.stage",
+                 "stage": "hyperframes_export.pool"}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "images.json").write_text("{}", encoding="utf-8")
+            (root / "smoke.json").write_text("", encoding="utf-8")
+            (root / "smoke.log").write_text(json.dumps(stage) + "\n", encoding="utf-8")
+            result = subprocess.run([sys.executable, "-c", report_script, TESTED_COMMIT,
+                                     stage["deployment_id"], directory, "124"], text=True, capture_output=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["smoke"]["stage"], stage["stage"])
+        self.assertEqual(report["smoke"]["job_ids"], stage["job_ids"])
 
     def run_deployment(self, ssh_exit_code):
         workflow_file = ROOT / ".github/workflows/coolify.yml"
