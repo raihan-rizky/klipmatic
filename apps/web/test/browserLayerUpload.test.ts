@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { BufferSource, BufferTarget, EncodedPacketSink, EncodedVideoPacketSource, Input, MP4, Mp4OutputFormat, Output } from 'mediabunny'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { Sql } from 'postgres'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
 import { createComposition, makeLayer } from '../../../packages/hyperframes/src/layers'
 import { beginBrowserLayerExport } from '../lib/hyperframes/browserLayerExports'
-import { completeBrowserLayerUpload, reserveBrowserLayerUpload } from '../lib/hyperframes/browserLayerUpload'
+import { completeBrowserLayerUpload, probeLayerMp4, reserveBrowserLayerUpload } from '../lib/hyperframes/browserLayerUpload'
 import { createBlankLayerScene } from '../lib/hyperframes/layers'
 import { createHyperframeProject } from '../lib/hyperframes/projects'
 import { DEFAULT_DRAFT } from '../lib/hyperframes/types'
@@ -36,4 +38,36 @@ test('a stale object cannot publish and repeated completion saves one immutable 
   expect(await completeBrowserLayerUpload(sql, owner, projectId, exportId, leaseId, probe)).toEqual({ exportId })
   expect(await sql`select status,sha256 from hyperframe_exports where id=${exportId}`).toEqual([{ status: 'ready', sha256: hash }])
   expect(await sql`select id from media_assets where export_id=${exportId}`).toHaveLength(1)
+})
+
+test('accepts an encoder presentation offset of one frame and still rejects gaps or a longer offset', async () => {
+  const fixture = await readFile(new URL('../../downloader/scripts/fixtures/browser-smoke.mp4', import.meta.url))
+  const input = new Input({ source: new BufferSource(fixture), formats: [MP4] })
+  const video = (await input.getPrimaryVideoTrack())!
+  const decoderConfig = (await video.getDecoderConfig())!
+  const frames = await Array.fromAsync(new EncodedPacketSink(video).packets())
+  input.dispose()
+
+  async function probe(startFrames: number, gap = false) {
+    const target = new BufferTarget()
+    const output = new Output({ format: new Mp4OutputFormat(), target })
+    const source = new EncodedVideoPacketSource('avc')
+    output.addVideoTrack(source, { frameRate: 30 })
+    await output.start()
+    for (let loop = 0; loop < 25; loop++) {
+      for (const frame of frames) {
+        const index = loop * 12 + Math.round(frame.timestamp * 12)
+        const timestamp = (index + startFrames + (gap && index === 45 ? 1 : 0)) / 30
+        await source.add(frame.clone({ timestamp, duration: 1 / 30 }), { decoderConfig })
+      }
+    }
+    await output.finalize()
+    const shifted = new Input({ source: new BufferSource(target.buffer!), formats: [MP4] })
+    try { return await probeLayerMp4(shifted, { width: 128, height: 96, fps: 30, duration: 10 }) }
+    finally { shifted.dispose() }
+  }
+
+  await expect(probe(1)).resolves.toMatchObject({ width: 128, height: 96, fps: 30, duration: 10 })
+  await expect(probe(2)).rejects.toMatchObject({ code: 'EXPORT_INTEGRITY' })
+  await expect(probe(1, true)).rejects.toMatchObject({ code: 'EXPORT_INTEGRITY' })
 })

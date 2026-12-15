@@ -87,8 +87,9 @@ The production job uses the artifact from its own workflow run and requires the
 tested revision on `main`. The server checks the current head and verifies the
 pulled images against the tested digests. The trigger waits for the application's
 two queue claimers to exit before starting the deployment. In-flight legacy exports
-can finish within their execution deadline during this drain. After migration and
-web liveness, the trigger waits up to five minutes for the media worker to report
+can finish within their execution deadline during this drain. The trigger sets
+`HYPERFRAMES_EXPORT_MODE=browser` for the cutover and checks that value in the
+running web container. It then waits up to five minutes for the media worker to report
 probe capacity. The tagged worker verifies a pre-encoded MP4 through the private
 storage and probe path. A smoke failure fails the release job and logs the active
 revision, stage and probe job ID. Coolify may already be serving the candidate.

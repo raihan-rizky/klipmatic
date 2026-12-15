@@ -1,24 +1,33 @@
 'use client'
 
-import { encodeOnCanvas, type LayerEncodeInput } from './layerEncodeRuntime'
-export { createLayerEncoder, type LayerEncodeInput } from './layerEncodeRuntime'
+import { encodeOnCanvas, type LayerEncodeInput, type LayerEncodeWorkerReply } from './layerEncodeRuntime'
 
-function encodeInWorker(input: LayerEncodeInput): Promise<Blob> {
+function encodeInWorker(input: LayerEncodeInput): Promise<Blob | null> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./layerEncode.worker.ts', import.meta.url), { type: 'module' })
+    let worker: Worker
+    try { worker = new Worker(new URL('./layerEncode.worker.ts', import.meta.url), { type: 'module' }) }
+    catch { resolve(null); return }
+    let started = false
     const finish = () => { input.signal.removeEventListener('abort', abort); worker.terminate() }
     const abort = () => { finish(); reject(input.signal.reason) }
-    worker.onmessage = ({ data }) => {
-      if ('frame' in data) { input.onProgress?.(data.frame, data.total); return }
+    worker.onmessage = ({ data }: MessageEvent<LayerEncodeWorkerReply>) => {
+      if (data.state === 'started') { started = true; return }
+      if (data.state === 'progress') { input.onProgress?.(data.frame, data.total); return }
       finish()
-      if (data.file instanceof Blob) resolve(data.file)
-      else reject(new Error(data.error ?? 'The encoder worker returned no file.'))
+      if (data.state === 'finished') resolve(data.file)
+      else if (data.state === 'unavailable' && !started) resolve(null)
+      else reject(new Error(data.state === 'failed' ? data.error : 'The encoder worker returned no file.'))
     }
-    worker.onerror = () => { finish(); reject(new Error('The encoder worker is unavailable.')) }
+    worker.onerror = () => {
+      finish()
+      if (started) reject(new Error('The encoder worker stopped during rendering.'))
+      else resolve(null)
+    }
     if (input.signal.aborted) abort()
     else {
       input.signal.addEventListener('abort', abort, { once: true })
-      worker.postMessage({ document: input.document, images: input.images })
+      try { worker.postMessage({ document: input.document, images: input.images }) }
+      catch (error) { finish(); reject(error) }
     }
   })
 }
@@ -26,9 +35,10 @@ function encodeInWorker(input: LayerEncodeInput): Promise<Blob> {
 export async function encodeLayerMp4(input: LayerEncodeInput): Promise<Blob> {
   input.signal.throwIfAborted()
   if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && typeof FontFace !== 'undefined') {
-    try { return await encodeInWorker(input) }
-    catch { input.signal.throwIfAborted() }
+    const file = await encodeInWorker(input)
+    if (file) return file
   }
+  input.signal.throwIfAborted()
   const canvas = document.createElement('canvas')
   canvas.width = input.document.output.width
   canvas.height = input.document.output.height

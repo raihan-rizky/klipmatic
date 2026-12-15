@@ -77,11 +77,14 @@ class TriggerTests(unittest.TestCase):
             trigger.deploy(self.request())
         pull.assert_not_called()
 
-    @patch.object(trigger, 'pull_images')
+    @patch.object(trigger, 'pull_images', side_effect=SystemExit('Unexpected image pull'))
+    @patch.object(trigger, 'web_identity', return_value=(None, None))
+    @patch.object(trigger, 'prune_release_images')
     @patch.object(trigger, 'load_config', return_value={'application_uuid': 'application', 'token': 'fixture'})
-    def test_browser_cutover_requires_the_host_receipt_minimum_before_pulling(self, _config, pull):
-        with self.assertRaisesRegex(SystemExit, 'receipt minimum to version 2'):
-            trigger.deploy(self.request(staging=browser_staging_receipt('a' * 40)))
+    def test_browser_cutover_requires_the_host_receipt_minimum_before_pulling(self, _config, _prune, _web, pull):
+        for profile in ('browser-compat', 'browser-only'):
+            with self.subTest(profile=profile), self.assertRaisesRegex(SystemExit, 'receipt minimum to version 2'):
+                trigger.deploy(self.request(staging=browser_staging_receipt('a' * 40, profile)))
         pull.assert_not_called()
 
     def test_failed_release_after_cutover_does_not_restore_legacy_claimers(self):
@@ -93,9 +96,27 @@ class TriggerTests(unittest.TestCase):
                             drain_claimers=Mock(), configure_release=Mock(), api=Mock(return_value={'deployments': [{'deployment_uuid': 'test'}]}),
                             wait_deployment=Mock(return_value={'status': 'failed'}), browser_cutover_applied=Mock(return_value=True),
                             restore_claimers=restore):
-            with self.assertRaisesRegex(SystemExit, 'Coolify deployment failed'):
-                trigger.deploy(self.request(staging=browser_staging_receipt(commit)))
+            for profile in ('browser-compat', 'browser-only'):
+                with self.subTest(profile=profile), self.assertRaisesRegex(SystemExit, 'Coolify deployment failed'):
+                    trigger.deploy(self.request(staging=browser_staging_receipt(commit, profile)))
         restore.assert_not_called()
+
+    def test_storage_smoke_cannot_qualify_a_release_with_paused_exports(self):
+        commit = 'a' * 40
+        config = {'application_uuid': 'application', 'token': 'fixture', 'minimum_receipt_version': 2}
+        smoke = Mock(return_value={'status': 'passed'})
+        api = Mock(return_value={'deployments': [{'deployment_uuid': 'test'}]})
+        with patch.multiple(trigger, load_config=Mock(return_value=config), prune_release_images=Mock(), pull_images=Mock(),
+                            check_main=Mock(), web_identity=Mock(return_value=('1' * 64, commit)), claimer_ids=Mock(return_value=[]),
+                            drain_claimers=Mock(), api=api,
+                            wait_deployment=Mock(return_value={'status': 'finished', 'commit': commit}), wait_for_web=Mock(),
+                            run_release_smoke=smoke), patch.object(trigger.subprocess, 'check_output', return_value='paused'):
+            with self.assertRaisesRegex(SystemExit, 'web export mode'):
+                trigger.deploy(self.request(staging=browser_staging_receipt(commit)))
+        smoke.assert_not_called()
+        env = api.call_args_list[1].args[2]['data']
+        self.assertIn(('HYPERFRAMES_EXPORT_MODE', 'browser'), [(setting['key'], setting['value']) for setting in env])
+
 
     def request(self, **changes):
         return {'commit': 'a' * 40, 'registry_user': 'owner',

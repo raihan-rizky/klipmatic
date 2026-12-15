@@ -18,7 +18,7 @@ async function signUp(origin) {
   return [...jar.values()]
 }
 
-export async function exerciseEditor(browser, origin, cookies, otherCookies) {
+export async function exerciseEditor(browser, origin, cookies, otherCookies, anonymousStatus = 401) {
   const page = await browser.newPage()
   await page.browserContext().setCookie(...cookies.map(cookie => ({ ...cookie, url: origin.origin })))
   await page.goto(`${origin.origin}/editor`, { waitUntil: 'domcontentloaded' })
@@ -71,25 +71,23 @@ export async function exerciseEditor(browser, origin, cookies, otherCookies) {
   const exportsUrl = `/api/hyperframes/projects/${fixture.projectId}/exports`
   const idle = await page.evaluate(async url => (await (await fetch(url)).json()).videos?.length === 0, exportsUrl)
   if (!idle) throw new Error('Opening the layer editor created an export before the Render MP4 click.')
-  const clickButton = label => page.locator(`::-p-xpath(//button[normalize-space(.)=${JSON.stringify(label)} and not(@disabled)])`).click()
+  const clickButton = (label, scope = '') => page.locator(`::-p-xpath(${scope}//button[normalize-space(.)=${JSON.stringify(label)} and not(@disabled)])`).click()
   await clickButton('Render MP4')
-  const ready = await (await page.waitForFunction(async projectId => {
-    const response = await fetch(`/api/hyperframes/projects/${projectId}/exports`)
-    const result = await response.json()
-    if (result.videos?.some(video => video.status === 'failed')) throw new Error('The staging export failed.')
-    return result.videos?.find(video => video.kind === 'layers' && video.status === 'ready') || false
-  }, { timeout: 180_000, polling: 1000 }, fixture.projectId)).jsonValue()
   await clickButton('Saved videos')
-  await page.waitForSelector('[role=dialog] a[href$="/download"]', { visible: true })
-  await clickButton('Play')
+  const downloadLink = '[role=dialog] a[href$="/download"]'
+  await page.waitForSelector(downloadLink, { visible: true, timeout: 180_000 })
+  const download = new URL(await page.$eval(downloadLink, link => link.href))
+  const expected = new RegExp(`^${exportsUrl}/([a-f0-9-]{36})/download$`)
+  const exportId = expected.exec(download.pathname)?.[1]
+  if (!exportId || download.origin !== origin.origin) throw new Error('Saved Videos returned an unexpected download link.')
+  await clickButton('Play', '//*[@role="dialog"]')
   await page.waitForFunction(() => document.querySelector('[role=dialog] video')?.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)
   const cookieHeader = jar => jar.map(({ name, value }) => `${name}=${value}`).join('; ')
-  const mediaUrl = new URL(ready.videoUrl, origin)
+  const mediaUrl = new URL(`${exportsUrl}/${exportId}/video`, origin)
   const unauthenticated = await fetch(mediaUrl)
-  if (![401, 404].includes(unauthenticated.status)) throw new Error('The staged MP4 was readable without the owner session.')
+  if (unauthenticated.status !== anonymousStatus) throw new Error('The staged MP4 was readable without the owner session.')
   const other = await fetch(mediaUrl, { headers: { cookie: cookieHeader(otherCookies) } })
   if (other.status !== 404) throw new Error('The staged MP4 was readable by a different account.')
-  const download = await page.$eval('[role=dialog] a[href$="/download"]', link => link.href)
   const response = await fetch(download, { headers: { cookie: cookieHeader(cookies) } })
   if (!response.ok) throw new Error('The saved browser MP4 could not be opened.')
   const bytes = Buffer.from(await response.arrayBuffer())
@@ -98,10 +96,11 @@ export async function exerciseEditor(browser, origin, cookies, otherCookies) {
     const video = await input.getPrimaryVideoTrack()
     const stats = await video?.computePacketStats(302)
     if (!video || await video.getCodec() !== 'avc' || video.displayWidth !== 1080 || video.displayHeight !== 1920 || stats?.packetCount !== 300 ||
-        Math.abs(stats.averagePacketRate - 30) > .1 || Math.abs(await input.computeDuration() - 10) > 1 / 30 || await input.getPrimaryAudioTrack()) {
+        Math.abs(stats.averagePacketRate - 30) > .1 || Math.abs(await video.computeDuration() - await video.getFirstTimestamp() - 10) > 1 / 30 ||
+        await input.getPrimaryAudioTrack()) {
       throw new Error('The staged file is not the expected 300-frame portrait MP4.')
     }
-    return { report: { export_id: ready.id, project_id: fixture.projectId, bytes: bytes.length,
+    return { report: { export_id: exportId, project_id: fixture.projectId, bytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'), width: 1080, height: 1920, frame_count: 300 }, bytes }
   } finally { input.dispose() }
 }

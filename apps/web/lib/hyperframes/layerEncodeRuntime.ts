@@ -11,6 +11,10 @@ export interface LayerEncodeInput {
   onProgress?: (frame: number, total: number) => void
 }
 
+export type LayerEncodeWorkerRequest = Pick<LayerEncodeInput, 'document' | 'images'>
+export type LayerEncodeWorkerReply = { state: 'started' | 'unavailable' } | { state: 'failed'; error: string } |
+  { state: 'progress'; frame: number; total: number } | { state: 'finished'; file: Blob }
+
 interface EncodeSession {
   prepareFrame(frame: number): Promise<void>
   draw(frame: number): void

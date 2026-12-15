@@ -1,4 +1,5 @@
 import type { Sql } from 'postgres'
+import type { Input } from 'mediabunny'
 import { inspectR2Upload, publishR2Video, signedR2Get, signedR2Put } from '../r2'
 import type { OutputSettings } from '../../../../packages/hyperframes/src/contracts'
 import { BROWSER_LAYER_MAX_BYTES } from './browserExportTypes'
@@ -29,27 +30,34 @@ export async function reserveBrowserLayerUpload(sql: Sql, userId: string, projec
 }
 
 async function verifyBrowserLayerVideo(key: string, expected: OutputSettings) {
-  const { EncodedPacketSink, MP4, Input, UrlSource } = await import('mediabunny')
+  const { MP4, Input, UrlSource } = await import('mediabunny')
   const input = new Input({ source: new UrlSource(await signedR2Get(key)), formats: [MP4] })
-  try {
-    const tracks = await input.getTracks()
-    const [video] = tracks
-    if (tracks.length !== 1 || !video?.isVideoTrack() || await video.getCodec() !== 'avc' ||
-        video.displayWidth !== expected.width || video.displayHeight !== expected.height) throw integrityError()
-    const duration = await input.computeDuration()
-    if (!Number.isFinite(duration) || Math.abs(duration - expected.duration) > 1 / expected.fps) throw integrityError()
-    const frameCount = expected.duration * expected.fps
-    const timestamps = new Set<number>()
-    const packets = new EncodedPacketSink(video).packets(undefined, undefined, { metadataOnly: true })
-    for await (const { timestamp } of packets) {
-      const position = timestamp * expected.fps
-      const frame = Math.round(position)
-      if (!Number.isFinite(position) || frame < 0 || frame >= frameCount || Math.abs(position - frame) > .05 || timestamps.has(frame)) throw integrityError()
-      timestamps.add(frame)
-    }
-    if (timestamps.size !== frameCount) throw integrityError()
-    return { width: video.displayWidth, height: video.displayHeight, duration, fps: expected.fps, hasAudio: false }
-  } finally { input.dispose() }
+  try { return await probeLayerMp4(input, expected) }
+  finally { input.dispose() }
+}
+
+export async function probeLayerMp4(input: Input, expected: OutputSettings) {
+  const { EncodedPacketSink } = await import('mediabunny')
+  const tracks = await input.getTracks()
+  const [video] = tracks
+  if (tracks.length !== 1 || !video?.isVideoTrack() || await video.getCodec() !== 'avc' ||
+      video.displayWidth !== expected.width || video.displayHeight !== expected.height) throw integrityError()
+  // Some H.264 encoders add one frame of presentation delay for B-frames.
+  const first = await video.getFirstTimestamp()
+  if (!Number.isFinite(first) || first < 0 || first * expected.fps > 1.05) throw integrityError()
+  const duration = await video.computeDuration() - first
+  if (!Number.isFinite(duration) || Math.abs(duration - expected.duration) > 1 / expected.fps) throw integrityError()
+  const frameCount = expected.duration * expected.fps
+  const timestamps = new Set<number>()
+  const packets = new EncodedPacketSink(video).packets(undefined, undefined, { metadataOnly: true })
+  for await (const { timestamp } of packets) {
+    const position = (timestamp - first) * expected.fps
+    const frame = Math.round(position)
+    if (!Number.isFinite(position) || frame < 0 || frame >= frameCount || Math.abs(position - frame) > .05 || timestamps.has(frame)) throw integrityError()
+    timestamps.add(frame)
+  }
+  if (timestamps.size !== frameCount) throw integrityError()
+  return { width: video.displayWidth, height: video.displayHeight, duration, fps: expected.fps, hasAudio: false }
 }
 
 export async function completeBrowserLayerUpload(sql: Sql, userId: string, projectId: string, exportId: string, leaseId: string,

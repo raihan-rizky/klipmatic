@@ -81,8 +81,8 @@ def verify_host_staging(receipt, commit, minimum_version):
     if type(minimum_version) is not int or minimum_version not in (1, 2):
         raise SystemExit('The installed staging receipt minimum must be 1 or 2')
     verify_staging(receipt, commit, minimum_version=minimum_version)
-    if receipt.get('profile') == 'browser-only' and minimum_version != 2:
-        raise SystemExit('Set the installed receipt minimum to version 2 before the browser-only cutover')
+    if receipt.get('schema_version') == 2 and minimum_version != 2:
+        raise SystemExit('Set the installed receipt minimum to version 2 before the browser cutover')
 
 
 def read_request(stream):
@@ -171,20 +171,23 @@ def api(token, path, data=None, method=None):
         return json.load(response)
 
 
-def configure_release(token, app_id, commit, *, browser_only=False):
+def configure_release(token, app_id, commit, *, browser=False, remove_renderer=False):
     api(token, 'applications/' + app_id, {
         'git_commit_sha': commit,
         'docker_compose_custom_build_command': 'true',
         'docker_compose_custom_start_command': (
             'docker compose --project-name ' + app_id
             + ' -f docker-compose.production.yml -f deploy/docker-compose.coolify.yml up -d --no-build --pull never'
-            + (' --remove-orphans' if browser_only else '')
+            + (' --remove-orphans' if remove_renderer else '')
         ),
     }, 'PATCH')
     variables = [{
         'key': 'IMAGE_TAG', 'value': commit, 'is_literal': True,
         'is_runtime': True, 'is_buildtime': True,
     }]
+    if browser:
+        variables.append({'key': 'HYPERFRAMES_EXPORT_MODE', 'value': 'browser', 'is_literal': True,
+                          'is_runtime': True, 'is_buildtime': False})
     api(token, 'applications/' + app_id + '/envs/bulk', {'data': variables}, 'PATCH')
 
 
@@ -328,6 +331,17 @@ def wait_for_web():
     raise SystemExit('Application database health check did not become ready')
 
 
+def verify_web_export_mode(container):
+    try:
+        mode = subprocess.check_output(['docker', 'exec', container, 'bun', '-e',
+                                        'process.stdout.write(process.env.HYPERFRAMES_EXPORT_MODE ?? "")'],
+                                       text=True, timeout=30).strip()
+    except (OSError, subprocess.SubprocessError):
+        raise SystemExit('Could not verify the active web export mode') from None
+    if mode != 'browser':
+        raise SystemExit('The active web export mode must be browser for this release')
+
+
 def _safe_smoke_record(record, revision, deployment_id, kinds=SMOKE_JOBS):
     if not isinstance(record, dict) or record.get('revision') != revision or record.get('deployment_id') != deployment_id:
         return None
@@ -461,7 +475,7 @@ def deploy(request):
         check_main(commit)
         configuration_changed = True
         if browser:
-            configure_release(token, app_id, commit, browser_only=browser_only)
+            configure_release(token, app_id, commit, browser=True, remove_renderer=browser_only)
         else:
             configure_release(token, app_id, commit)
         requested = True
@@ -484,7 +498,7 @@ def deploy(request):
     except (Exception, SystemExit):
         if not requested or failed:
             try:
-                if browser_only and configuration_changed and browser_cutover_applied(app_id):
+                if browser and configuration_changed and browser_cutover_applied(app_id):
                     print('The database cutover committed. Recover with a staging-verified browser build or paused mode.', flush=True)
                 else:
                     restore_claimers(token, app_id, previous_web, old_claimers, configuration_changed)
@@ -492,13 +506,15 @@ def deploy(request):
                 print('Prior queue claimers could not be restarted:', type(error).__name__, flush=True)
         raise
 
-    active = web_identity(app_id)[1]
+    active_web, active = web_identity(app_id)
     if deployment.get('commit') != commit or active != commit:
         raise SystemExit('Coolify did not deploy the tested commit; active revision ' + str(active))
     try:
         wait_for_web()
     except SystemExit as error:
         raise SystemExit(f"Web health failed for active revision {active}: {error}") from None
+    if browser:
+        verify_web_export_mode(active_web)
     smoke = (run_release_smoke(app_id, commit, deployment_id, browser=True) if browser
              else run_release_smoke(app_id, commit, deployment_id))
     if smoke['status'] != 'passed':

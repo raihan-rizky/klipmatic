@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest'
 import { createComposition } from '../../../packages/hyperframes/src/layers'
 import { createLayerEncoder } from '../lib/hyperframes/layerEncodeRuntime'
 import { BROWSER_LAYER_MAX_BYTES } from '../lib/hyperframes/browserExportTypes'
+import { encodeLayerMp4 } from '../lib/hyperframes/encodeLayers'
 
 function fixture() {
   const addFrame = vi.fn(async (_time: number, _duration: number) => {})
@@ -47,4 +48,27 @@ test('cancels pending encoder backpressure without drawing a second frame', asyn
   await expect(encode({ document, images: {}, signal: abort.signal })).rejects.toMatchObject({ name: 'AbortError' })
   expect(session.draw).toHaveBeenCalledOnce()
   expect(session.cancel).toHaveBeenCalledOnce()
+})
+
+test('a worker frame failure requires a manual retry', async () => {
+  const mainThread = vi.fn(() => { throw new Error('Main thread encoded the video again') })
+  const terminate = vi.fn()
+  class WorkerFixture {
+    onmessage?: (event: { data: object }) => void
+    terminate = terminate
+    postMessage() {
+      this.onmessage?.({ data: { state: 'started' } })
+      this.onmessage?.({ data: { state: 'progress', frame: 430, total: 900 } })
+      this.onmessage?.({ data: { state: 'failed', error: 'Image could not be decoded' } })
+    }
+  }
+  vi.stubGlobal('Worker', WorkerFixture)
+  vi.stubGlobal('OffscreenCanvas', class {})
+  vi.stubGlobal('FontFace', class {})
+  vi.stubGlobal('document', { createElement: mainThread })
+  try {
+    await expect(encodeLayerMp4({ document, images: {}, signal: new AbortController().signal })).rejects.toThrow('Image could not be decoded')
+    expect(mainThread).not.toHaveBeenCalled()
+    expect(terminate).toHaveBeenCalledOnce()
+  } finally { vi.unstubAllGlobals() }
 })
