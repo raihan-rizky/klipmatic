@@ -15,7 +15,7 @@ import styles from './hyperframes.module.css'
 import layerStyles from './layerEditor.module.css'
 
 const LayerBoard = dynamic(() => import('./LayerBoard').then(module => module.LayerBoard), {
-  ssr: false, loading: () => <div className={layerStyles.shelfSkeleton} role="status" aria-label="Memuat editor lapisan" />,
+  ssr: false, loading: () => <div className={layerStyles.shelfSkeleton} role="status" aria-label="Loading layer editor" />,
 })
 const SavedVideos = dynamic(() => import('./SavedVideos'), { ssr: false })
 const LayerStyleBrowser = dynamic(() => import('./LayerStyleBrowser'), { ssr: false })
@@ -100,20 +100,20 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ge
       state.restore(revision)
     })()} />
   if (clipId) return <ClipEditor key={clipId} clipId={clipId} promptPanel={panel} />
-  return <section aria-label="Editor video" className={`editor-workspace overflow-hidden rounded-lg border border-border bg-surface ${layerStyles.shell}`}>
+  return <section aria-label="Video editor" className={`editor-workspace rounded-lg border border-border ${layerStyles.shell}`}>
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
       <h1 className="text-lg font-bold">Editor</h1>
-      <div className={layerStyles.actions}><span className="self-center text-sm text-muted">{state.project?.title ?? 'Project baru'}</span>
+      <div className={layerStyles.actions}><span className="self-center text-sm text-muted">{state.project?.title ?? 'New project'}</span>
         <button ref={savedOpener} type="button" className={layerStyles.button} disabled={!interactive} onClick={event => {
           savedOpener.current = event.currentTarget
           setSavedOpen(true)
-        }}>Video tersimpan</button></div>
+        }}>Saved videos</button></div>
     </header>
-    {openError && <div role="alert" className={styles.error}>Timeline belum terbuka. <button type="button" onClick={() => {
+    {openError && <div role="alert" className={styles.error}>The timeline could not be opened. <button type="button" onClick={() => {
       opening.current = null; setOpenError(false); setOpenAttempt(value => value + 1)
-    }}>Coba buka lagi</button></div>}
-    <div className="grid lg:grid-cols-[minmax(18rem,23rem)_minmax(0,1fr)]">
-      <div className="min-w-0 p-3 lg:max-h-[60vh] lg:overflow-y-auto lg:border-r lg:border-border">{panel}</div>
+    }}>Retry</button></div>}
+    <div className={layerStyles.editorLayout} data-editing={!!target?.layered}>
+      <div className={layerStyles.workspace}>
       {target?.layered && state.project ? <LayerBoard key={target.id} projectId={state.project.id} revisionId={target.id}
         draft={state.draft} generationEnabled={generationEnabled} initialAction={initialAction} saveGuard={saveLayers} onAction={() => setInitialAction(undefined)}
         onSaved={opener => { savedOpener.current = opener; setSavedOpen(true) }} onStyle={chooseStyle} onFork={id => {
@@ -121,23 +121,25 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ge
           void state.refresh()
         }} /> : target?.sourceStatus === 'ready' && target.renderStatus !== 'ready' && state.project
         ? <LegacyPreview key={target.id} projectId={state.project.id} revision={target} />
-        : <section aria-label="Pratinjau" className="grid place-items-center bg-background p-3 sm:min-h-40 lg:min-h-80">
+        : <section aria-label="Preview" className="grid place-items-center bg-background p-3 sm:min-h-40 lg:min-h-80">
         <div className={`${styles.emptyFrame} grid max-w-full place-items-center border border-border bg-surface text-xs text-muted`}
           style={{ aspectRatio: state.draft.output.width / state.draft.output.height }}>
-          {target?.posterUrl ? <img src={target.posterUrl} alt="Poster versi pertama" className="max-h-full max-w-full object-contain" /> : 'Pratinjau'}
+          {target?.posterUrl ? <img src={target.posterUrl} alt="Version poster" className="max-h-full max-w-full object-contain" /> : 'Preview'}
         </div>
       </section>}
+      </div>
+      <div className={layerStyles.projectPanel}>{panel}</div>
     </div>
-    {!target?.layered && <section aria-label="Timeline kosong" className="border-t border-border p-4">
+    {!target?.layered && <section aria-label="Empty timeline" className="border-t border-border p-4">
       <div className={layerStyles.actions}><h2 className="mr-auto text-sm font-bold">Timeline</h2>
-        <button ref={styleOpener} type="button" className={layerStyles.button} disabled={!interactive} onClick={() => setStylesOpen(true)}>Gaya lapisan</button>
-        <AddLayerForm images={{}} targets={[]} enabled={generationEnabled} busy={blankBusy || !interactive} onAdd={layer => void startBlank({ kind: 'manual', layer })}
+        <button ref={styleOpener} type="button" className={layerStyles.button} disabled={!interactive} onClick={() => setStylesOpen(true)}>Layer styles</button>
+        <AddLayerForm images={{}} targets={[]} enabled={generationEnabled} busy={blankBusy || !interactive} onAdd={layer => startBlank({ kind: 'manual', layer })}
           onPrompt={input => startBlank({ kind: 'prompt', input })} />
       </div>
       {blankError && <p className={layerStyles.error} role="alert">{blankError}</p>}
-      {(blankBusy || (targetId && !target)) && <div className={layerStyles.shelfSkeleton} role="status" aria-label="Menyiapkan timeline" />}
+      {(blankBusy || (targetId && !target)) && <div className={layerStyles.shelfSkeleton} role="status" aria-label="Preparing timeline" />}
       <div className="border-b border-border pb-1 font-mono text-xs text-muted">0:00</div>
-      <p className="mt-2 min-h-9 border-l-2 border-primary bg-background p-2 text-xs text-muted">Tambahkan lapisan untuk memulai.</p>
+      <p className="mt-2 min-h-9 border-l-2 border-primary bg-background p-2 text-xs text-muted">Add a layer to get started.</p>
     </section>}
     {stylesOpen && <LayerStyleBrowser output={state.draft.output} returnFocus={styleOpener} onClose={() => setStylesOpen(false)} onChoose={chooseStyle}
       onInsert={(id, presentation) => void startBlank({ kind: 'preset', id, presentation })} />}

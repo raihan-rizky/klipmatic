@@ -33,7 +33,7 @@ test('restores earlier ready revisions while a newer generation has failed', asy
   const project: HyperframeProjectDto = { id: 'project', title: 'Kopi Pagi', draft: first.input, draftVersion: 1, activeRevisionId: null, selectedRevisionId: 'v2', revisions: [{ ...first, id: 'v2', number: 2, sourceStatus: 'failed', renderStatus: 'pending', videoUrl: null, downloadUrl: null, posterUrl: null, clipId: null, error: { code: 'GENERATION_UNCERTAIN', message: 'Respons belum pulih.' } }, first] }
   vi.stubGlobal('fetch', vi.fn(async () => Response.json(project)))
   render(<HyperframeWorkspace initialProject={project} generationEnabled />)
-  fireEvent.click(screen.getByRole('button', { name: /Lihat v1/ }))
+  fireEvent.click(screen.getByRole('button', { name: /View v1/ }))
   expect(screen.getByRole('link', { name: 'Unduh MP4 asli v1' }).getAttribute('href')).toBe('/download')
   expect((screen.getByLabelText('Ide video') as HTMLTextAreaElement).value).toBe('Kopi Pagi')
   fireEvent.change(screen.getByLabelText('Ide video'), { target: { value: 'Lebih cepat' } })

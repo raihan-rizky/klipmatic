@@ -61,13 +61,43 @@ test('marks a ready revision as editable before any render and removes late-arri
     ...scene.document, layers: [...scene.document.layers, { ...child, groupId: scene.document.groups[0]!.id }],
   })))} where revision_id=${revisionId}`
   const revision = (await getHyperframeProject(sql, owner, projectId)).revisions[0]!
-  expect(revisionStatus(revision)).toBe('Lapisan siap')
-  expect(revisionStatus({ ...revision, layered: false })).toBe('Siap dirender')
+  expect(revisionStatus(revision)).toBe('Layers ready')
+  expect(revisionStatus({ ...revision, layered: false })).toBe('Ready to render')
   const saved = await saveLayerEdit(sql, owner, projectId, revisionId, {
     expectedVersion: scene.version, changes: scene.document.layers.map(layer => ({ id: layer.id, value: null })), groups: [],
   })
   expect(saved.document.layers).toEqual([])
   expect(saved.pending).toEqual([])
+})
+
+test('manual skeleton edits and scoped prompts preserve other pending layers without rendering', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
+    draft: { ...DEFAULT_DRAFT, prompt: 'A short morning report', layerStyleId: 'caption-news' },
+    requestKey: randomUUID(), expectedVersion: 0,
+  })
+  const scene = await getLayerScene(sql, owner, projectId, revisionId)
+  const skeleton = scene.pending.find(item => item.kind === 'text')!
+  expect(skeleton.draft).toMatchObject({ id: skeleton.id, groupId: skeleton.groupId })
+  const manual = { ...skeleton.draft!, hidden: true, end: skeleton.end - 5 }
+  const saved = await saveLayerEdit(sql, owner, projectId, revisionId, {
+    expectedVersion: scene.version, changes: [{ id: skeleton.id, value: manual }],
+  })
+  expect(saved.pending.map(item => item.id)).toEqual(scene.pending.filter(item => item.id !== skeleton.id).map(item => item.id))
+  expect(saved.document.layers.find(item => item.id === skeleton.id)).toEqual(manual)
+
+  const prompt = await promptLayer(sql, owner, projectId, revisionId, {
+    requestKey: randomUUID(), targetId: skeleton.id, prompt: 'Make the headline shorter',
+  })
+  expect(prompt.layerId).toBe(skeleton.id)
+  const active = await getLayerScene(sql, owner, projectId, revisionId)
+  expect(active.document.layers.find(item => item.id === skeleton.id)).toEqual(manual)
+  expect(active.pending).toContainEqual(expect.objectContaining({ id: skeleton.id, status: 'pending' }))
+  const revised = await saveLayerEdit(sql, owner, projectId, revisionId, {
+    expectedVersion: active.version, changes: [{ id: skeleton.id, value: { ...manual, hidden: false } }],
+  })
+  expect(revised.pending).toEqual(active.pending)
+  expect(await sql`select type from jobs where project_id=${projectId}`).toEqual([{ type: 'hyperframes_layers' }, { type: 'hyperframes_layers' }])
 })
 
 test('resuming a scene retries its unfinished rows after a later scoped failure', async () => {

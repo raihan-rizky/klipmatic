@@ -15,15 +15,15 @@ interface LayerStyle {
 }
 
 export const LAYER_STYLES: readonly LayerStyle[] = [
-  { id: 'swiss-motion', name: 'Swiss Motion Graphics', description: 'Tipografi tegas, kisi rapi, dan satu aksen merah.', repository: 'Lemo OpusCar', source: lemo + 'styles/swiss-motion/demo/film.js', license: 'MIT' },
-  { id: 'bauhaus-shapes', name: 'Bauhaus Shapes', description: 'Bentuk dasar dan warna primer untuk judul atau pengantar.', repository: 'Lemo OpusCar', source: lemo + 'styles/bauhaus-shapes/demo/film.js', license: 'MIT' },
-  { id: 'caption-news', name: 'Caption News', description: 'Judul dan keterangan yang terbaca di atas gambar.', repository: 'Lemo OpusCar', source: lemo + 'styles/caption-news/demo/main.js', license: 'MIT' },
-  { id: 'clean-bar', name: 'Clean Bar Lower Third', description: 'Kartu nama dan peran dengan tab warna.', repository: 'HyperFrames', source: hyperframes + 'blocks/lt-clean-bar/lt-clean-bar.html', license: 'Apache-2.0' },
-  { id: 'kinetic-type', name: 'Kinetic Type', description: 'Huruf naik satu per satu.', repository: 'HyperFrames', source: hyperframes + 'components/bottom-up-letters/bottom-up-letters.html', license: 'Apache-2.0', effect: 'rise' },
-  { id: 'soft-focus', name: 'Soft Focus', description: 'Kata muncul dari kabur ke tajam.', repository: 'HyperFrames', source: hyperframes + 'components/blur-in/blur-in.html', license: 'Apache-2.0', effect: 'focus' },
-  { id: 'analog-film', name: 'Analog Film', description: 'Butiran film bergerak di atas komposisi.', repository: 'HyperFrames', source: hyperframes + 'components/grain-overlay/grain-overlay.html', license: 'Apache-2.0', effect: 'grain' },
-  { id: 'bounce-in', name: 'Bounce In', description: 'Lapisan masuk dengan pantulan pendek.', repository: 'Animate.css', source: animate + 'bouncing_entrances/bounceIn.css', license: 'MIT', effect: 'bounce' },
-  { id: 'heartbeat', name: 'Heartbeat', description: 'Dua denyut skala pada lapisan atau grup.', repository: 'Animate.css', source: animate + 'attention_seekers/heartBeat.css', license: 'MIT', effect: 'heartbeat' },
+  { id: 'swiss-motion', name: 'Swiss Motion Graphics', description: 'Bold type, a precise grid, and a red accent.', repository: 'Lemo OpusCar', source: lemo + 'styles/swiss-motion/demo/film.js', license: 'MIT' },
+  { id: 'bauhaus-shapes', name: 'Bauhaus Shapes', description: 'Geometric shapes and primary colors for a title or intro.', repository: 'Lemo OpusCar', source: lemo + 'styles/bauhaus-shapes/demo/film.js', license: 'MIT' },
+  { id: 'caption-news', name: 'Caption News', description: 'A headline and caption laid over an image.', repository: 'Lemo OpusCar', source: lemo + 'styles/caption-news/demo/main.js', license: 'MIT' },
+  { id: 'clean-bar', name: 'Clean Bar Lower Third', description: 'A name and role card with a colored accent.', repository: 'HyperFrames', source: hyperframes + 'blocks/lt-clean-bar/lt-clean-bar.html', license: 'Apache-2.0' },
+  { id: 'kinetic-type', name: 'Kinetic Type', description: 'Letters rise into place one at a time.', repository: 'HyperFrames', source: hyperframes + 'components/bottom-up-letters/bottom-up-letters.html', license: 'Apache-2.0', effect: 'rise' },
+  { id: 'soft-focus', name: 'Soft Focus', description: 'Words come into focus as they appear.', repository: 'HyperFrames', source: hyperframes + 'components/blur-in/blur-in.html', license: 'Apache-2.0', effect: 'focus' },
+  { id: 'analog-film', name: 'Analog Film', description: 'Moving film grain across the composition.', repository: 'HyperFrames', source: hyperframes + 'components/grain-overlay/grain-overlay.html', license: 'Apache-2.0', effect: 'grain' },
+  { id: 'bounce-in', name: 'Bounce In', description: 'A short bounce brings a layer into view.', repository: 'Animate.css', source: animate + 'bouncing_entrances/bounceIn.css', license: 'MIT', effect: 'bounce' },
+  { id: 'heartbeat', name: 'Heartbeat', description: 'Two quick scale pulses on a layer or group.', repository: 'Animate.css', source: animate + 'attention_seekers/heartBeat.css', license: 'MIT', effect: 'heartbeat' },
 ]
 
 export function findLayerStyle(id: string): LayerStyle | undefined {

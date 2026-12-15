@@ -17,6 +17,7 @@ export function useLayerEditor(projectId: string, revisionId: string) {
   const documentRef = useRef<Composition | null>(null)
   const undo = useRef<LayerDelta[]>([])
   const redo = useRef<LayerDelta[]>([])
+  const editSession = useRef<string | undefined>(undefined)
   const saveRef = useRef<Promise<void> | null>(null)
   const live = useRef(true)
   const conflict = useRef(false)
@@ -49,7 +50,7 @@ export function useLayerEditor(projectId: string, revisionId: string) {
       if (saveRef.current) return
       if (outgoing && hasLayerDelta(outgoing)) {
         conflict.current = true
-        setError(new LayerRequestError('Lapisan disimpan di tab lain. Muat ulang atau simpan sebagai versi baru.', 'LAYER_CONFLICT'))
+        setError(new LayerRequestError('Layers changed in another tab. Reload or save as a new version.', 'LAYER_CONFLICT'))
       }
     }
     if (previous) {
@@ -58,6 +59,7 @@ export function useLayerEditor(projectId: string, revisionId: string) {
           !outgoing?.changes.some(change => change.id === result.targetId)) {
           undo.current = [...undo.current.slice(-49), { changes: [{ id: result.targetId, value: result.before }] }]
           redo.current = []
+          editSession.current = undefined
           updateHistory(value => value + 1)
         }
       }
@@ -70,7 +72,7 @@ export function useLayerEditor(projectId: string, revisionId: string) {
       try { write(applyLayerDelta(latest.document, outgoing)) }
       catch {
         conflict.current = true
-        setError(new LayerRequestError('Komposisi berubah di tab lain. Simpan sebagai versi baru.', 'LAYER_CONFLICT'))
+        setError(new LayerRequestError('The composition changed in another tab. Save as a new version.', 'LAYER_CONFLICT'))
       }
     }
   }, [write])
@@ -82,7 +84,7 @@ export function useLayerEditor(projectId: string, revisionId: string) {
       if (next) accept(next)
     }
     catch (cause) {
-      if (live.current && !remoteRef.current) setError(cause instanceof LayerRequestError ? cause : new LayerRequestError('Lapisan gagal dimuat.'))
+      if (live.current && !remoteRef.current) setError(cause instanceof LayerRequestError ? cause : new LayerRequestError('Layers could not be loaded.'))
     }
   }, [accept, path])
 
@@ -111,7 +113,7 @@ export function useLayerEditor(projectId: string, revisionId: string) {
     if (saveRef.current) return saveRef.current
     const run = async () => {
       for (;;) {
-        if (conflict.current) throw new LayerRequestError('Muat versi tersimpan atau simpan sebagai versi baru.', 'LAYER_CONFLICT')
+        if (conflict.current) throw new LayerRequestError('Reload the saved version or save as a new version.', 'LAYER_CONFLICT')
         const scene = documentRef.current
         const base = remoteRef.current
         if (!scene || !base) return
@@ -126,7 +128,7 @@ export function useLayerEditor(projectId: string, revisionId: string) {
     }
     const save = run().catch(cause => {
         if (cause instanceof LayerRequestError && cause.code === 'LAYER_CONFLICT') conflict.current = true
-        if (live.current) setError(cause instanceof LayerRequestError ? cause : new LayerRequestError('Perubahan belum tersimpan.'))
+      if (live.current) setError(cause instanceof LayerRequestError ? cause : new LayerRequestError('Changes could not be saved.'))
         throw cause
       }).finally(() => {
         saveRef.current = null
@@ -149,12 +151,13 @@ export function useLayerEditor(projectId: string, revisionId: string) {
     return () => window.removeEventListener('beforeunload', beforeUnload)
   }, [dirty])
 
-  function edit(next: Composition) {
+  function edit(next: Composition, session?: string) {
     const prior = documentRef.current
     if (!prior) return
     const reverse = layerDelta(next, prior)
     if (!hasLayerDelta(reverse)) return
-    undo.current = [...undo.current.slice(-49), reverse]
+    if (!session || editSession.current !== session) undo.current = [...undo.current.slice(-49), reverse]
+    editSession.current = session
     redo.current = []
     write(next)
     updateHistory(value => value + 1)
@@ -168,21 +171,24 @@ export function useLayerEditor(projectId: string, revisionId: string) {
       const next = applyLayerDelta(current, change)
       from.pop()
       to.push(layerDelta(next, current))
+      editSession.current = undefined
       write(next)
       updateHistory(value => value + 1)
     } catch {
-      setError(new LayerRequestError('Perubahan ini tidak dapat diterapkan setelah timeline berubah.'))
+      setError(new LayerRequestError('The timeline changed and this edit could not be restored.'))
     }
   }
 
   return {
     path, remote, document, error, setError, saving, dirty, refresh, flush, edit,
+    endEditSession(session: string) { if (editSession.current === session) editSession.current = undefined },
     current: () => documentRef.current,
     canUndo: undo.current.length > 0, canRedo: redo.current.length > 0,
     undo: () => history(undo.current, redo.current), redo: () => history(redo.current, undo.current),
     reload: () => {
       if (remoteRef.current) write(remoteRef.current.document)
       conflict.current = false
+      editSession.current = undefined
       undo.current = []
       redo.current = []
       updateHistory(value => value + 1)

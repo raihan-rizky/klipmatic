@@ -58,6 +58,7 @@ export interface PendingLayer extends Timing {
   status: 'pending' | 'failed'
   groupId?: string | null
   before?: string[]
+  draft?: Layer
 }
 
 export const FRAME_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
@@ -209,15 +210,15 @@ export function makeLayer(kind: LayerKind, layerId: string, start: number, end: 
   const common = { id: layerId, start, end, x: .14, y: .36, width: .72, height: .25, opacity: 1, hidden: false, groupId: null }
   switch (kind) {
     case 'text':
-      return { ...common, kind, name: 'Teks', text: 'Tulis judul', font: 'Inter', weight: 700, size: .074, color: '#fff4df', align: 'left' }
+      return { ...common, kind, name: 'Text', text: 'Write a title', font: 'Inter', weight: 700, size: .074, color: '#fff4df', align: 'left' }
     case 'image':
-      return { ...common, kind, name: 'Gambar', height: .42, assetId: null, fit: 'cover' }
+      return { ...common, kind, name: 'Image', height: .42, assetId: null, fit: 'cover' }
     case 'shape':
-      return { ...common, kind, name: 'Bentuk', width: .24, height: .16, shape: 'rectangle', color: '#daff69' }
+      return { ...common, kind, name: 'Shape', width: .24, height: .16, shape: 'rectangle', color: '#daff69' }
     case 'background':
-      return { ...common, kind, name: 'Latar', x: 0, y: 0, width: 1, height: 1, color: '#121310' }
+      return { ...common, kind, name: 'Background', x: 0, y: 0, width: 1, height: 1, color: '#121310' }
     case 'effect':
-      return { ...common, kind, name: 'Efek', effect: 'grain', intensity: .3, targetId: null }
+      return { ...common, kind, name: 'Effect', effect: 'grain', intensity: .3, targetId: null }
   }
 }
 

@@ -24,17 +24,17 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
   const ratio = draft.output.width === draft.output.height ? 'square' : draft.output.width > draft.output.height ? 'landscape' : 'portrait'
   return <form aria-label="Buat animasi" className={compact ? `${styles.composer} ${styles.compactComposer}` : styles.composer} onSubmit={event => { event.preventDefault(); onSubmit() }}>
     <fieldset disabled={disabled}>
-      <legend>Prompt & gaya</legend>
-      <label htmlFor="hyperframes-prompt">Ide video</label>
+      <legend>{compact ? 'Project' : 'Prompt & gaya'}</legend>
+      <label htmlFor="hyperframes-prompt">{compact ? 'Project prompt' : 'Ide video'}</label>
       <textarea id="hyperframes-prompt" rows={compact ? 3 : 6} maxLength={4000} value={draft.prompt} onChange={event => onChange({ prompt: event.target.value })} placeholder="Contoh: Video pembuka Kopi Pagi. Teks ‘Seduh hari baikmu’, warna hangat, dengan gerakan yang tenang." aria-describedby="prompt-help" />
-      <div className={styles.promptMeta}><p id="prompt-help">Ceritakan pesan, urutan, dan gerakan yang kamu inginkan.</p><span>{draft.prompt.length}/4000</span></div>
+      <div className={styles.promptMeta}><p id="prompt-help">{compact ? 'Describe the message, sequence, and motion.' : 'Ceritakan pesan, urutan, dan gerakan yang kamu inginkan.'}</p><span>{draft.prompt.length}/4000</span></div>
       {draft.baseRevisionId && <p className={styles.muted}>Revisi ini memakai animasi yang dipilih sebagai dasar.</p>}
       {compact && <button type="button" className={styles.secondary} aria-expanded={optionsOpen} aria-controls="hyperframe-options" onClick={() => setOptionsOpen(!optionsOpen)}>
-        {styleName ?? 'Auto'} · {ratio === 'square' ? '1:1' : ratio === 'landscape' ? '16:9' : '9:16'} · {draft.output.duration} dtk · Gaya & gambar{files.length > 0 ? ` (${files.length})` : ''}
+        {styleName ?? 'Auto'} · {ratio === 'square' ? '1:1' : ratio === 'landscape' ? '16:9' : '9:16'} · {draft.output.duration}s · Style & images{files.length > 0 ? ` (${files.length})` : ''}
       </button>}
       <div id="hyperframe-options" hidden={compact && !optionsOpen}>
       <div className={styles.attachments}>
-        <label htmlFor="hyperframes-images">Gambar atau logo (opsional)</label>
+        <label htmlFor="hyperframes-images">{compact ? 'Images or logo (optional)' : 'Gambar atau logo (opsional)'}</label>
         <input id="hyperframes-images" type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={disabled || files.length + draft.assetIds.length >= 5} onChange={event => {
           const added = Array.from(event.target.files ?? [])
           event.target.value = ''
@@ -58,12 +58,12 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
       })}</div>
       <p className={styles.starterSummary} aria-live="polite"><strong>{styleName ?? 'Auto dari prompt'}</strong><span>{layerStyle?.description ?? starter?.description ?? 'Palet dan tipografi mengikuti idemu.'}</span></p>
       <div className={styles.settings}>
-        <label>Format<select value={ratio} onChange={event => { const value = event.target.value; onChange({ output: { ...draft.output, width: value === 'landscape' ? 1920 : 1080, height: value === 'portrait' ? 1920 : 1080 } }) }}><option value="portrait">9:16 · Vertikal</option><option value="landscape">16:9 · Horizontal</option><option value="square">1:1 · Persegi</option></select></label>
-        <label>Durasi<select value={draft.output.duration} onChange={event => onChange({ output: { ...draft.output, duration: Number(event.target.value) as 10 | 15 | 30 } })}>{[10, 15, 30].map(duration => <option key={duration} value={duration}>{duration} detik</option>)}</select></label>
+        <label>Format<select value={ratio} onChange={event => { const value = event.target.value; onChange({ output: { ...draft.output, width: value === 'landscape' ? 1920 : 1080, height: value === 'portrait' ? 1920 : 1080 } }) }}><option value="portrait">9:16 · Portrait</option><option value="landscape">16:9 · Landscape</option><option value="square">1:1 · Square</option></select></label>
+        <label>Duration<select value={draft.output.duration} onChange={event => onChange({ output: { ...draft.output, duration: Number(event.target.value) as 10 | 15 | 30 } })}>{[10, 15, 30].map(duration => <option key={duration} value={duration}>{duration}s</option>)}</select></label>
       </div>
       <p className={styles.muted}>Video tanpa audio. Tambahkan musik atau suara di timeline.</p>
       </div>
-      <button type="submit" className={styles.primary} disabled={!interactive || !canGenerate || disabled}>{busy ?? (hasRevisions ? 'Buat pratinjau baru' : 'Buat pratinjau')}</button>
+      <button type="submit" className={styles.primary} disabled={!interactive || !canGenerate || disabled}>{busy ?? (compact ? (hasRevisions ? 'Generate new version' : 'Generate preview') : (hasRevisions ? 'Buat pratinjau baru' : 'Buat pratinjau'))}</button>
     </fieldset>
     <StyleGallery open={galleryOpen} value={draft.starterId} onApply={starterId => onChange({ starterId, layerStyleId: null })} onClose={() => setGalleryOpen(false)} returnFocus={opener} />
   </form>

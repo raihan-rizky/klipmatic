@@ -13,7 +13,7 @@
 .scope textarea { resize: vertical; min-height: 152px; line-height: 1.65; }
 .scope input::placeholder, .scope textarea::placeholder { color: #a29d88; opacity: 1; }
 .primary, .secondary, .filters button, .textLink { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border-radius: 5px; padding: 10px 16px; font-weight: 650; text-align: center; text-decoration: none; }
-.primary { background: #d6ff3f; color: #101204 !important; border: 1px solid #d6ff3f; }
+.primary { background: #d6ff3f; color: var(--hyperframe-primary-text, #101204) !important; border: 1px solid #d6ff3f; }
 .primary:hover:not(:disabled) { background: #e4ff8b; }
 .secondary { border: 1px solid #625e4e; background: #24231d; color: #f5f1df; }
 .secondary:hover:not(:disabled) { background: #343228; border-color: #a29d88; }

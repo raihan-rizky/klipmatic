@@ -1,75 +1,113 @@
 'use client'
 
-import type { Composition, Layer, LayerGroup, LayerKind, PendingLayer } from '../../../../packages/hyperframes/src/layers'
+import { ChevronDown, ChevronRight, Eye, EyeOff } from 'lucide-react'
+import { useId, useRef, type CSSProperties, type PointerEvent } from 'react'
+import type { Composition, LayerKind } from '../../../../packages/hyperframes/src/layers'
+import { clampTrim, timelineRows, trimLimits, type LayerTrim, type TrimEdge, type WaitingLayer } from './layerTimelineState'
 import styles from './layerEditor.module.css'
 
 export const layerNames: Record<LayerKind, string> = {
-  text: 'Teks', image: 'Gambar', shape: 'Bentuk', background: 'Latar', effect: 'Efek',
+  text: 'Text', image: 'Image', shape: 'Shape', background: 'Background', effect: 'Effect',
 }
 
-type Pending = PendingLayer & { runId: string }
+type TimedItem = { id: string; name: string; start: number; end: number }
+type Drag = { pointerId: number; item: TimedItem; edge: TrimEdge; x: number; width: number }
 
-export function LayerTimeline({ scene, pending, loading, frame, selected, expanded, onSeek, onSelect, onExpand, onRetry }: {
-  scene: Composition; pending: Pending[]; loading: boolean; frame: number; selected: string | null; expanded: ReadonlySet<string>
+export function LayerTimeline({ scene, pending, loading, frame, selected, expanded, trim, onSeek, onSelect, onExpand, onVisibility, onTrimPreview, onTrim, onRetry }: {
+  scene: Composition; pending: WaitingLayer[]; loading: boolean; frame: number; selected: string | null; expanded: ReadonlySet<string>; trim: LayerTrim | null
   onSeek: (frame: number) => void; onSelect: (id: string) => void; onExpand: (id: string) => void; onRetry: (run: string) => void
+  onVisibility: (id: string) => void; onTrimPreview: (trim: LayerTrim | null) => void; onTrim: (trim: LayerTrim) => void
 }) {
+  const seekId = useId()
+  const drag = useRef<Drag | null>(null)
   const total = scene.output.fps * scene.output.duration
   const pct = (value: number) => value / total * 100 + '%'
-  const ready = new Map(scene.layers.map(layer => [layer.id, layer]))
-  const stacked: Array<Layer | Pending> = [...scene.layers]
-  for (const item of pending) {
-    if (ready.has(item.id)) continue
-    const before = new Set(item.before)
-    const index = stacked.findIndex(layer => before.has(layer.id))
-    stacked.splice(index < 0 ? stacked.length : index, 0, item)
+  const seconds = (value: number) => `${(value / scene.output.fps).toFixed(2)} seconds`
+  const rows = timelineRows(scene, pending, expanded)
+
+  function beginTrim(event: PointerEvent<HTMLInputElement>, item: TimedItem, edge: TrimEdge) {
+    const width = event.currentTarget.parentElement?.getBoundingClientRect().width ?? 0
+    if (event.button !== 0 || !width || drag.current) return
+    event.preventDefault()
+    event.currentTarget.focus({ preventScroll: true })
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    drag.current = { pointerId: event.pointerId, item, edge, x: event.clientX, width }
   }
-  const lines: Array<{ layer?: Layer; group?: LayerGroup; waiting?: Pending; nested?: boolean }> = []
-  const handled = new Set<string>()
-  const row = (item: Layer | Pending, nested = false) => 'runId' in item ? { waiting: item, nested } : { layer: item, nested }
-  stacked.reverse()
-  for (const entry of stacked) {
-    const group = scene.groups.find(item => item.id === entry.groupId && item.presentation === 'grouped')
-    if (!group) lines.push(row(entry))
-    else if (!handled.has(group.id)) {
-      handled.add(group.id)
-      lines.push({ group })
-      if (expanded.has(group.id)) {
-        for (const item of stacked.filter(layer => layer.groupId === group.id)) lines.push(row(item, true))
-      }
-    }
+
+  function pointerTrim(event: PointerEvent<HTMLInputElement>, commit = false) {
+    const active = drag.current
+    if (!active || active.pointerId !== event.pointerId) return
+    const { item, edge, x, width } = active
+    const frame = clampTrim(item, edge, item[edge] + (event.clientX - x) / width * total, total)
+    const next = frame === item[edge] ? null : { id: item.id, edge, frame }
+    if (commit) drag.current = null
+    if (commit && next) onTrim(next)
+    else onTrimPreview(next)
   }
-  return <section aria-label="Timeline lapisan" className={styles.timeline}>
+
+  function cancelTrim(pointerId?: number) {
+    if (!drag.current || (pointerId !== undefined && drag.current.pointerId !== pointerId)) return
+    drag.current = null
+    onTrimPreview(null)
+  }
+
+  return <section aria-label="Layer timeline" className={styles.timeline}>
     <div className={styles.ruler}>
-      <label htmlFor="layer-playhead">Timeline</label>
-      <div>
-        <div className={styles.ticks} aria-hidden="true">{[0, 1, 2, 3, 4].map(mark => <span key={mark}>{Number((scene.output.duration * mark / 4).toFixed(1))} dtk</span>)}</div>
-        <input id="layer-playhead" className={styles.seek} type="range" min={0} max={total - 1} step={1} value={frame}
-          aria-valuetext={(frame / scene.output.fps).toFixed(2) + ' detik'} onChange={event => onSeek(Number(event.target.value))} />
+      <label htmlFor={seekId}>Playhead</label>
+      <div className={styles.rulerWell}>
+        <div className={styles.ticks} aria-hidden="true">{[0, 1, 2, 3, 4].map(mark => <span key={mark}>{Number((scene.output.duration * mark / 4).toFixed(1))}s</span>)}</div>
+        <div className={styles.rulerMark} style={{ left: pct(frame) }} aria-hidden="true" />
+        <input id={seekId} className={styles.seek} type="range" min={0} max={total - 1} step={1} value={frame}
+          aria-valuetext={seconds(frame)} onChange={event => onSeek(Number(event.target.value))} />
       </div>
     </div>
-    {!lines.length && (loading
-      ? <div className={styles.shelfSkeleton} role="status" aria-label="Menyiapkan lapisan" />
-      : <p className={styles.emptyRows}>Tambahkan lapisan atau buat pratinjau.</p>)}
-    {lines.map(({ layer, group, waiting, nested }) => {
-      const item = (layer ?? group ?? waiting)!
-      const pendingUpdates = pending.filter(value => value.id === item.id || group && value.groupId === group.id)
+    {!rows.length && (loading
+      ? <div className={styles.shelfSkeleton} role="status" aria-label="Preparing layers" />
+      : <p className={styles.emptyRows}>Add a layer or generate a composition to get started.</p>)}
+    {rows.map(({ type, item, nested }) => {
+      const pendingUpdates = pending.filter(value => value.id === item.id || type === 'group' && value.groupId === item.id)
       const failed = pendingUpdates.find(value => value.status === 'failed')
       const busy = pendingUpdates.some(value => value.status === 'pending')
-      return <div className={styles.trackRow} key={item.id} data-layer-id={item.id} data-selected={selected === item.id} data-nested={nested || undefined}>
+      const parentHidden = 'groupId' in item && scene.groups.some(group => group.id === item.groupId && group.hidden)
+      const hidden = ('hidden' in item && item.hidden) || parentHidden
+      const active = selected === item.id
+      const timing = trim?.id === item.id ? { ...item, [trim.edge]: trim.frame } : item
+      const style = { '--clip-start': pct(timing.start), '--clip-end': pct(timing.end) } as CSSProperties
+      const kind = 'kind' in item ? item.kind : 'group'
+      const label = kind === 'group' ? 'Style group' : layerNames[kind]
+      return <div className={styles.trackRow} key={item.id} data-layer-id={item.id} data-selected={active} data-hidden={hidden} data-nested={nested || undefined}>
         <div className={styles.trackLabel}>
-          {group && <button type="button" className={styles.disclosure} aria-label={expanded.has(item.id) ? 'Tutup ' + item.name : 'Buka ' + item.name}
-            aria-expanded={expanded.has(item.id)} onClick={() => onExpand(item.id)}>{expanded.has(item.id) ? '−' : '+'}</button>}
-          {waiting ? <span>{item.name}</span> : <button type="button" className={styles.trackSelect} aria-pressed={selected === item.id} onClick={() => onSelect(item.id)}>{item.name}</button>}
-          {(waiting || group || pendingUpdates.length > 0) && <span className={styles.trackStatus} role={busy ? 'status' : undefined}>
-            {busy ? 'Sedang dibuat' : failed ? <button type="button" onClick={() => onRetry(failed.runId)}>Coba lagi</button> : group ? 'Grup' : null}
-          </span>}
-        </div>
-        <div className={styles.trackWell} aria-hidden="true">
-          <div className={styles.playhead} style={{ left: pct(frame) }} />
-          <div className={waiting ? waiting.status === 'failed' ? styles.failedBlock : styles.pendingBlock : styles.layerBlock}
-            data-kind={layer?.kind ?? 'group'} style={{ left: pct(item.start), width: pct(item.end - item.start) }}>
-            {layer?.hidden || group?.hidden ? 'Disembunyikan' : waiting ? '' : group ? item.name : layerNames[layer!.kind]}
+          {type === 'group' && <button type="button" className={styles.disclosure} aria-label={`${expanded.has(item.id) ? 'Collapse' : 'Expand'} ${item.name}`}
+            aria-expanded={expanded.has(item.id)} onClick={() => onExpand(item.id)}>{expanded.has(item.id) ? <ChevronDown aria-hidden size={15} /> : <ChevronRight aria-hidden size={15} />}</button>}
+          <div className={styles.trackIdentity}>
+            <button type="button" className={styles.trackSelect} data-select-layer aria-pressed={active} onClick={() => onSelect(item.id)}>
+              <strong>{item.name}</strong><span>{busy ? `${label} · Generating` : failed ? `${label} · Failed` : label}</span>
+            </button>
           </div>
+          {type !== 'pending' && <button type="button" className={styles.visibility} aria-label={`${item.hidden ? 'Show' : 'Hide'} ${item.name}`}
+            title={parentHidden ? 'Parent group is hidden' : `${item.hidden ? 'Show' : 'Hide'} layer`} onClick={() => onVisibility(item.id)}>
+            {hidden ? <EyeOff aria-hidden size={16} /> : <Eye aria-hidden size={16} />}
+          </button>}
+          {failed && <button type="button" className={styles.trackRetry} aria-label={`Retry ${item.name}`} onClick={() => onRetry(failed.runId)}>Retry</button>}
+        </div>
+        <div className={styles.trackWell} style={style}>
+          <button type="button" className={styles.trackHit} aria-label={`Select ${item.name} on timeline`} aria-pressed={active} onClick={() => onSelect(item.id)}>
+            <span className={type === 'pending' ? item.status === 'failed' ? styles.failedBlock : styles.pendingBlock : styles.layerBlock}
+              data-kind={kind} aria-hidden="true">
+              <span>{hidden ? 'Hidden' : type === 'pending' ? item.status === 'failed' ? 'Failed' : 'Generating' : 'text' in item ? item.text : label}</span>
+            </span>
+          </button>
+          <div className={styles.playhead} style={{ left: pct(frame) }} aria-hidden="true" />
+          {active && type !== 'pending' && (['start', 'end'] as const).map(edge => {
+            const limits = trimLimits(timing, edge, total)
+            return <input key={edge} className={styles.trimHandle} type="range" data-edge={edge} min={limits.min} max={limits.max} step={1}
+              value={timing[edge]} aria-label={`Trim ${edge} of ${item.name}`} aria-valuetext={seconds(timing[edge])}
+              title={`Drag to trim the ${edge}, or use the arrow keys`}
+              onPointerDown={event => beginTrim(event, item, edge)} onPointerMove={event => pointerTrim(event)} onPointerUp={event => pointerTrim(event, true)}
+              onPointerCancel={event => cancelTrim(event.pointerId)} onLostPointerCapture={event => cancelTrim(event.pointerId)}
+              onKeyDown={event => { if (event.key === 'Escape' && drag.current) { event.preventDefault(); cancelTrim() } }}
+              onChange={event => { if (!drag.current) onTrim({ id: item.id, edge, frame: Number(event.target.value) }) }} />
+          })}
         </div>
       </div>
     })}

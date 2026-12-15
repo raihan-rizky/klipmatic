@@ -18,6 +18,22 @@ describe('editable Hyperframes layers', () => {
     expect(() => parseComposition({ ...scene, layers: [{ ...scene.layers[0], color: 'url(https://example.com)' }] })).toThrow()
   })
 
+  it('previews a trim without remounting layers or changing the saved timing', () => {
+    const scene = createComposition(DEFAULT_OUTPUT)
+    scene.layers.push(makeLayer('text', 'headline', 60, 180))
+    const root = document.createElement('div')
+    const player = mountComposition(root, scene, {})
+    const layer = root.firstElementChild as HTMLElement
+    player.seek(40)
+    expect(layer.style.display).toBe('none')
+    player.seek(40, { id: 'headline', start: 30, end: 180 })
+    expect(layer.style.display).toBe('')
+    expect(root.firstElementChild).toBe(layer)
+    player.seek(40)
+    expect(layer.style.display).toBe('none')
+    expect(scene.layers[0]!.start).toBe(60)
+  })
+
   it('keeps identical graphics in grouped and separate presentation and on backwards seeks', () => {
     const flat = insertLayerStyle(createComposition(DEFAULT_OUTPUT), 'caption-news', 'sample', 0, 'separate')
     const grouped = parseComposition({ ...flat, groups: flat.groups.map(group => ({ ...group, presentation: 'grouped' })) })

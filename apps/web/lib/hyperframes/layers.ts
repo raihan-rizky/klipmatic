@@ -99,7 +99,7 @@ async function enqueueLayerRun(
   }
   pending.push(...planned.map(({ layer: slot, before, prepared }) => ({
     id: slot.id, name: slot.name, kind: slot.kind, start: slot.start, end: slot.end, groupId: slot.groupId,
-    status: 'pending' as const, runId, before,
+    status: 'pending' as const, runId, before, draft: slot,
     ...(prepared ? { prepared: slot } : {}),
   })))
   const ordinal = Number(scene.sequence) + 1
@@ -168,7 +168,7 @@ export async function saveLayerEdit(sql: Sql, userId: string, projectId: string,
     await lockProject(tx, userId, projectId)
     const [row] = await tx`select * from hyperframe_layer_scenes where revision_id=${revisionId} and project_id=${projectId} for update`
     if (!row) notFound()
-    if (row.edit_version !== expectedVersion) throw new HyperframeError('LAYER_CONFLICT', 'Lapisan disimpan di tab lain. Muat ulang atau simpan sebagai versi baru.', 409)
+    if (row.edit_version !== expectedVersion) throw new HyperframeError('LAYER_CONFLICT', 'Layers changed in another tab. Reload or save as a new version.', 409)
     const doc = row.document as Composition
     for (const change of changes) {
       if (!change || typeof change.id !== 'string' || !FRAME_ID.test(change.id) || (change.value && change.value.id !== change.id)) {
@@ -180,7 +180,13 @@ export async function saveLayerEdit(sql: Sql, userId: string, projectId: string,
     const next = validComposition(mergeComposition(doc, { changes, order, groups }))
     await authorizeLayerImages(tx as unknown as Sql, userId, projectId, revisionId, next)
     const groupIds = new Set(next.groups.map(group => group.id))
-    const pending = (row.pending as Pending[]).filter(item => !item.groupId || groupIds.has(item.groupId))
+    const previousIds = new Set(doc.layers.map(layer => layer.id))
+    const nextIds = new Set(next.layers.map(layer => layer.id))
+    const pending = (row.pending as Pending[]).filter(item => {
+      const groupStillExists = !item.groupId || groupIds.has(item.groupId)
+      const adoptedOrDeleted = previousIds.has(item.id) !== nextIds.has(item.id)
+      return groupStillExists && !adoptedOrDeleted
+    })
     if (new Set([...next.layers, ...pending].map(item => item.id)).size > MAX_LAYERS) {
       throw new HyperframeError('TOO_MANY_LAYERS', 'Komposisi ini sudah mencapai batas lapisan.')
     }
