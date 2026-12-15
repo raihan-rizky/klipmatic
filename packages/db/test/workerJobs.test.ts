@@ -3,7 +3,7 @@ import { asUser, freshDb, makeUser } from './helpers'
 
 let sql: Awaited<ReturnType<typeof freshDb>>
 
-beforeAll(async () => { sql = await freshDb() })
+beforeAll(async () => { sql = await freshDb('0011') })
 afterAll(async () => { await sql?.end() })
 
 async function enqueue(type: string, count: number) {

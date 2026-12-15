@@ -348,6 +348,7 @@ export const jobs = pgTable(
         'hyperframes_generate','hyperframes_render','hyperframes_validate','hyperframes_layers','hyperframes_export')`,
     ),
     check('jobs_status_chk', sql`${t.status} in ('queued','running','done','failed','dead')`),
+    check('jobs_no_server_final_render', sql`${t.type} not in ('hyperframes_export','hyperframes_render','hyperframes_validate','hyperframes_generate') or ${t.status} not in ('queued','running')`),
     check('jobs_hyperframe_payload_chk', sql`${t.type} not in ('hyperframes_generate','hyperframes_render') or (${t.payload}->>'revision_id' is not null and ${t.payload}->>'stage_key' is not null)`),
     uniqueIndex('jobs_hyperframe_stage_uniq').on(t.type, sql`(${t.payload}->>'revision_id')`, sql`(${t.payload}->>'stage_key')`).where(sql`type in ('hyperframes_generate','hyperframes_render')`),
     check('jobs_layered_payload_chk', sql`(${t.type} <> 'hyperframes_validate' or (${t.payload}->>'revision_id' is not null and ${t.payload}->>'stage_key' is not null))
@@ -562,6 +563,9 @@ export const hyperframeExports = pgTable('hyperframe_exports', {
   contentHash: text('content_hash').notNull(),
   status: text('status').notNull(),
   attempt: integer('attempt').notNull().default(1),
+  browserLayerExport: boolean('browser_layer_export').notNull().default(false),
+  browserLeaseId: uuid('browser_lease_id'),
+  browserLeaseExpiresAt: timestamp('browser_lease_expires_at', { withTimezone: true }),
   stagingKey: text('staging_key'),
   videoKey: text('video_key'),
   bytes: bigint('bytes', { mode: 'number' }),
@@ -578,6 +582,8 @@ export const hyperframeExports = pgTable('hyperframe_exports', {
   check('hyperframe_exports_content_hash_check', sql`${t.contentHash} ~ '^[a-f0-9]{64}$'`),
   check('hyperframe_exports_status_check', sql`${t.status} in ('queued','rendering','uploading','ready','failed')`),
   check('hyperframe_exports_attempt_check', sql`${t.attempt} > 0`),
+  check('hyperframe_browser_lease_chk', sql`(${t.browserLeaseId} is null) = (${t.browserLeaseExpiresAt} is null)
+    and (${t.browserLeaseId} is null or (${t.browserLayerExport} and ${t.kind} = 'layers'))`),
   check('hyperframe_exports_check', sql`${t.status} <> 'ready' or (${t.videoKey} is not null and ${t.bytes} > 0
     and ${t.sha256} ~ '^[a-f0-9]{64}$' and ${t.probe} is not null and ${t.completedAt} is not null)`),
   index('hyperframe_exports_shelf_idx').on(t.userId, t.completedAt.desc()).where(sql`status = 'ready'`),

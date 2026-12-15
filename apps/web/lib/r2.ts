@@ -36,6 +36,7 @@ export async function signedR2Put(
   key: string,
   contentType: string,
   expiresIn = 900,
+  expectedBytes?: number,
 ): Promise<string> {
   return getSignedUrl(
     client(true),
@@ -43,6 +44,7 @@ export async function signedR2Put(
       Bucket: process.env.R2_BUCKET!,
       Key: key,
       ContentType: contentType,
+      ContentLength: expectedBytes,
     }),
     { expiresIn },
   )

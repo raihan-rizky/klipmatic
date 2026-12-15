@@ -7,6 +7,8 @@ import { detachLayer, FRAME_ID, makeLayer, parseComposition, type Composition, t
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import type { HyperframeDraft } from '@/lib/hyperframes/types'
 import type { SavedVideo } from '@/lib/hyperframes/exports'
+import type { HyperframeExportMode } from '@/lib/hyperframes/exportMode'
+import type { BrowserLayerStatus } from '@/lib/hyperframes/browserExportTypes'
 import type { LayerSuggestion } from '@/lib/hyperframes/layers'
 import { WorkerAvailability } from '@/components/WorkerAvailability'
 import { uploadMediaAsset } from '../editor/assetUpload'
@@ -15,6 +17,7 @@ import { LayerTimeline } from './LayerTimeline'
 import { layerCommand, LayerRequestError, layerRequest } from './layerEditorClient'
 import { applyLayerSuggestion, makePendingLayerEditable, timelineRows, toggleLayerVisibility, trimLayer, type LayerTrim } from './layerTimelineState'
 import { useLayerEditor } from './useLayerEditor'
+import { useBrowserLayerExport } from './useBrowserLayerExport'
 import styles from './layerEditor.module.css'
 
 const emptyImages: Record<string, string> = {}
@@ -25,9 +28,10 @@ const StyleBrowser = dynamic(() => import('./LayerStyleBrowser'), { ssr: false }
 export type InitialLayerAction = { kind: 'manual'; layer: LayerKind } |
   { kind: 'prompt'; input: LayerPrompt } | { kind: 'preset'; id: string; presentation: Presentation }
 
-export function LayerBoard({ projectId, revisionId, draft, generationEnabled, initialAction, saveGuard, onAction, onStyle, onFork, onSaved }: {
+export function LayerBoard({ projectId, revisionId, draft, generationEnabled, exportMode = 'legacy', targetExportId, initialAction, saveGuard, onAction, onStyle, onFork, onSaved }: {
   projectId: string; revisionId: string; draft: HyperframeDraft; generationEnabled: boolean; initialAction?: InitialLayerAction
   saveGuard: RefObject<(() => Promise<void>) | null>
+  exportMode?: HyperframeExportMode; targetExportId?: string
   onAction: () => void; onStyle: (id: string, presentation: Presentation) => void; onFork: (id: string) => void; onSaved: (opener: HTMLButtonElement) => void
 }) {
   const editor = useLayerEditor(projectId, revisionId)
@@ -50,6 +54,26 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
   const uploadedImages = useRef(new WeakMap<File, string>())
   const [render, setRender] = useState<SavedVideo | { id: string; status: 'queued' } | null>(null)
   const [rendering, setRendering] = useState(false)
+  const local = useBrowserLayerExport(projectId, revisionId)
+  const phase = local.state.phase
+  const localBusy = phase === 'preparing' || phase === 'rendering' || phase === 'saving'
+  const [remoteAttempt, setRemoteAttempt] = useState<BrowserLayerStatus | null>(null)
+  const attemptedId = local.state.phase === 'active-elsewhere' ? local.state.exportId : targetExportId
+  useEffect(() => {
+    if (exportMode !== 'browser' || !attemptedId || (phase !== 'active-elsewhere' && phase !== 'idle')) return
+    let live = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    async function refresh() {
+      try {
+        const status = await layerRequest<BrowserLayerStatus>(`/api/hyperframes/projects/${projectId}/exports/${attemptedId}/browser`)
+        if (!live || status.revisionId !== revisionId) return
+        setRemoteAttempt(status)
+        if (status.state === 'active') timer = setTimeout(() => void refresh(), 2500)
+      } catch { if (live) setRemoteAttempt(null) }
+    }
+    void refresh()
+    return () => { live = false; clearTimeout(timer) }
+  }, [exportMode, attemptedId, projectId, revisionId, phase])
   const didInitialAction = useRef(false)
   const images = remote?.images ?? emptyImages
   const output = scene?.output ?? draft.output
@@ -321,11 +345,35 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, in
       <h2>Composition</h2>
       <div className={styles.actions}>
         <button ref={styleOpener} type="button" className={styles.button} onClick={() => setStylesOpen(true)}>Layer styles</button>
-        <button type="button" className={styles.primary} onClick={() => void renderNow()} disabled={!canRender || rendering}>
+        <button type="button" className={styles.primary} onClick={() => {
+          if (exportMode === 'browser') { const snapshot = editor.current(); if (snapshot) void local.render(snapshot) }
+          else void renderNow()
+        }} disabled={!canRender || !!trim || rendering || localBusy || exportMode === 'paused'}>
           {rendering ? 'Queuing render' : renderLabel}
         </button>
       </div>
     </div>
+    {exportMode === 'paused' && <p role="status">Rendering is temporarily paused. Saved videos are available.</p>}
+    {exportMode === 'browser' && (phase !== 'idle' || remoteAttempt || local.downloadable) && <div className={styles.status} role="status">
+      {local.state.phase === 'preparing' && 'Preparing media'}
+      {local.state.phase === 'rendering' && `Rendering ${local.state.frame} of ${local.state.total}`}
+      {local.state.phase === 'saving' && `Saving video ${Math.round(local.state.progress * 100)}%`}
+      {(local.state.phase === 'saved' || ((phase === 'idle' || phase === 'active-elsewhere') && remoteAttempt?.state === 'ready')) && <>
+        MP4 ready <button type="button" className={styles.button} onClick={event => onSaved(event.currentTarget)}>Saved videos</button>
+      </>}
+      {(phase === 'idle' || phase === 'active-elsewhere') && remoteAttempt?.state === 'active' && 'Rendering in another tab or device.'}
+      {(phase === 'idle' || phase === 'active-elsewhere') && remoteAttempt?.state === 'retryable' &&
+        <button type="button" className={styles.button} onClick={() => void local.retry(remoteAttempt.exportId)}>Retry render</button>}
+      {local.state.phase === 'failed' && <>
+        <span>{local.state.reason}</span>
+        {local.state.file ? <button type="button" className={styles.button} onClick={() => void local.retrySave()}>Retry save</button>
+          : local.state.exportId && <button type="button" className={styles.button} onClick={() => {
+            if (local.state.phase === 'failed' && local.state.exportId) void local.retry(local.state.exportId)
+          }}>Retry render</button>}
+      </>}
+      {localBusy && <button type="button" className={styles.button} onClick={local.cancel}>Cancel</button>}
+      {local.downloadable && <button type="button" className={styles.button} onClick={local.download}>Download MP4</button>}
+    </div>}
     {editor.error && <div role="alert" className={styles.error}>
       <p>{editor.error.message}</p>
       {editor.error.code === 'LAYER_CONFLICT'

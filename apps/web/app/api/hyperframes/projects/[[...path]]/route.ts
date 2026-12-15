@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
 import { sql } from '@/lib/db'
 import { createHyperframeProject, getHyperframeProject, saveHyperframeDraft } from '@/lib/hyperframes/projects'
-import { submitHyperframeRevision, retryHyperframeGeneration, retryHyperframeRender } from '@/lib/hyperframes/revisions'
+import { createLegacyEditableCopy, submitHyperframeRevision, retryHyperframeGeneration, retryHyperframeRender } from '@/lib/hyperframes/revisions'
 import { hyperframeRoute, requestBody, requireGenerationEnabled } from '@/lib/hyperframes/routes'
-import { notFound } from '@/lib/hyperframes/errors'
+import { HyperframeError, notFound } from '@/lib/hyperframes/errors'
 import { openHyperframeTimeline, appendHyperframeRevision } from '@/lib/hyperframes/timeline'
 import { deliverHyperframeArtifact } from '@/lib/hyperframes/artifacts'
 import { createSourcePreview } from '@/lib/hyperframes/preview'
@@ -11,11 +11,21 @@ import { submissionReceipt } from '@/lib/hyperframes/requests'
 import { createBlankLayerScene, forkLayerScene, getLayerScene, promptLayer, retryLayerRun, saveLayerEdit } from '@/lib/hyperframes/layers'
 import { deliverLayerAsset, snapshotLayerAsset } from '@/lib/hyperframes/layerAssets'
 import { completeTimelineUpload, deliverSavedVideo, listSavedVideos, renderLayerSnapshot, reserveTimelineUpload, retryLayerExport } from '@/lib/hyperframes/exports'
+import { beginBrowserLayerExport, browserLayerExportStatus, retryBrowserLayerExport, updateBrowserLayerLease } from '@/lib/hyperframes/browserLayerExports'
+import { completeBrowserLayerUpload, reserveBrowserLayerUpload } from '@/lib/hyperframes/browserLayerUpload'
+import { hyperframeExportMode } from '@/lib/hyperframes/exportMode'
+
+function requireExportMode(expected: 'browser' | 'legacy') {
+  const mode = hyperframeExportMode()
+  if (mode === 'paused') throw new HyperframeError('EXPORTS_PAUSED', 'Video export is temporarily paused. Saved videos are available.', 503)
+  if (mode !== expected) throw new HyperframeError('BROWSER_EXPORT_REQUIRED', 'Reload the editor for the available export workflow.', 409)
+}
 
 export const GET = hyperframeRoute(async (request, path, userId) => {
   if (path.length === 0) return NextResponse.json({ videos: await listSavedVideos(sql, userId) })
   if (path[1] === 'exports') {
     if (path.length === 2) return NextResponse.json({ videos: await listSavedVideos(sql, userId, path[0]!) })
+    if (path.length === 4 && path[3] === 'browser') return NextResponse.json(await browserLayerExportStatus(sql, userId, path[0]!, path[2]!))
     if (path.length === 4 && ['video','download'].includes(path[3]!)) return deliverSavedVideo(sql, userId, path[0]!, path[2]!, request, path[3] === 'download')
   }
   if (path[1] === 'revisions' && path[3] === 'layers') {
@@ -51,9 +61,21 @@ export const POST = hyperframeRoute(async (request, path, userId) => {
   const body = await requestBody(request, path[3] === 'layers' || path[1] === 'exports' ? 256 * 1024 : undefined)
   if (path.length === 0) return NextResponse.json(await createHyperframeProject(sql, userId, body.requestKey), { status: 201 })
   if (path[1] === 'exports') {
+    if (path.length === 5 && path[3] === 'browser') {
+      requireExportMode('browser')
+      const [projectId, , exportId, , action] = path
+      if (action === 'retry') return NextResponse.json(await retryBrowserLayerExport(sql, userId, projectId!, exportId!, body.requestKey))
+      if (action === 'renew' || action === 'cancel') return NextResponse.json(await updateBrowserLayerLease(sql, userId, projectId!, exportId!, body.leaseId, action))
+      if (action === 'upload') return NextResponse.json(await reserveBrowserLayerUpload(sql, userId, projectId!, exportId!, body as any))
+      if (action === 'complete') return NextResponse.json(await completeBrowserLayerUpload(sql, userId, projectId!, exportId!, body.leaseId))
+      notFound()
+    }
     if (path.length === 3 && path[2] === 'upload') return NextResponse.json(await reserveTimelineUpload(sql, userId, path[0]!, body), { status: 201 })
     if (path.length === 4 && path[3] === 'complete') return NextResponse.json(await completeTimelineUpload(sql, userId, path[0]!, path[2]!))
-    if (path.length === 4 && path[3] === 'retry') return NextResponse.json(await retryLayerExport(sql, userId, path[0]!, path[2]!, body.requestKey), { status: 202 })
+    if (path.length === 4 && path[3] === 'retry') {
+      requireExportMode('legacy')
+      return NextResponse.json(await retryLayerExport(sql, userId, path[0]!, path[2]!, body.requestKey), { status: 202 })
+    }
     if (path.length === 4 && path[3] === 'timeline') return NextResponse.json(body.clipId
       ? await appendHyperframeRevision(sql, userId, path[0]!, body.clipId, path[2]!, body.requestKey, true)
       : await openHyperframeTimeline(sql, userId, path[0]!, path[2]!, true))
@@ -63,7 +85,14 @@ export const POST = hyperframeRoute(async (request, path, userId) => {
     const [projectId, , revisionId, , action] = path
     if (action === 'assets') return NextResponse.json(await snapshotLayerAsset(sql, userId, projectId!, revisionId!, body.assetId))
     if (action === 'fork') return NextResponse.json(await forkLayerScene(sql, userId, projectId!, revisionId!, body), { status: 201 })
-    if (action === 'render') return NextResponse.json(await renderLayerSnapshot(sql, userId, projectId!, revisionId!, body), { status: 202 })
+    if (action === 'browser-export') {
+      requireExportMode('browser')
+      return NextResponse.json(await beginBrowserLayerExport(sql, userId, projectId!, revisionId!, { document: body.document, requestKey: body.requestKey }))
+    }
+    if (action === 'render') {
+      requireExportMode('legacy')
+      return NextResponse.json(await renderLayerSnapshot(sql, userId, projectId!, revisionId!, body), { status: 202 })
+    }
     requireGenerationEnabled()
     if (action === 'prompt') return NextResponse.json(await promptLayer(sql, userId, projectId!, revisionId!, body), { status: 202 })
     if (action === 'retry') return NextResponse.json(await retryLayerRun(sql, userId, projectId!, revisionId!, body.runId, body.requestKey), { status: 202 })
@@ -74,8 +103,15 @@ export const POST = hyperframeRoute(async (request, path, userId) => {
     return NextResponse.json(await submitHyperframeRevision(sql, userId, path[0]!, body as any), { status: 202 })
   }
   if (path.length === 4 && path[1] === 'revisions') {
+    if (path[3] === 'editable-copy') {
+      requireGenerationEnabled()
+      return NextResponse.json(await createLegacyEditableCopy(sql, userId, path[0]!, path[2]!, body.requestKey), { status: 202 })
+    }
     if (path[3] === 'timeline') return NextResponse.json(body.clipId ? await appendHyperframeRevision(sql, userId, path[0]!, body.clipId, path[2]!, body.requestKey) : await openHyperframeTimeline(sql, userId, path[0]!, path[2]!))
-    if (path[3] === 'retry-render') return NextResponse.json(await retryHyperframeRender(sql, userId, path[0]!, path[2]!, body.requestKey), { status: 202 })
+    if (path[3] === 'retry-render') {
+      requireExportMode('legacy')
+      return NextResponse.json(await retryHyperframeRender(sql, userId, path[0]!, path[2]!, body.requestKey), { status: 202 })
+    }
     requireGenerationEnabled()
     if (path[3] === 'retry-generation') return NextResponse.json(await retryHyperframeGeneration(sql, userId, path[0]!, path[2]!, body.requestKey), { status: 202 })
   }

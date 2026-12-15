@@ -1,0 +1,39 @@
+import { randomUUID } from 'node:crypto'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import type { Sql } from 'postgres'
+import { freshDb, makeUser } from '../../../packages/db/test/helpers'
+import { createComposition, makeLayer } from '../../../packages/hyperframes/src/layers'
+import { beginBrowserLayerExport } from '../lib/hyperframes/browserLayerExports'
+import { completeBrowserLayerUpload, reserveBrowserLayerUpload } from '../lib/hyperframes/browserLayerUpload'
+import { createBlankLayerScene } from '../lib/hyperframes/layers'
+import { createHyperframeProject } from '../lib/hyperframes/projects'
+import { DEFAULT_DRAFT } from '../lib/hyperframes/types'
+
+const storage = vi.hoisted(() => ({ signedR2Put: vi.fn(), signedR2Get: vi.fn(), inspectR2Upload: vi.fn(), publishR2Video: vi.fn() }))
+vi.mock('../lib/r2', () => storage)
+
+let sql: Sql
+beforeAll(async () => { sql = await freshDb() }, 120_000)
+afterAll(async () => { await sql?.end() })
+
+test('a stale object cannot publish and repeated completion saves one immutable video', async () => {
+  const owner = await makeUser(sql, 'browser-upload@example.test')
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await createBlankLayerScene(sql, owner, projectId, DEFAULT_DRAFT, randomUUID())
+  const document = { ...createComposition(DEFAULT_DRAFT.output), layers: [makeLayer('text', 'title', 0, 90)] }
+  const claim = await beginBrowserLayerExport(sql, owner, projectId, revisionId, { document, requestKey: randomUUID() })
+  if (claim.state !== 'claimed') throw new Error('Missing lease')
+  const hash = 'a'.repeat(64)
+  const { exportId, leaseId } = claim
+  await expect(reserveBrowserLayerUpload(sql, owner, projectId, exportId, { leaseId, bytes: 105 * 1024 * 1024 + 1, sha256: hash })).rejects.toMatchObject({ code: 'INVALID_EXPORT' })
+  await reserveBrowserLayerUpload(sql, owner, projectId, exportId, { leaseId, bytes: 300, sha256: hash })
+  await expect(reserveBrowserLayerUpload(sql, owner, projectId, exportId, { leaseId, bytes: 301, sha256: hash })).rejects.toMatchObject({ code: 'EXPORT_INTEGRITY' })
+  storage.inspectR2Upload.mockResolvedValue({ digest: hash, etag: 'checked' })
+  storage.publishR2Video.mockRejectedValueOnce(new Error('object replaced')).mockResolvedValue(undefined)
+  const probe = async () => ({ ...document.output, hasAudio: false })
+  await expect(completeBrowserLayerUpload(sql, owner, projectId, exportId, leaseId, probe)).rejects.toMatchObject({ code: 'EXPORT_INTEGRITY' })
+  expect(await completeBrowserLayerUpload(sql, owner, projectId, exportId, leaseId, probe)).toEqual({ exportId })
+  expect(await completeBrowserLayerUpload(sql, owner, projectId, exportId, leaseId, probe)).toEqual({ exportId })
+  expect(await sql`select status,sha256 from hyperframe_exports where id=${exportId}`).toEqual([{ status: 'ready', sha256: hash }])
+  expect(await sql`select id from media_assets where export_id=${exportId}`).toHaveLength(1)
+})

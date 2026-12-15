@@ -13,39 +13,60 @@ from uuid import UUID
 
 IMAGE_PREFIX = 'ghcr.io/raihan-rizky/klipmatic/'
 SERVICES = ('postgres', 'migrate', 'supabase-gateway', 'edge', 'minio',
-            'storage-init', 'youtube-adapter', 'web', 'worker', 'hyperframes-worker', 'hyperframes-renderer')
+            'storage-init', 'youtube-adapter', 'web', 'worker', 'hyperframes-worker')
+LEGACY_SERVICES = (*SERVICES, 'hyperframes-renderer')
 DEPENDENCIES = ('supabase/gotrue:v2.199.0', 'postgrest/postgrest:v14.18',
                 'supabase/realtime:v2.177.1', 'brainicism/bgutil-ytdlp-pot-provider:latest')
 CLAIMERS = ('worker', 'hyperframes-worker')
 FAILED_DEPLOYMENT_STATES = {'failed', 'cancelled-by-user', 'cancelled'}
 REVISION_LABEL = 'org.opencontainers.image.revision'
 SMOKE_JOBS = {'probe_asset', 'hyperframes_export'}
+BROWSER_SMOKE_JOBS = {'probe_asset'}
+BROWSER_FIXTURE_SHA = 'cf5f21c10c9bf531a4c578fb14e1a95f25df0c185cd0e01e574cba25df58129c'
 SMOKE_DEADLINE = 300
 DRAIN_SECONDS = 960
 DEPLOY_REJECTION_CODES = {400, 401, 403, 404, 422}
 
 
-def _job_ids(values):
+def _job_ids(values, kinds=SMOKE_JOBS):
     try:
-        if set(values) == SMOKE_JOBS and len({UUID(value) for value in values.values()}) == 2:
+        if set(values) == kinds and len({UUID(value) for value in values.values()}) == len(kinds):
             return values
     except (TypeError, ValueError, AttributeError):
         pass
     return {}
 
 
-def verify_staging(receipt, commit):
+def verify_staging(receipt, commit, *, minimum_version=1):
     required = 'Successful staging evidence for the exact revision is required'
     if not isinstance(receipt, dict) or receipt.get('revision') != commit or receipt.get('status') != 'passed':
         raise SystemExit(required)
     smoke = receipt.get('smoke')
-    if (not isinstance(smoke, dict) or smoke.get('revision') != commit or smoke.get('status') != 'passed'
-            or smoke.get('stage') != 'hyperframes_export.verify' or not _job_ids(smoke.get('job_ids'))):
+    version = receipt.get('schema_version', 1)
+    if type(version) is not int or version not in (1, 2) or version < minimum_version:
         raise SystemExit(required)
+    if not isinstance(smoke, dict) or smoke.get('revision') != commit or smoke.get('status') != 'passed':
+        raise SystemExit(required)
+    if version == 1:
+        if smoke.get('stage') != 'hyperframes_export.verify' or not _job_ids(smoke.get('job_ids')):
+            raise SystemExit(required)
+        services = LEGACY_SERVICES
+    else:
+        profile = receipt.get('profile')
+        if profile not in ('browser-only', 'browser-compat'):
+            raise SystemExit(required)
+        services = SERVICES if profile == 'browser-only' else LEGACY_SERVICES
+        if (smoke.get('stage') != 'browser_export.verify' or type(smoke.get('server_render_jobs')) is not int
+                or smoke.get('server_render_jobs') != 0
+                or (smoke.get('width'), smoke.get('height'), smoke.get('frame_count')) != (1080, 1920, 300)
+                or not re.fullmatch(r'[a-f0-9]{64}', str(smoke.get('sha256')))
+                or not _job_ids({'probe_asset': smoke.get('probe_job_id')}, BROWSER_SMOKE_JOBS)
+                or not _job_ids({'export': smoke.get('export_id')}, {'export'})):
+            raise SystemExit(required)
     images = receipt.get('images')
-    if not isinstance(images, dict):
+    if not isinstance(images, dict) or set(images) != set(services):
         raise SystemExit(required)
-    for service in SERVICES:
+    for service in services:
         image = images.get(service)
         prefix = IMAGE_PREFIX + service
         if (not isinstance(image, dict) or image.get('image') != prefix + ':' + commit
@@ -54,6 +75,14 @@ def verify_staging(receipt, commit):
                 or not re.fullmatch(re.escape(prefix) + r'@sha256:[0-9a-f]{64}', image['digest'])):
             raise SystemExit(required + ' for ' + service)
     return images
+
+
+def verify_host_staging(receipt, commit, minimum_version):
+    if type(minimum_version) is not int or minimum_version not in (1, 2):
+        raise SystemExit('The installed staging receipt minimum must be 1 or 2')
+    verify_staging(receipt, commit, minimum_version=minimum_version)
+    if receipt.get('profile') == 'browser-only' and minimum_version != 2:
+        raise SystemExit('Set the installed receipt minimum to version 2 before the browser-only cutover')
 
 
 def read_request(stream):
@@ -111,7 +140,7 @@ def pull_images(request):
         if login.returncode:
             raise SystemExit('GHCR authentication failed')
         Path(directory, 'config.json').chmod(0o600)
-        for service in SERVICES:
+        for service in images:
             evidence = images[service]
             image = evidence['image']
             print('Pulling:', image, flush=True)
@@ -142,19 +171,21 @@ def api(token, path, data=None, method=None):
         return json.load(response)
 
 
-def configure_release(token, app_id, commit):
+def configure_release(token, app_id, commit, *, browser_only=False):
     api(token, 'applications/' + app_id, {
         'git_commit_sha': commit,
         'docker_compose_custom_build_command': 'true',
         'docker_compose_custom_start_command': (
             'docker compose --project-name ' + app_id
             + ' -f docker-compose.production.yml -f deploy/docker-compose.coolify.yml up -d --no-build --pull never'
+            + (' --remove-orphans' if browser_only else '')
         ),
     }, 'PATCH')
-    api(token, 'applications/' + app_id + '/envs/bulk', {'data': [{
+    variables = [{
         'key': 'IMAGE_TAG', 'value': commit, 'is_literal': True,
         'is_runtime': True, 'is_buildtime': True,
-    }]}, 'PATCH')
+    }]
+    api(token, 'applications/' + app_id + '/envs/bulk', {'data': variables}, 'PATCH')
 
 
 def container_ids(app_id, service, *, timeout=20):
@@ -183,7 +214,7 @@ def prune_release_images(live_revision, staged_revision=None, *, dry_run=False):
         print('Skipped Klipmatic image cleanup because the live revision is unknown', flush=True)
         return False
 
-    repositories = {IMAGE_PREFIX + service for service in SERVICES}
+    repositories = {IMAGE_PREFIX + service for service in LEGACY_SERVICES}
     keep = {live_revision, staged_revision}
     try:
         images = subprocess.check_output([
@@ -255,6 +286,20 @@ def restore_claimers(token, app_id, previous_web, old_claimers, configuration_ch
             print('Restarted prior queue claimers:', len(stopped), flush=True)
 
 
+def browser_cutover_applied(app_id):
+    databases = container_ids(app_id, 'postgres')
+    if len(databases) != 1:
+        raise SystemExit('Could not verify the active database cutover state')
+    result = subprocess.check_output(['docker', 'exec', databases[0], 'psql', '-U', 'postgres', '-d', 'postgres',
+                                      '-XAt', '-v', 'ON_ERROR_STOP=1', '-c',
+                                      "select exists(select 1 from pg_constraint where "
+                                      "conrelid='public.jobs'::regclass and conname='jobs_no_server_final_render')"],
+                                     text=True, timeout=30).strip()
+    if result not in ('t', 'f'):
+        raise SystemExit('Could not verify the active database cutover state')
+    return result == 't'
+
+
 def wait_deployment(token, deployment_id):
     previous = None
     deadline = time.monotonic() + 2400
@@ -283,17 +328,17 @@ def wait_for_web():
     raise SystemExit('Application database health check did not become ready')
 
 
-def _safe_smoke_record(record, revision, deployment_id):
+def _safe_smoke_record(record, revision, deployment_id, kinds=SMOKE_JOBS):
     if not isinstance(record, dict) or record.get('revision') != revision or record.get('deployment_id') != deployment_id:
         return None
     stage = record.get('stage')
     if not isinstance(stage, str) or not re.fullmatch(r'[a-z0-9_.-]{1,80}', stage):
         return None
     return {'revision': revision, 'deployment_id': deployment_id, 'stage': stage,
-            'job_ids': _job_ids(record.get('job_ids'))}
+            'job_ids': _job_ids(record.get('job_ids'), kinds)}
 
 
-def _last_smoke_stage(stderr, revision, deployment_id):
+def _last_smoke_stage(stderr, revision, deployment_id, kinds=SMOKE_JOBS):
     if isinstance(stderr, bytes):
         stderr = stderr.decode(errors='replace')
     latest = None
@@ -303,14 +348,14 @@ def _last_smoke_stage(stderr, revision, deployment_id):
         except ValueError:
             continue
         if isinstance(record, dict) and record.get('event') == 'release_smoke.stage':
-            safe = _safe_smoke_record(record, revision, deployment_id)
+            safe = _safe_smoke_record(record, revision, deployment_id, kinds)
             if safe:
                 latest = safe
                 print(json.dumps({'event': 'release_smoke.stage', **safe}), flush=True)
     return latest
 
 
-def wait_for_smoke_claimers(app_id):
+def wait_for_smoke_claimers(app_id, required=SMOKE_JOBS):
     query = """
         select distinct kind
         from worker_capacity cross join unnest(supported_types) as supported(kind)
@@ -332,7 +377,7 @@ def wait_for_smoke_claimers(app_id):
                 ], timeout=min(remaining, 20), text=True, stderr=subprocess.DEVNULL).split())
         except (OSError, subprocess.SubprocessError):
             pass
-        missing = sorted(SMOKE_JOBS - ready)
+        missing = sorted(required - ready)
         if missing != previous_missing:
             print(json.dumps({'event': 'release.worker_readiness', 'waiting_for': missing}), flush=True)
             previous_missing = missing
@@ -342,10 +387,11 @@ def wait_for_smoke_claimers(app_id):
     return False
 
 
-def run_release_smoke(app_id: str, revision: str, deployment_id: str) -> dict[str, object]:
+def run_release_smoke(app_id: str, revision: str, deployment_id: str, *, browser=False) -> dict[str, object]:
     failure = {'revision': revision, 'deployment_id': deployment_id, 'status': 'failed',
                'stage': 'worker_container', 'job_ids': {}}
-    if not wait_for_smoke_claimers(app_id):
+    kinds = BROWSER_SMOKE_JOBS if browser else SMOKE_JOBS
+    if not (wait_for_smoke_claimers(app_id, kinds) if browser else wait_for_smoke_claimers(app_id)):
         return {**failure, 'stage': 'worker_readiness', 'reason': 'worker_capacity_timeout'}
     try:
         workers = container_ids(app_id, 'worker')
@@ -355,21 +401,24 @@ def run_release_smoke(app_id: str, revision: str, deployment_id: str) -> dict[st
             'docker', 'exec', workers[0], 'timeout', '--kill-after=5s', f'{SMOKE_DEADLINE}s',
             'uv', 'run', '--no-sync', 'python', '-m', 'scripts.release_smoke',
             '--revision', revision, '--deployment-id', deployment_id,
+            *(['--mode', 'browser-storage'] if browser else []),
         ], capture_output=True, text=True, timeout=SMOKE_DEADLINE + 10)
     except subprocess.TimeoutExpired as error:
-        last = _last_smoke_stage(error.stderr, revision, deployment_id)
+        last = _last_smoke_stage(error.stderr, revision, deployment_id, kinds)
         return {**failure, **(last or {}), 'reason': 'host_wait_expired'}
     except (OSError, subprocess.CalledProcessError) as error:
         return {**failure, 'reason': type(error).__name__}
 
-    last = _last_smoke_stage(result.stderr, revision, deployment_id)
+    last = _last_smoke_stage(result.stderr, revision, deployment_id, kinds)
     try:
         report = json.loads(result.stdout)
     except (ValueError, TypeError):
         report = None
-    safe = _safe_smoke_record(report, revision, deployment_id)
+    safe = _safe_smoke_record(report, revision, deployment_id, kinds)
+    stage = 'browser_storage.verify' if browser else 'hyperframes_export.verify'
     if (result.returncode == 0 and safe and report.get('status') == 'passed'
-            and safe['stage'] == 'hyperframes_export.verify' and safe['job_ids']):
+            and safe['stage'] == stage and safe['job_ids']
+            and (not browser or report.get('fixture_sha256') == BROWSER_FIXTURE_SHA)):
         return {**safe, 'status': 'passed'}
     reason = report.get('reason') if safe else None
     if not isinstance(reason, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', reason):
@@ -394,6 +443,10 @@ def deploy(request):
     token = config['token']
     if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,80}', app_id):
         raise SystemExit('The installed Coolify application ID is invalid')
+    receipt = request['staging']
+    verify_host_staging(receipt, commit, config.get('minimum_receipt_version', 1))
+    browser = receipt.get('schema_version') == 2
+    browser_only = browser and receipt['profile'] == 'browser-only'
 
     prune_release_images(web_identity(app_id)[1], commit)
     pull_images(request)
@@ -407,7 +460,10 @@ def deploy(request):
         drain_claimers(app_id, old_claimers)
         check_main(commit)
         configuration_changed = True
-        configure_release(token, app_id, commit)
+        if browser:
+            configure_release(token, app_id, commit, browser_only=browser_only)
+        else:
+            configure_release(token, app_id, commit)
         requested = True
         try:
             started = api(token, 'deploy', {'uuid': app_id, 'force': False, 'cancel_previous': 'queued'})
@@ -428,7 +484,10 @@ def deploy(request):
     except (Exception, SystemExit):
         if not requested or failed:
             try:
-                restore_claimers(token, app_id, previous_web, old_claimers, configuration_changed)
+                if browser_only and configuration_changed and browser_cutover_applied(app_id):
+                    print('The database cutover committed. Recover with a staging-verified browser build or paused mode.', flush=True)
+                else:
+                    restore_claimers(token, app_id, previous_web, old_claimers, configuration_changed)
             except (Exception, SystemExit) as error:
                 print('Prior queue claimers could not be restarted:', type(error).__name__, flush=True)
         raise
@@ -440,7 +499,8 @@ def deploy(request):
         wait_for_web()
     except SystemExit as error:
         raise SystemExit(f"Web health failed for active revision {active}: {error}") from None
-    smoke = run_release_smoke(app_id, commit, deployment_id)
+    smoke = (run_release_smoke(app_id, commit, deployment_id, browser=True) if browser
+             else run_release_smoke(app_id, commit, deployment_id))
     if smoke['status'] != 'passed':
         active = web_identity(app_id)[1]
         print(json.dumps({'event': 'release.failed', 'active_revision': active, 'smoke': smoke}), flush=True)
@@ -450,9 +510,10 @@ def deploy(request):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 4 and sys.argv[1] == '--verify-staging':
+    if len(sys.argv) in (4, 5) and sys.argv[1] == '--verify-staging':
         try:
-            verify_staging(json.loads(Path(sys.argv[2]).read_text()), sys.argv[3])
+            minimum = int(sys.argv[4]) if len(sys.argv) == 5 else 1
+            verify_staging(json.loads(Path(sys.argv[2]).read_text()), sys.argv[3], minimum_version=minimum)
         except (OSError, ValueError):
             raise SystemExit('Could not read staging evidence') from None
     else:

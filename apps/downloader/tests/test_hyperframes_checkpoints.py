@@ -13,6 +13,11 @@ OUTPUT = {"width": 1080, "height": 1920, "fps": 30, "duration": 15}
 VALID = json.dumps({"version": 1, "files": {"index.html": "<html>saved</html>"}, "output": OUTPUT})
 
 
+@pytest.fixture
+def conn(legacy_conn):
+    return legacy_conn
+
+
 class MemoryStorage:
     def __init__(self):
         self.objects = {}

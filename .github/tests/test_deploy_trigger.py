@@ -8,6 +8,7 @@ import unittest
 from urllib.error import HTTPError
 import yaml
 from unittest.mock import Mock, patch
+from copy import deepcopy
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('trigger', ROOT / 'deploy/trigger.py')
@@ -21,7 +22,7 @@ def staging_receipt(commit):
         "images": {
             service: {"image": f"{trigger.IMAGE_PREFIX}{service}:{commit}", "id": "sha256:" + "1" * 64,
                       "digest": f"{trigger.IMAGE_PREFIX}{service}@sha256:" + "2" * 64}
-            for service in trigger.SERVICES
+            for service in trigger.LEGACY_SERVICES
         },
         "smoke": {"revision": commit, "status": "passed", "stage": "hyperframes_export.verify",
                   "deployment_id": "klipmatic-stage-test",
@@ -30,7 +31,72 @@ def staging_receipt(commit):
     }
 
 
+def browser_staging_receipt(commit, profile='browser-only'):
+    receipt = staging_receipt(commit)
+    receipt.update(schema_version=2, profile=profile)
+    if profile == 'browser-only':
+        del receipt['images']['hyperframes-renderer']
+    receipt['smoke'] = dict(revision=commit, status='passed', stage='browser_export.verify',
+                            deployment_id='klipmatic-stage-test', server_render_jobs=0, width=1080, height=1920,
+                            frame_count=300, sha256='b' * 64, probe_job_id='d8554585-513f-4149-a0ab-dd5f01bacd2f',
+                            export_id='70c17747-2460-4a1f-aee7-34fb5af6a04e')
+    return receipt
+
+
 class TriggerTests(unittest.TestCase):
+    def test_browser_receipt_requires_playable_output_and_zero_server_render_jobs(self):
+        commit = 'a' * 40
+        receipt = browser_staging_receipt(commit)
+        self.assertEqual(set(trigger.verify_staging(receipt, commit, minimum_version=2)), set(trigger.SERVICES))
+        for field, value in [('server_render_jobs', 1), ('server_render_jobs', False), ('frame_count', 299),
+                             ('sha256', ''), ('revision', 'c' * 40)]:
+            with self.subTest(field=field, value=value), self.assertRaises(SystemExit):
+                trigger.verify_staging({**receipt, 'smoke': {**receipt['smoke'], field: value}}, commit)
+
+    def test_browser_receipt_requires_the_exact_profile_and_image_set(self):
+        commit = 'a' * 40
+        receipt = browser_staging_receipt(commit)
+        compatible = browser_staging_receipt(commit, 'browser-compat')
+        self.assertEqual(set(trigger.verify_staging(compatible, commit)), set(trigger.LEGACY_SERVICES))
+        missing = deepcopy(receipt)
+        del missing['images']['web']
+        extra = {**compatible, 'profile': 'browser-only'}
+        wrong_image = deepcopy(receipt)
+        wrong_image['images']['worker']['image'] = f'{trigger.IMAGE_PREFIX}worker:' + 'c' * 40
+        for invalid in (missing, extra, wrong_image, {**receipt, 'profile': 'renderer-2'}):
+            with self.subTest(profile=invalid['profile']), self.assertRaises(SystemExit):
+                trigger.verify_staging(invalid, commit)
+        with self.assertRaises(SystemExit):
+            trigger.verify_staging(receipt, 'b' * 40)
+
+    @patch.object(trigger, 'pull_images')
+    @patch.object(trigger, 'load_config', return_value={'application_uuid': 'application', 'token': 'fixture',
+                                                        'minimum_receipt_version': 2})
+    def test_post_cutover_host_rejects_legacy_evidence_before_pulling(self, _config, pull):
+        with self.assertRaisesRegex(SystemExit, 'Successful staging evidence'):
+            trigger.deploy(self.request())
+        pull.assert_not_called()
+
+    @patch.object(trigger, 'pull_images')
+    @patch.object(trigger, 'load_config', return_value={'application_uuid': 'application', 'token': 'fixture'})
+    def test_browser_cutover_requires_the_host_receipt_minimum_before_pulling(self, _config, pull):
+        with self.assertRaisesRegex(SystemExit, 'receipt minimum to version 2'):
+            trigger.deploy(self.request(staging=browser_staging_receipt('a' * 40)))
+        pull.assert_not_called()
+
+    def test_failed_release_after_cutover_does_not_restore_legacy_claimers(self):
+        commit = 'a' * 40
+        config = {'application_uuid': 'application', 'token': 'fixture', 'minimum_receipt_version': 2}
+        restore = Mock()
+        with patch.multiple(trigger, load_config=Mock(return_value=config), prune_release_images=Mock(), pull_images=Mock(),
+                            check_main=Mock(), web_identity=Mock(return_value=('1' * 64, 'b' * 40)), claimer_ids=Mock(return_value=[]),
+                            drain_claimers=Mock(), configure_release=Mock(), api=Mock(return_value={'deployments': [{'deployment_uuid': 'test'}]}),
+                            wait_deployment=Mock(return_value={'status': 'failed'}), browser_cutover_applied=Mock(return_value=True),
+                            restore_claimers=restore):
+            with self.assertRaisesRegex(SystemExit, 'Coolify deployment failed'):
+                trigger.deploy(self.request(staging=browser_staging_receipt(commit)))
+        restore.assert_not_called()
+
     def request(self, **changes):
         return {'commit': 'a' * 40, 'registry_user': 'owner',
                 'registry_token': 'ghs_' + 'x' * 40, 'staging': staging_receipt('a' * 40), **changes}
@@ -254,15 +320,14 @@ class TriggerTests(unittest.TestCase):
         services = runtime["services"]
         builds = load("docker-compose.build.yml")["services"]
         matrix = load(".github/workflows/coolify.yml")["jobs"]["images"]["strategy"]["matrix"]["service"]
-        for name in ("hyperframes-worker", "hyperframes-renderer"):
-            self.assertIn(name, services)
-            self.assertIn(name, builds)
-            self.assertIn(name, matrix)
-            self.assertIn(name, trigger.SERVICES)
-        renderer = services["hyperframes-renderer"]
-        self.assertEqual(renderer["networks"], ["hyperframes-render"])
-        self.assertTrue(runtime["networks"]["hyperframes-render"]["internal"])
-        self.assertFalse(renderer.get("ports"))
+        published = {name for name, service in services.items() if service['image'].startswith(trigger.IMAGE_PREFIX)}
+        self.assertEqual(published, set(trigger.SERVICES))
+        self.assertEqual(set(builds), published)
+        self.assertEqual(set(matrix), published)
+        coordinator = services['hyperframes-worker']
+        self.assertEqual(coordinator['environment']['HYPERFRAMES_WORKER_MODE'], 'preview-cleanup')
+        self.assertNotIn('HYPERFRAMES_RENDERER_URL', coordinator['environment'])
+        self.assertFalse(coordinator.get('ports'))
         dev = load("docker-compose.hyperframes.yml")["services"]
         worker = services["worker"]
         env_path = worker["environment"]["UV_ENV_FILE"]
@@ -292,14 +357,12 @@ class TriggerTests(unittest.TestCase):
         self.assertNotIn('sig=fixture', str(failure.exception))
         run.assert_called_once()
 
-    def test_coolify_uses_its_existing_bridge_and_isolates_the_renderer(self):
+    def test_coolify_uses_its_existing_bridge(self):
         path = ROOT / 'deploy/docker-compose.coolify.yml'
         overlay = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
-        self.assertEqual(overlay['services']['hyperframes-worker']['networks'], ['default', 'hyperframes-render'])
-        self.assertEqual(overlay['services']['hyperframes-renderer']['networks'], ['hyperframes-render'])
         self.assertEqual(overlay['networks']['default']['external'], 'true')
         self.assertIn('COMPOSE_PROJECT_NAME', overlay['networks']['default']['name'])
-        self.assertEqual(path.read_text().count('!override'), 5)
+        self.assertEqual(path.read_text().count('!override'), 1)
         self.assertIn('-f docker-compose.production.yml -f deploy/docker-compose.coolify.yml up',
                       (ROOT / 'deploy/trigger.py').read_text())
 

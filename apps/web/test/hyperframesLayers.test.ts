@@ -16,7 +16,7 @@ let owner: string
 let visitor: string
 
 beforeAll(async () => {
-  sql = await freshDb()
+  sql = await freshDb('0011')
   owner = await makeUser(sql, 'layers-owner@example.test')
   visitor = await makeUser(sql, 'layers-visitor@example.test')
 }, 120_000)

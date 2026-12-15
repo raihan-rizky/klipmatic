@@ -7,6 +7,7 @@ import { EditorPromptPanel } from './EditorPromptPanel'
 import { useHyperframeProject } from './useHyperframeProject'
 import { editorHref } from '@/lib/hyperframes/editorLocation'
 import type { HyperframeProjectDto } from '@/lib/hyperframes/types'
+import type { HyperframeExportMode } from '@/lib/hyperframes/exportMode'
 import type { Presentation } from '../../../../packages/hyperframes/src/layers'
 import { AddLayerForm } from './AddLayerForm'
 import { layerCommand } from './layerEditorClient'
@@ -23,8 +24,8 @@ const LegacyPreview = dynamic(() => import('./SourcePreview').then(module => mod
   ssr: false, loading: () => <div className={layerStyles.shelfSkeleton} role="status" aria-label="Memuat pratinjau" />,
 })
 
-export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, generationEnabled }: {
-  ownerId: string; initialProject?: HyperframeProjectDto; targetRevisionId?: string; generationEnabled: boolean
+export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, targetExportId, exportMode = 'legacy', generationEnabled }: {
+  ownerId: string; initialProject?: HyperframeProjectDto; targetRevisionId?: string; targetExportId?: string; exportMode?: HyperframeExportMode; generationEnabled: boolean
 }) {
   const [clipId, setClipId] = useState<string | null>(null)
   const [targetId, setTargetId] = useState(targetRevisionId ?? initialProject?.activeRevisionId ?? initialProject?.selectedRevisionId)
@@ -90,7 +91,7 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ge
     finally { setBlankBusy(false) }
   }
   const chooseStyle = (id: string, presentation: Presentation) => state.edit({ layerStyleId: id, layerPresentation: presentation, starterId: null })
-  const panel = <EditorPromptPanel state={state} enabled={generationEnabled} target={clipId ? undefined : target} collapsible={!!clipId} initiallyOpen
+  const panel = <EditorPromptPanel state={state} enabled={generationEnabled} exportMode={exportMode} target={clipId ? undefined : target} collapsible={!!clipId} initiallyOpen
     onGenerate={() => void (async () => {
       if (await saveWorkingLayers()) await state.generate(target?.layered && target.sourceStatus === 'ready' ? target.id : undefined)
     })()}
@@ -115,6 +116,7 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ge
     <div className={layerStyles.editorLayout} data-editing={!!target?.layered}>
       <div className={layerStyles.workspace}>
       {target?.layered && state.project ? <LayerBoard key={target.id} projectId={state.project.id} revisionId={target.id}
+        exportMode={exportMode} targetExportId={target.id === targetRevisionId ? targetExportId : undefined}
         draft={state.draft} generationEnabled={generationEnabled} initialAction={initialAction} saveGuard={saveLayers} onAction={() => setInitialAction(undefined)}
         onSaved={opener => { savedOpener.current = opener; setSavedOpen(true) }} onStyle={chooseStyle} onFork={id => {
           openRevision(state.project!.id, id)

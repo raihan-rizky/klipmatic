@@ -15,7 +15,7 @@ const hash = bundleHash(bundle)
 const poster = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6VQAAAAASUVORK5CYII=', 'base64')
 const video = Buffer.from('000000186674797069736f6d0000020069736f6d69736f32', 'hex')
 
-beforeAll(async () => { sql = await freshDb(); user = await makeUser(sql, 'hf-worker@example.test') }, 120_000)
+beforeAll(async () => { sql = await freshDb('0011'); user = await makeUser(sql, 'hf-worker@example.test') }, 120_000)
 afterAll(async () => { await sql?.end() })
 
 async function setup() {

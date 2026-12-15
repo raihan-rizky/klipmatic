@@ -50,8 +50,3 @@ services:
     build:
       context: .
       dockerfile: apps/hyperframes-worker/Dockerfile
-  hyperframes-renderer:
-    image: ghcr.io/raihan-rizky/klipmatic/hyperframes-renderer:${IMAGE_TAG:-local}
-    build:
-      context: .
-      dockerfile: apps/hyperframes-renderer/Dockerfile

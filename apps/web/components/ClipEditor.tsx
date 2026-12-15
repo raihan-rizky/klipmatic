@@ -59,11 +59,12 @@ type GeneratedMediaRequest = { mediaId: string; savedExport: boolean; requestKey
 interface ClipEditorProps {
   clipId: string
   ownerId?: string
+  exportMode?: import('@/lib/hyperframes/exportMode').HyperframeExportMode
   generationEnabled?: boolean
   promptPanel?: ReactNode
 }
 
-export function ClipEditor({ clipId, ownerId, generationEnabled = false, promptPanel }: ClipEditorProps) {
+export function ClipEditor({ clipId, ownerId, generationEnabled = false, exportMode, promptPanel }: ClipEditorProps) {
   const [payload, setPayload] = useState<ClipEditorPayload | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [mediaUrl, setMediaUrl] = useState<string | null>(null)
@@ -197,7 +198,7 @@ export function ClipEditor({ clipId, ownerId, generationEnabled = false, promptP
   return (
     <ReadyClipEditor clipId={clipId} payload={payload!} mediaUrl={mediaUrl!}
       promptPanel={promptPanel ?? (ownerId && payload?.clip.originRevisionId
-        ? <SavedEditorPrompt key={payload.clip.projectId} projectId={payload.clip.projectId} ownerId={ownerId} enabled={generationEnabled} />
+        ? <SavedEditorPrompt key={payload.clip.projectId} projectId={payload.clip.projectId} ownerId={ownerId} enabled={generationEnabled} exportMode={exportMode} />
         : undefined)} />
   )
 }

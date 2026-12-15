@@ -12,7 +12,7 @@ import unittest
 
 import yaml
 from deploy import build_release_image
-from test_deploy_trigger import staging_receipt
+from test_deploy_trigger import browser_staging_receipt, trigger
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -76,22 +76,17 @@ class CoolifyDeploymentTests(unittest.TestCase):
         production = next(index for index, step in enumerate(steps) if "DEPLOY_KEY" in step.get("env", {}))
         self.assertLess(verify, production)
 
-    def test_renderer_profile_preserves_isolation(self):
+    def test_renderer_is_available_only_for_isolated_staging_reference(self):
         runtime = yaml.safe_load((ROOT / "docker-compose.production.yml").read_text(encoding="utf-8"))
-        overlay = yaml.load((ROOT / "deploy/docker-compose.coolify.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
-        services = runtime["services"]
-        names = ["hyperframes-renderer", "hyperframes-renderer-2", "hyperframes-renderer-3"]
-        self.assertFalse(services[names[0]].get("profiles"))
-        self.assertEqual(services[names[1]]["profiles"], ["renderer-2", "renderer-3"])
-        self.assertEqual(services[names[2]]["profiles"], ["renderer-3"])
-        for name in names:
-            renderer = services[name]
-            self.assertEqual(renderer["networks"], ["hyperframes-render"])
-            self.assertEqual(overlay["services"][name]["networks"], ["hyperframes-render"])
-            self.assertFalse(renderer.get("ports"))
-            for field in ("image", "mem_limit", "cpus", "pids_limit", "read_only", "security_opt"):
-                self.assertEqual(renderer[field], services[names[0]][field])
-        self.assertTrue(runtime["networks"]["hyperframes-render"]["internal"])
+        overlay = yaml.safe_load((ROOT / "deploy/docker-compose.staging-compat.yml").read_text(encoding="utf-8"))
+        self.assertFalse(any(name.startswith('hyperframes-renderer') for name in runtime['services']))
+        renderer = overlay['services']['hyperframes-renderer']
+        self.assertEqual(set(overlay['services']), {'hyperframes-renderer'})
+        self.assertEqual(renderer['networks'], ['legacy-reference'])
+        self.assertTrue(overlay['networks']['legacy-reference']['internal'])
+        self.assertTrue(renderer['read_only'])
+        self.assertFalse(renderer.get('ports'))
+        self.assertEqual(renderer['cap_drop'], ['ALL'])
 
     def test_staging_projects_isolate_ports_network_and_volumes(self):
         class ComposeLoader(yaml.SafeLoader):
@@ -103,7 +98,6 @@ class CoolifyDeploymentTests(unittest.TestCase):
         overlay = yaml.load(overlay_path.read_text(encoding="utf-8"), Loader=ComposeLoader)
         production = yaml.safe_load((ROOT / "docker-compose.production.yml").read_text(encoding="utf-8"))
         self.assertEqual(overlay["networks"]["default"], {"internal": True})
-        self.assertTrue(production["networks"]["hyperframes-render"]["internal"])
         for service, spec in production["services"].items():
             if spec.get("ports"):
                 self.assertEqual(overlay["services"][service]["ports"], [], service)
@@ -130,23 +124,54 @@ class CoolifyDeploymentTests(unittest.TestCase):
         self.assertIn("source=$CLIPROXY_SESSION_CONFIG_HOST_PATH,target=/source.json", provisioning)
         self.assertIn("source=$HYPERFRAMES_9ROUTER_ENV_FILE,target=/router.env", provisioning)
 
-    def test_staging_timeout_receipt_keeps_the_last_stage_and_jobs(self):
+    def staging_report(self, directory, deployment, storage_exit=0, browser_exit=0):
         launcher = (ROOT / "deploy/run-staging-check.sh").read_text(encoding="utf-8")
         report_script = launcher.split('> "$work/report.json" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
-        stage = {**staging_receipt(TESTED_COMMIT)["smoke"], "event": "release_smoke.stage",
-                 "stage": "hyperframes_export.pool"}
+        return subprocess.run([sys.executable, "-c", report_script, TESTED_COMMIT, deployment,
+                               directory, str(storage_exit), str(browser_exit), 'browser-only'],
+                              text=True, capture_output=True, cwd=ROOT, timeout=15)
+
+    def test_staging_storage_timeout_receipt_keeps_the_last_stage_and_probe_job(self):
+        fixture = browser_staging_receipt(TESTED_COMMIT)["smoke"]
+        stage = {**fixture, "event": "release_smoke.stage", "stage": "probe_asset.job",
+                 "job_ids": {"probe_asset": fixture['probe_job_id']}}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "images.json").write_text("{}", encoding="utf-8")
             (root / "smoke.json").write_text("", encoding="utf-8")
             (root / "smoke.log").write_text(json.dumps(stage) + "\n", encoding="utf-8")
-            result = subprocess.run([sys.executable, "-c", report_script, TESTED_COMMIT,
-                                     stage["deployment_id"], directory, "124"], text=True, capture_output=True)
+            result = self.staging_report(directory, stage['deployment_id'], storage_exit=124)
         self.assertEqual(result.returncode, 1, result.stderr)
         report = json.loads(result.stdout)
         self.assertEqual(report["status"], "failed")
         self.assertEqual(report["smoke"]["stage"], stage["stage"])
-        self.assertEqual(report["smoke"]["job_ids"], stage["job_ids"])
+        self.assertEqual(report["smoke"]["probe_job_id"], fixture['probe_job_id'])
+
+    def test_staging_receipt_depends_on_the_saved_mp4_row_and_no_render_jobs(self):
+        fixture = browser_staging_receipt(TESTED_COMMIT)
+        expected = fixture['smoke']
+        deployment = expected['deployment_id']
+        browser = {key: expected[key] for key in ('export_id', 'sha256', 'width', 'height', 'frame_count')}
+        browser['bytes'] = 876
+        saved = {'sha256': browser['sha256'], 'bytes': browser['bytes']}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'images.json').write_text(json.dumps(fixture['images']), encoding='utf-8')
+            (root / 'smoke.json').write_text(json.dumps({**expected, 'stage': 'browser_storage.verify',
+                'fixture_sha256': trigger.BROWSER_FIXTURE_SHA, 'job_ids': {'probe_asset': expected['probe_job_id']}}), encoding='utf-8')
+            (root / 'smoke.log').write_text('', encoding='utf-8')
+            (root / 'browser.json').write_text(json.dumps(browser), encoding='utf-8')
+            for assets, jobs, code in (([saved], 0, 0), ([], 0, 1), ([saved], 1, 1), ([{**saved, 'sha256': 'a' * 64}], 0, 1)):
+                with self.subTest(assets=assets, jobs=jobs):
+                    (root / 'browser-db.json').write_text(json.dumps({'server_render_jobs': jobs, 'saved_assets': assets}), encoding='utf-8')
+                    result = self.staging_report(directory, deployment)
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    if code == 0:
+                        self.assertEqual(trigger.verify_staging(json.loads(result.stdout), TESTED_COMMIT, minimum_version=2), fixture['images'])
+            (root / 'browser.json').write_text('', encoding='utf-8')
+            result = self.staging_report(directory, deployment, browser_exit=124)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(json.loads(result.stdout)['smoke']['probe_job_id'], expected['probe_job_id'])
 
     def run_deployment(self, ssh_exit_code):
         workflow_file = ROOT / ".github/workflows/coolify.yml"
@@ -169,7 +194,7 @@ class CoolifyDeploymentTests(unittest.TestCase):
             capture = Path(directory) / "submitted-commit"
             staging = Path(directory) / "staging"
             staging.mkdir()
-            (staging / "report.json").write_text(json.dumps(staging_receipt(TESTED_COMMIT)), encoding="utf-8")
+            (staging / "report.json").write_text(json.dumps(browser_staging_receipt(TESTED_COMMIT)), encoding="utf-8")
             environment = {
                 **os.environ,
                 **{key: resolve_environment(value, context) for key, value in deployment_step["env"].items()},
@@ -197,7 +222,7 @@ class CoolifyDeploymentTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(submitted), {"commit": TESTED_COMMIT, "registry_user": "deployment-test",
                                                 "registry_token": "test_registry_token_123456789",
-                                                "staging": staging_receipt(TESTED_COMMIT)})
+                                                "staging": browser_staging_receipt(TESTED_COMMIT)})
         self.assertNotIn("test_registry_token_123456789", result.stdout + result.stderr)
         self.assertEqual(credentials_remaining, [])
 

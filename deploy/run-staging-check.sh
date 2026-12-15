@@ -9,11 +9,19 @@ fi
 
 revision=$1
 project=$2
+profile=${KLIPMATIC_RELEASE_PROFILE:-browser-only}
+case "$profile" in
+  browser-only|browser-compat) ;;
+  *) printf 'Unknown browser staging profile: %s\n' "$profile" >&2; exit 2 ;;
+esac
 env_file=$(realpath "$3")
 cd "$(dirname "$0")/.."
 work=$(realpath "$(mktemp -d "${TMPDIR:-/tmp}/klipmatic-stage.XXXXXX")")
 compose=(docker compose --project-name "$project" --env-file "$env_file"
   -f docker-compose.production.yml -f deploy/docker-compose.staging.yml)
+if [[ "$profile" == browser-compat ]]; then
+  compose+=(-f deploy/docker-compose.staging-compat.yml)
+fi
 launched=false
 stage=setup
 
@@ -26,16 +34,16 @@ finish() {
   if [[ -s "$work/report.json" && $code == 0 ]]; then
     cat "$work/report.json"
   else
-    python3 - "$revision" "$stage" "$work" <<'PY'
+    python3 - "$revision" "$stage" "$work" "$profile" <<'PY'
 import json
 import sys
 from pathlib import Path
 
-revision, stage, directory = sys.argv[1:]
+revision, stage, directory, profile = sys.argv[1:]
 root = Path(directory)
 report_file = root / "report.json"
 report = json.loads(report_file.read_text()) if report_file.exists() and report_file.stat().st_size else {}
-report.update(revision=revision, status="failed", stage=stage)
+report.update(schema_version=2, profile=profile, revision=revision, status="failed", stage=stage)
 report.setdefault("images", {})
 report.setdefault("smoke", None)
 print(json.dumps(report))
@@ -62,12 +70,13 @@ if [[ -n "$containers$volumes$networks" ]]; then
 fi
 
 # The source preflight checks the format and the file mode. No source job is queued.
-export IMAGE_TAG="$revision" COMPOSE_PROJECT_NAME="$project"
+export IMAGE_TAG="$revision" COMPOSE_PROJECT_NAME="$project" COMPOSE_PROFILES=''
 export CLIPROXY_SESSION_CONFIG_HOST_PATH="$work/source.json"
 export HYPERFRAMES_9ROUTER_ENV_FILE="$work/router.env"
-export APP_URL=http://edge SUPABASE_PUBLIC_URL=http://supabase-gateway R2_PUBLIC_ENDPOINT=http://minio:9000
+export APP_URL=http://127.0.0.1:3107
+export SUPABASE_PUBLIC_URL=$APP_URL R2_PUBLIC_ENDPOINT=$APP_URL
 export HTTP_PROXY='' HTTPS_PROXY='' NO_PROXY='*' LLM_API_KEY='' LLM_BASE_URL='' LLM_MODEL=''
-export HYPERFRAMES_ENABLED=true HYPERFRAMES_RENDERER_URLS=''
+export HYPERFRAMES_ENABLED=true HYPERFRAMES_EXPORT_MODE=browser
 touch "$HYPERFRAMES_9ROUTER_ENV_FILE"
 
 staging_env=(POSTGRES_PASSWORD MINIO_SECRET_KEY JWT_SECRET BYOK_MASTER_KEY REALTIME_DB_ENC_KEY
@@ -104,26 +113,20 @@ PY
 export "${staging_env[@]}"
 export MINIO_ACCESS_KEY=klipmatic-stage
 
-active_services=$("${compose[@]}" config --services)
-for renderer in hyperframes-renderer hyperframes-renderer-2 hyperframes-renderer-3; do
-  if grep -Fxq "$renderer" <<< "$active_services"; then
-    HYPERFRAMES_RENDERER_URLS+="${HYPERFRAMES_RENDERER_URLS:+,}http://$renderer:9020"
-  fi
-done
-if [[ -z "$HYPERFRAMES_RENDERER_URLS" ]]; then
-  printf 'The staging renderer is missing from the resolved Compose services\n' >&2
-  exit 1
-fi
-
 stage=isolation
 "${compose[@]}" config --format json > "$work/compose.json"
-python3 - "$work/compose.json" "$project" "$work" <<'PY'
+python3 - "$work/compose.json" "$project" "$work" "$profile" <<'PY'
 import json
 import sys
 from pathlib import Path
+from deploy.trigger import IMAGE_PREFIX, LEGACY_SERVICES, SERVICES
 
-path, project, work = sys.argv[1:]
+path, project, work, profile = sys.argv[1:]
 config = json.loads(Path(path).read_text())
+expected = LEGACY_SERVICES if profile == "browser-compat" else SERVICES
+images = {name for name, service in config["services"].items() if service["image"].startswith(IMAGE_PREFIX)}
+if images != set(expected) or any(name.startswith("hyperframes-renderer") and name not in images for name in config["services"]):
+    sys.exit("Staging image set does not match the release profile")
 for service in config["services"].values():
     if service.get("ports"):
         sys.exit("Staging services must have zero published ports")
@@ -198,49 +201,86 @@ SQL
 stage=smoke
 smoke_exit=0
 smoke=("${compose[@]}" exec -T worker timeout --kill-after=5s 300s
-  uv run --no-sync python -m scripts.release_smoke --revision "$revision" --deployment-id "$project")
+  uv run --no-sync python -m scripts.release_smoke --revision "$revision" --deployment-id "$project" --mode browser-storage)
 timeout --kill-after=5s 310s "${smoke[@]}" > "$work/smoke.json" 2> "$work/smoke.log" || smoke_exit=$?
 cat "$work/smoke.log" >&2
-python3 - "$revision" "$project" "$work" "$smoke_exit" > "$work/report.json" <<'PY'
+stage=browser_export
+browser_exit=0
+if [[ "$smoke_exit" == 0 ]]; then
+  bun build apps/web/scripts/staged-browser-export.mjs --target=node --outfile "$work/browser-smoke.mjs" >&2
+  timeout --kill-after=5s 310s "${compose[@]}" run --rm --no-deps --pull never -T --entrypoint node \
+    -e APP_URL="$APP_URL" -e SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+    worker --input-type=module - < "$work/browser-smoke.mjs" > "$work/browser.json" || browser_exit=$?
+  if [[ "$browser_exit" == 0 ]]; then
+    read -r browser_project browser_export < <(python3 - "$work/browser.json" <<'PY'
+import json
+import sys
+from uuid import UUID
+
+with open(sys.argv[1]) as source:
+    browser = json.load(source)
+print(UUID(browser["project_id"]), UUID(browser["export_id"]))
+PY
+)
+    "${psql[@]}" -XqAt -v "browser_project=$browser_project" -v "browser_export=$browser_export" > "$work/browser-db.json" <<'SQL'
+select json_build_object(
+  'server_render_jobs', (select count(*) from jobs where project_id=:'browser_project' and type in ('hyperframes_render','hyperframes_export')),
+  'saved_assets', coalesce((select json_agg(json_build_object('sha256', a.sha256, 'bytes', a.bytes))
+    from hyperframe_exports e join media_assets a on a.export_id=e.id and a.storage_key=e.video_key
+      and a.user_id=e.user_id and a.project_id=e.project_id and a.sha256=e.sha256 and a.bytes=e.bytes
+    where e.id=:'browser_export' and e.project_id=:'browser_project' and e.browser_layer_export
+      and e.status='ready' and a.status='ready' and a.media_type='video' and a.mime_type='video/mp4'), '[]'::json));
+SQL
+  fi
+fi
+python3 - "$revision" "$project" "$work" "$smoke_exit" "$browser_exit" "$profile" > "$work/report.json" <<'PY'
 import json
 import re
 import sys
 from pathlib import Path
 from uuid import UUID
+from deploy.trigger import BROWSER_FIXTURE_SHA
 
-revision, project, directory, exit_code = sys.argv[1:]
+revision, project, directory, storage_exit, browser_exit, profile = sys.argv[1:]
 root = Path(directory)
 images = json.loads((root / "images.json").read_text())
-smoke = None
+smoke = {"revision": revision, "deployment_id": project, "status": "failed", "stage": "browser_export.verify"}
 try:
-    candidate = json.loads((root / "smoke.json").read_text())
-    owned_run = candidate["revision"] == revision and candidate["deployment_id"] == project
-    if owned_run and candidate["status"] in {"passed", "failed"} and isinstance(candidate["stage"], str):
-        smoke = candidate
-    jobs = candidate["job_ids"]
-    verified = (smoke is not None and candidate["status"] == "passed" and
-                set(jobs) == {"probe_asset", "hyperframes_export"} and
-                len({UUID(value) for value in jobs.values()}) == 2)
-except (KeyError, TypeError, ValueError, AttributeError):
+    probe = json.loads((root / "smoke.json").read_text())
+    probe_id = str(UUID(probe["job_ids"]["probe_asset"]))
+    smoke["probe_job_id"] = probe_id
+    browser = json.loads((root / "browser.json").read_text())
+    export = str(UUID(browser["export_id"]))
+    evidence = json.loads((root / "browser-db.json").read_text())
+    jobs = evidence["server_render_jobs"]
+    verified = (storage_exit == browser_exit == "0" and probe["status"] == "passed"
+                and probe["revision"] == revision and probe["deployment_id"] == project
+                and probe["stage"] == "browser_storage.verify" and probe["fixture_sha256"] == BROWSER_FIXTURE_SHA
+                and (browser["width"], browser["height"], browser["frame_count"]) == (1080, 1920, 300)
+                and evidence["saved_assets"] == [{"sha256": browser["sha256"], "bytes": browser["bytes"]}]
+                and re.fullmatch(r"[a-f0-9]{64}", browser["sha256"]) is not None and jobs == 0)
+    smoke.update(export_id=export, sha256=browser["sha256"],
+                 width=browser["width"], height=browser["height"], frame_count=browser["frame_count"],
+                 server_render_jobs=jobs)
+except (OSError, KeyError, TypeError, ValueError):
     verified = False
-if smoke is None:
+if not verified:
     for line in reversed((root / "smoke.log").read_text(errors="replace").splitlines()):
         try:
             event = json.loads(line)
-            if (event.get("event") != "release_smoke.stage" or event["revision"] != revision
-                    or event["deployment_id"] != project or not re.fullmatch(r"[a-z0-9_.-]{1,80}", event["stage"])):
-                continue
-            jobs = event["job_ids"]
-            if set(jobs) != {"probe_asset", "hyperframes_export"} or len({UUID(value) for value in jobs.values()}) != 2:
-                continue
+            if (event.get("event") == "release_smoke.stage" and event["revision"] == revision
+                    and event["deployment_id"] == project and re.fullmatch(r"[a-z0-9_.-]{1,80}", event["stage"])):
+                if storage_exit != "0":
+                    smoke["stage"] = event["stage"]
+                    probe_id = event.get("job_ids", {}).get("probe_asset")
+                    if isinstance(probe_id, str):
+                        smoke["probe_job_id"] = str(UUID(probe_id))
+                break
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
-        smoke = {"revision": revision, "deployment_id": project, "stage": event["stage"],
-                 "job_ids": jobs, "status": "failed", "reason": "smoke_report_missing"}
-        break
-passed = exit_code == "0" and verified
-print(json.dumps({"revision": revision, "status": "passed" if passed else "failed",
-                  "images": images, "smoke": smoke}))
-sys.exit(0 if passed else 1)
+smoke["status"] = "passed" if verified else "failed"
+print(json.dumps({"schema_version": 2, "profile": profile, "revision": revision,
+                  "status": smoke["status"], "images": images, "smoke": smoke}))
+sys.exit(0 if verified else 1)
 PY
 stage=teardown

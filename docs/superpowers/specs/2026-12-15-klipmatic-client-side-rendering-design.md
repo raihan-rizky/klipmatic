@@ -1,6 +1,6 @@
 # Client-side MP4 rendering in Klipmatic
 
-December 15, 2026 · Proposed for approval
+December 15, 2026 · Approved for planning
 
 ## Intent and scope
 

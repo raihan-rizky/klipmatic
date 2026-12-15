@@ -21,6 +21,7 @@ export interface SavedVideo {
   error: string | null
   dimensions?: { width: number; height: number }
   createdAt: string
+  browserState?: 'active' | 'retryable' | 'ready'
   workerProgress?: { timedOut: boolean; availability: WorkerAvailabilitySnapshot }
 }
 
@@ -40,7 +41,7 @@ export async function listSavedVideos(sql: Sql, userId: string, projectId?: stri
     join projects p on p.id=r.project_id where p.user_id=${userId} and r.render_status='ready' ${legacyScope} order by r.created_at desc limit 100`
   const output: SavedVideo[] = await Promise.all(rows.map(async row => {
     const base = '/api/hyperframes/projects/' + row.project_id + '/exports/' + row.id
-    const progress = row.kind === 'layers' && (row.status === 'queued' || row.status === 'rendering')
+    const progress = row.kind === 'layers' && !row.browser_layer_export && (row.status === 'queued' || row.status === 'rendering')
       ? await ownedWorkerProgress(sql, userId, String(row.project_id), 'export_id', String(row.id), ['hyperframes_export'])
       : null
     return {
@@ -49,6 +50,8 @@ export async function listSavedVideos(sql: Sql, userId: string, projectId?: stri
       downloadUrl: row.status === 'ready' ? base + '/download' : null, error: row.error_message ?? null,
       dimensions: dimensions(row.probe),
       createdAt: new Date(row.completed_at ?? row.created_at).toISOString(),
+      ...(row.browser_layer_export ? { browserState: row.status === 'ready' ? 'ready' as const
+        : row.browser_lease_expires_at && new Date(row.browser_lease_expires_at).getTime() > Date.now() ? 'active' as const : 'retryable' as const } : {}),
       ...(progress ? { workerProgress: { timedOut: progress.timedOut, availability: progress.availability } } : {}),
     }
   }))

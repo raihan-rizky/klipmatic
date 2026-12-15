@@ -1,9 +1,10 @@
 import { UUID } from './errors'
 
-export function editorHref(projectId?: string, revisionId?: string): string {
+export function editorHref(projectId?: string, revisionId?: string, exportId?: string): string {
   if (!projectId) return '/editor'
   const query = new URLSearchParams({ project: projectId })
   if (revisionId) query.set('revision', revisionId)
+  if (revisionId && exportId) query.set('export', exportId)
   return '/editor?' + query
 }
 
@@ -17,5 +18,6 @@ export function editorReturnPath(value: unknown): string {
   const revision = url.searchParams.get('revision')
   if (project === null && revision === null) return '/editor'
   if (!project || !UUID.test(project) || (revision !== null && !UUID.test(revision))) return '/'
-  return editorHref(project, revision ?? undefined)
+  const exportId = url.searchParams.get('export')
+  return editorHref(project, revision ?? undefined, exportId && UUID.test(exportId) ? exportId : undefined)
 }

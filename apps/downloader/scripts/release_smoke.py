@@ -29,6 +29,8 @@ ACTION = "release-smoke"
 PROBE = "probe_asset"
 EXPORT = "hyperframes_export"
 SCENE = Path(__file__).parent / "fixtures" / "release-smoke-scene.json"
+BROWSER_FIXTURE = SCENE.with_name("browser-smoke.mp4")
+BROWSER_FIXTURE_SHA = "cf5f21c10c9bf531a4c578fb14e1a95f25df0c185cd0e01e574cba25df58129c"
 
 
 class SmokeFailure(Exception):
@@ -47,6 +49,7 @@ class SmokeReport:
     stage: str
     job_ids: dict[str, str]
     reason: str | None = None
+    fixture_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -147,11 +150,12 @@ def _enqueue(conn, fixture: Fixtures, kind: str, payload: dict, max_attempts: in
                  (fixture.job[kind], kind, Jsonb(payload), fixture.owner, fixture.project, max_attempts))
 
 
-def _enqueue_probe(conn, storage: Storage, fixture: Fixtures, progress: Progress, path: Path) -> None:
+def _enqueue_probe(conn, storage: Storage, fixture: Fixtures, progress: Progress, path: Path, *, pre_encoded=False) -> None:
     if _job(conn, fixture, PROBE):
         return
-    progress.ffmpeg("-f", "lavfi", "-i", "testsrc2=size=128x96:rate=12:duration=1", "-c:v", "libx264",
-                    "-threads", "1", "-pix_fmt", "yuv420p", str(path))
+    if not pre_encoded:
+        progress.ffmpeg("-f", "lavfi", "-i", "testsrc2=size=128x96:rate=12:duration=1", "-c:v", "libx264",
+                        "-threads", "1", "-pix_fmt", "yuv420p", str(path))
     storage.put_file(fixture.upload_key, path, "video/mp4")
     progress.remaining()
     with conn.transaction():
@@ -258,6 +262,21 @@ def _exercise(conn, storage: Storage, fixture: Fixtures, progress: Progress) -> 
         _verify_export(conn, storage, fixture, progress, root / "export.mp4")
 
 
+def _exercise_browser_storage(conn, storage: Storage, fixture: Fixtures, progress: Progress) -> None:
+    _wait_for_pool(conn, PROBE, progress)
+    progress.enter(f"{PROBE}.fixture")
+    _enqueue_probe(conn, storage, fixture, progress, BROWSER_FIXTURE, pre_encoded=True)
+    _wait_for_job(conn, fixture, PROBE, progress)
+    progress.enter("browser_storage.verify")
+    _verify_probe(conn, fixture)
+    with tempfile.TemporaryDirectory(prefix="klipmatic-browser-storage-") as directory:
+        path = Path(directory) / "input.mp4"
+        storage.download_to(fixture.upload_key, path)
+        with path.open("rb") as media:
+            if hashlib.file_digest(media, "sha256").hexdigest() != BROWSER_FIXTURE_SHA:
+                raise SmokeFailure("browser_fixture_checksum_invalid")
+
+
 def _save_result(conn, fixture: Fixtures, report: SmokeReport) -> bool:
     with conn.transaction():
         active = conn.execute("""select exists (select 1 from jobs where project_id=%s and
@@ -309,9 +328,10 @@ def _reason(error: Exception) -> str:
 
 
 def run_release_smoke(conn, storage: Storage, owner_id: UUID, revision: str, deployment_id: str, *,
-                      timeout_sec: float = TIMEOUT_SECONDS) -> SmokeReport:
-    fixture = Fixtures.for_deployment(owner_id, deployment_id)
-    progress = Progress(revision, deployment_id, {kind: str(job) for kind, job in fixture.job.items()},
+                      timeout_sec: float = TIMEOUT_SECONDS, browser_storage: bool = False) -> SmokeReport:
+    fixture = Fixtures.for_deployment(owner_id, deployment_id + ":browser-storage" if browser_storage else deployment_id)
+    progress = Progress(revision, deployment_id, {kind: str(job) for kind, job in fixture.job.items()
+                                                if not browser_storage or kind == PROBE},
                         monotonic() + timeout_sec)
     acquired = False
 
@@ -330,8 +350,13 @@ def run_release_smoke(conn, storage: Storage, owner_id: UUID, revision: str, dep
             report = SmokeReport(**receipt["report"])
         else:
             try:
-                _exercise(conn, storage, fixture, progress)
-                report = progress.report()
+                if browser_storage:
+                    _exercise_browser_storage(conn, storage, fixture, progress)
+                    report = SmokeReport(revision, deployment_id, "passed", progress.stage, progress.job_ids,
+                                         fixture_sha256=BROWSER_FIXTURE_SHA)
+                else:
+                    _exercise(conn, storage, fixture, progress)
+                    report = progress.report()
             except (SmokeTimeout, subprocess.TimeoutExpired):
                 raise
             except Exception as error:
@@ -362,6 +387,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--deployment-id", required=True)
+    parser.add_argument("--mode", choices=("legacy", "browser-storage"), default="legacy")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.revision) or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", args.deployment_id):
         parser.error("A commit SHA and a valid deployment ID are required.")
@@ -375,7 +401,8 @@ def main() -> int:
                              options="-c statement_timeout=10000 -c lock_timeout=3000") as conn:
             storage = storage_from_env()
             report = run_release_smoke(conn, storage, owner, args.revision, args.deployment_id,
-                                       timeout_sec=TIMEOUT_SECONDS - (monotonic() - started))
+                                       timeout_sec=TIMEOUT_SECONDS - (monotonic() - started),
+                                       browser_storage=args.mode == "browser-storage")
     except Exception as error:
         report = SmokeReport(args.revision, args.deployment_id, "failed", "startup", {}, _reason(error))
     finally:

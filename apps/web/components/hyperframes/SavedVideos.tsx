@@ -67,7 +67,9 @@ export default function SavedVideos({ projectId, onClose, returnFocus }: {
               {video.videoUrl && <button className={styles.button} type="button" onClick={() => setPlaying(playing === video.id ? null : video.id)}>{playing === video.id ? 'Close player' : 'Play'}</button>}
               {video.downloadUrl && <a className={styles.button} href={video.downloadUrl}>Download MP4</a>}
               {video.status === 'ready' && <button className={styles.button} type="button" onClick={() => void open(video)}>Open as clip</button>}
-              {(video.status === 'failed' || video.workerProgress?.timedOut) && video.kind === 'layers' && <button className={styles.button} type="button" onClick={() => void retry(video)}>Retry render</button>}
+              {video.kind === 'layers' && video.browserState === 'retryable' &&
+                <a className={styles.button} href={editorHref(video.projectId, video.revisionId, video.id)}>Open render attempt</a>}
+              {!video.browserState && (video.status === 'failed' || video.workerProgress?.timedOut) && video.kind === 'layers' && <button className={styles.button} type="button" onClick={() => void retry(video)}>Retry render</button>}
               <a className={styles.button} href={editorHref(video.projectId, video.revisionId)}>Open project</a>
             </div>
           </li>)}

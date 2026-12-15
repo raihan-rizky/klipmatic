@@ -1,4 +1,5 @@
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg
@@ -13,17 +14,30 @@ TEST_DB_URL = os.environ.get(
 DB_PKG = Path(__file__).resolve().parents[3] / "packages" / "db"
 
 
-@pytest.fixture
-def conn():
-    """Database bersih untuk setiap tes."""
+@contextmanager
+def fresh_connection(*, before_migration=None):
     with psycopg.connect(TEST_DB_URL, autocommit=True) as c:
         c.execute("drop schema if exists public cascade; create schema public;")
         c.execute("drop schema if exists auth cascade;")
         c.execute((DB_PKG / "sql" / "000_auth_shim.sql").read_text())
         for migration in sorted((DB_PKG / 'migrations').glob('*.sql')):
+            if before_migration and migration.name.startswith(before_migration):
+                break
             c.execute(migration.read_text())
     with psycopg.connect(TEST_DB_URL) as c:
         yield c
+
+
+@pytest.fixture
+def conn():
+    with fresh_connection() as db:
+        yield db
+
+
+@pytest.fixture
+def legacy_conn():
+    with fresh_connection(before_migration="0011_") as db:
+        yield db
 
 
 def new_conn():

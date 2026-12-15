@@ -10,6 +10,7 @@ import { POST, PATCH } from '../app/api/hyperframes/projects/[[...path]]/route'
 import { createHyperframeProject, saveHyperframeDraft } from '../lib/hyperframes/projects'
 import { HyperframeError } from '../lib/hyperframes/errors'
 import { currentAppUser } from '../lib/auth/currentUser'
+import { retryHyperframeRender } from '../lib/hyperframes/revisions'
 
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs() })
 
@@ -50,4 +51,26 @@ test('draft conflicts remain actionable HTTP conflicts', async () => {
   const response = await PATCH(new Request('http://localhost/api/hyperframes/projects/id', { method: 'PATCH', body: JSON.stringify({ draft: {}, expectedVersion: 0 }) }), { params: Promise.resolve({ path: ['id'] }) })
   expect(response.status).toBe(409)
   expect((await response.json()).error.code).toBe('DRAFT_CONFLICT')
+})
+
+test('existing tabs cannot call a server renderer in browser or paused mode', async () => {
+  const paths = [ ['id', 'revisions', 'revision', 'retry-render'], ['id', 'revisions', 'revision', 'layers', 'render'], ['id', 'exports', 'export', 'retry'] ]
+  for (const [mode, status, code] of [['browser', 409, 'BROWSER_EXPORT_REQUIRED'], ['paused', 503, 'EXPORTS_PAUSED']] as const) {
+    vi.stubEnv('HYPERFRAMES_EXPORT_MODE', mode)
+    for (const path of paths) {
+      const response = await POST(new Request('http://localhost/api/hyperframes/projects/' + path.join('/'), { method: 'POST', body: '{}' }), { params: Promise.resolve({ path }) })
+      expect(response.status).toBe(status)
+      expect((await response.json()).error.code).toBe(code)
+    }
+  }
+  expect(retryHyperframeRender).not.toHaveBeenCalled()
+})
+
+test('paused mode blocks new browser renders and retries', async () => {
+  vi.stubEnv('HYPERFRAMES_EXPORT_MODE', 'paused')
+  for (const path of [['id', 'revisions', 'revision', 'layers', 'browser-export'], ['id', 'exports', 'export', 'browser', 'retry']]) {
+    const response = await POST(new Request('http://localhost/api/hyperframes/projects/' + path.join('/'), { method: 'POST', body: '{}' }), { params: Promise.resolve({ path }) })
+    expect(response.status).toBe(503)
+    expect((await response.json()).error.code).toBe('EXPORTS_PAUSED')
+  }
 })

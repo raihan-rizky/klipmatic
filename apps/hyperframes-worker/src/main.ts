@@ -11,8 +11,9 @@ import { cleanArtifacts } from './cleanup'
 import { createPreviewGateway } from './preview/gateway'
 
 const configured = process.env.HYPERFRAMES_RENDERER_URLS?.trim() || process.env.HYPERFRAMES_RENDERER_URL
-if (!configured || !process.env.DATABASE_URL) throw new Error('DATABASE_URL and a HyperFrames renderer URL are required.')
-const endpoints = [...new Set(configured.split(',').map(value => new URL(value.trim()).origin))]
+const previewCleanup = process.env.HYPERFRAMES_WORKER_MODE === 'preview-cleanup'
+if ((!previewCleanup && !configured) || !process.env.DATABASE_URL) throw new Error('DATABASE_URL and a HyperFrames renderer URL are required in render mode.')
+const endpoints = previewCleanup ? [] : [...new Set(configured!.split(',').map(value => new URL(value.trim()).origin))]
 const sql = postgres(process.env.DATABASE_URL, {
   max: Math.max(4, Math.min(20, endpoints.length * 2 + 2)),
   connect_timeout: 5,
@@ -168,7 +169,7 @@ async function cleanup() {
 
 log('INFO', 'worker.started', { worker_id: instance, available_slots: endpoints.length })
 try {
-  await Promise.all([...endpoints.map(lane), recover(), cleanup()])
+  await Promise.all(previewCleanup ? [cleanup()] : [...endpoints.map(lane), recover(), cleanup()])
 } finally {
   drain()
   shutdown.abort()

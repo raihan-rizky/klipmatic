@@ -43,6 +43,9 @@ services:
       ALLOW_GUEST_ACCESS: 'false'
       HYPERFRAMES_ENABLED: ${HYPERFRAMES_ENABLED:-true}
       HYPERFRAMES_APP_ORIGIN: ${APP_URL}
+      HYPERFRAMES_EXPORT_MODE: ${HYPERFRAMES_EXPORT_MODE:-browser}
+      HYPERFRAMES_PREVIEW_ORIGIN: ${HYPERFRAMES_PREVIEW_ORIGIN:-}
+      HYPERFRAMES_PREVIEW_SECRET: ${HYPERFRAMES_PREVIEW_SECRET:-}
       R2_PUBLIC_ENDPOINT: ${R2_PUBLIC_ENDPOINT}
     ports:
       - '${WEB_PORT:-29903}:3000'
@@ -284,48 +287,16 @@ services:
       R2_ACCESS_KEY_ID: ${MINIO_ACCESS_KEY}
       R2_SECRET_ACCESS_KEY: ${MINIO_SECRET_KEY}
       R2_BUCKET: klipmatic
-      HYPERFRAMES_RENDERER_URL: http://hyperframes-renderer:9020
-      HYPERFRAMES_RENDERER_URLS: ${HYPERFRAMES_RENDERER_URLS:-}
-    networks: [default, hyperframes-render]
+      HYPERFRAMES_WORKER_MODE: preview-cleanup
+      HYPERFRAMES_PREVIEW_ORIGIN: ${HYPERFRAMES_PREVIEW_ORIGIN:-}
+      HYPERFRAMES_PREVIEW_SECRET: ${HYPERFRAMES_PREVIEW_SECRET:-}
+      HYPERFRAMES_APP_ORIGIN: ${APP_URL}
     depends_on:
       migrate:
         condition: service_completed_successfully
       storage-init:
         condition: service_completed_successfully
-      hyperframes-renderer:
-        condition: service_healthy
-    stop_grace_period: 16m
-
-  hyperframes-renderer: &renderer
-    image: ghcr.io/raihan-rizky/klipmatic/hyperframes-renderer:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
-    init: true
-    restart: unless-stopped
-    user: "65532:65532"
-    read_only: true
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-      - seccomp:unconfined
-      - apparmor:unconfined
-    tmpfs:
-      - /tmp:rw,nosuid,nodev,size=536870912
-    mem_limit: 1536m
-    cpus: 2
-    pids_limit: 256
-    networks: [hyperframes-render]
-    healthcheck:
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:9020/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-
-  hyperframes-renderer-2:
-    <<: *renderer
-    profiles: [renderer-2, renderer-3]
-
-  hyperframes-renderer-3:
-    <<: *renderer
-    profiles: [renderer-3]
+    stop_grace_period: 30s
 
   youtube-adapter:
     image: ghcr.io/raihan-rizky/klipmatic/youtube-adapter:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
@@ -341,8 +312,6 @@ services:
     init: true
 
 networks:
-  hyperframes-render:
-    internal: true
   default:
     ipam:
       config:

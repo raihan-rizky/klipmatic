@@ -1,26 +1,40 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PromptComposer } from './PromptComposer'
 import { RevisionHistory, revisionStatus } from './RevisionHistory'
 import { StarterFonts } from './StyleSample'
 import { useHyperframeProject } from './useHyperframeProject'
 import { editorHref } from '@/lib/hyperframes/editorLocation'
 import type { HyperframeRevisionDto } from '@/lib/hyperframes/types'
+import type { HyperframeExportMode } from '@/lib/hyperframes/exportMode'
 import { WorkerAvailability } from '@/components/WorkerAvailability'
+import { layerCommand } from './layerEditorClient'
 import styles from './hyperframes.module.css'
 
 type Controller = ReturnType<typeof useHyperframeProject>
 
-export function EditorPromptPanel({ state, enabled, target, collapsible, initiallyOpen = false, onSelectRevision, onGenerate }: {
+export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', target, collapsible, initiallyOpen = false, onSelectRevision, onGenerate }: {
   state: Controller; enabled: boolean; target?: HyperframeRevisionDto | null; collapsible?: boolean; initiallyOpen?: boolean
   onSelectRevision?: (revision: HyperframeRevisionDto) => void
   onGenerate?: () => void
+  exportMode?: HyperframeExportMode
 }) {
   const active = state.project?.revisions.find(item => item.id === state.project?.activeRevisionId)
   const revision = target ?? state.selected
   const conflict = state.error?.code === 'DRAFT_CONFLICT'
   const disclosure = useRef<HTMLDetailsElement>(null)
+  const [copying, setCopying] = useState(false)
+  const [copyError, setCopyError] = useState('')
+  async function copyLegacy() {
+    if (!revision || !state.project) return
+    setCopying(true); setCopyError('')
+    try {
+      const { revisionId } = await layerCommand<{ revisionId: string }>(`/api/hyperframes/projects/${state.project.id}/revisions/${revision.id}/editable-copy`, {})
+      window.location.assign(editorHref(state.project.id, revisionId))
+    } catch (error) { setCopyError(error instanceof Error ? error.message : 'The editable copy could not be created.') }
+    finally { setCopying(false) }
+  }
   useEffect(() => {
     if (conflict && disclosure.current) disclosure.current.open = true
   }, [conflict, collapsible])
@@ -34,7 +48,7 @@ export function EditorPromptPanel({ state, enabled, target, collapsible, initial
     </div>}
     {(state.busy || active) && <p className={styles.notice} role="status">{state.busy ?? (active && `v${active.number} · ${revisionStatus(active)}`)}</p>}
     {active?.workerProgress && <WorkerAvailability snapshot={active.workerProgress.availability} />}
-    {revision?.error && !revision.layered && <div className={styles.error} role="alert">
+    {revision?.error && !revision.layered && exportMode === 'legacy' && <div className={styles.error} role="alert">
       <p>{revision.error.message}</p>
       <button type="button" className={styles.secondary} disabled={(!enabled && revision.sourceStatus !== 'ready') ||
         Boolean(active && (active.id !== revision.id || !active.workerProgress?.timedOut)) || !!state.busy}
@@ -42,7 +56,14 @@ export function EditorPromptPanel({ state, enabled, target, collapsible, initial
         {revision.sourceStatus === 'ready' ? 'Coba render lagi' : 'Ulangi generasi sebagai versi baru'}
       </button>
     </div>}
-    {revision?.sourceStatus === 'ready' && !revision.layered && revision.renderStatus === 'pending' && <button type="button" className={styles.primary} disabled={!!active || !!state.busy} onClick={() => void state.retry(revision, 'render')}>Render MP4</button>}
+    {revision?.sourceStatus === 'ready' && !revision.layered && revision.renderStatus === 'pending' && exportMode === 'legacy' && <button type="button" className={styles.primary} disabled={!!active || !!state.busy} onClick={() => void state.retry(revision, 'render')}>Render MP4</button>}
+    {revision && !revision.layered && exportMode !== 'legacy' && <div className={styles.notice}>
+      <p>An editable copy uses the saved prompt and assets. Its appearance can differ from this version.</p>
+      <button type="button" className={styles.primary} disabled={!enabled || copying || !!active || !!state.busy} onClick={() => void copyLegacy()}>
+        {copying ? 'Creating editable copy…' : 'Create editable copy'}
+      </button>
+      {copyError && <p role="alert">{copyError}</p>}
+    </div>}
     <PromptComposer compact draft={state.draft} files={state.files} onFiles={state.setFiles}
       onChange={state.edit} onSubmit={onGenerate ?? (() => void state.generate())}
       disabled={!!state.busy || state.loading} canGenerate={enabled && !active && !conflict}
@@ -57,11 +78,11 @@ export function EditorPromptPanel({ state, enabled, target, collapsible, initial
   </details>
 }
 
-export function SavedEditorPrompt({ projectId, ownerId, enabled }: { projectId: string; ownerId: string; enabled: boolean }) {
+export function SavedEditorPrompt({ projectId, ownerId, enabled, exportMode }: { projectId: string; ownerId: string; enabled: boolean; exportMode?: HyperframeExportMode }) {
   const state = useHyperframeProject(undefined, projectId, { ownerId, onRevisionSubmitted: (_project, revisionId, layered) => {
     if (layered) window.location.assign(editorHref(projectId, revisionId))
   } })
-  return <EditorPromptPanel state={state} enabled={enabled} collapsible onSelectRevision={revision => {
+  return <EditorPromptPanel state={state} enabled={enabled} exportMode={exportMode} collapsible onSelectRevision={revision => {
     if (revision.layered) window.location.assign(editorHref(projectId, revision.id))
     else state.restore(revision)
   }} />

@@ -9,7 +9,8 @@ def test_claim_mengembalikan_none_saat_antrian_kosong(conn):
     assert claim_job(conn, "w1") is None
 
 
-def test_claim_only_takes_supported_job_types(conn):
+def test_claim_only_takes_supported_job_types(legacy_conn):
+    conn = legacy_conn
     render = enqueue(conn, "hyperframes_render", {"revision_id": "test", "stage_key": "source-hash", "render_only": True}, priority=100)
     generate = enqueue(conn, "hyperframes_generate", {"revision_id": "test", "stage_key": "0"})
     job = claim_job(conn, "python", ("hyperframes_generate",))

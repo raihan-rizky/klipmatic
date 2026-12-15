@@ -2,7 +2,7 @@
 
 ## Hyperframes
 
-Production includes the generation worker, render coordinator and isolated renderer. The web service uses the public app origin for generation requests. `HYPERFRAMES_ENABLED=false` pauses new generations.
+The production stack includes the generation worker and a HyperFrames coordinator for private previews and artifact cleanup. Editors encode final MP4s on their own devices. `HYPERFRAMES_ENABLED=false` pauses new generations. `HYPERFRAMES_EXPORT_MODE=paused` pauses HyperFrames layer exports while keeping projects and Saved Videos accessible.
 
 During rollout, configure the host Nginx listener using `deploy/hyperframes-9router-nginx.conf` and the gateway address of the application's Docker subnet. Put the 9Router client key and base URL in `/etc/klipmatic/hyperframes-9router.env` on the host with mode `0600`. Set the Coolify variable `HYPERFRAMES_9ROUTER_ENV_FILE` to that absolute path. Coolify filters external Compose env files, so Docker mounts this file read-only in the Python worker and `uv run` loads it at startup. An unset path selects `/dev/null` for this mount. Verify `cx/gpt-6-luna` through the private `/v1/models` endpoint from the worker. [9Router worker configuration](../docs/hyperframes.md#shared-9router-credential)
 
@@ -75,23 +75,23 @@ Configure an SMTP provider and set `GOTRUE_MAILER_AUTOCONFIRM=false` when email
 verification is required. Clipper highlight analysis prefers operator `LLM_*` values when configured. If those are empty, it tries the user's saved API key from Settings. If no usable user key exists, or the selected provider request fails, analysis falls back to the private 9Router GPT-6 Luna configuration described above (`HYPERFRAMES_9ROUTER_*`).
 
 CI runs tests, type checking, the web build, and deployment-command regression
-tests on pushes and pull requests. **Klipmatic Coolify** builds eleven images
+tests on pushes and pull requests. **Klipmatic Coolify** builds ten images
 from `docker-compose.build.yml` after CI passes for a push to `main` or a
 `release-check/**` branch in this repository. Reserve the release-check branches
 for trusted maintainers. The workflow publishes the images to GHCR under the tested
-commit, then runs the queue smoke in an isolated Compose project. It records
-the image identities and both job IDs in that run's staging artifact.
+commit, then runs a worker probe and a real editor export in an isolated Compose
+project. The version 2 staging receipt records the tested image digests, probe job,
+saved export, MP4 checksum and frame metadata, and the count of server render jobs.
 
 The production job uses the artifact from its own workflow run and requires the
 tested revision on `main`. The server checks the current head and verifies the
 pulled images against the tested digests. The trigger waits for the application's
-two queue claimers to exit before starting the deployment. In-flight HyperFrames
-exports can finish within their execution deadline during this drain. After migration and
-web liveness, the trigger waits up to five minutes for both workers to report
-capacity. It then runs the five-minute probe and HyperFrames export check inside
-the tagged worker. A smoke failure fails the release job and logs the active
-revision, stage and available job IDs. Coolify can already be serving the
-candidate at that point.
+two queue claimers to exit before starting the deployment. In-flight legacy exports
+can finish within their execution deadline during this drain. After migration and
+web liveness, the trigger waits up to five minutes for the media worker to report
+probe capacity. The tagged worker verifies a pre-encoded MP4 through the private
+storage and probe path. A smoke failure fails the release job and logs the active
+revision, stage and probe job ID. Coolify may already be serving the candidate.
 
 Deployment retries use **Actions → Klipmatic Coolify → Re-run failed jobs**.
 The server rejects a tested commit if `main` has advanced, so retry the latest
@@ -108,10 +108,10 @@ The deploy command receives the tested SHA, staging evidence, and a short-lived
 GitHub Actions registry token over SSH stdin. It pulls the fixed application
 images, checks their revision labels and digests, removes temporary registry
 credentials, and sets Coolify's `IMAGE_TAG`. Production Compose uses image
-references. The
-trigger sets the custom build command to `true` and the custom start command to
-`docker compose --project-name <application-uuid> -f docker-compose.production.yml -f deploy/docker-compose.coolify.yml up -d --no-build --pull never`.
-Coolify adds its application bridge when it parses the primary file. The override reuses that bridge for the coordinator and gives the renderer only its internal network. Docker Compose 2.24.4 or newer supports the `!override` tag.
+references. The trigger sets the custom build command to `true` and starts the
+existing Compose project with `up -d --no-build --pull never --remove-orphans`.
+The Coolify override reuses the application bridge. Compose 2.24.4 or newer
+supports the `!override` tag.
 All dependency images are also pulled before deployment. This avoids retaining
 compiler layers and build caches on the 25 GB VPS. Keep the trigger's service
 and dependency lists in sync with production Compose when adding a service.
@@ -120,9 +120,10 @@ The VPS retains the live image set and the staging-qualified candidate while a
 release is in progress. Before pulling a candidate, the trigger removes older
 local release tags. It releases the previous set after the live smoke check
 passes. Docker images referenced by running or stopped containers are retained.
-Each Klipmatic release has eleven images, and staging runs on a GitHub runner.
+The same scoped cleanup includes unused historical renderer tags. Staging runs
+on a GitHub runner.
 
-Worker startup fixes can reuse the pinned media worker and renderer layers
+Worker startup fixes can reuse the pinned media worker layers
 already on the VPS. The build compares the release with that base, copies the
 changed startup files into the worker, and checks the published layer digests.
 Changes outside the allowed files use the full builds. Both paths run the same
@@ -140,51 +141,54 @@ values (gen_random_uuid(), 'Release smoke')
 returning user_id;
 ```
 
-During an authorized maintenance window, install this revision's `deploy/trigger.py`
-as `/usr/local/bin/klipmatic-deploy`, owned by root and executable. The workflow
-and the installed command must use the same request format. Retain the
-existing application UUID and scoped SSH key in the host configuration.
+### Qualify the browser cutover
 
 Run the staging check on a Linux Docker engine with Compose 2.24.4 or newer,
-Python 3 and GHCR access. Use a fresh project name beginning with
-`klipmatic-stage-` and a staging dotenv file. An empty file selects the default
-renderer. The check generates disposable credentials and uses its own private
-networks, volumes and MinIO bucket.
+Python 3, the Bun version in `package.json`, installed workspace dependencies,
+and access to the revision-tagged GHCR images. Use a fresh `klipmatic-stage-`
+project name and a staging dotenv file. The check generates disposable credentials
+and uses private networks, volumes and a MinIO bucket. Its browser connects through
+a loopback proxy inside a disposable worker container.
 
 ```bash
 bash deploy/run-staging-check.sh "$REVISION" klipmatic-stage-release stage.env
 ```
 
-For capacity rehearsals, set `COMPOSE_PROFILES=renderer-2` or
-`COMPOSE_PROFILES=renderer-3` in the staging dotenv file. The launcher adds
-the matching private renderer URLs. In Coolify the default uses one renderer.
-To enable a higher count after qualifying it on the host, set the corresponding
-`COMPOSE_PROFILES` value and list each enabled private endpoint in
-`HYPERFRAMES_RENDERER_URLS`. Use `http://hyperframes-renderer:9020`,
-`http://hyperframes-renderer-2:9020`, and `http://hyperframes-renderer-3:9020`
-in service order. Record queue dwell, render duration, host CPU and memory,
-web response times, and the overlapping jobs at the selected count.
+The default `browser-only` profile uses the production image set. The optional
+`KLIPMATIC_RELEASE_PROFILE=browser-compat` profile adds the historical renderer on
+an isolated network for reference testing. It requires a renderer image published
+for the same revision and digest-verifiable in GHCR. The normal release image
+matrix builds the ten images used by `browser-only`.
+
+During the authorized cutover window, install the version 2-compatible
+`deploy/trigger.py` as `/usr/local/bin/klipmatic-deploy`, owned and executable by
+root. Retain the existing application UUID, token and scoped SSH key. After the
+browser-only staging receipt passes, set `"minimum_receipt_version": 2` in
+`/root/.config/klipmatic-deploy.json` before triggering the release. The trigger
+checks that minimum before pulling any image or draining any worker. Migration
+`0011` requires the old claims to be settled. It keeps saved media, makes unfinished
+layer exports available for manual retry, and closes the old render queue.
 
 ### Recover a release
 
 When a smoke check times out with active jobs, its deployment receipt keeps
 the fixture IDs. After worker recovery an authorized operator can rerun
-`python -m scripts.release_smoke --revision SHA --deployment-id ID` in the
+`python -m scripts.release_smoke --mode browser-storage --revision SHA --deployment-id ID` in the
 active worker using the logged deployment ID. A completed check keeps its
 report after the private fixtures are cleaned up.
 
-The trigger attempts to restart the exact prior claimer containers after a
-pre-switch failure if the old web container remains active and no replacement
-claimers are running. If the candidate is active or the switch state is
-uncertain, use a separately authorized restore. Take the prior revision from
-the deploy log and verify that its GHCR images are available. Pull any missing
-images for that SHA onto the VPS with authorized GHCR credentials. Through the
-application's Coolify configuration, set `git_commit_sha` and `IMAGE_TAG` to
-that revision and redeploy with the same Compose project and retained
-PostgreSQL and MinIO volumes. Check web health, confirm saved assets open,
-and verify queued work resumes. Record both revisions, image digests and the
-restore outcome. Rehearse those steps in isolated staging with migration
-`0009` already applied before the production release.
+After a pre-switch failure, the trigger can restart the previous claimers while
+the old web container is active and the database is still compatible. Once `0011`
+commits, keep that migration and the receipt minimum in place. For an authorized
+rollback, select a staging-verified browser build that supports `0010` and `0011`,
+then pull and verify its pinned image digests. Set `git_commit_sha` and `IMAGE_TAG`
+through Coolify and use the same Compose project and persistent volumes.
+
+During the first cutover, use `HYPERFRAMES_EXPORT_MODE=paused` on the current
+build if there is no earlier qualified browser build. Recreate the web service
+with that configuration and confirm that projects and saved MP4s still open.
+After recovery, restore `browser` and explicitly retry a frozen export. Rehearse
+both modes in isolated staging and record the tested revision and outcome.
 
 [Coolify application update](https://coolify.io/docs/api/endpoints/applications/update-application-by-uuid) · [Compose profiles](https://docs.docker.com/compose/how-tos/profiles/)
 

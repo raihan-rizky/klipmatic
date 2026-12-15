@@ -103,6 +103,23 @@ export async function retryHyperframeGeneration(sql: Sql, userId: string, projec
   }) as Promise<SubmittedRevision>
 }
 
+export async function createLegacyEditableCopy(sql: Sql, userId: string, projectId: string, revisionId: string, requestKey: string): Promise<SubmittedRevision> {
+  requireId(revisionId)
+  return sql.begin(async tx => {
+    const receipt = await reserveRequest(tx, userId, requestKey, 'legacy-editable-copy', { projectId, revisionId })
+    const project = await lockProject(tx, userId, projectId)
+    if (receipt.result) return receipt.result as SubmittedRevision
+    if (project.active_revision_id) throw new HyperframeError('PROJECT_BUSY', 'This project is already generating a revision.', 409)
+    const [revision] = await tx`select r.* from hyperframe_revisions r where r.id=${revisionId} and r.project_id=${projectId}
+      and not exists (select 1 from hyperframe_layer_scenes s where s.revision_id=r.id)`
+    if (!revision) notFound()
+    const draft = validateDraft({ ...revision.input, baseRevisionId: revision.source_status === 'ready' ? revisionId : null }, true)
+    const result = await insertRevision(tx, userId, projectId, draft, revisionId, revision.starter)
+    await finishRequest(tx, receipt.id, projectId, result)
+    return result
+  }) as Promise<SubmittedRevision>
+}
+
 export async function retryHyperframeRender(sql: Sql, userId: string, projectId: string, revisionId: string, requestKey: string): Promise<SubmittedRevision> {
   requireId(projectId)
   requireId(revisionId)

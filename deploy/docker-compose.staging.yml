@@ -5,6 +5,7 @@ services:
     ports: !reset []
     environment:
       R2_BUCKET: ${COMPOSE_PROJECT_NAME}-smoke
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
   supabase-gateway:
     ports: !reset []
   minio:

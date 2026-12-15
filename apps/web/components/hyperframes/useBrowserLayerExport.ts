@@ -1,0 +1,127 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import type { Composition } from '../../../../packages/hyperframes/src/layers'
+import { canEncodeBrowserMp4 } from '@/lib/browserMp4'
+import { BROWSER_LAYER_MAX_BYTES, type BrowserLayerClaim, type BrowserLayerStatus } from '@/lib/hyperframes/browserExportTypes'
+import { downloadMp4, saveBrowserLayerMp4 } from '@/lib/hyperframes/browserSave'
+import { encodeLayerMp4 } from '@/lib/hyperframes/encodeLayers'
+import { layerCommand, layerRequest } from './layerEditorClient'
+
+type Claimed = Extract<BrowserLayerClaim, { state: 'claimed' }>
+type ActiveExport = { abort: AbortController; claim?: Claimed }
+type State = { phase: 'idle' | 'preparing' } | { phase: 'rendering'; frame: number; total: number } |
+  { phase: 'saving'; progress: number } | { phase: 'saved' | 'active-elsewhere'; exportId: string } |
+  { phase: 'failed'; failedAt: 'preparing' | 'rendering' | 'saving'; reason: string; file?: Blob; exportId?: string }
+
+const leaseConflict = (error: unknown): error is Error & { status: 409 } =>
+  error instanceof Error && 'status' in error && error.status === 409
+
+export function useBrowserLayerExport(projectId: string, revisionId: string) {
+  const [state, setState] = useState<State>({ phase: 'idle' })
+  const current = useRef<ActiveExport | null>(null)
+  const retained = useRef<{ claim: Claimed; file: Blob } | null>(null)
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false; current.current?.abort.abort() }
+  }, [])
+
+  const root = `/api/hyperframes/projects/${projectId}`
+  const path = (exportId: string) => `${root}/exports/${exportId}/browser`
+  const show = (next: State) => { if (alive.current) setState(next) }
+
+  async function run(claim: () => Promise<BrowserLayerClaim>, snapshot?: Composition, file?: Blob, previous?: Claimed) {
+    if (current.current) return
+    const action: ActiveExport = { abort: new AbortController() }
+    current.current = action
+    if (!file) retained.current = null
+    const { signal } = action.abort
+    let failedAt: 'preparing' | 'rendering' | 'saving' = file ? 'saving' : 'preparing'
+    let leaseTimer: ReturnType<typeof setInterval> | undefined
+    let leaseError: Error | undefined
+    const probe = async (composition: Composition) => {
+      const capability = await canEncodeBrowserMp4({ ...composition.output, withAudio: false, maxBytes: BROWSER_LAYER_MAX_BYTES })
+      if (!capability.supported) throw new Error(capability.reason ?? 'This device cannot encode the selected MP4.')
+    }
+    show({ phase: 'preparing' })
+    try {
+      if (snapshot) await probe(snapshot)
+      signal.throwIfAborted()
+      const acquired = await claim()
+      if (acquired.state === 'ready') { show({ phase: 'saved', exportId: acquired.exportId }); return }
+      if (acquired.state !== 'claimed') { show({ phase: 'active-elsewhere', exportId: acquired.exportId }); return }
+      action.claim = acquired
+      signal.throwIfAborted()
+      if (!file && !snapshot) await probe(acquired.document)
+      const renew = async () => {
+        try {
+          await layerRequest(path(acquired.exportId) + '/renew', 'POST', { leaseId: acquired.leaseId })
+        } catch (error) {
+          if (leaseConflict(error)) {
+            leaseError = error
+            action.abort.abort(error)
+          }
+        }
+      }
+      leaseTimer = setInterval(() => void renew(), 30_000)
+      if (!file) {
+        failedAt = 'rendering'
+        file = await encodeLayerMp4({ document: acquired.document, images: acquired.images, signal,
+          onProgress: (frame,total) => show({ phase: 'rendering', frame, total }) })
+      }
+      retained.current = { claim: acquired, file }
+      failedAt = 'saving'
+      show({ phase: 'saving', progress: 0 })
+      const saved = await saveBrowserLayerMp4(projectId, acquired.exportId, acquired.leaseId, file, signal,
+        progress => show({ phase: 'saving', progress }))
+      show({ phase: 'saved', exportId: saved.exportId })
+    } catch (error) {
+      const acquired = action.claim
+      const latest = () => acquired ? layerRequest<BrowserLayerStatus>(path(acquired.exportId)).catch(() => null) : null
+      if (signal.aborted && !leaseError) {
+        const observed = acquired && await layerRequest<BrowserLayerStatus>(path(acquired.exportId) + '/cancel', 'POST', { leaseId: acquired.leaseId })
+          .catch(latest)
+        show(observed?.state === 'ready' ? { phase: 'saved', exportId: observed.exportId } : { phase: 'idle' })
+      } else {
+        if (failedAt === 'saving') {
+          const observed = await latest()
+          if (observed?.state === 'ready') { show({ phase: 'saved', exportId: observed.exportId }); return }
+        } else if (acquired && !leaseError) {
+          await layerRequest(path(acquired.exportId) + '/cancel', 'POST', { leaseId: acquired.leaseId }).catch(() => {})
+        }
+        show({ phase: 'failed', failedAt, reason: error instanceof Error ? error.message : 'The export could not finish.',
+          file, exportId: acquired?.exportId ?? previous?.exportId })
+      }
+    } finally {
+      clearInterval(leaseTimer)
+      current.current = null
+    }
+  }
+
+  return {
+    state,
+    downloadable: Boolean(retained.current),
+    render(document: Composition) {
+      const snapshot = structuredClone(document)
+      return run(() => layerCommand<BrowserLayerClaim>(`${root}/revisions/${revisionId}/layers/browser-export`, { document: snapshot }), snapshot)
+    },
+    retry: (exportId: string) => run(() => layerCommand<BrowserLayerClaim>(path(exportId) + '/retry', {})),
+    async retrySave() {
+      const held = retained.current
+      if (!held || current.current) return
+      const { claim, file } = held
+      await run(async () => {
+        try {
+          const latest = await layerRequest<BrowserLayerStatus>(path(claim.exportId) + '/renew', 'POST', { leaseId: claim.leaseId })
+          return latest.state === 'ready' ? latest : claim
+        } catch (error) {
+          if (!leaseConflict(error)) throw error
+          return layerCommand<BrowserLayerClaim>(path(claim.exportId) + '/retry', {})
+        }
+      }, undefined, file, claim)
+    },
+    cancel() { current.current?.abort.abort() },
+    download() { if (retained.current) downloadMp4(retained.current.file, `klipmatic-${revisionId.slice(0, 8)}.mp4`) },
+  }
+}

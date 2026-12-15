@@ -13,6 +13,7 @@ import {
 } from '@klipmatic/engine'
 import type { ResolvedMediaAsset } from './clipTypes'
 import { createClipStyleSampler, type ClipStyleSampler } from './clipStyle/runtime'
+import { openBrowserMp4 } from './browserMp4'
 
 type ExportArgs = {
   assets: ResolvedMediaAsset[]
@@ -44,6 +45,7 @@ export interface TimelineExportRuntime {
     addVideoFrame(timestamp: number, duration: number): Promise<void>
     addAudioBuffer(buffer: AudioBuffer): Promise<void>
     finalize(): Promise<ArrayBuffer>
+    cancel?(): Promise<void>
   }>
   createOfflineAudioContext(
     channels: number,
@@ -144,13 +146,15 @@ export function createTimelineExporter(runtime: TimelineExportRuntime) {
       return source
     }
     let styleSampler: ClipStyleSampler | undefined
+    let output: Awaited<ReturnType<TimelineExportRuntime['createOutput']>> | undefined
+    let outputFinished = false
     try {
       const mappedWords = mapWordsToTimeline(words, spec)
       if (spec.clipStyle) {
         const createStyle = runtime.createStyle ?? createClipStyleSampler
         styleSampler = await createStyle(spec.clipStyle, spec, mappedWords)
       }
-      const output = await runtime.createOutput(spec)
+      output = await runtime.createOutput(spec)
       const schedule = buildFrameSchedule(spec)
 
       for (const frame of schedule) {
@@ -230,10 +234,12 @@ export function createTimelineExporter(runtime: TimelineExportRuntime) {
       }
 
       const buffer = await output.finalize()
+      outputFinished = true
       onProgress?.(1)
       if (onFile) await onFile(new Blob([buffer], { type: 'video/mp4' }), safeFilename(title))
       else runtime.download(buffer, safeFilename(title))
     } finally {
+      if (!outputFinished) await output?.cancel?.().catch(() => {})
       styleSampler?.dispose()
       for (const source of sources.values()) source.close?.()
     }
@@ -314,32 +320,11 @@ function createBrowserRuntime(): TimelineExportRuntime {
       }
     },
     async createOutput(spec) {
-      const {
-        AudioBufferSource,
-        canEncodeAudio,
-        BufferTarget,
-        CanvasSource,
-        Mp4OutputFormat,
-        Output,
-        QUALITY_HIGH,
-      } = await library
       const canvas = document.createElement('canvas')
       canvas.width = spec.output.width
       canvas.height = spec.output.height
       const context = canvas.getContext('2d')
       if (!context) throw new Error('Canvas 2D tidak tersedia.')
-
-      const target = new BufferTarget()
-      const output = new Output({
-        format: new Mp4OutputFormat(),
-        target,
-      })
-      const videoSource = new CanvasSource(canvas, {
-        codec: 'avc',
-        bitrate: QUALITY_HIGH,
-        keyFrameInterval: 2,
-      })
-      output.addVideoTrack(videoSource)
 
       const hasAudio = spec.timeline.tracks.some(
         (track) =>
@@ -347,29 +332,13 @@ function createBrowserRuntime(): TimelineExportRuntime {
           !track.hidden &&
           track.clips.some((clip) => !clip.muted),
       )
-      let audioSource: InstanceType<typeof AudioBufferSource> | null = null
-      if (hasAudio) {
-        if (!await canEncodeAudio('aac', { sampleRate: 48_000, numberOfChannels: 2, bitrate: 160_000 })) {
-          throw new Error('Browser ini belum bisa mengekspor audio AAC. Gunakan browser dengan dukungan AAC atau bisukan audio sebelum ekspor.')
-        }
-        audioSource = new AudioBufferSource({ codec: 'aac', bitrate: 160_000 })
-      }
-      if (audioSource) output.addAudioTrack(audioSource)
-      await output.start()
-
+      const sink = await openBrowserMp4(canvas, { ...spec.output, fps: spec.output.frameRate, withAudio: hasAudio })
       return {
         context,
-        addVideoFrame: (timestamp, duration) =>
-          videoSource.add(timestamp, duration),
-        addAudioBuffer: (buffer) =>
-          audioSource ? audioSource.add(buffer) : Promise.resolve(),
-        async finalize() {
-          await output.finalize()
-          if (!target.buffer) {
-            throw new Error('Encoder selesai tanpa menghasilkan file.')
-          }
-          return target.buffer
-        },
+        addVideoFrame: sink.addFrame,
+        addAudioBuffer: sink.addAudio,
+        finalize: sink.finish,
+        cancel: sink.cancel,
       }
     },
     createOfflineAudioContext(channels, length, sampleRate) {
