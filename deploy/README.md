@@ -75,13 +75,21 @@ Configure an SMTP provider and set `GOTRUE_MAILER_AUTOCONFIRM=false` when email
 verification is required. Clipper highlight analysis prefers operator `LLM_*` values when configured. If those are empty, it tries the user's saved API key from Settings. If no usable user key exists, or the selected provider request fails, analysis falls back to the private 9Router GPT-6 Luna configuration described above (`HYPERFRAMES_9ROUTER_*`).
 
 CI runs tests, type checking, the web build, and deployment-command regression
-tests on pushes and pull requests. The separate **Klipmatic Coolify** workflow
-starts after CI succeeds for a push to `main` in this repository. It builds eleven
-production images on GitHub runners from `docker-compose.build.yml`, publishes
-them to GHCR with the tested commit as their tag, and deploys that same commit
-through Coolify on `pos-vps`. It waits for deployment
-completion, then checks the public database health endpoint. Pull requests,
-failed CI runs, and CI runs from other branches never deploy.
+tests on pushes and pull requests. **Klipmatic Coolify** builds eleven images
+from `docker-compose.build.yml` after CI passes for a push to `main` or a
+`release-check/**` branch in this repository. Reserve the release-check branches
+for trusted maintainers. The workflow publishes the images to GHCR under the tested
+commit, then runs the queue smoke in an isolated Compose project. It records
+the image identities and both job IDs in that run's staging artifact.
+
+The production job uses the artifact from its own workflow run and requires the
+tested revision on `main`. The server checks the current head and verifies the
+pulled images against the tested digests. The trigger waits for the application's
+two queue claimers to exit before starting the deployment. After migration and
+web liveness, it runs the five-minute probe and HyperFrames export check inside
+the tagged worker. A smoke failure fails the release job and logs the active
+revision, stage and available job IDs. Coolify can already be serving the
+candidate at that point.
 
 Deployment retries use **Actions → Klipmatic Coolify → Re-run failed jobs**.
 The server rejects a tested commit if `main` has advanced, so retry the latest
@@ -94,16 +102,76 @@ The SSH key only runs `/usr/local/bin/klipmatic-deploy`, installed from `trigger
 Its private API configuration is `/root/.config/klipmatic-deploy.json` on the VPS.
 It does not grant GitHub Actions an interactive shell.
 
-The deploy command receives the tested SHA and a short-lived GitHub Actions
-registry token over SSH stdin. It pulls the fixed application image names,
-checks their revision labels, removes temporary registry credentials, and sets
-Coolify's `IMAGE_TAG`. Production Compose contains image references only. The
+The deploy command receives the tested SHA, staging evidence, and a short-lived
+GitHub Actions registry token over SSH stdin. It pulls the fixed application
+images, checks their revision labels and digests, removes temporary registry
+credentials, and sets Coolify's `IMAGE_TAG`. Production Compose uses image
+references. The
 trigger sets the custom build command to `true` and the custom start command to
 `docker compose --project-name <application-uuid> -f docker-compose.production.yml -f deploy/docker-compose.coolify.yml up -d --no-build --pull never`.
 Coolify adds its application bridge when it parses the primary file. The override reuses that bridge for the coordinator and gives the renderer only its internal network. Docker Compose 2.24.4 or newer supports the `!override` tag.
 All dependency images are also pulled before deployment. This avoids retaining
 compiler layers and build caches on the 25 GB VPS. Keep the trigger's service
 and dependency lists in sync with production Compose when adding a service.
+
+### Prepare the worker check
+
+Create a dedicated profile in the production database using an operator
+connection. Copy the returned UUID into the application's runtime
+`RELEASE_SMOKE_OWNER_ID` setting.
+
+```sql
+insert into profiles (user_id, display_name)
+values (gen_random_uuid(), 'Release smoke')
+returning user_id;
+```
+
+During an authorized maintenance window, install this revision's `deploy/trigger.py`
+as `/usr/local/bin/klipmatic-deploy`, owned by root and executable. The workflow
+and the installed command must use the same request format. Retain the
+existing application UUID and scoped SSH key in the host configuration.
+
+Run the staging check on a Linux Docker engine with Compose 2.24.4 or newer,
+Python 3 and GHCR access. Use a fresh project name beginning with
+`klipmatic-stage-` and a staging dotenv file. An empty file selects the default
+renderer. The check generates disposable credentials and uses its own private
+networks, volumes and MinIO bucket.
+
+```bash
+bash deploy/run-staging-check.sh "$REVISION" klipmatic-stage-release stage.env
+```
+
+For capacity rehearsals, set `COMPOSE_PROFILES=renderer-2` or
+`COMPOSE_PROFILES=renderer-3` in the staging dotenv file. The launcher adds
+the matching private renderer URLs. In Coolify the default uses one renderer.
+To enable a higher count after qualifying it on the host, set the corresponding
+`COMPOSE_PROFILES` value and list each enabled private endpoint in
+`HYPERFRAMES_RENDERER_URLS`. Use `http://hyperframes-renderer:9020`,
+`http://hyperframes-renderer-2:9020`, and `http://hyperframes-renderer-3:9020`
+in service order. Record queue dwell, render duration, host CPU and memory,
+web response times, and the overlapping jobs at the selected count.
+
+### Recover a release
+
+When a smoke check times out with active jobs, its deployment receipt keeps
+the fixture IDs. After worker recovery an authorized operator can rerun
+`python -m scripts.release_smoke --revision SHA --deployment-id ID` in the
+active worker using the logged deployment ID. A completed check keeps its
+report after the private fixtures are cleaned up.
+
+The trigger attempts to restart the exact prior claimer containers after a
+pre-switch failure if the old web container remains active and no replacement
+claimers are running. If the candidate is active or the switch state is
+uncertain, use a separately authorized restore. Take the prior revision from
+the deploy log and verify that its GHCR images are available. Through the
+application's Coolify configuration, set `git_commit_sha` and `IMAGE_TAG` to
+that revision and redeploy with the same Compose project and retained
+PostgreSQL and MinIO volumes. Check web health, confirm saved assets open,
+and verify queued work resumes. Record both revisions, image digests and the
+restore outcome. Rehearse those steps in isolated staging with migration
+`0009` already applied before the production release.
+
+[Coolify application update](https://coolify.io/docs/api/endpoints/applications/update-application-by-uuid) · [Compose profiles](https://docs.docker.com/compose/how-tos/profiles/)
 
 `build-production.sh` remains available for local image smoke builds and the CI
 storage test. It reads `docker-compose.build.yml`; it is no longer run on the VPS.

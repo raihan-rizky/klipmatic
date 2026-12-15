@@ -70,7 +70,9 @@ export HTTP_PROXY='' HTTPS_PROXY='' NO_PROXY='*' LLM_API_KEY='' LLM_BASE_URL='' 
 export HYPERFRAMES_ENABLED=true HYPERFRAMES_RENDERER_URLS=''
 touch "$HYPERFRAMES_9ROUTER_ENV_FILE"
 
-read -r POSTGRES_PASSWORD MINIO_SECRET_KEY JWT_SECRET BYOK_MASTER_KEY REALTIME_DB_ENC_KEY +  REALTIME_RELEASE_COOKIE RELEASE_SMOKE_OWNER_ID SUPABASE_ANON_KEY < <(python3 - "$CLIPROXY_SESSION_CONFIG_HOST_PATH" <<'PY'
+staging_env=(POSTGRES_PASSWORD MINIO_SECRET_KEY JWT_SECRET BYOK_MASTER_KEY REALTIME_DB_ENC_KEY
+  REALTIME_SECRET_KEY_BASE REALTIME_RELEASE_COOKIE RELEASE_SMOKE_OWNER_ID SUPABASE_ANON_KEY)
+read -r "${staging_env[@]}" < <(python3 - "$CLIPROXY_SESSION_CONFIG_HOST_PATH" <<'PY'
 import base64
 import hashlib
 import hmac
@@ -95,11 +97,11 @@ Path(sys.argv[1]).write_text(json.dumps({
     "egressUrl": "http://127.0.0.1:9/",
 }))
 print(secrets.token_hex(24), secrets.token_hex(24), jwt_secret, base64.b64encode(secrets.token_bytes(32)).decode(),
-      secrets.token_hex(8), secrets.token_hex(16), uuid4(), b".".join((unsigned, signature)).decode())
+      secrets.token_hex(8), secrets.token_hex(32), secrets.token_hex(16), uuid4(),
+      b".".join((unsigned, signature)).decode())
 PY
 )
-export POSTGRES_PASSWORD MINIO_SECRET_KEY JWT_SECRET BYOK_MASTER_KEY REALTIME_DB_ENC_KEY
-export REALTIME_RELEASE_COOKIE RELEASE_SMOKE_OWNER_ID SUPABASE_ANON_KEY
+export "${staging_env[@]}"
 export MINIO_ACCESS_KEY=klipmatic-stage
 
 active_services=$("${compose[@]}" config --services)
@@ -173,13 +175,17 @@ print(json.dumps(images))
 PY
 
 stage=owner
-"${compose[@]}" exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 +  -v smoke_owner="$RELEASE_SMOKE_OWNER_ID" >&2 <<'SQL'
+psql=("${compose[@]}" exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1
+  -v "smoke_owner=$RELEASE_SMOKE_OWNER_ID")
+"${psql[@]}" >&2 <<'SQL'
 insert into profiles (user_id, display_name) values (:'smoke_owner', 'Release smoke');
 SQL
 
 stage=smoke
 smoke_exit=0
-timeout --kill-after=5s 310s "${compose[@]}" exec -T worker timeout --kill-after=5s 300s +  uv run --no-sync python -m scripts.release_smoke --revision "$revision" --deployment-id "$project" +  > "$work/smoke.json" || smoke_exit=$?
+smoke=("${compose[@]}" exec -T worker timeout --kill-after=5s 300s
+  uv run --no-sync python -m scripts.release_smoke --revision "$revision" --deployment-id "$project")
+timeout --kill-after=5s 310s "${smoke[@]}" > "$work/smoke.json" || smoke_exit=$?
 python3 - "$revision" "$project" "$work" "$smoke_exit" > "$work/report.json" <<'PY'
 import json
 import sys

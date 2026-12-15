@@ -8,12 +8,49 @@ import tempfile
 import time
 import urllib.request
 from pathlib import Path
+from uuid import UUID
 
 IMAGE_PREFIX = 'ghcr.io/raihan-rizky/klipmatic/'
 SERVICES = ('postgres', 'migrate', 'supabase-gateway', 'edge', 'minio',
             'storage-init', 'youtube-adapter', 'web', 'worker', 'hyperframes-worker', 'hyperframes-renderer')
 DEPENDENCIES = ('supabase/gotrue:v2.199.0', 'postgrest/postgrest:v14.18',
                 'supabase/realtime:v2.177.1', 'brainicism/bgutil-ytdlp-pot-provider:latest')
+CLAIMERS = ('worker', 'hyperframes-worker')
+FAILED_DEPLOYMENT_STATES = {'failed', 'cancelled-by-user', 'cancelled'}
+REVISION_LABEL = 'org.opencontainers.image.revision'
+SMOKE_JOBS = {'probe_asset', 'hyperframes_export'}
+SMOKE_DEADLINE = 300
+
+
+def _job_ids(values):
+    try:
+        if set(values) == SMOKE_JOBS and len({UUID(value) for value in values.values()}) == 2:
+            return values
+    except (TypeError, ValueError, AttributeError):
+        pass
+    return {}
+
+
+def verify_staging(receipt, commit):
+    required = 'Successful staging evidence for the exact revision is required'
+    if not isinstance(receipt, dict) or receipt.get('revision') != commit or receipt.get('status') != 'passed':
+        raise SystemExit(required)
+    smoke = receipt.get('smoke')
+    if (not isinstance(smoke, dict) or smoke.get('revision') != commit or smoke.get('status') != 'passed'
+            or smoke.get('stage') != 'hyperframes_export.verify' or not _job_ids(smoke.get('job_ids'))):
+        raise SystemExit(required)
+    images = receipt.get('images')
+    if not isinstance(images, dict):
+        raise SystemExit(required)
+    for service in SERVICES:
+        image = images.get(service)
+        prefix = IMAGE_PREFIX + service
+        if (not isinstance(image, dict) or image.get('image') != prefix + ':' + commit
+                or not isinstance(image.get('id'), str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', image['id'])
+                or not isinstance(image.get('digest'), str)
+                or not re.fullmatch(re.escape(prefix) + r'@sha256:[0-9a-f]{64}', image['digest'])):
+            raise SystemExit(required + ' for ' + service)
+    return images
 
 
 def read_request(stream):
@@ -25,11 +62,12 @@ def read_request(stream):
                 # Treat registry credentials as opaque, printable tokens. Newer
                 # GitHub token formats can contain punctuation and are not SHAs.
                 'registry_token': r'[!-~]{20,8192}'}
-    if not isinstance(request, dict) or set(request) != set(patterns):
+    if not isinstance(request, dict) or set(request) != {*patterns, 'staging'}:
         raise SystemExit('Invalid deployment request fields')
     for key, pattern in patterns.items():
         if not isinstance(request[key], str) or not re.fullmatch(pattern, request[key]):
             raise SystemExit('Invalid deployment request field: ' + key)
+    verify_staging(request['staging'], request['commit'])
     return request
 
 
@@ -37,8 +75,8 @@ def check_main(commit):
     head = subprocess.check_output(
         ['git', 'ls-remote', 'https://github.com/raihan-rizky/klipmatic.git', 'refs/heads/main'],
         text=True, timeout=30,
-    ).split()[0]
-    if head != commit:
+    ).split()
+    if not head or head[0] != commit:
         raise SystemExit('This commit has been superseded on main; refusing deployment')
 
 
@@ -58,6 +96,7 @@ def pull_image(docker, image):
 
 def pull_images(request):
     commit = request['commit']
+    images = verify_staging(request['staging'], commit)
     # The short-lived Actions token is supplied on stdin, never in argv or logs.
     # Registry credentials disappear before Coolify starts its helper container.
     with tempfile.TemporaryDirectory(prefix='klipmatic-registry-', dir='/run') as directory:
@@ -69,15 +108,190 @@ def pull_images(request):
         if login.returncode:
             raise SystemExit('GHCR authentication failed')
         Path(directory, 'config.json').chmod(0o600)
-        images = [IMAGE_PREFIX + service + ':' + commit for service in SERVICES]
-        for image in images + list(DEPENDENCIES):
+        for service in SERVICES:
+            evidence = images[service]
+            image = evidence['image']
             print('Pulling:', image, flush=True)
             pull_image(docker, image)
-            if image in images:
-                metadata = json.loads(subprocess.check_output(['docker', 'image', 'inspect', image], text=True))[0]
-                labels = metadata['Config'].get('Labels') or {}
-                if labels.get('org.opencontainers.image.revision') != commit:
-                    raise SystemExit('Image revision does not match tested commit: ' + image)
+            metadata = json.loads(subprocess.check_output(['docker', 'image', 'inspect', image],
+                                                          text=True, timeout=30))[0]
+            labels = metadata['Config'].get('Labels') or {}
+            if (labels.get(REVISION_LABEL) != commit or metadata['Id'] != evidence['id']
+                    or evidence['digest'] not in (metadata.get('RepoDigests') or [])):
+                raise SystemExit('Pulled image does not match staging evidence: ' + image)
+        for image in DEPENDENCIES:
+            print('Pulling:', image, flush=True)
+            pull_image(docker, image)
+
+
+def load_config():
+    return json.loads(Path('/root/.config/klipmatic-deploy.json').read_text())
+
+
+def api(token, path, data=None, method=None):
+    request = urllib.request.Request(
+        'http://127.0.0.1:29900/api/v1/' + path,
+        data=json.dumps(data).encode() if data is not None else None,
+        method=method,
+        headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'},
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.load(response)
+
+
+def configure_release(token, app_id, commit):
+    api(token, 'applications/' + app_id, {
+        'git_commit_sha': commit,
+        'docker_compose_custom_build_command': 'true',
+        'docker_compose_custom_start_command': (
+            'docker compose --project-name ' + app_id
+            + ' -f docker-compose.production.yml -f deploy/docker-compose.coolify.yml up -d --no-build --pull never'
+        ),
+    }, 'PATCH')
+    api(token, 'applications/' + app_id + '/envs/bulk', {'data': [{
+        'key': 'IMAGE_TAG', 'value': commit, 'is_literal': True,
+        'is_runtime': True, 'is_buildtime': True,
+    }]}, 'PATCH')
+
+
+def container_ids(app_id, service):
+    return subprocess.check_output([
+        'docker', 'ps', '--quiet', '--no-trunc',
+        '--filter', 'label=com.docker.compose.project=' + app_id,
+        '--filter', 'label=com.docker.compose.service=' + service,
+    ], timeout=20, text=True).split()
+
+
+def container_revision(container):
+    revision = subprocess.check_output([
+        'docker', 'inspect', '--type', 'container', '--format',
+        '{{ index .Config.Labels "' + REVISION_LABEL + '" }}', container,
+    ], timeout=20, text=True).strip()
+    return revision if re.fullmatch(r'[0-9a-f]{40}', revision) else None
+
+
+def web_identity(app_id):
+    web = container_ids(app_id, 'web')
+    return (web[0], container_revision(web[0])) if len(web) == 1 else (None, None)
+
+
+def claimer_ids(app_id):
+    return [container for service in CLAIMERS for container in container_ids(app_id, service)]
+
+
+def drain_claimers(app_id, old_claimers):
+    if old_claimers:
+        print('Draining active queue claimers:', len(old_claimers), flush=True)
+        subprocess.run(['docker', 'stop', *old_claimers], check=True, timeout=630, capture_output=True)
+    if claimer_ids(app_id):
+        raise SystemExit('Queue claimers are still running; Coolify deployment was not started')
+
+
+def restore_claimers(token, app_id, previous_web, old_claimers, configuration_changed):
+    if web_identity(app_id) != previous_web:
+        print('Web container changed during deployment; inspect the active revision before restoring', flush=True)
+        return
+    current = set(claimer_ids(app_id))
+    if current - set(old_claimers):
+        print('Queue claimers changed during deployment; inspect their revisions before restoring', flush=True)
+        return
+    prior = previous_web[1]
+    stopped = [container for container in old_claimers if container not in current]
+    try:
+        if configuration_changed and prior:
+            configure_release(token, app_id, prior)
+    finally:
+        if stopped:
+            subprocess.run(['docker', 'start', *stopped], check=True, timeout=80, capture_output=True)
+            print('Restarted prior queue claimers:', len(stopped), flush=True)
+
+
+def wait_deployment(token, deployment_id):
+    previous = None
+    deadline = time.monotonic() + 2400
+    while time.monotonic() < deadline:
+        deployment = api(token, 'deployments/' + deployment_id)
+        status = deployment['status']
+        if status != previous:
+            print('Deployment status:', status, flush=True)
+            previous = status
+        if status == 'finished' or status in FAILED_DEPLOYMENT_STATES:
+            return deployment
+        time.sleep(5)
+    raise SystemExit('Timed out waiting for Coolify deployment: ' + deployment_id)
+
+
+def wait_for_web():
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen('http://127.0.0.1:29903/api/health', timeout=20) as response:
+                if response.status == 200:
+                    return
+        except OSError:
+            pass
+        time.sleep(5)
+    raise SystemExit('Application database health check did not become ready')
+
+
+def _safe_smoke_record(record, revision, deployment_id):
+    if not isinstance(record, dict) or record.get('revision') != revision or record.get('deployment_id') != deployment_id:
+        return None
+    stage = record.get('stage')
+    if not isinstance(stage, str) or not re.fullmatch(r'[a-z0-9_.-]{1,80}', stage):
+        return None
+    return {'revision': revision, 'deployment_id': deployment_id, 'stage': stage,
+            'job_ids': _job_ids(record.get('job_ids'))}
+
+
+def _last_smoke_stage(stderr, revision, deployment_id):
+    if isinstance(stderr, bytes):
+        stderr = stderr.decode(errors='replace')
+    latest = None
+    for line in (stderr or '').splitlines():
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict) and record.get('event') == 'release_smoke.stage':
+            safe = _safe_smoke_record(record, revision, deployment_id)
+            if safe:
+                latest = safe
+                print(json.dumps({'event': 'release_smoke.stage', **safe}), flush=True)
+    return latest
+
+
+def run_release_smoke(app_id: str, revision: str, deployment_id: str) -> dict[str, object]:
+    failure = {'revision': revision, 'deployment_id': deployment_id, 'status': 'failed',
+               'stage': 'worker_container', 'job_ids': {}}
+    try:
+        workers = container_ids(app_id, 'worker')
+        if len(workers) != 1 or container_revision(workers[0]) != revision:
+            return {**failure, 'reason': 'worker_image_mismatch'}
+        result = subprocess.run([
+            'docker', 'exec', workers[0], 'timeout', '--kill-after=5s', f'{SMOKE_DEADLINE}s',
+            'uv', 'run', '--no-sync', 'python', '-m', 'scripts.release_smoke',
+            '--revision', revision, '--deployment-id', deployment_id,
+        ], capture_output=True, text=True, timeout=SMOKE_DEADLINE + 10)
+    except subprocess.TimeoutExpired as error:
+        last = _last_smoke_stage(error.stderr, revision, deployment_id)
+        return {**failure, **(last or {}), 'reason': 'host_wait_expired'}
+    except (OSError, subprocess.CalledProcessError) as error:
+        return {**failure, 'reason': type(error).__name__}
+
+    last = _last_smoke_stage(result.stderr, revision, deployment_id)
+    try:
+        report = json.loads(result.stdout)
+    except (ValueError, TypeError):
+        report = None
+    safe = _safe_smoke_record(report, revision, deployment_id)
+    if (result.returncode == 0 and safe and report.get('status') == 'passed'
+            and safe['stage'] == 'hyperframes_export.verify' and safe['job_ids']):
+        return {**safe, 'status': 'passed'}
+    reason = report.get('reason') if safe else None
+    if not isinstance(reason, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', reason):
+        reason = 'container_timeout' if result.returncode in (124, 137) else 'worker_smoke_failed'
+    return {**failure, **(safe or last or {}), 'reason': reason}
 
 
 def main():
@@ -94,63 +308,60 @@ def deploy(request):
     commit = request['commit']
     pull_images(request)
     check_main(commit)
-    config = json.loads(Path('/root/.config/klipmatic-deploy.json').read_text())
-
-    def api(path, data=None, method=None):
-        request = urllib.request.Request(
-            'http://127.0.0.1:29900/api/v1/' + path,
-            data=json.dumps(data).encode() if data is not None else None,
-            method=method,
-            headers={'Authorization': 'Bearer ' + config['token'], 'Content-Type': 'application/json'},
-        )
-        with urllib.request.urlopen(request, timeout=60) as response:
-            return json.load(response)
-
+    config = load_config()
     app_id = config['application_uuid']
-    api('applications/' + app_id, {
-        'git_commit_sha': commit,
-        'docker_compose_custom_build_command': 'true',
-        'docker_compose_custom_start_command': (
-            'docker compose --project-name ' + app_id
-            + ' -f docker-compose.production.yml -f deploy/docker-compose.coolify.yml up -d --no-build --pull never'
-        ),
-    }, 'PATCH')
-    api('applications/' + app_id + '/envs/bulk', {'data': [{
-        'key': 'IMAGE_TAG', 'value': commit, 'is_literal': True,
-        'is_runtime': True, 'is_buildtime': True,
-    }]}, 'PATCH')
-    started = api('deploy', {'uuid': app_id, 'force': False, 'cancel_previous': 'queued'})
-    deployment_id = started['deployments'][0]['deployment_uuid']
-    print('Coolify deployment:', deployment_id, flush=True)
-    previous = None
-    deadline = time.monotonic() + 2400
-    while time.monotonic() < deadline:
-        deployment = api('deployments/' + deployment_id)
+    token = config['token']
+    if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,80}', app_id):
+        raise SystemExit('The installed Coolify application ID is invalid')
+    previous_web = web_identity(app_id)
+    old_claimers = claimer_ids(app_id)
+    requested = False
+    configuration_changed = False
+    failed = False
+    try:
+        drain_claimers(app_id, old_claimers)
+        check_main(commit)
+        configuration_changed = True
+        configure_release(token, app_id, commit)
+        requested = True
+        started = api(token, 'deploy', {'uuid': app_id, 'force': False, 'cancel_previous': 'queued'})
+        deployment_id = started['deployments'][0]['deployment_uuid']
+        if not re.fullmatch(r'[A-Za-z0-9._-]{1,128}', deployment_id):
+            raise SystemExit('Coolify returned an invalid deployment ID')
+        print('Coolify deployment:', deployment_id, 'prior revision:', previous_web[1], flush=True)
+        deployment = wait_deployment(token, deployment_id)
         status = deployment['status']
-        if status != previous:
-            print('Deployment status:', status, flush=True)
-            previous = status
-        if status == 'finished':
-            if deployment.get('commit') != commit:
-                raise SystemExit('Coolify did not deploy the tested commit')
-            health_deadline = time.monotonic() + 180
-            while True:
-                try:
-                    with urllib.request.urlopen('http://127.0.0.1:29903/api/health', timeout=20) as response:
-                        if response.status == 200:
-                            break
-                except OSError:
-                    pass
-                if time.monotonic() >= health_deadline:
-                    raise SystemExit('Application database health check did not become ready')
-                time.sleep(5)
-            print('Tested commit deployed; application database health check passed', flush=True)
-            return
-        if status in {'failed', 'cancelled-by-user', 'cancelled'}:
+        if status in FAILED_DEPLOYMENT_STATES:
+            failed = True
             raise SystemExit('Coolify deployment ' + status + ': ' + deployment_id)
-        time.sleep(5)
-    raise SystemExit('Timed out waiting for Coolify deployment: ' + deployment_id)
+    except (Exception, SystemExit):
+        if not requested or failed:
+            try:
+                restore_claimers(token, app_id, previous_web, old_claimers, configuration_changed)
+            except (Exception, SystemExit) as error:
+                print('Prior queue claimers could not be restarted:', type(error).__name__, flush=True)
+        raise
+
+    active = web_identity(app_id)[1]
+    if deployment.get('commit') != commit or active != commit:
+        raise SystemExit('Coolify did not deploy the tested commit; active revision ' + str(active))
+    try:
+        wait_for_web()
+    except SystemExit as error:
+        raise SystemExit(f"Web health failed for active revision {active}: {error}") from None
+    smoke = run_release_smoke(app_id, commit, deployment_id)
+    if smoke['status'] != 'passed':
+        active = web_identity(app_id)[1]
+        print(json.dumps({'event': 'release.failed', 'active_revision': active, 'smoke': smoke}), flush=True)
+        raise SystemExit(f"Worker smoke failed for active revision {active} at {smoke['stage']}")
+    print(json.dumps({'event': 'release.verified', 'active_revision': active, 'smoke': smoke}), flush=True)
 
 
 if __name__ == '__main__':
-    main()
+    if len(sys.argv) == 4 and sys.argv[1] == '--verify-staging':
+        try:
+            verify_staging(json.loads(Path(sys.argv[2]).read_text()), sys.argv[3])
+        except (OSError, ValueError):
+            raise SystemExit('Could not read staging evidence') from None
+    else:
+        main()

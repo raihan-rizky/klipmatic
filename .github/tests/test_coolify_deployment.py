@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 import yaml
+from test_deploy_trigger import staging_receipt
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,6 +35,19 @@ def resolve_environment(value, context):
 
 
 class CoolifyDeploymentTests(unittest.TestCase):
+    def test_release_check_ref_can_enter_staging_and_only_main_can_deploy(self):
+        data = yaml.load((ROOT / ".github/workflows/coolify.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        self.assertIn("release-check/**", data["on"]["workflow_run"]["branches"])
+        jobs = data["jobs"]
+        self.assertEqual(jobs["staging-smoke"]["needs"], "images")
+        self.assertEqual(jobs["deploy"]["needs"], ["images", "staging-smoke"])
+        self.assertIn("head_branch == 'main'", jobs["deploy"]["if"])
+        self.assertIn("needs.staging-smoke.outputs.revision", jobs["deploy"]["if"])
+        steps = jobs["deploy"]["steps"]
+        verify = next(index for index, step in enumerate(steps) if "--verify-staging" in step.get("run", ""))
+        production = next(index for index, step in enumerate(steps) if "DEPLOY_KEY" in step.get("env", {}))
+        self.assertLess(verify, production)
+
     def test_renderer_profile_preserves_isolation(self):
         runtime = yaml.safe_load((ROOT / "docker-compose.production.yml").read_text(encoding="utf-8"))
         overlay = yaml.load((ROOT / "deploy/docker-compose.coolify.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
@@ -91,6 +105,9 @@ class CoolifyDeploymentTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory:
             capture = Path(directory) / "submitted-commit"
+            staging = Path(directory) / "staging"
+            staging.mkdir()
+            (staging / "report.json").write_text(json.dumps(staging_receipt(TESTED_COMMIT)), encoding="utf-8")
             environment = {
                 **os.environ,
                 **{key: resolve_environment(value, context) for key, value in deployment_step["env"].items()},
@@ -116,7 +133,9 @@ class CoolifyDeploymentTests(unittest.TestCase):
     def test_deploys_the_tested_commit_when_main_has_advanced(self):
         result, submitted, credentials_remaining = self.run_deployment(0)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(submitted), {"commit": TESTED_COMMIT, "registry_user": "deployment-test", "registry_token": "test_registry_token_123456789"})
+        self.assertEqual(json.loads(submitted), {"commit": TESTED_COMMIT, "registry_user": "deployment-test",
+                                                "registry_token": "test_registry_token_123456789",
+                                                "staging": staging_receipt(TESTED_COMMIT)})
         self.assertNotIn("test_registry_token_123456789", result.stdout + result.stderr)
         self.assertEqual(credentials_remaining, [])
 

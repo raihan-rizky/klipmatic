@@ -4,13 +4,13 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-    branches: [main]
+    branches: [main, 'release-check/**']
 
 permissions:
   contents: read
 
 concurrency:
-  group: klipmatic-coolify-production
+  group: klipmatic-coolify-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
@@ -19,7 +19,7 @@ jobs:
       github.repository == 'raihan-rizky/klipmatic' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'main' &&
+      (github.event.workflow_run.head_branch == 'main' || startsWith(github.event.workflow_run.head_branch, 'release-check/')) &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.path == '.github/workflows/ci.yml'
     runs-on: ubuntu-latest
@@ -39,6 +39,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -54,15 +55,72 @@ jobs:
             --set '*.labels.org.opencontainers.image.source=https://github.com/raihan-rizky/klipmatic' \
             --set "*.labels.org.opencontainers.image.revision=$IMAGE_TAG"
 
-  deploy:
+  staging-smoke:
     needs: images
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      revision: ${{ steps.qualification.outputs.revision }}
+      receipt: ${{ steps.qualification.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify the release images in isolated staging
+        id: qualification
+        env:
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+          COMPOSE_PROFILES: ''
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/staging"
+          touch "$RUNNER_TEMP/staging/compose.env"
+          project="klipmatic-stage-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          bash deploy/run-staging-check.sh "$REVISION" "$project" "$RUNNER_TEMP/staging/compose.env" \
+            > "$RUNNER_TEMP/staging/report.json"
+          python3 deploy/trigger.py --verify-staging "$RUNNER_TEMP/staging/report.json" "$REVISION"
+          printf 'revision=%s\nreceipt=staging-smoke-%s-%s\n' "$REVISION" "$REVISION" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staging-smoke-${{ github.event.workflow_run.head_sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/staging/report.json
+          if-no-files-found: error
+          retention-days: 14
+
+  deploy:
+    needs: [images, staging-smoke]
+    if: >-
+      github.event.workflow_run.head_branch == 'main' &&
+      needs.staging-smoke.outputs.revision == github.event.workflow_run.head_sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
     environment: production
     permissions:
       contents: read
       packages: read
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.staging-smoke.outputs.receipt }}
+          path: ${{ runner.temp }}/staging
+      - name: Verify staging evidence before loading deployment credentials
+        env:
+          DEPLOY_COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: python3 deploy/trigger.py --verify-staging "$RUNNER_TEMP/staging/report.json" "$DEPLOY_COMMIT"
       - name: Deploy commit yang lulus CI ke Coolify
         env:
           DEPLOY_COMMIT: ${{ github.event.workflow_run.head_sha }}
@@ -83,11 +141,23 @@ jobs:
           trap cleanup_deploy_ssh EXIT
           printf '%s\n' "$DEPLOY_KEY" > "$deploy_ssh_dir/key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$deploy_ssh_dir/known_hosts"
-          python3 -c 'import json,os; print(json.dumps({"commit":os.environ["DEPLOY_COMMIT"],"registry_user":os.environ["REGISTRY_USER"],"registry_token":os.environ["REGISTRY_TOKEN"]}))' | ssh -T \
+          python3 - "$RUNNER_TEMP/staging/report.json" <<'PY' | ssh -T \
             -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
             -o "UserKnownHostsFile=$deploy_ssh_dir/known_hosts" \
             -o ServerAliveInterval=30 -o ServerAliveCountMax=5 \
             -i "$deploy_ssh_dir/key" -p "$DEPLOY_PORT" "root@$DEPLOY_HOST"
+          import json
+          import os
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as receipt:
+              print(json.dumps({
+                  "commit": os.environ["DEPLOY_COMMIT"],
+                  "registry_user": os.environ["REGISTRY_USER"],
+                  "registry_token": os.environ["REGISTRY_TOKEN"],
+                  "staging": json.load(receipt),
+              }))
+          PY
       - name: Periksa kesehatan aplikasi publik
         env:
           APP_URL: ${{ vars.APP_URL }}
