@@ -122,6 +122,12 @@ local release tags. It releases the previous set after the live smoke check
 passes. Docker images referenced by running or stopped containers are retained.
 Each Klipmatic release has eleven images, and staging runs on a GitHub runner.
 
+Worker startup fixes can reuse the pinned media worker and renderer layers
+already on the VPS. The build compares the release with that base, copies the
+changed startup files into the worker, and checks the published layer digests.
+Changes outside the allowed files use the full builds. Both paths run the same
+staging checks before deployment.
+
 ### Prepare the worker check
 
 Create a dedicated profile in the production database using an operator

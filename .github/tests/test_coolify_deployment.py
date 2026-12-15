@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 import yaml
+from deploy import build_release_image
 from test_deploy_trigger import staging_receipt
 
 
@@ -36,6 +37,32 @@ def resolve_environment(value, context):
 
 
 class CoolifyDeploymentTests(unittest.TestCase):
+    def test_image_publish_can_compare_the_release_against_its_pinned_base(self):
+        workflow = yaml.load((ROOT / '.github/workflows/coolify.yml').read_text(encoding='utf-8'), Loader=yaml.BaseLoader)
+        steps = workflow['jobs']['images']['steps']
+        checkout = next(step for step in steps if step.get('uses') == 'actions/checkout@v4')
+        publish = next(step for step in steps if step.get('name') == 'Build and publish tested image')
+
+        self.assertEqual(checkout['with'].get('fetch-depth'), '0')
+        self.assertIn('python3 -m deploy.build_release_image', publish['run'])
+
+    def test_startup_fix_only_layers_changed_worker_files_and_reuses_renderer(self):
+        changes = {'apps/downloader/app/source_runtime.py', 'apps/downloader/browser-runtime/preflight.mjs'}
+        worker = build_release_image.compact_dockerfile('worker', changes)
+        renderer = build_release_image.compact_dockerfile('hyperframes-renderer', changes)
+
+        self.assertRegex(worker, r'^FROM ghcr\.io/raihan-rizky/klipmatic/worker@sha256:[0-9a-f]{64}\n')
+        self.assertIn('COPY apps/downloader/app/source_runtime.py /work/apps/downloader/app/source_runtime.py', worker)
+        self.assertIn('COPY apps/downloader/browser-runtime/preflight.mjs /work/apps/downloader/browser-runtime/preflight.mjs', worker)
+        self.assertIn('ENV SOURCE_REVISION=${SOURCE_REVISION}', worker)
+        self.assertRegex(renderer, r'^FROM ghcr\.io/raihan-rizky/klipmatic/hyperframes-renderer@sha256:[0-9a-f]{64}\n$')
+
+    def test_new_dependencies_or_renderer_inputs_require_full_builds(self):
+        for path in ('apps/downloader/uv.lock', '.dockerignore', 'packages/shared/src/workerEvents.ts'):
+            with self.subTest(path=path):
+                self.assertIsNone(build_release_image.compact_dockerfile('worker', {path}))
+                self.assertIsNone(build_release_image.compact_dockerfile('hyperframes-renderer', {path}))
+
     def test_release_check_ref_can_enter_staging_and_only_main_can_deploy(self):
         data = yaml.load((ROOT / ".github/workflows/coolify.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
         self.assertIn("release-check/**", data["on"]["workflow_run"]["branches"])
