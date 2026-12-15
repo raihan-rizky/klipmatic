@@ -1,6 +1,6 @@
 # Production readiness for Klipmatic workers on Coolify
 
-Draft for approval · 15 December 2026
+Approved · 15 December 2026
 
 ## Outcome
 
