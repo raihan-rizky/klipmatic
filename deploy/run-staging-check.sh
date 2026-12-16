@@ -208,8 +208,8 @@ stage=browser_export
 browser_exit=0
 if [[ "$smoke_exit" == 0 ]]; then
   bun build apps/web/scripts/staged-browser-export.mjs --target=node --outfile "$work/browser-smoke.mjs" >&2
-  timeout --kill-after=5s 310s "${compose[@]}" run --rm --no-deps --pull never -T --entrypoint node \
-    -e APP_URL="$APP_URL" -e SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+  timeout --kill-after=5s 480s "${compose[@]}" run --rm --no-deps --pull never -T --entrypoint node \
+    -e APP_URL="$APP_URL" -e SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" -e KLIPMATIC_CHECK_PARTIAL_LAYER_EXPORT=1 \
     worker --input-type=module - < "$work/browser-smoke.mjs" > "$work/browser.json" || browser_exit=$?
   if [[ "$browser_exit" == 0 ]]; then
     read -r browser_project browser_export < <(python3 - "$work/browser.json" <<'PY'

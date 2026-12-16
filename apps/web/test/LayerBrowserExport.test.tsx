@@ -62,3 +62,26 @@ test('keeps an unsupported device idle at the server', async () => {
   expect(mocks.encode).not.toHaveBeenCalled()
   expect(result.current.state).toMatchObject({ phase: 'failed', failedAt: 'preparing', reason: 'H.264 is unavailable.' })
 })
+
+test('an arriving layer stays outside the partial browser export started before it arrived', async () => {
+  const title = { ...makeLayer('text', 'title', 22, 180), text: 'Frozen headline' }
+  const document = { ...createComposition(DEFAULT_OUTPUT), layers: [title] }
+  const file = new Blob(['partial'], { type: 'video/mp4' })
+  let acceptClaim!: () => void
+  mocks.support.mockResolvedValue({ supported: true })
+  mocks.command.mockImplementation((_path, payload) => new Promise(resolve => {
+    acceptClaim = () => resolve({ state: 'claimed', exportId: 'export', leaseId: 'lease',
+      revisionId: 'revision', document: payload.document, images: {} })
+  }))
+  mocks.encode.mockResolvedValue(file)
+  mocks.save.mockResolvedValue({ exportId: 'export' })
+  const { result } = renderHook(() => useBrowserLayerExport('project', 'revision'))
+  expect(mocks.command).not.toHaveBeenCalled()
+  let rendering!: Promise<void>
+  act(() => { rendering = result.current.render(document) })
+  await waitFor(() => expect(mocks.command).toHaveBeenCalledOnce())
+  document.layers.push({ ...title, id: 'late' })
+  await act(async () => { acceptClaim(); await rendering })
+  expect(mocks.encode.mock.calls[0]?.[0].document.layers).toEqual([title])
+  expect(result.current.state).toMatchObject({ phase: 'saved' })
+})
