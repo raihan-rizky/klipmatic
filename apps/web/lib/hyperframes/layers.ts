@@ -3,7 +3,7 @@ import type { Sql, TransactionSql } from 'postgres'
 import { createComposition, FRAME_ID, LAYER_KINDS, makeLayer, MAX_LAYERS, mergeComposition, parseComposition, parseLayer, type Composition, type CompositionChanges, type Layer, type LayerKind, type PendingLayer } from '../../../../packages/hyperframes/src/layers'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { HyperframeError, notFound, requireId } from './errors'
-import { layerGenerationReport, type GenerationRunRow, type LayerGenerationReport, type LayerGenerationMode } from './generationProgress'
+import { hasGenerationWork, layerGenerationReport, type GenerationRunRow, type LayerGenerationReport, type LayerGenerationMode } from './generationProgress'
 import { layerAssets } from './layerAssets'
 import { lockProject } from './projects'
 import { finishRequest, reserveRequest } from './requests'
@@ -86,7 +86,7 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
   if (!row) notFound()
   const pending = row.pending as Pending[]
   const working = row.state === 'generating' || row.state === 'pending' || pending.some(item => item.status === 'pending')
-  const generation = layerGenerationReport(row.runs as GenerationRunRow[], row.observed_at as Date)
+  const generation = layerGenerationReport(row.runs as GenerationRunRow[], row.observed_at as Date, new Set(pending.map(item => item.runId)))
   const progressChanged = afterProgress !== undefined && afterProgress !== (generation?.cursor ?? '')
   if (after === Number(row.sequence) && !(watchWorkers && (working || progressChanged))) return null
   const progress = working
@@ -308,11 +308,15 @@ export async function retryLayerRun(sql: Sql, userId: string, projectId: string,
       await lockProject(tx, userId, projectId)
       return receipt.result
     }
+    const latest = tx`not exists (select 1 from hyperframe_layer_runs newer
+      where newer.revision_id=p.revision_id and newer.ordinal>p.ordinal
+        and case when p.request->>'mode'='scene' then newer.request->>'mode'='scene'
+          else newer.request->>'mode'<>'scene' and coalesce(newer.target_id,newer.request->'slots'->0->>'id')
+            =coalesce(p.target_id,p.request->'slots'->0->>'id') end)`
     const [activeRun] = await tx`select p.id from hyperframe_layer_runs p
       where p.project_id=${projectId} and p.revision_id=${revisionId} and p.status in ('queued','running')
         and (p.id=${runId}::uuid or (${runId}::uuid is null and p.request->>'mode'='scene'))
-        and not exists (select 1 from hyperframe_layer_runs newer
-          where newer.revision_id=p.revision_id and newer.target_id=p.target_id and newer.ordinal>p.ordinal)
+        and ${latest}
       order by p.ordinal desc limit 1`
     if (activeRun) {
       const recovered = await recoverOwnedWorkerJob(tx, userId, projectId, 'run_id', String(activeRun.id), ['hyperframes_layers'])
@@ -323,24 +327,34 @@ export async function retryLayerRun(sql: Sql, userId: string, projectId: string,
       }
     }
     await lockProject(tx, userId, projectId)
-    const [row] = await tx`select p.id,p.request,p.status,s.pending from hyperframe_layer_runs p join hyperframe_layer_scenes s on s.revision_id=p.revision_id
+    const [row] = await tx`select p.id,p.request,s.pending,coalesce(a.has_plan,false) as has_plan
+      from hyperframe_layer_runs p join hyperframe_layer_scenes s on s.revision_id=p.revision_id
+      left join lateral (select slots is not null as has_plan from hyperframe_layer_run_attempts
+        where run_id=p.id order by attempt desc limit 1) a on true
       where (p.id=${runId}::uuid or (${runId}::uuid is null and p.request->>'mode'='scene'))
       and p.revision_id=${revisionId} and p.project_id=${projectId}
-      and not exists (select 1 from hyperframe_layer_runs newer
-        where newer.revision_id=p.revision_id and newer.target_id=p.target_id and newer.ordinal>p.ordinal)
+      and ${latest}
       and p.status='failed' order by p.ordinal desc limit 1 for update of p,s`
-    if (!row || row.status !== 'failed') throw new HyperframeError('RETRY_UNAVAILABLE', 'Pilih generasi lapisan yang gagal.', 409)
+    if (!row) throw new HyperframeError('RETRY_UNAVAILABLE', 'Pilih generasi lapisan yang gagal.', 409)
     const old = row.request as LayerRun
-    const slots = (row.pending as Pending[]).filter(item => item.runId === row.id && item.status === 'failed')
-    const retrySlots = slots.map(item => old.slots.find(layer => layer.id === item.id) ?? {
-      ...makeLayer(item.kind, item.id, item.start, item.end), name: item.name, groupId: item.groupId ?? null,
+    const slots = (row.pending as Pending[]).filter(item => item.runId === row.id)
+    if (!hasGenerationWork(row.has_plan, slots.length > 0)) {
+      throw new HyperframeError('RETRY_UNAVAILABLE', 'There are no unfinished layers to retry.', 409)
+    }
+    const awaitingTargets = new Set(slots.filter(item => item.kind !== 'effect').map(item => item.id))
+    const plan = slots.map(item => {
+      const effect = item.prepared
+      const prepared = effect?.kind === 'effect' && effect.targetId && awaitingTargets.has(effect.targetId) ? effect : null
+      const layer = prepared ?? old.slots.find(layer => layer.id === item.id) ?? item.draft ?? {
+        ...makeLayer(item.kind, item.id, item.start, item.end), name: item.name, groupId: item.groupId ?? null,
+      }
+      return { layer, before: item.before ?? [], prepared: Boolean(prepared) }
     })
     const retry = {
-      ...old, slots: retrySlots.length ? retrySlots : old.slots,
-      ...(retrySlots.length ? { styleEffect: undefined } : {}),
+      ...old, slots: slots.length ? plan.filter(item => !item.prepared).map(item => item.layer) : old.slots,
+      ...(slots.length ? { styleEffect: undefined } : {}),
     }
-    const plan = retry.slots.map((layer, index) => ({ layer, before: slots[index]?.before ?? [] }))
-    const jobId = await enqueueLayerRun(tx, userId, projectId, revisionId, retry, plan)
+    const jobId = await enqueueLayerRun(tx, userId, projectId, revisionId, retry, slots.length ? plan : undefined)
     if (retry.mode === 'scene') {
       await tx`update hyperframe_projects set active_revision_id=${revisionId},updated_at=now()
         where project_id=${projectId} and active_revision_id is null`

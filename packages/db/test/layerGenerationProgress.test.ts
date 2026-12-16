@@ -76,6 +76,29 @@ test('timeout settles unfinished slots and late checkpoint writes cannot change 
   expect(await attempt(runId)).toEqual(terminal)
 })
 
+test('timeout publishes prepared effects only when their targets exist', async () => {
+  const { jobId, runId, revisionId } = await enqueue()
+  await sql`select id from claim_worker_job('generation-progress', array['hyperframes_layers'])`
+  const pending = [
+    { id: 'caption', kind: 'text', status: 'pending', runId },
+    ...[{ id: 'bounce', targetId: 'caption' }, { id: 'wipe', targetId: 'title' }].map(effect => ({
+      id: effect.id, kind: 'effect', runId, status: 'pending', prepared: { ...effect, kind: 'effect' },
+    })),
+  ]
+  await sql`select record_layer_generation_slots(${runId},1,${sql.json(pending.map(({ id }) => ({ id })))},'[]')`
+  await sql`update hyperframe_layer_scenes set document=jsonb_set(document,'{layers}','[{"id":"title"}]'),
+    pending=${sql.json(pending)} where revision_id=${revisionId}`
+  await sql`update jobs set worker_deadline_at=now() - interval '1 second' where id=${jobId}`
+  await sql`select status from settle_worker_job(${jobId},'JOB_EXECUTION_TIMEOUT')`
+
+  const [scene] = await sql`select document,pending from hyperframe_layer_scenes where revision_id=${revisionId}`
+  expect(scene?.document.layers.map((layer: { id: string }) => layer.id)).toEqual(['title', 'wipe'])
+  expect(scene?.pending).toMatchObject([{ id: 'caption', status: 'failed' }, { id: 'bounce', status: 'failed' }])
+  expect(await attempt(runId)).toMatchObject({ outcome: 'failed', ready_count: 1, slots: [
+    { id: 'caption', state: 'failed' }, { id: 'bounce', state: 'failed' }, { id: 'wipe', state: 'ready' },
+  ] })
+})
+
 test('an ETA requires 20 comparable successes and is anchored to the observed milestone', async () => {
   const { runId, projectId, revisionId } = await enqueue()
   const seed = async (start: number, end: number, mode: 'scene' | 'new' = 'scene') => {

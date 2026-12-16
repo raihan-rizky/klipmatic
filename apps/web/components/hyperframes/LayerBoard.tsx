@@ -343,6 +343,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
   const workerProgress = remote?.workerProgress
   const renderProgress = render && 'workerProgress' in render ? render.workerProgress : undefined
   const expiredLayerRun = workerProgress?.timedOut ? workerProgress.runId : null
+  const expiredPrompt = expiredLayerRun ? Object.values(generation?.byLayer ?? {}).find(run => run.runId === expiredLayerRun) : undefined
   const renderLabel = promptsPending ? 'Render ready layers' : 'Render MP4'
   const readyCount = scene?.layers.length ?? 0
   const preview = scene && readyCount > 0
@@ -426,7 +427,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
           else void editor.refresh()
         }}>Retry</button>}
     </div>}
-    {remote?.error && remote.state === 'failed' && !sceneRun?.retryable && !pending.some(item => item.status === 'failed') && <div role="status" className={styles.status}>
+    {remote?.error && remote.state === 'failed' && !sceneRun && !pending.some(item => item.status === 'failed') && <div role="status" className={styles.status}>
       {remote.error}
       <button type="button" className={styles.button} onClick={() => void perform(async () => {
         await layerCommand(editor.path + '/resume', {})
@@ -435,10 +436,10 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
     </div>}
     {promptsPending && workerProgress && (!sceneRun || expiredLayerRun && expiredLayerRun !== sceneRun.runId) && <div className={styles.status}>
       {expiredLayerRun && <><span>Processing timed out</span>
-        <button type="button" className={styles.button} disabled={busy} onClick={() => void perform(async () => {
+        {(!generation || expiredPrompt?.retryable) && <button type="button" className={styles.button} disabled={busy} onClick={() => void perform(async () => {
           await layerCommand(editor.path + '/retry', { runId: expiredLayerRun })
           await editor.refresh()
-        })}>Retry generation</button></>}
+        })}>Retry generation</button>}</>}
       <WorkerAvailability snapshot={workerProgress.availability} />
     </div>}
     {render && <div className={styles.status} role="status">

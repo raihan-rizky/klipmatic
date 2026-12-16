@@ -43,7 +43,7 @@ def test_openai_compat_stream_publishes_content_instead_of_reasoning():
         assert list(provider_records(key, "Layer prompt", http=client)) == [{"type": "done"}]
 
 
-def test_layer_checkpoints_publish_live_and_keep_manual_edits_after_interruption(conn, monkeypatch):
+def enqueue_stream_scene(conn, monkeypatch):
     user = conn.execute("insert into auth.users (email) values ('stream@example.test') returning id").fetchone()[0]
     conn.execute("insert into profiles (user_id) values (%s)", (user,))
     project = conn.execute("insert into projects (user_id,kind,title) values (%s,'hyperframes','Stream') returning id", (user,)).fetchone()[0]
@@ -62,6 +62,11 @@ def test_layer_checkpoints_publish_live_and_keep_manual_edits_after_interruption
     job = claim_job(conn, "fixture", ("hyperframes_layers",))
     assert job is not None
     monkeypatch.setattr(layer_generation, "hyperframe_provider", lambda: object())
+    return job, revision, run
+
+
+def test_layer_checkpoints_publish_live_and_keep_manual_edits_after_interruption(conn, monkeypatch):
+    job, revision, run = enqueue_stream_scene(conn, monkeypatch)
     plan = [
         {"id": "bg", "kind": "background", "name": "Latar"},
         {"id": "title", "kind": "text", "name": "Judul"},
@@ -98,7 +103,7 @@ def test_layer_checkpoints_publish_live_and_keep_manual_edits_after_interruption
 
     with pytest.raises(JobError, match="Beberapa lapisan belum selesai"):
         layer_generation.generate_layers(conn, job, None, call=stream)
-    settle_hyperframe_job_failure(conn, job.type, payload, "LAYER_STREAM_INCOMPLETE", "Coba lagi")
+    settle_hyperframe_job_failure(conn, job.type, job.payload, "LAYER_STREAM_INCOMPLETE", "Coba lagi")
     conn.commit()
     working, pending, state = conn.execute("select document,pending,state from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
     assert [item["id"] for item in working["layers"]] == ["bg", "title", "effect"]
@@ -109,6 +114,26 @@ def test_layer_checkpoints_publish_live_and_keep_manual_edits_after_interruption
     assert outcome == "failed"
     assert next(item for item in slots if item["id"] == "caption")["state"] == "failed"
     assert conn.execute("select count(*) from jobs where type in ('hyperframes_export','hyperframes_render')").fetchone()[0] == 0
+
+
+def test_prepared_effect_stays_unpublished_if_its_target_fails(conn, monkeypatch):
+    job, revision, run = enqueue_stream_scene(conn, monkeypatch)
+
+    def interrupted(_key, _prompt):
+        yield {"type": "plan", "slots": [{"id": "title", "kind": "text"}, {"id": "effect", "kind": "effect"}]}
+        yield {"type": "layer", "layer": {"id": "effect", "kind": "effect", "effect": "bounce", "targetId": "title"}}
+
+    with pytest.raises(JobError, match="Beberapa lapisan belum selesai"):
+        layer_generation.generate_layers(conn, job, None, call=interrupted)
+    settle_hyperframe_job_failure(conn, job.type, job.payload, "LAYER_STREAM_INCOMPLETE", "Interrupted")
+    conn.commit()
+    document, pending = conn.execute("select document,pending from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
+    assert document["layers"] == []
+    assert {item["id"]: item["status"] for item in pending} == {"title": "failed", "effect": "failed"}
+    assert next(item for item in pending if item["id"] == "effect")["prepared"]["targetId"] == "title"
+    slots, ready_count = conn.execute("select slots,ready_count from hyperframe_layer_run_attempts where run_id=%s", (run,)).fetchone()
+    assert ready_count == 0
+    assert [(item["id"], item["state"]) for item in slots] == [("title", "failed"), ("effect", "failed")]
 
 
 def test_scoped_text_edit_publishes_a_patch_without_reading_unrelated_assets(conn, monkeypatch):

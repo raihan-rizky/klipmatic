@@ -149,7 +149,13 @@ begin
     when active.mode='change' and exists (select 1 from jsonb_array_elements(s.suggestions) result
         where result->>'id'=new.id::text and result->>'targetId'=slot->>'id') then 'ready'
     when active.mode<>'change' and exists (select 1 from jsonb_array_elements(s.document->'layers') layer
-        where layer->>'id'=slot->>'id')
+        where layer->>'id'=slot->>'id'
+          and (layer->>'targetId' is null or exists (
+            select 1 from jsonb_array_elements((s.document->'layers') || (s.document->'groups')) target
+            where target->>'id'=layer->>'targetId'))
+          and (layer->>'groupId' is null or exists (
+            select 1 from jsonb_array_elements(s.document->'groups') parent
+            where parent->>'id'=layer->>'groupId')))
       and not exists (select 1 from jsonb_array_elements(s.pending) waiting
         where waiting->>'runId'=new.id::text and waiting->>'id'=slot->>'id') then 'ready'
     else 'failed' end)), '[]') into changes
@@ -166,5 +172,90 @@ create constraint trigger hyperframe_layer_run_terminal after update of status o
   when (old.status is distinct from new.status and new.status in ('done','failed'))
   execute function settle_layer_run_attempt();
 
+-- A worker exception and a database timeout retain the same unfinished layer slots.
+create function settle_hyperframe_layer_failure(run uuid, revision uuid, project uuid, message text)
+returns void language plpgsql as $$
+declare
+  is_scene boolean;
+  scene hyperframe_layer_scenes;
+  item jsonb;
+  layer jsonb;
+  layers jsonb;
+  remaining jsonb := '[]';
+  known text[];
+  position integer;
+begin
+  perform 1 from hyperframe_projects where project_id=project for update;
+  update hyperframe_layer_runs r set status='failed', error_message=left(message,1500)
+  where r.id=run and r.project_id=project and r.revision_id=revision and r.status in ('queued','running')
+  returning (r.request->>'mode'='scene') into is_scene;
+  if not found then return; end if;
+
+  select * into scene from hyperframe_layer_scenes where revision_id=revision and project_id=project for update;
+  layers := scene.document->'layers';
+  select array(select value->>'id' from jsonb_array_elements(layers || (scene.document->'groups'))) into known;
+  for item in select value from jsonb_array_elements(scene.pending) loop
+    if item->>'runId' is distinct from run::text then
+      remaining := remaining || jsonb_build_array(item);
+      continue;
+    end if;
+    layer := item->'prepared';
+    if layer is null or layer='null'
+      or (layer->>'targetId' is not null and not layer->>'targetId'=any(known)) then
+      remaining := remaining || jsonb_build_array(jsonb_set(item, '{status}', '"failed"'));
+    elsif not scene.touched_layers ? (layer->>'id') and not layer->>'id'=any(known)
+      and (coalesce(layer->>'groupId','')='' or layer->>'groupId'=any(known)) then
+      select (ordinality-1)::int into position from jsonb_array_elements(layers) with ordinality
+      where (item->'before') ? (value->>'id') order by ordinality limit 1;
+      if position is null then layers := layers || jsonb_build_array(layer);
+      else layers := jsonb_insert(layers, array[position::text], layer);
+      end if;
+      known := array_append(known, layer->>'id');
+    end if;
+  end loop;
+
+  update hyperframe_layer_scenes set document=jsonb_set(scene.document, '{layers}', layers),
+    pending=remaining, state=case when is_scene then 'failed' else state end,
+    sequence=sequence+1, error_message=left(message,1500), updated_at=clock_timestamp()
+  where revision_id=revision and project_id=project;
+  if is_scene then
+    update hyperframe_projects set active_revision_id=null where project_id=project and active_revision_id=revision;
+  end if;
+end $$;
+
+create or replace function settle_worker_item(job jobs) returns void language plpgsql as $$
+declare revision uuid := worker_job_uuid(job.payload->>'revision_id');
+begin
+  if job.type='hyperframes_export' then
+    update hyperframe_exports set status=case when job.status='queued' then 'queued' else 'failed' end,
+      error_message=case when job.status<>'queued' then job.error_msg end
+    where id=worker_job_uuid(job.payload->>'export_id') and project_id=job.project_id and user_id=job.user_id
+      and attempt::text=job.payload->>'attempt' and status in ('queued','rendering');
+    return;
+  end if;
+  if job.status='queued' then return; end if;
+
+  if job.type='probe_asset' then
+    update media_assets set status='failed', updated_at=clock_timestamp()
+    where id=worker_job_uuid(job.payload->>'asset_id') and project_id=job.project_id
+      and user_id=job.user_id and source='upload' and status='uploading';
+  elsif job.type='ingest' then
+    update sources s set status='failed', error_code=job.error_code, updated_at=clock_timestamp()
+    where s.id=worker_job_uuid(job.payload->>'source_id') and s.status<>'ready'
+      and exists (select 1 from projects p where p.id=job.project_id and p.user_id=job.user_id and p.source_id=s.id);
+  elsif job.type='hyperframes_layers' then
+    perform settle_hyperframe_layer_failure(worker_job_uuid(job.payload->>'run_id'),revision,job.project_id,job.error_msg);
+  elsif job.type in ('hyperframes_generate','hyperframes_validate','hyperframes_render') then
+    update hyperframe_revisions set source_status=case when source_status='ready' then 'ready' else 'failed' end,
+      render_status='failed', error_code=job.error_code, error_message=job.error_msg, updated_at=clock_timestamp()
+    where id=revision and project_id=job.project_id and render_status<>'ready';
+    if found then
+      update hyperframe_projects set active_revision_id=null, updated_at=clock_timestamp() where project_id=job.project_id and active_revision_id=revision;
+      update hyperframe_revision_inputs set hold_until=null where revision_id=revision;
+    end if;
+  end if;
+end $$;
+
 revoke execute on function track_layer_job_attempt(), settle_layer_run_attempt(),
+  settle_hyperframe_layer_failure(uuid, uuid, uuid, text),
   record_layer_generation_stage(uuid, integer, text, integer), record_layer_generation_slots(uuid, integer, jsonb, jsonb) from public;

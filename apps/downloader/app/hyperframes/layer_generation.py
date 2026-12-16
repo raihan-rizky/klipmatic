@@ -367,9 +367,13 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
             break
         else:
             invalid("Catatan generasi lapisan tidak dikenali.")
-    if not finished or not expected or completed != set(expected):
-        raise JobError("LAYER_STREAM_INCOMPLETE", "Beberapa lapisan belum selesai. Coba lagi untuk melanjutkan.", terminal=True)
     assert_lease(conn, job)
+    received_all = finished and bool(expected) and completed == set(expected)
+    unfinished = received_all and conn.execute("""select exists (select 1 from hyperframe_layer_scenes s,
+        jsonb_array_elements(s.pending) item where s.revision_id=%s and item->>'runId'=%s)""",
+        (revision_id, job.payload["run_id"])).fetchone()[0]
+    if not received_all or unfinished:
+        raise JobError("LAYER_STREAM_INCOMPLETE", "Beberapa lapisan belum selesai. Coba lagi untuk melanjutkan.", terminal=True)
     if run["mode"] == "scene":
         conn.execute("select project_id from hyperframe_projects where project_id=%s for update", (job.project_id,))
     conn.execute("update hyperframe_layer_runs set status='done' where id=%s", (job.payload["run_id"],))

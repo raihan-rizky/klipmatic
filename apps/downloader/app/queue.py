@@ -7,7 +7,6 @@ from datetime import datetime
 from typing import Any
 
 import psycopg
-from psycopg.types.json import Jsonb
 
 from app.job_execution import safe_phase
 from app.observability import emit_progress_milestones
@@ -184,30 +183,9 @@ def settle_hyperframe_job_failure(conn: psycopg.Connection, job_type: str, paylo
             where id=%s and attempt=%s and status in ('queued','rendering')""",
                      (message[:1500], payload["export_id"], payload["attempt"]))
     elif job_type == "hyperframes_layers":
-        from app.hyperframes.layer_state import release_prepared
-
-        run_id = payload["run_id"]
-        revision_id = payload["revision_id"]
-        current = conn.execute("select project_id, request from hyperframe_layer_runs where id=%s", (run_id,)).fetchone()
-        if not current:
-            return
-        scene_run = current[1]["mode"] == "scene"
-        if scene_run:
-            conn.execute("select project_id from hyperframe_projects where project_id=%s for update", (current[0],))
-        run = conn.execute("""update hyperframe_layer_runs set status='failed',error_message=%s
-            where id=%s and status in ('queued','running') returning id""", (message[:1500], run_id)).fetchone()
-        if not run:
-            return
-        document, pending, touched = conn.execute("""select document,pending,touched_layers from hyperframe_layer_scenes
-            where revision_id=%s for update""", (revision_id,)).fetchone()
-        pending = [{**part, "status": "failed"} if part.get("runId") == run_id else part for part in pending]
-        pending = release_prepared(document, pending, touched)
-        conn.execute("""update hyperframe_layer_scenes set
-            state=case when %s then 'failed' else state end, error_message=%s, sequence=sequence+1,
-            document=%s,pending=%s,updated_at=now() where revision_id=%s""",
-                     (scene_run, message[:1500], Jsonb(document), Jsonb(pending), revision_id))
-        if scene_run:
-            conn.execute("update hyperframe_projects set active_revision_id=null where active_revision_id=%s", (revision_id,))
+        conn.execute("""select settle_hyperframe_layer_failure(r.id,r.revision_id,r.project_id,%s)
+            from hyperframe_layer_runs r where r.id=%s and r.revision_id=%s""",
+                     (message, payload["run_id"], payload["revision_id"]))
 
 
 def settle_hyperframe_failure(conn: psycopg.Connection, revision_id: str, code: str, message: str) -> None:

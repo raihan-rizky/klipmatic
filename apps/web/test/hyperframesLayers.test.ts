@@ -190,11 +190,82 @@ test('resuming a scene retries its unfinished rows after a later scoped failure'
   await sql`update hyperframe_layer_scenes set state='failed',pending=${sql.json(JSON.parse(JSON.stringify([
     { ...unfinished, status: 'failed' }, { ...newer, status: 'failed' },
   ])))} where revision_id=${revisionId}`
-  await retryLayerRun(sql, owner, projectId, revisionId, null, randomUUID())
+  const retryKey = randomUUID()
+  const retry = await retryLayerRun(sql, owner, projectId, revisionId, null, retryKey)
   const after = await getLayerScene(sql, owner, projectId, revisionId)
   expect(after.pending.find(item => item.id === unfinished.id)).toMatchObject({ status: 'pending' })
   expect(after.pending.find(item => item.id === newer.id)).toMatchObject({ status: 'failed', runId: newer.runId })
   expect((await getHyperframeProject(sql, owner, projectId)).activeRevisionId).toBe(revisionId)
+  await expect(retryLayerRun(sql, owner, projectId, revisionId, null, retryKey)).resolves.toEqual(retry)
+  await expect(retryLayerRun(sql, owner, projectId, revisionId, unfinished.runId, randomUUID()))
+    .rejects.toMatchObject({ code: 'RETRY_UNAVAILABLE' })
+  await expect(retryLayerRun(sql, owner, projectId, revisionId, null, randomUUID()))
+    .rejects.toMatchObject({ code: 'RETRY_UNAVAILABLE' })
+})
+
+test('a timeout after the last publication does not offer generation again', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
+    draft: { ...DEFAULT_DRAFT, prompt: 'A single title' }, requestKey: randomUUID(), expectedVersion: 0,
+  })
+  const before = await getLayerScene(sql, owner, projectId, revisionId)
+  const runId = before.generation!.scene!.runId
+  const title = makeLayer('text', 'title', 0, 140)
+  const [job] = await sql`update jobs set status='running',attempts=1,locked_at=now(),locked_by='timeout-fixture',
+    worker_deadline_at=now() - interval '1 second' where payload->>'run_id'=${runId} returning id`
+  await sql.begin(async tx => {
+    await tx`select record_layer_generation_slots(${runId},1,'[{"id":"title"}]','[{"id":"title","state":"ready"}]')`
+    await tx`update hyperframe_layer_scenes set state='generating',document=${tx.json(JSON.parse(JSON.stringify({
+      ...before.document, layers: [title],
+    })))},pending='[]' where revision_id=${revisionId}`
+    await tx`update hyperframe_layer_runs set status='running' where id=${runId}`
+  })
+  expect((await getLayerScene(sql, owner, projectId, revisionId)).generation?.scene?.retryable).toBe(false)
+  await sql`select status from settle_worker_job(${job!.id},'JOB_EXECUTION_TIMEOUT')`
+  const scene = await getLayerScene(sql, owner, projectId, revisionId)
+  expect(scene.document.layers).toEqual([title])
+  expect(scene.generation!.scene).toMatchObject({ stage: 'failed', readyCount: 1, retryable: false })
+  await expect(retryLayerRun(sql, owner, projectId, revisionId, runId, randomUUID()))
+    .rejects.toMatchObject({ code: 'RETRY_UNAVAILABLE' })
+  expect(await sql`select id from jobs where project_id=${projectId}`).toHaveLength(1)
+})
+
+test('a scene can restart before it accepts a plan', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
+    draft: { ...DEFAULT_DRAFT, prompt: 'A new scene' }, requestKey: randomUUID(), expectedVersion: 0,
+  })
+  const initial = await getLayerScene(sql, owner, projectId, revisionId)
+  const runId = initial.generation!.scene!.runId
+  await sql`select settle_hyperframe_layer_failure(${runId},${revisionId},${projectId},'Interrupted')`
+  expect((await getLayerScene(sql, owner, projectId, revisionId)).generation!.scene).toMatchObject({
+    stage: 'failed', slots: null, retryable: true,
+  })
+  await retryLayerRun(sql, owner, projectId, revisionId, runId, randomUUID())
+  expect((await getLayerScene(sql, owner, projectId, revisionId)).generation!.scene).toMatchObject({ stage: 'queued', slots: null })
+})
+
+test('retrying a scene reuses a prepared effect when its target will be regenerated', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
+    draft: { ...DEFAULT_DRAFT, prompt: 'A bouncing title' }, requestKey: randomUUID(), expectedVersion: 0,
+  })
+  const initial = await getLayerScene(sql, owner, projectId, revisionId)
+  const runId = initial.generation!.scene!.runId
+  const title = makeLayer('text', 'title', 0, 140)
+  const effect = { ...makeLayer('effect', 'bounce', 0, 140), effect: 'bounce', targetId: title.id }
+  await sql`select record_layer_generation_slots(${runId},1,'[{"id":"title"},{"id":"bounce","dependencyId":"title"}]','[]')`
+  await sql`update hyperframe_layer_scenes set pending=${sql.json(JSON.parse(JSON.stringify([
+    { ...title, status: 'pending', runId, before: [effect.id] },
+    { ...effect, status: 'pending', runId, before: [], prepared: effect },
+  ])))} where revision_id=${revisionId}`
+  await sql`select settle_hyperframe_layer_failure(${runId},${revisionId},${projectId},'Interrupted')`
+  const { jobId } = (await retryLayerRun(sql, owner, projectId, revisionId, runId, randomUUID())) as { jobId: string }
+  const [run] = await sql`select r.request,s.pending from jobs j
+    join hyperframe_layer_runs r on r.id::text=j.payload->>'run_id'
+    join hyperframe_layer_scenes s on s.revision_id=r.revision_id where j.id=${jobId}`
+  expect(run?.request.slots.map((layer: { id: string }) => layer.id)).toEqual([title.id])
+  expect(run?.pending).toMatchObject([{ id: title.id, status: 'pending' }, { id: effect.id, status: 'pending', prepared: effect }])
 })
 
 test('manual snapshots include unsaved edits and remain immutable across saves and explicit retries', async () => {

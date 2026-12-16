@@ -64,9 +64,14 @@ export interface GenerationRunRow {
 
 const iso = (time: string | Date) => new Date(time).toISOString()
 
-function runProgress(row: GenerationRunRow): LayerGenerationRun {
+export function hasGenerationWork(hasPlan: boolean, hasUnfinishedSlots: boolean) {
+  return !hasPlan || hasUnfinishedSlots
+}
+
+function runProgress(row: GenerationRunRow, unfinishedRuns: ReadonlySet<string>): LayerGenerationRun {
   const attempt = row.attempt_data
   const outcome = attempt?.outcome ?? (row.status === 'done' ? 'completed' : row.status === 'failed' ? 'failed' : null)
+  const slots = attempt?.slots ?? null
   const finished = outcome ? attempt?.finished_at ?? row.job_at ?? row.created_at : null
   let stage: GenerationStage = 'queued'
   if (outcome) stage = outcome
@@ -80,14 +85,15 @@ function runProgress(row: GenerationRunRow): LayerGenerationRun {
   return {
     runId: row.run_id, attempt: attempt?.attempt ?? Math.max(1, row.job_attempt ?? 0), mode: row.mode,
     stage, queuedAt, stageAt, finishedAt: finished ? iso(finished) : null,
-    slots: attempt?.slots ?? null, readyCount: attempt?.ready_count ?? 0,
-    retryable: stage === 'failed' || (!finished && row.timed_out),
+    slots, readyCount: attempt?.ready_count ?? 0,
+    retryable: (stage === 'failed' || (!finished && row.timed_out)) &&
+      hasGenerationWork(slots !== null, unfinishedRuns.has(row.run_id)),
     eta: !finished && attempt?.eta_lower_at && attempt.eta_upper_at
       ? { lowerAt: iso(attempt.eta_lower_at), upperAt: iso(attempt.eta_upper_at) } : null,
   }
 }
 
-export function layerGenerationReport(rows: GenerationRunRow[], observedAt: Date): LayerGenerationReport | undefined {
+export function layerGenerationReport(rows: GenerationRunRow[], observedAt: Date, unfinishedRuns: ReadonlySet<string>): LayerGenerationReport | undefined {
   if (!rows.length) return undefined
   const scene = rows.find(row => row.mode === 'scene')
   return {
@@ -96,7 +102,7 @@ export function layerGenerationReport(rows: GenerationRunRow[], observedAt: Date
       row.run_id, row.status, row.attempt_data?.attempt, row.attempt_data?.updated_at,
       row.attempt_data?.eta_lower_at, row.attempt_data?.eta_upper_at, row.timed_out,
     ]))).digest('base64url'),
-    scene: scene ? runProgress(scene) : null,
-    byLayer: Object.fromEntries(rows.filter(row => row.mode !== 'scene').map(row => [row.target_id, runProgress(row)])),
+    scene: scene ? runProgress(scene, unfinishedRuns) : null,
+    byLayer: Object.fromEntries(rows.filter(row => row.mode !== 'scene').map(row => [row.target_id, runProgress(row, unfinishedRuns)])),
   }
 }
