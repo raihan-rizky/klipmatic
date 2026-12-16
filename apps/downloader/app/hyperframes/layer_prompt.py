@@ -199,11 +199,16 @@ def build_scoped_prompt(request: dict, document: dict, image_ids: list[str], fon
         "The object must match this response shape: " + json.dumps(contract, ensure_ascii=False, separators=(",", ":")),
         "Only these patch fields are editable: " + json.dumps(editable, ensure_ascii=False, separators=(",", ":")) + ".",
         "Keep the supplied layer id, kind, and group membership fixed.",
-        "Omitted fields stay unchanged. Use integer frame coordinates. Never return code, URLs, or Markdown.",
+        "Omitted fields stay unchanged. Only start and end use integer frame numbers.",
+        "Use 0 <= start < end <= duration * fps.",
+        "For geometry, x and width are fractions of the output width, and y and height are fractions of the output height. "
+        "Keep supplied decimal fractions as given. For example, x=0.16 stays x=0.16 at any resolution.",
+        "Use x and y between -2 and 2, and width and height between 0.005 and 2.",
+        "Never return code, URLs, or Markdown.",
         "Use only the supplied owned image IDs.",
     ]
     if kind == "text":
-        rules.append("Use only the supplied fonts.")
+        rules.append("Use only the supplied fonts. The text size is a fraction of the shorter output dimension, between 0.008 and 0.45.")
     if mode == "change":
         rules.append("Edit only targetLayer. Preserve its effect target and group membership.")
     elif kind == "effect":

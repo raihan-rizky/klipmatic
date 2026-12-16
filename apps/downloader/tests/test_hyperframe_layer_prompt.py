@@ -97,6 +97,23 @@ def test_new_prompt_honors_an_explicit_insertion_reference_and_caps_neighbors():
     assert [item["id"] for item in context["neighbors"]] == ["layer-1", "layer-2", "layer-3", "layer-4"]
 
 
+def test_scoped_text_prompt_distinguishes_frame_timing_from_fractional_geometry():
+    document = {"output": {"width": 1080, "height": 1920, "fps": 30, "duration": 10}}
+    request = {
+        "mode": "new",
+        "prompt": "Add ATMOSPHERE LOG at x 0.16, y 0.76, width 0.70, height 0.13.",
+        "slots": [layer("atmosphere")],
+    }
+
+    rules, _ = build_scoped_prompt(request, document, [], ["Inter"]).split("REQUEST_DATA:\n", 1)
+
+    assert "Only start and end use integer frame numbers." in rules
+    assert "x and width are fractions of the output width" in rules
+    assert "y and height are fractions of the output height" in rules
+    assert "x=0.16 stays x=0.16" in rules
+    assert "text size is a fraction of the shorter output dimension" in rules
+
+
 def test_change_prompt_contains_only_the_target_relevant_group_and_owned_asset():
     target = layer("headline", groupId="preset")
     target["text"] = "Updated headline"
