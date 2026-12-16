@@ -3,6 +3,7 @@ import type { Sql, TransactionSql } from 'postgres'
 import { createComposition, FRAME_ID, LAYER_KINDS, makeLayer, MAX_LAYERS, mergeComposition, parseComposition, parseLayer, type Composition, type CompositionChanges, type Layer, type LayerKind, type PendingLayer } from '../../../../packages/hyperframes/src/layers'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { HyperframeError, notFound, requireId } from './errors'
+import { layerGenerationReport, type GenerationRunRow, type LayerGenerationReport, type LayerGenerationMode } from './generationProgress'
 import { layerAssets } from './layerAssets'
 import { lockProject } from './projects'
 import { finishRequest, reserveRequest } from './requests'
@@ -22,11 +23,11 @@ export interface LayerSceneDto {
   suggestions: LayerSuggestion[]
   images: Record<string, string>
   workerProgress?: { timedOut: boolean; runId: string | null; availability: WorkerAvailabilitySnapshot }
+  generation?: LayerGenerationReport
 }
 
-type LayerRunMode = 'scene' | 'new' | 'change'
 interface LayerRun {
-  mode: LayerRunMode
+  mode: LayerGenerationMode
   prompt: string
   slots: Layer[]
   expected?: Layer
@@ -54,17 +55,40 @@ export async function authorizeLayerImages(sql: Sql, userId: string, projectId: 
 const json = (input: unknown) => JSON.parse(JSON.stringify(input))
 
 export function getLayerScene(sql: Sql, userId: string, projectId: string, revisionId: string): Promise<LayerSceneDto>
-export function getLayerScene(sql: Sql, userId: string, projectId: string, revisionId: string, after: number, watchWorkers?: boolean): Promise<LayerSceneDto | null>
+export function getLayerScene(sql: Sql, userId: string, projectId: string, revisionId: string, after: number, watchWorkers?: boolean, afterProgress?: string): Promise<LayerSceneDto | null>
 export async function getLayerScene(sql: Sql, userId: string, projectId: string, revisionId: string, after?: number,
-  watchWorkers = false): Promise<LayerSceneDto | null> {
+  watchWorkers = false, afterProgress?: string): Promise<LayerSceneDto | null> {
   requireId(projectId)
   requireId(revisionId)
-  const [row] = await sql`select s.* from hyperframe_layer_scenes s join projects p on p.id=s.project_id
+  const [row] = await sql`select s.*,statement_timestamp() as observed_at, generation.runs
+    from hyperframe_layer_scenes s join projects p on p.id=s.project_id
+    left join lateral (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'run_id',r.id,'target_id',r.target_id,'mode',r.mode,'status',r.status,'created_at',r.created_at,
+        'job_at',j.updated_at,'job_attempt',j.attempts,'attempt_data',to_jsonb(a),
+        'timed_out',coalesce(j.status='running' and j.worker_deadline_at <= statement_timestamp(),false)
+      ) order by r.target_id),'[]') as runs
+      from (
+        select distinct on (scope.target_id) r.id,scope.target_id,scope.mode,r.status,r.created_at
+        from hyperframe_layer_runs r
+        cross join lateral (select r.request->>'mode' as mode,
+          case when r.request->>'mode'='scene' then '' else coalesce(r.target_id,r.request->'slots'->0->>'id') end as target_id) scope
+        where r.revision_id=s.revision_id and r.project_id=s.project_id
+          and (scope.mode='scene' or (scope.mode in ('new','change') and exists (
+            select 1 from jsonb_array_elements(s.document->'layers' || s.pending) item where item->>'id'=scope.target_id
+          )))
+        order by scope.target_id,r.ordinal desc
+      ) r
+      left join lateral (select * from hyperframe_layer_run_attempts where run_id=r.id order by attempt desc limit 1) a on true
+      left join jobs j on j.type='hyperframes_layers' and j.project_id=p.id and j.user_id=p.user_id and j.payload->>'run_id'=r.id::text
+    ) generation on true
     where s.project_id=${projectId} and s.revision_id=${revisionId} and p.user_id=${userId}`
   if (!row) notFound()
   const pending = row.pending as Pending[]
   const working = row.state === 'generating' || row.state === 'pending' || pending.some(item => item.status === 'pending')
-  if (after === Number(row.sequence) && !(watchWorkers && working)) return null
+  const generation = layerGenerationReport(row.runs as GenerationRunRow[], row.observed_at as Date)
+  const progressChanged = afterProgress !== undefined && afterProgress !== (generation?.cursor ?? '')
+  if (after === Number(row.sequence) && !(watchWorkers && (working || progressChanged))) return null
   const progress = working
     ? await ownedWorkerProgress(sql, userId, projectId, 'revision_id', revisionId, ['hyperframes_layers']) : null
   const assets = await layerAssets(sql, userId, projectId, revisionId)
@@ -73,11 +97,15 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
   return {
     revisionId, version: Number(row.edit_version), sequence: Number(row.sequence), state: row.state,
     error: row.error_message ?? null, document,
-    suggestions: (row.suggestions as LayerSuggestion[]).map(item => ({
+    suggestions: (row.suggestions as LayerSuggestion[]).filter(item => {
+      const current = generation?.byLayer[item.targetId]
+      return !current || current.runId === item.id
+    }).map(item => ({
       ...item, before: parseLayer(item.before, frames), layer: parseLayer(item.layer, frames),
     })),
     pending: pending.map(({ prepared: _prepared, ...item }) => item),
     ...(progress ? { workerProgress: progress } : {}),
+    ...(generation ? { generation } : {}),
     images: Object.fromEntries(assets.map(asset => [
       asset.assetId, '/api/hyperframes/projects/' + projectId + '/revisions/' + revisionId + '/layers/assets/' + asset.assetId,
     ])),
@@ -96,6 +124,19 @@ async function enqueueLayerRun(
   const occupied = new Set([...(scene.document as Composition).layers, ...pending, ...planned.map(slot => slot.layer)].map(item => item.id))
   if (occupied.size > MAX_LAYERS) {
     throw new HyperframeError('TOO_MANY_LAYERS', 'Komposisi ini sudah mencapai batas lapisan.')
+  }
+  if (run.mode === 'change' && run.targetId) {
+    const older = await tx`select a.run_id,a.attempt from hyperframe_layer_runs r
+      join hyperframe_layer_run_attempts a on a.run_id=r.id
+      where r.project_id=${projectId} and r.revision_id=${revisionId} and r.target_id=${run.targetId}
+        and a.finished_at is null`
+    for (const attempt of older) {
+      await tx`select record_layer_generation_slots(${attempt.run_id},${attempt.attempt},null,${tx.json([
+        { id: run.targetId, state: 'skipped', reason: 'superseded' },
+      ])})`
+      await tx`update hyperframe_layer_run_attempts set outcome='superseded',finished_at=clock_timestamp(),updated_at=clock_timestamp()
+        where run_id=${attempt.run_id} and attempt=${attempt.attempt} and finished_at is null`
+    }
   }
   pending.push(...planned.map(({ layer: slot, before, prepared }) => ({
     id: slot.id, name: slot.name, kind: slot.kind, start: slot.start, end: slot.end, groupId: slot.groupId,
@@ -196,6 +237,16 @@ export async function saveLayerEdit(sql: Sql, userId: string, projectId: string,
       throw new HyperframeError('TOO_MANY_LAYERS', 'Komposisi ini sudah mencapai batas lapisan.')
     }
     const removed = (row.pending as Pending[]).filter(item => !pending.includes(item))
+    for (const runId of new Set(removed.map(item => item.runId))) {
+      const slots = removed.filter(item => item.runId === runId).map(item => ({
+        id: item.id,
+        state: 'skipped',
+        reason: item.groupId && !groupIds.has(item.groupId) ? 'group_removed'
+          : nextIds.has(item.id) ? 'manual_takeover' : 'layer_removed',
+      }))
+      await tx`select record_layer_generation_slots(${runId},
+        (select max(attempt) from hyperframe_layer_run_attempts where run_id=${runId}),null,${tx.json(slots)})`
+    }
     const touched = [...new Set([...(row.touched_layers as string[]), ...changes.map(change => change.id), ...removed.map(item => item.id)])].slice(-MAX_LAYERS * 2)
     const editSequences = Object.fromEntries(next.layers.flatMap(layer => row.layer_edit_sequences[layer.id]
       ? [[layer.id, row.layer_edit_sequences[layer.id]]] : []))
@@ -257,10 +308,12 @@ export async function retryLayerRun(sql: Sql, userId: string, projectId: string,
       await lockProject(tx, userId, projectId)
       return receipt.result
     }
-    const [activeRun] = await tx`select id from hyperframe_layer_runs
-      where project_id=${projectId} and revision_id=${revisionId} and status in ('queued','running')
-        and (id=${runId}::uuid or (${runId}::uuid is null and request->>'mode'='scene'))
-      order by ordinal desc limit 1`
+    const [activeRun] = await tx`select p.id from hyperframe_layer_runs p
+      where p.project_id=${projectId} and p.revision_id=${revisionId} and p.status in ('queued','running')
+        and (p.id=${runId}::uuid or (${runId}::uuid is null and p.request->>'mode'='scene'))
+        and not exists (select 1 from hyperframe_layer_runs newer
+          where newer.revision_id=p.revision_id and newer.target_id=p.target_id and newer.ordinal>p.ordinal)
+      order by p.ordinal desc limit 1`
     if (activeRun) {
       const recovered = await recoverOwnedWorkerJob(tx, userId, projectId, 'run_id', String(activeRun.id), ['hyperframes_layers'])
       if (recovered) {
@@ -273,6 +326,8 @@ export async function retryLayerRun(sql: Sql, userId: string, projectId: string,
     const [row] = await tx`select p.id,p.request,p.status,s.pending from hyperframe_layer_runs p join hyperframe_layer_scenes s on s.revision_id=p.revision_id
       where (p.id=${runId}::uuid or (${runId}::uuid is null and p.request->>'mode'='scene'))
       and p.revision_id=${revisionId} and p.project_id=${projectId}
+      and not exists (select 1 from hyperframe_layer_runs newer
+        where newer.revision_id=p.revision_id and newer.target_id=p.target_id and newer.ordinal>p.ordinal)
       and p.status='failed' order by p.ordinal desc limit 1 for update of p,s`
     if (!row || row.status !== 'failed') throw new HyperframeError('RETRY_UNAVAILABLE', 'Pilih generasi lapisan yang gagal.', 409)
     const old = row.request as LayerRun

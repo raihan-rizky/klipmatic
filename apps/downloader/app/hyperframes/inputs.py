@@ -22,9 +22,14 @@ def tracked_write(conn: psycopg.Connection, job: Job, storage: Storage, key: str
         raise JobError("STORAGE_FAILED", "A saved object failed its checksum check.", terminal=False)
 
 
-def prepare_inputs(conn: psycopg.Connection, job: Job, storage: Storage, revision_id: str) -> list[dict]:
+def prepare_inputs(conn: psycopg.Connection, job: Job, storage: Storage, revision_id: str, *, asset_ids: set[str] | None = None) -> list[dict]:
     assert_lease(conn, job)
-    rows = conn.execute("select id, asset_id, path, mime_type, snapshot_key, sha256 from hyperframe_revision_inputs where revision_id = %s and project_id = %s order by path", (revision_id, job.project_id)).fetchall()
+    query = "select id, asset_id, path, mime_type, snapshot_key, sha256 from hyperframe_revision_inputs where revision_id = %s and project_id = %s"
+    params = [revision_id, job.project_id]
+    if asset_ids is not None:
+        query += " and asset_id::text = any(%s)"
+        params.append(sorted(asset_ids))
+    rows = conn.execute(query + " order by path", params).fetchall()
     conn.commit()
     assets = []
     for input_id, asset_id, path, mime, snapshot_key, expected_hash in rows:

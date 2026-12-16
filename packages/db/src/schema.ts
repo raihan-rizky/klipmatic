@@ -9,6 +9,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -549,6 +550,38 @@ export const hyperframeLayerRuns = pgTable('hyperframe_layer_runs', {
   unique('hyperframe_layer_runs_revision_id_ordinal_key').on(t.revisionId, t.ordinal),
   index('hyperframe_layer_runs_target_idx').on(t.revisionId, t.targetId, t.ordinal.desc()),
   check('hyperframe_layer_runs_status_check', sql`${t.status} in ('queued','running','done','failed')`),
+]).enableRLS()
+
+export const hyperframeLayerRunAttempts = pgTable('hyperframe_layer_run_attempts', {
+  runId: uuid('run_id').notNull().references(() => hyperframeLayerRuns.id, { onDelete: 'cascade' }),
+  attempt: integer('attempt').notNull(),
+  mode: text('mode').notNull(),
+  preset: boolean('preset').notNull(),
+  hasMedia: boolean('has_media').notNull(),
+  queuedAt: timestamp('queued_at', { withTimezone: true }).notNull(),
+  claimedAt: timestamp('claimed_at', { withTimezone: true }),
+  mediaStartedAt: timestamp('media_started_at', { withTimezone: true }),
+  mediaPreparedAt: timestamp('media_prepared_at', { withTimezone: true }),
+  dispatchedAt: timestamp('dispatched_at', { withTimezone: true }),
+  firstContentAt: timestamp('first_content_at', { withTimezone: true }),
+  firstReadyAt: timestamp('first_ready_at', { withTimezone: true }),
+  promptBytes: integer('prompt_bytes'),
+  slots: jsonb('slots'),
+  readyCount: integer('ready_count').notNull().default(0),
+  updatedAt: updatedAt().notNull().default(sql`clock_timestamp()`),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  outcome: text('outcome'),
+  etaLowerAt: timestamp('eta_lower_at', { withTimezone: true }),
+  etaUpperAt: timestamp('eta_upper_at', { withTimezone: true }),
+}, t => [
+  primaryKey({ columns: [t.runId, t.attempt] }),
+  check('hyperframe_layer_run_attempts_attempt_check', sql`${t.attempt} > 0`),
+  check('hyperframe_layer_run_attempts_mode_check', sql`${t.mode} in ('scene','new','change')`),
+  check('hyperframe_layer_run_attempts_prompt_bytes_check', sql`${t.promptBytes} >= 0`),
+  check('hyperframe_layer_run_attempts_slots_check', sql`jsonb_typeof(${t.slots}) = 'array'`),
+  check('hyperframe_layer_run_attempts_ready_count_check', sql`${t.readyCount} >= 0`),
+  check('hyperframe_layer_run_attempts_outcome_check', sql`${t.outcome} in ('completed','failed','superseded')`),
+  index('hyperframe_layer_generation_cohort_idx').on(t.mode,t.preset,t.hasMedia,t.finishedAt.desc()).where(sql`${t.outcome}='completed'`),
 ]).enableRLS()
 
 export const hyperframeExports = pgTable('hyperframe_exports', {

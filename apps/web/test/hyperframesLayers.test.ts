@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type postgres from 'postgres'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
@@ -17,6 +18,8 @@ let visitor: string
 
 beforeAll(async () => {
   sql = await freshDb('0011')
+  await sql.unsafe(readFileSync(new URL('../../../packages/db/migrations/0012_hyperframe_generation_progress.sql', import.meta.url), 'utf8'))
+  await sql.unsafe(readFileSync(new URL('../../../packages/db/migrations/0013_hyperframe_generation_estimates.sql', import.meta.url), 'utf8'))
   owner = await makeUser(sql, 'layers-owner@example.test')
   visitor = await makeUser(sql, 'layers-visitor@example.test')
 }, 120_000)
@@ -90,6 +93,9 @@ test('marks a ready revision as editable before any render and removes late-arri
   })
   expect(saved.document.layers).toEqual([])
   expect(saved.pending).toEqual([])
+  const [attempt] = await sql`select slots, ready_count from hyperframe_layer_run_attempts where run_id=${scene.pending[0]!.runId}`
+  expect(attempt!.ready_count).toBe(0)
+  expect(attempt!.slots.map((slot: { reason: string }) => slot.reason)).toEqual(scene.pending.map(() => 'group_removed'))
 })
 
 test('manual skeleton edits and scoped prompts preserve other pending layers without rendering', async () => {
@@ -107,6 +113,10 @@ test('manual skeleton edits and scoped prompts preserve other pending layers wit
   })
   expect(saved.pending.map(item => item.id)).toEqual(scene.pending.filter(item => item.id !== skeleton.id).map(item => item.id))
   expect(saved.document.layers.find(item => item.id === skeleton.id)).toEqual(manual)
+  const [attempt] = await sql`select slots, ready_count from hyperframe_layer_run_attempts where run_id=${skeleton.runId}`
+  expect(attempt).toMatchObject({ ready_count: 0, slots: expect.arrayContaining([
+    expect.objectContaining({ id: skeleton.id, state: 'skipped', reason: 'manual_takeover' }),
+  ]) })
 
   const prompt = await promptLayer(sql, owner, projectId, revisionId, {
     requestKey: randomUUID(), targetId: skeleton.id, prompt: 'Make the headline shorter',
@@ -120,6 +130,48 @@ test('manual skeleton edits and scoped prompts preserve other pending layers wit
   })
   expect(revised.pending).toEqual(active.pending)
   expect(await sql`select type from jobs where project_id=${projectId}`).toEqual([{ type: 'hyperframes_layers' }, { type: 'hyperframes_layers' }])
+})
+
+test('a newer prompt owns its layer without superseding a different layer', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await createBlankLayerScene(sql, owner, projectId, DEFAULT_DRAFT, randomUUID())
+  const headline = makeLayer('text', 'headline', 30, 180)
+  const caption = makeLayer('text', 'caption', 0, 180)
+  await saveLayerEdit(sql, owner, projectId, revisionId, { expectedVersion: 0, changes: [headline, caption].map(value => ({ id: value.id, value })) })
+  const send = (targetId: string, prompt: string) => promptLayer(sql, owner, projectId, revisionId, { requestKey: randomUUID(), targetId, prompt })
+  const older = await send('headline', 'Make it bold')
+  const independent = await send('caption', 'Improve contrast')
+  const newer = await send('headline', 'Make it italic')
+  const statuses = await sql`select j.id, a.outcome, a.slots from jobs j join hyperframe_layer_run_attempts a
+    on j.payload->>'run_id'=a.run_id::text where j.project_id=${projectId}`
+  expect(statuses.find(status => status.id === older.jobId)).toMatchObject({
+    outcome: 'superseded', slots: [expect.objectContaining({ id: 'headline', state: 'skipped', reason: 'superseded' })],
+  })
+  expect(statuses.find(status => status.id === independent.jobId)?.outcome).toBeNull()
+  expect(statuses.find(status => status.id === newer.jobId)?.outcome).toBeNull()
+  expect((await getLayerScene(sql, owner, projectId, revisionId)).pending.map(slot => slot.id)).toEqual(['caption', 'headline'])
+})
+
+test('the editor reads prompt milestones without a scene sequence change', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await createBlankLayerScene(sql, owner, projectId, DEFAULT_DRAFT, randomUUID())
+  const queued = await promptLayer(sql, owner, projectId, revisionId, {
+    requestKey: randomUUID(), kind: 'text', prompt: 'Add a title',
+  })
+  const first = await getLayerScene(sql, owner, projectId, revisionId)
+  const run = first.generation?.byLayer[queued.layerId]
+  expect(run).toMatchObject({ stage: 'queued', readyCount: 0, eta: null })
+  await sql`select record_layer_generation_stage(${run!.runId},1,'dispatched',140)`
+  const updated = await getLayerScene(sql, owner, projectId, revisionId, first.sequence, true, first.generation?.cursor)
+  expect(updated?.sequence).toBe(first.sequence)
+  expect(updated?.generation?.byLayer[queued.layerId]).toMatchObject({ stage: 'waiting_for_ai', runId: run!.runId })
+  await expect(getLayerScene(sql, visitor, projectId, revisionId)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  await sql`update hyperframe_layer_runs set status='done' where id=${run!.runId}`
+  await sql`update hyperframe_layer_scenes set pending='[]' where revision_id=${revisionId}`
+  const done = await getLayerScene(sql, owner, projectId, revisionId, first.sequence, true, updated?.generation?.cursor)
+  expect(done).not.toBeNull()
+  expect(done!.sequence).toBe(first.sequence)
+  expect(done!.generation?.byLayer[queued.layerId]).toBeUndefined()
 })
 
 test('resuming a scene retries its unfinished rows after a later scoped failure', async () => {

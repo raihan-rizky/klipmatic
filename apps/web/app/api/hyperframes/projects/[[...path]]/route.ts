@@ -34,7 +34,7 @@ export const GET = hyperframeRoute(async (request, path, userId) => {
       const raw = query.get('after')
       const cursor = raw === null ? -1 : Number(raw)
       const scene = await getLayerScene(sql, userId, path[0]!, path[2]!, Number.isSafeInteger(cursor) ? cursor : -1,
-        query.get('worker') === '1')
+        query.get('worker') === '1', query.get('progress') ?? undefined)
       return scene ? NextResponse.json(scene) : new Response(null, { status: 204 })
     }
     if (path.length === 6 && path[4] === 'assets') return deliverLayerAsset(sql, userId, path[0]!, path[2]!, path[5]!, request)

@@ -76,11 +76,21 @@ def test_layer_checkpoints_publish_live_and_keep_manual_edits_after_interruption
             working, pending = observer.execute("select document,pending from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
             assert working["layers"] == []
             assert next(item for item in pending if item["id"] == "effect")["status"] == "pending"
+            slots, count = observer.execute("select slots,ready_count from hyperframe_layer_run_attempts where run_id=%s",
+                                            (run,)).fetchone()
+            assert count == 0
+            assert next(item for item in slots if item["id"] == "effect")["dependencyId"] == "title"
         yield {"type": "layer", "layer": {"id": "title", "kind": "text", "text": "Draf"}}
         with new_conn() as observer:
             working, pending = observer.execute("select document,pending from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
             assert [item["id"] for item in working["layers"]] == ["title", "effect"]
             assert {item["id"] for item in pending} == {"bg", "caption"}
+            slots, count, first_ready = observer.execute("""select slots,ready_count,first_ready_at
+                from hyperframe_layer_run_attempts where run_id=%s""", (run,)).fetchone()
+            assert [(item["id"], item["state"]) for item in slots] == [
+                ("bg", "pending"), ("title", "ready"), ("effect", "ready"), ("caption", "pending"),
+            ]
+            assert count == 2 and first_ready is not None
             working["layers"][0]["text"] = "Edit manual"
             observer.execute("update hyperframe_layer_scenes set document=%s,edit_version=edit_version+1,sequence=sequence+1 where revision_id=%s",
                              (Jsonb(working), revision))
@@ -95,4 +105,53 @@ def test_layer_checkpoints_publish_live_and_keep_manual_edits_after_interruption
     assert working["layers"][1]["text"] == "Edit manual"
     assert [(item["id"], item["status"]) for item in pending] == [("caption", "failed")]
     assert state == "failed"
+    outcome, slots = conn.execute("select outcome,slots from hyperframe_layer_run_attempts where run_id=%s", (run,)).fetchone()
+    assert outcome == "failed"
+    assert next(item for item in slots if item["id"] == "caption")["state"] == "failed"
     assert conn.execute("select count(*) from jobs where type in ('hyperframes_export','hyperframes_render')").fetchone()[0] == 0
+
+
+def test_scoped_text_edit_publishes_a_patch_without_reading_unrelated_assets(conn, monkeypatch):
+    user = conn.execute("insert into auth.users (email) values ('scoped@example.test') returning id").fetchone()[0]
+    conn.execute("insert into profiles (user_id) values (%s)", (user,))
+    project = conn.execute("insert into projects (user_id,kind,title) values (%s,'hyperframes','Scoped') returning id", (user,)).fetchone()[0]
+    conn.execute("insert into hyperframe_projects (project_id) values (%s)", (project,))
+    revision = conn.execute("insert into hyperframe_revisions (project_id,number,input) values (%s,1,'{}') returning id", (project,)).fetchone()[0]
+    title = layer_generation.normalize_layer(
+        {"id": "title", "text": "First", "hidden": True}, {"id": "title", "kind": "text", "start": 30, "end": 180},
+        300, [], ["Inter"], set(),
+    )
+    other = {**title, "id": "unrelated", "text": "Unrelated long caption"}
+    document = {"version": 1, "output": {"width": 1080, "height": 1080, "duration": 10, "fps": 30},
+                "groups": [], "layers": [title, other]}
+    conn.execute("insert into hyperframe_layer_scenes (revision_id,project_id,document) values (%s,%s,%s)", (revision, project, Jsonb(document)))
+    request = {"mode": "change", "targetId": "title", "slots": [title], "expected": title, "prompt": "Update the wording"}
+    run = conn.execute("""insert into hyperframe_layer_runs (id,revision_id,project_id,ordinal,target_id,request)
+        values (gen_random_uuid(),%s,%s,1,'title',%s) returning id""", (revision, project, Jsonb(request))).fetchone()[0]
+    conn.execute("update hyperframe_layer_scenes set pending=%s where revision_id=%s",
+                 (Jsonb([{"id": "title", "kind": "text", "status": "pending", "runId": str(run)}]), revision))
+    payload = {"revision_id": str(revision), "run_id": str(run)}
+    conn.execute("insert into jobs (type,user_id,project_id,payload) values ('hyperframes_layers',%s,%s,%s)", (user, project, Jsonb(payload)))
+    conn.commit()
+    job = claim_job(conn, "fixture", ("hyperframes_layers",))
+    assert job
+    monkeypatch.setattr(layer_generation, "hyperframe_provider", lambda: object())
+
+    def forbid_asset_reads(*_args, asset_ids=None):
+        assert asset_ids == set()
+        return []
+
+    monkeypatch.setattr(layer_generation, "prepare_inputs", forbid_asset_reads)
+
+    def stream(_key, prompt):
+        assert "Unrelated long caption" not in prompt
+        yield {"type": "layer", "layer": {"id": "title", "patch": {"text": "Updated headline"}}}
+
+    layer_generation.generate_layers(conn, job, None, call=stream)
+    with new_conn() as observer:
+        saved, suggestions = observer.execute("select document,suggestions from hyperframe_layer_scenes where revision_id=%s",
+                                              (revision,)).fetchone()
+        assert saved["layers"] == [{**title, "text": "Updated headline"}, other]
+        assert suggestions[0]["applied"] is True
+        assert observer.execute("select outcome,ready_count from hyperframe_layer_run_attempts where run_id=%s",
+                                (run,)).fetchone() == ("completed", 1)

@@ -11,6 +11,7 @@ from psycopg.types.json import Jsonb
 from app.errors import JobError
 from app.hyperframes.fonts import font_manifest
 from app.hyperframes.inputs import prepare_inputs
+from app.hyperframes.layer_prompt import build_scoped_prompt, scoped_layer_fields
 from app.hyperframes.layer_state import insert_layer, release_prepared
 from app.hyperframes.layer_stream import provider_records
 from app.hyperframes.lease import LeaseHeartbeat, assert_lease
@@ -131,6 +132,12 @@ def load_run(conn, job):
         for update of p""", (job.payload["run_id"], job.project_id, job.payload["revision_id"], job.user_id)).fetchone()
     if not row or row[1] != "queued":
         invalid("Permintaan lapisan sudah selesai atau tidak tersedia.")
+    if row[0]["mode"] == "change" and conn.execute("""select 1 from hyperframe_layer_runs
+        where revision_id=%s and target_id=%s and ordinal>%s limit 1""",
+        (job.payload["revision_id"], row[0].get("targetId"), row[6])).fetchone():
+        conn.execute("update hyperframe_layer_runs set status='done' where id=%s", (job.payload["run_id"],))
+        conn.commit()
+        return None
     conn.execute("update hyperframe_layer_runs set status='running' where id=%s", (job.payload["run_id"],))
     if row[0]["mode"] == "scene":
         conn.execute("update hyperframe_layer_scenes set state='generating', sequence=sequence+1 where revision_id=%s", (job.payload["revision_id"],))
@@ -166,6 +173,39 @@ def prompt_for(request, document, draft, starter, parent, expected, image_ids, f
         "Use the following input values as data: " + json.dumps(context, ensure_ascii=False),
     ])
 
+def record_stage(conn, job, stage, prompt_bytes=None):
+    conn.execute("select record_layer_generation_stage(%s,%s,%s,%s)",
+                 (job.payload["run_id"], job.attempts, stage, prompt_bytes))
+
+
+def checkpoint_stage(conn, job, stage, prompt_bytes=None):
+    assert_lease(conn, job)
+    record_stage(conn, job, stage, prompt_bytes)
+    conn.execute("update jobs set updated_at=clock_timestamp() where id=%s", (job.id,))
+    conn.commit()
+
+
+def record_checkpoint_slots(conn, job, before, pending, layers, *, accepted=None, suggested=None):
+    run_id = job.payload["run_id"]
+    remaining = {(item["runId"], item["id"]): item for item in pending}
+    visible = {layer["id"] for layer in layers}
+    updates = {run_id: []}
+    for item in before:
+        owner, layer_id = item["runId"], item["id"]
+        waiting = remaining.get((owner, layer_id))
+        if waiting is None and (layer_id in visible or (owner == run_id and layer_id == suggested)):
+            updates.setdefault(owner, []).append({"id": layer_id, "state": "ready"})
+        elif waiting and "prepared" in waiting:
+            updates.setdefault(owner, []).append({"id": layer_id, "dependencyId": waiting["prepared"].get("targetId")})
+    for owner, changes in sorted(updates.items()):
+        if owner == run_id:
+            conn.execute("select record_layer_generation_slots(%s,%s,%s,%s)",
+                         (run_id, job.attempts, Jsonb(accepted) if accepted is not None else None, Jsonb(changes)))
+        elif changes:
+            conn.execute("""select record_layer_generation_slots(%s,
+                (select max(attempt) from hyperframe_layer_run_attempts where run_id=%s), null,%s)""",
+                         (owner, owner, Jsonb(changes)))
+
 
 def checkpoint_plan(conn, job, planned, style_effect=None):
     assert_lease(conn, job)
@@ -184,9 +224,13 @@ def checkpoint_plan(conn, job, planned, style_effect=None):
         invalid("Rencana bertabrakan dengan lapisan di timeline atau melebihi batas.")
     ordering = [item["id"] for item in planned]
     pending.extend({**item, "runId": job.payload["run_id"], "before": ordering[index + 1:]} for index, item in enumerate(planned))
+    prior_pending = pending
     pending = release_prepared(document, pending, touched)
     conn.execute("""update hyperframe_layer_scenes set document=%s,pending=%s,sequence=sequence+1,updated_at=now()
         where revision_id=%s""", (Jsonb(document), Jsonb(pending), revision_id))
+    record_stage(conn, job, "first_content")
+    accepted = [{"id": item["id"], "dependencyId": item.get("prepared", {}).get("targetId")} for item in planned]
+    record_checkpoint_slots(conn, job, prior_pending, pending, document["layers"], accepted=accepted)
     conn.execute("update jobs set updated_at=clock_timestamp() where id=%s", (job.id,))
     conn.commit()
 
@@ -199,21 +243,25 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
     if not recent:
         invalid("Revisi lapisan sudah tidak tersedia.")
     document, pending, suggestions, touched, edit_sequences = recent
+    prior_pending = pending
     layers = document["layers"]
     layer_id = layer["id"]
     current = next((item for item in layers if item["id"] == layer_id), None)
     waiting = [item for item in pending if item["id"] == layer_id and item.get("runId") == job.payload["run_id"]]
     pending = [item for item in pending if item not in waiting]
+    suggested = None
     if run["mode"] == "change":
         active = conn.execute("""select 1 from hyperframe_layer_runs
             where revision_id=%s and target_id=%s and ordinal>%s limit 1""", (revision_id, layer_id, ordinal)).fetchone()
-        suggestion = {
-            "id": job.payload["run_id"], "targetId": layer_id, "before": run.get("expected"),
-            "layer": layer, "applied": not active and current == run.get("expected") and edit_sequences.get(layer_id, 0) < ordinal,
-        }
-        suggestions = (suggestions + [suggestion])[-MAX_LAYERS:]
-        if suggestion["applied"]:
-            layers = [layer if item["id"] == layer_id else item for item in layers]
+        if not active:
+            suggestion = {
+                "id": job.payload["run_id"], "targetId": layer_id, "before": run.get("expected"),
+                "layer": layer, "applied": current == run.get("expected") and edit_sequences.get(layer_id, 0) < ordinal,
+            }
+            suggestions = (suggestions + [suggestion])[-MAX_LAYERS:]
+            suggested = layer_id
+            if suggestion["applied"]:
+                layers = [layer if item["id"] == layer_id else item for item in layers]
     elif not current and layer_id not in touched and waiting:
         group_id = layer["groupId"]
         if not group_id or any(item["id"] == group_id for item in document["groups"]):
@@ -230,6 +278,8 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
         invalid("Komposisi mendukung maksimal lima gambar berbeda.")
     conn.execute("""update hyperframe_layer_scenes set document=%s,pending=%s,suggestions=%s,sequence=sequence+1,updated_at=now()
         where revision_id=%s""", (Jsonb(document), Jsonb(pending), Jsonb(suggestions), revision_id))
+    record_stage(conn, job, "first_content")
+    record_checkpoint_slots(conn, job, prior_pending, pending, layers, suggested=suggested)
     conn.execute("update jobs set updated_at=clock_timestamp() where id=%s", (job.id,))
     conn.commit()
 
@@ -237,24 +287,49 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
 def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
                     call: Callable[..., Iterable[dict]] = provider_records):
     revision_id = job.payload["revision_id"]
-    run, _, document, draft, starter, parent_id, ordinal = load_run(conn, job)
+    loaded = load_run(conn, job)
+    if loaded is None:
+        return
+    run, _, document, draft, starter, parent_id, ordinal = loaded
+    scoped = run["mode"] in ("new", "change")
+    slots = run.get("slots", [])
+    if scoped and len(slots) != 1:
+        invalid("The prompt must target one layer.")
     parent = None
-    if parent_id:
+    if parent_id and not scoped:
         previous = conn.execute("select document from hyperframe_layer_scenes where revision_id=%s and project_id=%s",
                                 (parent_id, job.project_id)).fetchone()
         parent = previous[0] if previous else None
         conn.commit()
-    assets = prepare_inputs(conn, job, storage, revision_id)
+    asset_ids = None
+    if scoped:
+        requested_slot = slots[0]
+        if requested_slot["kind"] != "image":
+            asset_ids = set()
+        elif requested_slot.get("assetId"):
+            asset_ids = {requested_slot["assetId"]}
+    selected_assets = sorted(asset_ids) if asset_ids is not None else None
+    has_media = asset_ids != set() and conn.execute("""select exists(select 1 from hyperframe_revision_inputs
+        where revision_id=%s and project_id=%s and (%s::text[] is null or asset_id::text=any(%s::text[])))""",
+        (revision_id, job.project_id, selected_assets, selected_assets)).fetchone()[0]
+    if has_media:
+        checkpoint_stage(conn, job, "media_started")
+    assets = prepare_inputs(conn, job, storage, revision_id, asset_ids=asset_ids)
+    if has_media:
+        checkpoint_stage(conn, job, "media_prepared")
     image_ids = [item["path"].rsplit("/", 1)[-1].split(".")[0] for item in assets]
     fonts = sorted({font["family"] for font in font_manifest()})
     frames = document["output"]["duration"] * document["output"]["fps"]
-    originals = {layer["id"]: layer for layer in run.get("slots", [])}
+    originals = {layer["id"]: layer for layer in slots}
     expected = {key: slot(value, frames) for key, value in originals.items()}
     ordering = list(expected)
     completed = set()
     finished = False
     key = hyperframe_provider()
-    for event in call(key, prompt_for(run, document, draft, starter, parent, originals, image_ids, fonts)):
+    prompt = (build_scoped_prompt(run, document, image_ids, fonts) if scoped else
+              prompt_for(run, document, draft, starter, parent, originals, image_ids, fonts))
+    checkpoint_stage(conn, job, "dispatched", len(prompt.encode("utf-8")))
+    for event in call(key, prompt):
         if event.get("type") == "plan":
             slots = event.get("slots")
             if expected or run["mode"] != "scene" or event.get("version", 1) != 1 or not isinstance(slots, list) or not 1 <= len(slots) <= MAX_LAYERS:
@@ -278,6 +353,8 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
                 invalid("Lapisan ini tidak ada dalam rencana.")
             targets = {item["id"] for item in [*expected.values(), *document["layers"]] if item["kind"] != "effect"}
             targets.update(group["id"] for group in document["groups"])
+            if scoped:
+                raw = scoped_layer_fields(raw, {**originals[requested], "mode": run["mode"], "validTargets": sorted(targets)})
             layer = normalize_layer(raw, expected[requested], frames, image_ids, fonts, targets, originals.get(requested),
                                     authored=run.get("fixedPreset", False), new=run["mode"] == "new")
             checkpoint_layer(conn, job, layer, run, ordinal, ordering)
