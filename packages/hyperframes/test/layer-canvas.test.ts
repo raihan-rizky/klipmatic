@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
 import { activeLayerImageIds, createLayerCanvasRenderer, type LayerCanvasContext } from '../src/layer-canvas'
+import { canvasLayerGeometry } from '../src/layer-canvas-geometry'
 import { createComposition, makeLayer, type LayerGroup } from '../src/layers'
 import { DEFAULT_OUTPUT } from '../src/contracts'
 
@@ -12,6 +13,9 @@ describe('canvas layer frames', () => {
     expect(activeLayerImageIds(scene, 30)).toEqual(['photo'])
     expect(activeLayerImageIds(scene, 60)).toEqual([])
     expect(activeLayerImageIds(scene, 45, { id: 'image', start: 50, end: 90 })).toEqual([])
+    expect(activeLayerImageIds(scene, 25, [
+      { id: 'group', start: 0, end: 50 }, { id: 'image', start: 10, end: 40 },
+    ])).toEqual(['photo'])
     expect(activeLayerImageIds({ ...scene, groups: [{ ...group, hidden: true }] }, 30)).toEqual([])
   })
 
@@ -35,6 +39,57 @@ describe('canvas layer frames', () => {
     fillText.mockClear()
     renderer.draw(30)
     expect(fillText.mock.calls).toEqual(first)
+    renderer.dispose()
+  })
+
+  test('shares drawable order, grouped transforms, timing overrides, image availability, and wipe clipping with hit geometry', () => {
+    const output = { ...DEFAULT_OUTPUT, width: 1920, height: 1080 }
+    const group: LayerGroup = { id: 'preset', name: 'Preset', styleId: 'caption-news', presentation: 'grouped',
+      start: 0, end: 100, x: 0, y: 0, scale: 2, opacity: 1, hidden: false }
+    const underneath = { ...makeLayer('shape', 'visible-underneath', 0, 100), x: .1, y: .1, width: .8, height: .8 }
+    const child = { ...makeLayer('shape', 'headline', 0, 100), groupId: group.id, x: .2, y: .25, width: .5, height: .3 }
+    const wipe = { ...makeLayer('effect', 'wipe', 0, 100), effect: 'wipe' as const, targetId: child.id, intensity: 1 }
+    const unavailable = { ...makeLayer('image', 'photo', 0, 100), assetId: 'photo', x: .4, y: .1, width: .2, height: .2 }
+    const hiddenTop = { ...makeLayer('shape', 'hidden-top', 0, 100), hidden: true }
+    const scene = { ...createComposition(output), layers: [underneath, child, wipe, unavailable, hiddenTop], groups: [group] }
+    const hits = canvasLayerGeometry(scene, 0, { hasImage: () => false })
+    expect(hits.map(hit => hit.id)).toEqual(['visible-underneath'])
+
+    const movedWipe = { id: 'wipe', start: 1, end: 100 }
+    const timed = canvasLayerGeometry(scene, 0, { timing: [movedWipe], hasImage: () => false })
+    expect(timed.find(hit => hit.id === 'headline')).toMatchObject({ groupId: 'preset', parentScale: 2 })
+    expect(timed.find(hit => hit.id === 'photo')).toBeUndefined()
+  })
+
+  test('returns clipped effect bounds and applies transient position without mutating the scene', () => {
+    const target = { ...makeLayer('shape', 'target', 0, 100), x: .2, y: .2, width: .5, height: .5 }
+    const cover = { ...makeLayer('shape', 'under', 0, 100), x: 0, y: 0, width: 1, height: 1 }
+    const wipe = { ...makeLayer('effect', 'wipe', 0, 100), effect: 'wipe' as const, targetId: 'target', intensity: 1 }
+    const scene = { ...createComposition({ ...DEFAULT_OUTPUT, width: 1920, height: 1080 }), layers: [cover, target, wipe] }
+    const clipped = canvasLayerGeometry(scene, 50, { hasImage: () => true })
+    const original = canvasLayerGeometry(scene, 50, { timing: { id: 'wipe', start: 100, end: 101 }, hasImage: () => true })
+    expect(clipped.find(hit => hit.id === 'target')!.bounds.width).toBeLessThan(original.find(hit => hit.id === 'target')!.bounds.width)
+    expect(clipped.find(hit => hit.id === 'target')!.bounds.width).toBeCloseTo(960 * (1 - (1 - 50 / 99) ** 3))
+    const moved = canvasLayerGeometry(scene, 50, { position: { id: 'target', x: .3, y: .4 }, hasImage: () => true })
+    expect(moved.find(hit => hit.id === 'target')!.bounds.x).toBeGreaterThan(clipped.find(hit => hit.id === 'target')!.bounds.x)
+    expect(scene.layers[1]!.x).toBe(.2)
+  })
+
+  test('renderer position overrides are transient and leave the default draw path unchanged', () => {
+    const layer = { ...makeLayer('shape', 'target', 0, 100), x: .25, y: .3 }
+    const scene = { ...createComposition({ ...DEFAULT_OUTPUT, width: 1920, height: 1080 }), layers: [layer] }
+    const translate = vi.fn()
+    const context = {
+      canvas: { width: scene.output.width, height: scene.output.height }, save: vi.fn(), restore: vi.fn(),
+      setTransform: vi.fn(), fillRect: vi.fn(), translate,
+    } as unknown as LayerCanvasContext
+    const renderer = createLayerCanvasRenderer(context, scene, { image: () => undefined })
+    renderer.draw(10)
+    expect(translate).toHaveBeenCalledWith(480, 324)
+    translate.mockClear()
+    renderer.draw(10, undefined, { id: layer.id, x: .5, y: .5 })
+    expect(translate).toHaveBeenCalledWith(960, 540)
+    expect(scene.layers[0]).toMatchObject({ x: .25, y: .3 })
     renderer.dispose()
   })
 })

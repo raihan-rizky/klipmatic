@@ -1,10 +1,10 @@
 import fontManifest from '../assets/fonts.json'
 import { activeLayerImageIds } from './layer-canvas'
-import type { LayerTiming } from './layer-runtime'
+import type { LayerTimingOverride } from './layer-runtime'
 import type { Composition } from './layers'
 
 export interface LayerCanvasMedia {
-  prepareFrame(frame: number, timing?: LayerTiming): Promise<void>
+  prepareFrame(frame: number, timing?: LayerTimingOverride): Promise<void>
   image(assetId: string): CanvasImageSource | undefined
   dispose(): void
 }

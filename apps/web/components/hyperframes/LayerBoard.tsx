@@ -14,8 +14,10 @@ import { WorkerAvailability } from '@/components/WorkerAvailability'
 import { uploadMediaAsset } from '../editor/assetUpload'
 import { AddLayerForm, type LayerPrompt } from './AddLayerForm'
 import { LayerTimeline } from './LayerTimeline'
+import { LayerGenerationStrip, generationLabels } from './LayerGenerationStrip'
 import { layerCommand, LayerRequestError, layerRequest } from './layerEditorClient'
-import { applyLayerSuggestion, makePendingLayerEditable, timelineRows, toggleLayerVisibility, trimLayer, type LayerTrim } from './layerTimelineState'
+import { applyLayerSuggestion, applyTimelineTiming, makePendingLayerEditable, timelineRows, toggleLayerVisibility, trimLayer,
+  type LayerTimingChange, type LayerTrim, type TimelineTimingPreview } from './layerTimelineState'
 import { useLayerEditor } from './useLayerEditor'
 import { useBrowserLayerExport } from './useBrowserLayerExport'
 import styles from './layerEditor.module.css'
@@ -40,6 +42,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
   const [selected, setSelected] = useState<string | null>(null)
   const [expanded, setExpanded] = useState(new Set<string>())
   const [trim, setTrim] = useState<LayerTrim | null>(null)
+  const [timingPreview, setTimingPreview] = useState<TimelineTimingPreview | null>(null)
   const [promptDrafts, setPromptDrafts] = useState<Record<string, string>>({})
   const [reviewed, setReviewed] = useState<ReadonlySet<string>>(new Set())
   const timeline = useRef<HTMLDivElement>(null)
@@ -122,9 +125,24 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
   const pending = (remote?.pending ?? []).filter(item => savedLayers.has(item.id) === workingLayers.has(item.id) &&
     (!item.groupId || scene?.groups.some(candidate => candidate.id === item.groupId)))
   const waiting = pending.find(item => item.id === selected && !workingLayers.has(item.id))
+  const generation = remote?.generation
+  const sceneRun = generation?.scene ?? null
+  const names = Object.fromEntries([...(scene?.layers ?? []), ...pending].map(item => [item.id, item.name]))
+  const selectedSlot = sceneRun?.slots?.find(slot => slot.id === selected)
+  const selectedRun = selected ? generation?.byLayer[selected] ?? (waiting && selectedSlot ? sceneRun ?? undefined : undefined) : undefined
+  const dependencyName = selectedSlot?.dependencyId ? names[selectedSlot.dependencyId] ?? selectedSlot.dependencyId : undefined
+  const rowStatuses = Object.fromEntries([
+    ...(sceneRun?.slots ?? []).filter(slot => slot.state === 'pending' && slot.dependencyId).map(slot => [
+      slot.id, 'Waiting for ' + (names[slot.dependencyId!] ?? slot.dependencyId),
+    ]),
+    ...Object.entries(generation?.byLayer ?? {}).map(([id, run]) => [id, generationLabels[run.stage]]),
+  ])
   const trimItem = trim && (scene?.layers.find(item => item.id === trim.id) ?? scene?.groups.find(item => item.id === trim.id))
-  const timing = trim && trimItem ? { id: trim.id, start: trimItem.start, end: trimItem.end, [trim.edge]: trim.frame } : undefined
-  const previewFrame = timing && trim ? Math.max(0, trim.frame - (trim.edge === 'end' ? 1 : 0)) : frame
+  const legacyTiming = trim && trimItem ? { id: trim.id, start: trimItem.start, end: trimItem.end, [trim.edge]: trim.frame } : undefined
+  const timing = timingPreview?.ranges ?? legacyTiming
+  const previewRange = timingPreview?.ranges.find(range => range.id === selected)
+  const previewFrame = previewRange ? Math.max(previewRange.start, Math.min(frame, previewRange.end - 1))
+    : legacyTiming && trim ? Math.max(0, trim.frame - (trim.edge === 'end' ? 1 : 0)) : frame
   const setError = (cause: unknown) => editor.setError(cause instanceof LayerRequestError ? cause : new LayerRequestError(cause instanceof Error ? cause.message : 'The edit failed. Try again.'))
   const perform = async (action: () => Promise<void>) => {
     if (acting.current) return false
@@ -152,10 +170,27 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
     const target = scene?.layers.find(item => item.id === id) ?? scene?.groups.find(item => item.id === id)
     if (target && !playing && (frame < target.start || frame >= target.end)) setFrame(target.start)
   }
+  const showGenerationSlot = (id: string) => {
+    const item = scene?.layers.find(candidate => candidate.id === id) ?? pending.find(candidate => candidate.id === id)
+    if (!item) return
+    const parent = scene?.groups.find(candidate => candidate.id === item.groupId)
+    if (parent?.presentation === 'grouped') setExpanded(previous => new Set(previous).add(parent.id))
+    selectLayer(id)
+    requestAnimationFrame(() => timeline.current?.querySelector(`[data-layer-id="${id}"]`)
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }))
+  }
   const finishTrim = (edit: LayerTrim) => {
     setTrim(null)
     setPlaying(false)
     if (change(current => trimLayer(current, edit))) setFrame(Math.max(0, edit.frame - (edit.edge === 'end' ? 1 : 0)))
+  }
+  const finishTiming = (ranges: LayerTimingChange[]) => {
+    setTimingPreview(null)
+    setPlaying(false)
+    const active = ranges.find(range => range.id === selected) ?? ranges[0]
+    if (active && change(current => applyTimelineTiming(current, ranges))) {
+      setFrame(current => Math.max(active.start, Math.min(current, active.end - 1)))
+    }
   }
   const removeSelection = () => {
     if (!scene || (!layer && !group)) return
@@ -348,11 +383,14 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
         <button type="button" className={styles.primary} onClick={() => {
           if (exportMode === 'browser') { const snapshot = editor.current(); if (snapshot) void local.render(snapshot) }
           else void renderNow()
-        }} disabled={!canRender || !!trim || rendering || localBusy || exportMode === 'paused'}>
+        }} disabled={!canRender || !!trim || !!timingPreview || rendering || localBusy || exportMode === 'paused'}>
           {rendering ? 'Queuing render' : renderLabel}
         </button>
       </div>
     </div>
+    <LayerGenerationStrip run={sceneRun} observedAt={generation?.observedAt} reconnecting={editor.reconnecting}
+      layerNames={names} selectedId={selected} onSelectSlot={showGenerationSlot} onRetry={retryPrompt}
+      availability={workerProgress && <WorkerAvailability snapshot={workerProgress.availability} />} />
     {exportMode === 'paused' && <p role="status">Rendering is temporarily paused. Saved videos are available.</p>}
     {exportMode === 'browser' && (phase !== 'idle' || remoteAttempt || local.downloadable) && <div className={styles.status} role="status">
       {local.state.phase === 'preparing' && 'Preparing media'}
@@ -388,14 +426,14 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
           else void editor.refresh()
         }}>Retry</button>}
     </div>}
-    {remote?.error && remote.state === 'failed' && !pending.some(item => item.status === 'failed') && <div role="status" className={styles.status}>
+    {remote?.error && remote.state === 'failed' && !sceneRun?.retryable && !pending.some(item => item.status === 'failed') && <div role="status" className={styles.status}>
       {remote.error}
       <button type="button" className={styles.button} onClick={() => void perform(async () => {
         await layerCommand(editor.path + '/resume', {})
         await editor.refresh()
       })}>Resume generation</button>
     </div>}
-    {promptsPending && workerProgress && <div className={styles.status}>
+    {promptsPending && workerProgress && (!sceneRun || expiredLayerRun && expiredLayerRun !== sceneRun.runId) && <div className={styles.status}>
       {expiredLayerRun && <><span>Processing timed out</span>
         <button type="button" className={styles.button} disabled={busy} onClick={() => void perform(async () => {
           await layerCommand(editor.path + '/retry', { runId: expiredLayerRun })
@@ -419,7 +457,12 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
         <div className={styles.monitorBar}><h3>Preview</h3><span>{output.width} × {output.height} · {fps} fps</span></div>
         <div className={styles.monitorWell}>
           <div className={styles.previewFrame} style={{ '--frame-ratio': output.width / output.height } as React.CSSProperties}>
-            {preview ? <Canvas scene={scene} images={images} frame={previewFrame} timing={timing} />
+            {preview ? <Canvas scene={scene} images={images} frame={previewFrame} timing={timing}
+              selected={selected} expanded={expanded} onSelect={setSelected} onPause={() => setPlaying(false)}
+              onPosition={({ id, x, y }) => {
+                if (editor.current()?.groups.some(candidate => candidate.id === id)) updateGroup(id, { x, y })
+                else updateLayer(id, { x, y })
+              }} />
               : (!scene && !editor.error) || promptsPending ? <div className={styles.canvasSkeleton} role="status" aria-label="Preparing preview" />
                 : <p className={styles.previewEmpty}>{scene ? 'Add a layer to start the preview.' : 'Preview unavailable.'}</p>}
           </div>
@@ -449,7 +492,9 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
               targets={scene ? [...scene.layers.filter(item => item.kind !== 'effect'), ...scene.groups] : []} />
           </div>
         </div>
-        {scene ? <LayerTimeline scene={scene} pending={pending} loading={Boolean(promptsPending)} frame={previewFrame} selected={selected} expanded={expanded} trim={trim}
+        {scene ? <LayerTimeline scene={scene} pending={pending} loading={Boolean(promptsPending)} frame={frame} selected={selected} expanded={expanded} trim={trim}
+          timingPreview={timingPreview} onTimingPreview={next => { if (next) setPlaying(false); setTimingPreview(next) }}
+          onTimingCommit={finishTiming} rowStatuses={rowStatuses}
           onSeek={next => { setPlaying(false); setFrame(next) }} onSelect={selectLayer}
           onExpand={id => setExpanded(old => {
             const next = new Set(old)
@@ -469,6 +514,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
 
       {scene && <Inspector key={selected ?? 'empty'} scene={scene} layer={layer} group={group} waiting={waiting} images={images}
         pending={pending} prompt={layer ? promptDrafts[layer.id] ?? '' : ''} suggestion={suggestion}
+        generation={selectedRun} generationObservedAt={generation?.observedAt} reconnecting={editor.reconnecting} dependencyName={dependencyName}
         onLayer={updateLayer} onGroup={updateGroup} onGroupShift={shiftGroup} onEndEdit={editor.endEditSession}
         onMove={move} onDetach={() => { if (layer) change(current => detachLayer(current, layer.id)) }}
         onSelect={selectLayer} onRemove={removeSelection} onVisibility={id => change(current => toggleLayerVisibility(current, id))}

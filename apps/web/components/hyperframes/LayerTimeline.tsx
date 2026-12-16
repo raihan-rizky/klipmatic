@@ -1,126 +1,429 @@
 'use client'
 
 import { ChevronDown, ChevronRight, Eye, EyeOff } from 'lucide-react'
-import { useId, useLayoutEffect, useRef, type CSSProperties, type PointerEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import type { Composition, LayerKind } from '../../../../packages/hyperframes/src/layers'
-import { clampTrim, timelineRows, trimLimits, type LayerTrim, type TrimEdge, type WaitingLayer } from './layerTimelineState'
+import {
+  beginTimelineGesture, clampTrim, previewTimelineGesture, timelineRows, trimLimits,
+  type LayerTimingChange, type TimelineTimingPreview, type LayerTrim, type TimelineGesture, type TimelineGestureKind,
+  type TrimEdge, type WaitingLayer,
+} from './layerTimelineState'
 import styles from './layerEditor.module.css'
+import timelineStyles from './layerTimeline.module.css'
 
 export const layerNames: Record<LayerKind, string> = {
   text: 'Text', image: 'Image', shape: 'Shape', background: 'Background', effect: 'Effect',
 }
 
 type TimedItem = { id: string; name: string; start: number; end: number }
-type Drag = { pointerId: number; handle: HTMLInputElement; item: TimedItem; edge: TrimEdge; x: number; width: number }
+type LayerTimingPreview = TimelineTimingPreview
+type ActiveDrag = {
+  pointerId: number
+  target: HTMLElement
+  item: TimedItem
+  kind: TimelineGestureKind
+  x: number
+  pixelWidth: number
+  gesture: TimelineGesture | null
+  legacy: boolean
+  moved: boolean
+  pointerCaptured: boolean
+  preview: LayerTimingPreview | null
+  selectionAtStart: string | null
+  selectedByGesture: boolean
+  groupId: string | null
+  parentRange: { id: string; start: number; end: number } | null
+}
 
-export function LayerTimeline({ scene, pending, loading, frame, selected, expanded, trim, onSeek, onSelect, onExpand, onVisibility, onTrimPreview, onTrim, onRetry }: {
+export function LayerTimeline({ scene, pending, loading, frame, selected, expanded, trim, timingPreview, rowStatuses, onSeek, onSelect, onExpand, onVisibility, onTimingPreview, onTimingCommit, onTrimPreview, onTrim, onRetry }: {
   scene: Composition; pending: WaitingLayer[]; loading: boolean; frame: number; selected: string | null; expanded: ReadonlySet<string>; trim: LayerTrim | null
+  timingPreview?: LayerTimingPreview | null
+  rowStatuses?: Readonly<Record<string, string>>
   onSeek: (frame: number) => void; onSelect: (id: string) => void; onExpand: (id: string) => void; onRetry: (run: string) => void
   onVisibility: (id: string) => void; onTrimPreview: (trim: LayerTrim | null) => void; onTrim: (trim: LayerTrim) => void
+  onTimingPreview?: (preview: LayerTimingPreview | null) => void
+  onTimingCommit?: (ranges: LayerTimingChange[]) => void
 }) {
   const seekId = useId()
-  const drag = useRef<Drag | null>(null)
-  const total = scene.output.fps * scene.output.duration
+  const viewport = useRef<HTMLDivElement>(null)
+  const canvas = useRef<HTMLDivElement>(null)
+  const drag = useRef<ActiveDrag | null>(null)
+  const suppressClick = useRef(false)
+  const zoomAnchor = useRef<{ frame: number; viewportX: number } | null>(null)
+  const [zoom, setZoom] = useState(1)
+  const [snap, setSnap] = useState(true)
+  const [baseTrackWidth, setBaseTrackWidth] = useState(600)
+  const [viewportWidth, setViewportWidth] = useState(760)
+  const [labelWidth, setLabelWidth] = useState(160)
+  const [localPreview, setLocalPreview] = useState<LayerTimingPreview | null>(null)
+  const total = Math.round(scene.output.fps * scene.output.duration)
+  const trackWidth = Math.max(180, Math.round(baseTrackWidth * zoom))
+  const pxPerFrame = trackWidth / Math.max(1, total)
+  const hasTimingApi = typeof onTimingPreview === 'function' && typeof onTimingCommit === 'function'
   const pct = (value: number) => value / total * 100 + '%'
   const seconds = (value: number) => `${(value / scene.output.fps).toFixed(2)} seconds`
   const rows = timelineRows(scene, pending, expanded)
+  const renderedPreview = localPreview ?? timingPreview ?? (trim ? {
+    ranges: [{ id: trim.id, ...((() => {
+      const item = scene.layers.find(layer => layer.id === trim.id) ?? scene.groups.find(group => group.id === trim.id)
+      return item ? { start: trim.edge === 'start' ? trim.frame : item.start, end: trim.edge === 'end' ? trim.frame : item.end } : { start: 0, end: 0 }
+    })()) }],
+    snappedFrame: null,
+  } : null)
+  const previewById = new Map(renderedPreview?.ranges.map(range => [range.id, range]) ?? [])
+
+  useLayoutEffect(() => {
+    const host = viewport.current
+    const label = canvas.current?.querySelector<HTMLElement>('[data-pinned-label]')
+    if (!host) return
+    const measure = () => {
+      const width = host.clientWidth
+      const labelSize = label?.getBoundingClientRect().width || 160
+      if (width > 0) {
+        const nextTrackWidth = Math.max(180, width - labelSize)
+        setViewportWidth(width)
+        setLabelWidth(labelSize)
+        setBaseTrackWidth(nextTrackWidth)
+      }
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(host)
+    if (label) observer.observe(label)
+    return () => observer.disconnect()
+  }, [])
+
+  useLayoutEffect(() => {
+    const anchor = zoomAnchor.current
+    const host = viewport.current
+    if (!anchor || !host) return
+    const nextLeft = anchor.frame / Math.max(1, total) * trackWidth - anchor.viewportX
+    host.scrollLeft = Math.max(0, Math.min(trackWidth + labelWidth - viewportWidth, nextLeft))
+    zoomAnchor.current = null
+  }, [zoom, trackWidth, total, labelWidth, viewportWidth])
+
+  function reportPreview(preview: LayerTimingPreview | null, legacyId?: string, legacyEdge?: TrimEdge) {
+    setLocalPreview(preview)
+    if (hasTimingApi) {
+      onTimingPreview?.(preview)
+      return
+    }
+    const range = preview?.ranges.find(item => item.id === legacyId)
+    if (!range || !legacyId || !legacyEdge) { onTrimPreview(null); return }
+    onTrimPreview({ id: legacyId, edge: legacyEdge, frame: range[legacyEdge] })
+  }
+
+  function releaseCapture(active: ActiveDrag) {
+    if (!active.pointerCaptured) return
+    const target = active.target
+    try {
+      if (target.isConnected && 'hasPointerCapture' in target && target.hasPointerCapture(active.pointerId)) target.releasePointerCapture(active.pointerId)
+    } catch { /* Pointer capture can already be gone after cancellation. */ }
+  }
+
+  function cancelGesture(pointerId?: number) {
+    const active = drag.current
+    if (!active || (pointerId !== undefined && active.pointerId !== pointerId)) return
+    drag.current = null
+    releaseCapture(active)
+    if (active.preview) reportPreview(null, active.item.id, active.kind === 'move' ? undefined : active.kind)
+    else if (active.legacy) onTrimPreview(null)
+  }
 
   function beginTrim(event: PointerEvent<HTMLInputElement>, item: TimedItem, edge: TrimEdge) {
-    const width = event.currentTarget.parentElement?.getBoundingClientRect().width ?? 0
+    const width = hasTimingApi ? trackWidth : event.currentTarget.parentElement?.getBoundingClientRect().width ?? 0
     if (event.button !== 0 || !width || drag.current) return
     event.preventDefault()
     event.currentTarget.focus({ preventScroll: true })
     event.currentTarget.setPointerCapture?.(event.pointerId)
-    drag.current = { pointerId: event.pointerId, handle: event.currentTarget, item, edge, x: event.clientX, width }
-  }
-
-  function pointerTrim(event: PointerEvent<HTMLInputElement>, commit = false) {
-    const active = drag.current
-    if (!active || active.pointerId !== event.pointerId || active.handle !== event.currentTarget) return
-    const { item, edge, x, width } = active
-    const frame = clampTrim(item, edge, item[edge] + (event.clientX - x) / width * total, total)
-    const next = frame === item[edge] ? null : { id: item.id, edge, frame }
-    if (commit) drag.current = null
-    if (commit && next) onTrim(next)
-    else onTrimPreview(next)
-  }
-
-  function cancelTrim(pointerId?: number) {
-    const active = drag.current
-    if (!active || (pointerId !== undefined && active.pointerId !== pointerId)) return
-    drag.current = null
-    if (active.handle.isConnected && active.handle.hasPointerCapture?.(active.pointerId)) {
-      active.handle.releasePointerCapture(active.pointerId)
+    const gesture = hasTimingApi ? beginTimelineGesture(scene, item.id, edge, frame, trackWidth, snap) : null
+    const layer = scene.layers.find(candidate => candidate.id === item.id)
+    const parent = layer?.groupId ? scene.groups.find(candidate => candidate.id === layer.groupId) : undefined
+    drag.current = {
+      pointerId: event.pointerId, target: event.currentTarget, item, kind: edge, x: event.clientX, gesture,
+      pixelWidth: width, legacy: !hasTimingApi, moved: false, pointerCaptured: true, preview: null, selectionAtStart: selected,
+      selectedByGesture: false, groupId: layer?.groupId ?? (scene.groups.some(candidate => candidate.id === item.id) ? item.id : null),
+      parentRange: parent ? { id: parent.id, start: parent.start, end: parent.end } : null,
     }
-    onTrimPreview(null)
+  }
+
+  function previewPointer(active: ActiveDrag, clientX: number) {
+    const dx = clientX - active.x
+    if (active.legacy) {
+      const edge = active.kind as TrimEdge
+      const frameValue = clampTrim(active.item, edge, active.item[edge] + dx / Math.max(1, active.pixelWidth) * total, total)
+      const range = edge === 'start'
+        ? { id: active.item.id, start: frameValue, end: active.item.end }
+        : { id: active.item.id, start: active.item.start, end: frameValue }
+      const preview = range.start === active.item.start && range.end === active.item.end ? null : { ranges: [range], snappedFrame: null }
+      active.preview = preview
+      reportPreview(preview, active.item.id, edge)
+      return preview
+    }
+    const preview = active.gesture ? previewTimelineGesture(active.gesture, dx) : { ranges: [], snappedFrame: null }
+    active.preview = preview.ranges.length || preview.snappedFrame !== null ? preview : null
+    reportPreview(active.preview, active.item.id, active.kind === 'move' ? undefined : active.kind)
+    return active.preview
+  }
+
+  function commitPointer(active: ActiveDrag, clientX: number) {
+    const preview = previewPointer(active, clientX)
+    drag.current = null
+    if (active.moved) {
+      suppressClick.current = true
+      window.setTimeout(() => { suppressClick.current = false }, 0)
+    }
+    if (active.legacy) {
+      const range = preview?.ranges[0]
+      const edge = active.kind as TrimEdge
+      reportPreview(null, active.item.id, edge)
+      if (range && (range.start !== active.item.start || range.end !== active.item.end)) {
+        onTrim({ id: active.item.id, edge, frame: range[edge] })
+      }
+      return
+    }
+    const ranges = preview?.ranges ?? []
+    reportPreview(null, active.item.id, active.kind === 'move' ? undefined : active.kind)
+    if (ranges.length) onTimingCommit?.(ranges)
+  }
+
+  function pointerMove(event: PointerEvent<HTMLElement>) {
+    const active = drag.current
+    if (!active || active.pointerId !== event.pointerId || active.target !== event.currentTarget) return
+    if (active.kind === 'move' && !active.moved && Math.abs(event.clientX - active.x) < 4) return
+    active.moved = true
+    if (!active.pointerCaptured) {
+      try {
+        event.currentTarget.setPointerCapture?.(event.pointerId)
+        active.pointerCaptured = true
+      } catch { /* The browser may have handed the touch gesture to scrolling. */ }
+    }
+    if (active.kind === 'move' && selected !== active.item.id && !active.selectedByGesture) {
+      active.selectedByGesture = true
+      onSelect(active.item.id)
+    }
+    previewPointer(active, event.clientX)
+  }
+
+  function pointerUp(event: PointerEvent<HTMLElement>) {
+    const active = drag.current
+    if (!active || active.pointerId !== event.pointerId || active.target !== event.currentTarget) return
+    if (active.kind === 'move' && !active.moved) {
+      drag.current = null
+      if (active.preview) reportPreview(null, active.item.id)
+      return
+    }
+    if (active.kind !== 'move') active.moved = true
+    commitPointer(active, event.clientX)
+  }
+
+  function beginBody(event: PointerEvent<HTMLButtonElement>, item: TimedItem, type: 'layer' | 'group' | 'pending', hasPendingChildren: boolean) {
+    if (!hasTimingApi || type === 'pending' || event.button !== 0 || drag.current) return
+    if (type === 'group' && hasPendingChildren) return
+    const rect = event.currentTarget.parentElement?.getBoundingClientRect()
+    const xInTrack = event.clientX - (rect?.left ?? 0)
+    const start = item.start / total * trackWidth
+    const end = item.end / total * trackWidth
+    if (xInTrack < start || xInTrack > end) return
+    const gesture = beginTimelineGesture(scene, item.id, 'move', frame, trackWidth, snap)
+    if (!gesture) return
+    const child = scene.layers.find(candidate => candidate.id === item.id)
+    const parent = child?.groupId ? scene.groups.find(candidate => candidate.id === child.groupId) : undefined
+    drag.current = {
+      pointerId: event.pointerId, target: event.currentTarget, item, kind: 'move', x: event.clientX, gesture,
+      pixelWidth: trackWidth, legacy: false, moved: false, pointerCaptured: false, preview: null, selectionAtStart: selected,
+      selectedByGesture: false, groupId: child?.groupId ?? (type === 'group' ? item.id : null),
+      parentRange: parent ? { id: parent.id, start: parent.start, end: parent.end } : null,
+    }
+  }
+
+  function applyKeyboardMove(item: TimedItem, type: 'layer' | 'group' | 'pending', direction: number, hasPendingChildren: boolean) {
+    if (!hasTimingApi || type === 'pending' || (type === 'group' && hasPendingChildren)) return
+    const gesture = beginTimelineGesture(scene, item.id, 'move', frame, trackWidth, false)
+    if (!gesture) return
+    const preview = previewTimelineGesture(gesture, Math.sign(direction) * pxPerFrame)
+    if (preview.ranges.length) onTimingCommit?.(preview.ranges)
+  }
+
+  function commitKeyboardTrim(item: TimedItem, edge: TrimEdge, direction: number) {
+    const next = clampTrim(item, edge, item[edge] + Math.sign(direction), total)
+    if (next === item[edge]) return
+    if (hasTimingApi) {
+      onTimingCommit?.([edge === 'start'
+        ? { id: item.id, start: next, end: item.end }
+        : { id: item.id, start: item.start, end: next }])
+    } else onTrim({ id: item.id, edge, frame: next })
   }
 
   useLayoutEffect(() => {
     const active = drag.current
     if (!active) return
-    const item = rows.find(row => row.item.id === active.item.id)?.item
-    if (!active.handle.isConnected || item?.start !== active.item.start || item.end !== active.item.end) cancelTrim()
+    const current = active.gesture?.originals ?? [{ id: active.item.id, start: active.item.start, end: active.item.end }]
+    const conflict = current.some(original => {
+      const item = scene.layers.find(candidate => candidate.id === original.id) ?? scene.groups.find(candidate => candidate.id === original.id)
+      return !item || item.start !== original.start || item.end !== original.end
+    })
+    const layer = scene.layers.find(candidate => candidate.id === active.item.id)
+    const currentGroupId = layer?.groupId ?? (scene.groups.some(candidate => candidate.id === active.item.id) ? active.item.id : null)
+    const parent = layer?.groupId ? scene.groups.find(candidate => candidate.id === layer.groupId) : undefined
+    const parentChanged = (active.groupId !== currentGroupId)
+      || (active.parentRange !== null && (!parent || parent.id !== active.parentRange.id || parent.start !== active.parentRange.start || parent.end !== active.parentRange.end))
+    const groupBecamePending = scene.groups.some(group => group.id === active.item.id)
+      && pending.some(slot => slot.groupId === active.item.id)
+    const selectionChanged = active.selectedByGesture
+      ? selected !== active.item.id && selected !== active.selectionAtStart
+      : selected !== active.selectionAtStart
+    if (!active.target.isConnected || conflict || parentChanged || groupBecamePending || selectionChanged) cancelGesture()
   })
 
+  useEffect(() => {
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && drag.current) {
+        event.preventDefault()
+        cancelGesture()
+      }
+    }
+    document.addEventListener('keydown', handleEscape)
+    return () => document.removeEventListener('keydown', handleEscape)
+  })
+
+  function zoomTo(nextZoom: number) {
+    const next = Math.max(1, Math.min(8, nextZoom))
+    if (next === zoom) return
+    const host = viewport.current
+    const currentScroll = host?.scrollLeft ?? 0
+    zoomAnchor.current = { frame, viewportX: frame / Math.max(1, total) * trackWidth - currentScroll }
+    setZoom(next)
+  }
+
+  function fitTimeline() {
+    zoomAnchor.current = null
+    setZoom(1)
+    if (viewport.current) viewport.current.scrollLeft = 0
+  }
+
+  const canvasStyle = {
+    '--timeline-track-width': `${trackWidth}px`,
+    '--timeline-canvas-width': `${labelWidth + trackWidth}px`,
+    width: `${labelWidth + trackWidth}px`,
+  } as CSSProperties
+  const rowStyle = {
+    gridTemplateColumns: `${labelWidth}px ${trackWidth}px`,
+    width: `${labelWidth + trackWidth}px`,
+    '--timeline-canvas-width': `${labelWidth + trackWidth}px`,
+    '--timeline-track-width': `${trackWidth}px`,
+  } as CSSProperties
+  const snappedFrame = localPreview ? localPreview.snappedFrame : timingPreview?.snappedFrame ?? null
+
   return <section aria-label="Layer timeline" className={styles.timeline}>
-    <div className={styles.ruler}>
-      <label htmlFor={seekId}>Playhead</label>
-      <div className={styles.rulerWell}>
-        <div className={styles.ticks} aria-hidden="true">{[0, 1, 2, 3, 4].map(mark => <span key={mark}>{Number((scene.output.duration * mark / 4).toFixed(1))}s</span>)}</div>
-        <div className={styles.rulerMark} style={{ left: pct(frame) }} aria-hidden="true" />
-        <input id={seekId} className={styles.seek} type="range" min={0} max={total - 1} step={1} value={frame}
-          aria-valuetext={seconds(frame)} onChange={event => onSeek(Number(event.target.value))} />
+    <div className={timelineStyles.tools} role="toolbar" aria-label="Timeline controls">
+      <span className={timelineStyles.snapStatus} role="status" aria-live="polite">{snappedFrame === null ? '' : `Snapped to frame ${snappedFrame}`}</span>
+      <button type="button" className={timelineStyles.toolButton} aria-pressed={snap} onClick={() => setSnap(value => !value)}>Snap {snap ? 'on' : 'off'}</button>
+      <button type="button" className={timelineStyles.toolButton} aria-label="Zoom out" disabled={zoom <= 1} onClick={() => zoomTo(zoom - 1)}>−</button>
+      <span className={timelineStyles.zoomLabel}>{zoom}×</span>
+      <button type="button" className={timelineStyles.toolButton} aria-label="Fit timeline" onClick={fitTimeline}>Fit</button>
+      <button type="button" className={timelineStyles.toolButton} aria-label="Zoom in" disabled={zoom >= 8} onClick={() => zoomTo(zoom + 1)}>+</button>
+    </div>
+    <div ref={viewport} className={timelineStyles.viewport} role="region" aria-label="Timeline scroll area" tabIndex={0}>
+      <div ref={canvas} className={timelineStyles.scrollCanvas} style={canvasStyle}>
+        <div className={`${styles.ruler} ${timelineStyles.row}`} style={rowStyle}>
+          <label data-pinned-label="true" className={timelineStyles.pinnedLabel} htmlFor={seekId}>Playhead</label>
+          <div className={`${styles.rulerWell} ${timelineStyles.well}`} style={{ width: trackWidth, minWidth: trackWidth }}>
+            <div className={styles.ticks} aria-hidden="true">{[0, 1, 2, 3, 4].map(mark => <span key={mark}>{Number((scene.output.duration * mark / 4).toFixed(1))}s</span>)}</div>
+            <div className={styles.rulerMark} style={{ left: pct(frame) }} aria-hidden="true" />
+            <input id={seekId} className={styles.seek} type="range" min={0} max={Math.max(0, total - 1)} step={1} value={Math.min(frame, total - 1)}
+              aria-valuetext={seconds(frame)} onChange={event => onSeek(Number(event.target.value))} />
+          </div>
+        </div>
+        {!rows.length && (loading
+          ? <div className={styles.shelfSkeleton} role="status" aria-label="Preparing layers" />
+          : <p className={styles.emptyRows}>Add a layer or generate a composition to get started.</p>)}
+        {rows.map(({ type, item, nested }) => {
+          const pendingUpdates = pending.filter(value => value.id === item.id || type === 'group' && value.groupId === item.id)
+          const failed = pendingUpdates.find(value => value.status === 'failed')
+          const busy = pendingUpdates.some(value => value.status === 'pending')
+          const parentHidden = 'groupId' in item && scene.groups.some(group => group.id === item.groupId && group.hidden)
+          const hidden = ('hidden' in item && item.hidden) || parentHidden
+          const active = selected === item.id
+          const previewRange = previewById.get(item.id)
+          const legacyTrim = trim?.id === item.id ? trim : null
+          const timing = previewRange
+            ? { ...item, start: previewRange.start, end: previewRange.end }
+            : legacyTrim ? { ...item, [legacyTrim.edge]: legacyTrim.frame } : item
+          const style = { '--clip-start': pct(timing.start), '--clip-end': pct(timing.end) } as CSSProperties
+          const kind = 'kind' in item ? item.kind : 'group'
+          const label = kind === 'group' ? 'Style group' : layerNames[kind]
+          const rowStatus = rowStatuses?.[item.id]
+          const hasPendingChildren = type === 'group' && pending.some(value => value.groupId === item.id)
+          const movable = hasTimingApi && type !== 'pending' && !(type === 'group' && hasPendingChildren)
+          return <div className={`${styles.trackRow} ${timelineStyles.row}`} key={item.id} style={rowStyle}
+            data-layer-id={item.id} data-selected={active} data-hidden={hidden} data-nested={nested || undefined}>
+            <div data-pinned-label="true" className={`${styles.trackLabel} ${timelineStyles.pinnedLabel} ${timelineStyles.trackLabel}`}>
+              {type === 'group' && <button type="button" className={styles.disclosure} aria-label={`${expanded.has(item.id) ? 'Collapse' : 'Expand'} ${item.name}`}
+                aria-expanded={expanded.has(item.id)} onClick={() => onExpand(item.id)}>{expanded.has(item.id) ? <ChevronDown aria-hidden size={15} /> : <ChevronRight aria-hidden size={15} />}</button>}
+              <div className={styles.trackIdentity}>
+                <button type="button" className={styles.trackSelect} data-select-layer aria-pressed={active} onClick={() => onSelect(item.id)}>
+                  <strong>{item.name}</strong><span>{rowStatus ?? (busy ? `${label} · Generating` : failed ? `${label} · Failed` : label)}</span>
+                </button>
+              </div>
+              {type !== 'pending' && <button type="button" className={styles.visibility} aria-label={`${item.hidden ? 'Show' : 'Hide'} ${item.name}`}
+                title={parentHidden ? 'Parent group is hidden' : `${item.hidden ? 'Show' : 'Hide'} layer`} onClick={() => onVisibility(item.id)}>
+                {hidden ? <EyeOff aria-hidden size={16} /> : <Eye aria-hidden size={16} />}
+              </button>}
+              {failed && <button type="button" className={styles.trackRetry} aria-label={`Retry ${item.name}`} onClick={() => onRetry(failed.runId)}>Retry</button>}
+            </div>
+            <div className={`${styles.trackWell} ${timelineStyles.well}`} style={{ ...style, width: trackWidth, minWidth: trackWidth }}>
+              <button type="button" className={`${styles.trackHit} ${movable ? timelineStyles.clipMove : type === 'group' && hasPendingChildren ? timelineStyles.groupMoveBlocked : ''}`}
+                aria-label={`Select ${item.name} on timeline`} aria-pressed={active}
+                onClick={() => {
+                  if (suppressClick.current) { suppressClick.current = false; return }
+                  onSelect(item.id)
+                }}
+                onPointerDown={event => type === 'pending' ? undefined : beginBody(event, item, type, hasPendingChildren)}
+                onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={event => cancelGesture(event.pointerId)}
+                onLostPointerCapture={event => cancelGesture(event.pointerId)}
+                onKeyDown={event => {
+                  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+                  if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+                  event.preventDefault()
+                  applyKeyboardMove(item, type, event.key === 'ArrowLeft' ? -1 : 1, hasPendingChildren)
+                }}>
+                <span className={type === 'pending' ? item.status === 'failed' ? styles.failedBlock : styles.pendingBlock : styles.layerBlock}
+                  data-kind={kind} aria-hidden="true">
+                  <span>{type === 'pending' ? rowStatus ?? (item.status === 'failed' ? 'Failed' : 'Generating') : hidden ? 'Hidden' : 'text' in item ? item.text : label}</span>
+                </span>
+              </button>
+              {snappedFrame !== null && <div className={timelineStyles.snapMarker} style={{ left: pct(snappedFrame) }} aria-hidden="true" />}
+              <div className={styles.playhead} style={{ left: pct(frame) }} aria-hidden="true" />
+              {active && type !== 'pending' && (['start', 'end'] as const).map(edge => {
+                const limits = trimLimits(timing, edge, total)
+                return <input key={edge} className={styles.trimHandle} type="range" data-edge={edge} min={limits.min} max={limits.max} step={1}
+                  value={timing[edge]} aria-label={`Trim ${edge} of ${item.name}`} aria-valuetext={seconds(timing[edge])}
+                  title={`Drag to trim the ${edge}, or use the arrow keys`}
+                  onPointerDown={event => beginTrim(event, item, edge)} onPointerMove={pointerMove} onPointerUp={pointerUp}
+                  onPointerCancel={event => cancelGesture(event.pointerId)} onLostPointerCapture={event => cancelGesture(event.pointerId)}
+                  onKeyDown={event => {
+                    if (event.key === 'Escape') { event.preventDefault(); cancelGesture(); return }
+                    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                      event.preventDefault()
+                      commitKeyboardTrim(timing, edge, event.key === 'ArrowLeft' ? -1 : 1)
+                    }
+                  }}
+                  onChange={event => {
+                    if (!drag.current) {
+                      const next = Number(event.target.value)
+                      if (hasTimingApi) onTimingCommit?.([edge === 'start'
+                        ? { id: item.id, start: next, end: timing.end }
+                        : { id: item.id, start: timing.start, end: next }])
+                      else onTrim({ id: item.id, edge, frame: next })
+                    }
+                  }} />
+              })}
+            </div>
+          </div>
+        })}
       </div>
     </div>
-    {!rows.length && (loading
-      ? <div className={styles.shelfSkeleton} role="status" aria-label="Preparing layers" />
-      : <p className={styles.emptyRows}>Add a layer or generate a composition to get started.</p>)}
-    {rows.map(({ type, item, nested }) => {
-      const pendingUpdates = pending.filter(value => value.id === item.id || type === 'group' && value.groupId === item.id)
-      const failed = pendingUpdates.find(value => value.status === 'failed')
-      const busy = pendingUpdates.some(value => value.status === 'pending')
-      const parentHidden = 'groupId' in item && scene.groups.some(group => group.id === item.groupId && group.hidden)
-      const hidden = ('hidden' in item && item.hidden) || parentHidden
-      const active = selected === item.id
-      const timing = trim?.id === item.id ? { ...item, [trim.edge]: trim.frame } : item
-      const style = { '--clip-start': pct(timing.start), '--clip-end': pct(timing.end) } as CSSProperties
-      const kind = 'kind' in item ? item.kind : 'group'
-      const label = kind === 'group' ? 'Style group' : layerNames[kind]
-      return <div className={styles.trackRow} key={item.id} data-layer-id={item.id} data-selected={active} data-hidden={hidden} data-nested={nested || undefined}>
-        <div className={styles.trackLabel}>
-          {type === 'group' && <button type="button" className={styles.disclosure} aria-label={`${expanded.has(item.id) ? 'Collapse' : 'Expand'} ${item.name}`}
-            aria-expanded={expanded.has(item.id)} onClick={() => onExpand(item.id)}>{expanded.has(item.id) ? <ChevronDown aria-hidden size={15} /> : <ChevronRight aria-hidden size={15} />}</button>}
-          <div className={styles.trackIdentity}>
-            <button type="button" className={styles.trackSelect} data-select-layer aria-pressed={active} onClick={() => onSelect(item.id)}>
-              <strong>{item.name}</strong><span>{busy ? `${label} · Generating` : failed ? `${label} · Failed` : label}</span>
-            </button>
-          </div>
-          {type !== 'pending' && <button type="button" className={styles.visibility} aria-label={`${item.hidden ? 'Show' : 'Hide'} ${item.name}`}
-            title={parentHidden ? 'Parent group is hidden' : `${item.hidden ? 'Show' : 'Hide'} layer`} onClick={() => onVisibility(item.id)}>
-            {hidden ? <EyeOff aria-hidden size={16} /> : <Eye aria-hidden size={16} />}
-          </button>}
-          {failed && <button type="button" className={styles.trackRetry} aria-label={`Retry ${item.name}`} onClick={() => onRetry(failed.runId)}>Retry</button>}
-        </div>
-        <div className={styles.trackWell} style={style}>
-          <button type="button" className={styles.trackHit} aria-label={`Select ${item.name} on timeline`} aria-pressed={active} onClick={() => onSelect(item.id)}>
-            <span className={type === 'pending' ? item.status === 'failed' ? styles.failedBlock : styles.pendingBlock : styles.layerBlock}
-              data-kind={kind} aria-hidden="true">
-              <span>{hidden ? 'Hidden' : type === 'pending' ? item.status === 'failed' ? 'Failed' : 'Generating' : 'text' in item ? item.text : label}</span>
-            </span>
-          </button>
-          <div className={styles.playhead} style={{ left: pct(frame) }} aria-hidden="true" />
-          {active && type !== 'pending' && (['start', 'end'] as const).map(edge => {
-            const limits = trimLimits(timing, edge, total)
-            return <input key={edge} className={styles.trimHandle} type="range" data-edge={edge} min={limits.min} max={limits.max} step={1}
-              value={timing[edge]} aria-label={`Trim ${edge} of ${item.name}`} aria-valuetext={seconds(timing[edge])}
-              title={`Drag to trim the ${edge}, or use the arrow keys`}
-              onPointerDown={event => beginTrim(event, item, edge)} onPointerMove={event => pointerTrim(event)} onPointerUp={event => pointerTrim(event, true)}
-              onPointerCancel={event => cancelTrim(event.pointerId)} onLostPointerCapture={event => cancelTrim(event.pointerId)}
-              onKeyDown={event => { if (event.key === 'Escape' && drag.current) { event.preventDefault(); cancelTrim() } }}
-              onChange={event => { if (!drag.current) onTrim({ id: item.id, edge, frame: Number(event.target.value) }) }} />
-          })}
-        </div>
-      </div>
-    })}
   </section>
 }

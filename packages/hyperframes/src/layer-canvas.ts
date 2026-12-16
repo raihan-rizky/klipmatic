@@ -1,5 +1,6 @@
 import type { Composition, Layer, LayerGroup } from './layers'
-import type { LayerTiming } from './layer-runtime'
+import type { LayerPosition, LayerTimingOverride } from './layer-runtime'
+import { canvasEffectActive, canvasEffectTransform, canvasItemVisible, canvasPaintUnits, canvasTimingFor } from './layer-canvas-geometry'
 
 export type LayerCanvasContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export type LayerCanvasSurface = HTMLCanvasElement | OffscreenCanvas
@@ -8,21 +9,12 @@ type Text = Extract<Layer, { kind: 'text' }>
 type LayerImages = { image(assetId: string): CanvasImageSource | undefined }
 type Piece = { text: string; width: number; word: number; firstLetter: number }
 
-function interval(item: LayerTiming, timing?: LayerTiming) {
-  return timing?.id === item.id ? timing : item
-}
-
-function visible(item: LayerTiming & { hidden: boolean }, frame: number, timing?: LayerTiming) {
-  const { start, end } = interval(item, timing)
-  return !item.hidden && start <= frame && frame < end
-}
-
-export function activeLayerImageIds(scene: Composition, frame: number, timing?: LayerTiming): string[] {
+export function activeLayerImageIds(scene: Composition, frame: number, timing?: LayerTimingOverride): string[] {
   const groups = new Map(scene.groups.map(group => [group.id, group]))
   return [...new Set(scene.layers.flatMap(layer => {
-    if (layer.kind !== 'image' || !layer.assetId || !visible(layer, frame, timing)) return []
+    if (layer.kind !== 'image' || !layer.assetId || !canvasItemVisible(layer, frame, timing)) return []
     const group = layer.groupId ? groups.get(layer.groupId) : undefined
-    return group && !visible(group, frame, timing) ? [] : [layer.assetId]
+    return group && !canvasItemVisible(group, frame, timing) ? [] : [layer.assetId]
   }))]
 }
 
@@ -36,16 +28,6 @@ function ease(time: number) {
   return 1 - (1 - Math.max(0, Math.min(time, 1))) ** 3
 }
 
-function interpolate(time: number, keys: readonly (readonly [number, number])[]) {
-  const index = keys.findIndex(([position]) => time <= position)
-  if (index <= 0) return index === 0 ? keys[0]![1] : keys.at(-1)![1]
-  const [start, from] = keys[index - 1]!
-  const [end, to] = keys[index]!
-  return from + (to - from) * (time - start) / (end - start)
-}
-
-const bounce = [[0, .3], [.2, 1.1], [.4, .9], [.6, 1.03], [.8, .97], [1, 1]] as const
-const heartbeat = [[0, 1], [.14, 1.3], [.28, 1], [.42, 1.3], [.7, 1], [1, 1]] as const
 const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 const graphemes = (text: string) => Array.from(graphemeSegmenter.segment(text), item => item.segment)
 
@@ -89,7 +71,6 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
   const { width, height } = scene.output
   const unit = Math.min(width, height)
   const effects = scene.layers.filter((layer): layer is Effect => layer.kind === 'effect')
-  const groups = new Map(scene.groups.map(group => [group.id, group]))
   const textLayouts = new Map<string, Piece[][]>()
   let groupSurface: LayerCanvasContext | undefined
   let grain: LayerCanvasContext | undefined
@@ -103,32 +84,20 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
     return layerCanvasContext(canvas)
   }
 
-  function active(effect: Effect, frame: number, timing?: LayerTiming) {
-    const group = effect.groupId ? groups.get(effect.groupId) : undefined
-    return visible(effect, frame, timing) && (!group || visible(group, frame, timing)) && effect.opacity * effect.intensity > 0
-  }
-
-  function progress(effect: Effect, frame: number, timing?: LayerTiming) {
-    const { start, end } = interval(effect, timing)
+  function progress(effect: Effect, frame: number, timing?: LayerTimingOverride) {
+    const { start, end } = canvasTimingFor(effect, timing)
     return (frame - start) / Math.max(1, end - start - 1)
   }
 
-  function transform(ctx: LayerCanvasContext, id: string, w: number, h: number, frame: number, timing?: LayerTiming) {
-    let offset = 0, scale = 1, wipe = 1
-    for (const effect of effects) {
-      if (effect.targetId !== id || !active(effect, frame, timing)) continue
-      const p = progress(effect, frame, timing), amount = effect.intensity * effect.opacity
-      if (effect.effect === 'snap') { offset = (1 - ease(p)) * amount * 75; ctx.globalAlpha *= 1 - (1 - ease(p)) * amount }
-      if (effect.effect === 'wipe') wipe = 1 - (1 - ease(p)) * amount
-      if (effect.effect === 'bounce') { scale *= 1 + (interpolate(p, bounce) - 1) * amount; ctx.globalAlpha *= 1 - (1 - ease(p / .6)) * amount }
-      if (effect.effect === 'heartbeat') scale *= 1 + (interpolate(p, heartbeat) - 1) * amount
-    }
-    if (offset) ctx.translate(0, offset)
-    if (scale !== 1) { ctx.translate(w / 2, h / 2); ctx.scale(scale, scale); ctx.translate(-w / 2, -h / 2) }
-    if (wipe < 1) { ctx.beginPath(); ctx.rect(0, 0, w * wipe, h); ctx.clip() }
+  function transform(ctx: LayerCanvasContext, id: string, w: number, h: number, frame: number, timing?: LayerTimingOverride) {
+    const effect = canvasEffectTransform(scene, id, frame, timing, w, h)
+    for (const factor of effect.opacityFactors) ctx.globalAlpha *= factor
+    if (effect.offset) ctx.translate(0, effect.offset)
+    if (effect.scale !== 1) { ctx.translate(w / 2, h / 2); ctx.scale(effect.scale, effect.scale); ctx.translate(-w / 2, -h / 2) }
+    if (effect.wipe < 1) { ctx.beginPath(); ctx.rect(0, 0, w * effect.wipe, h); ctx.clip() }
   }
 
-  function drawText(ctx: LayerCanvasContext, layer: Text, w: number, frame: number, timing?: LayerTiming) {
+  function drawText(ctx: LayerCanvasContext, layer: Text, w: number, frame: number, timing?: LayerTimingOverride) {
     const fontSize = layer.size * unit
     ctx.font = `${layer.weight} ${fontSize}px "${layer.font}", sans-serif`
     ctx.textAlign = 'left'
@@ -140,7 +109,7 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
       textLayouts.set(layer.id, lines)
     }
     const target = (name: Effect['effect']) => effects.filter(effect => effect.effect === name &&
-      (effect.targetId === layer.id || (layer.groupId && effect.targetId === layer.groupId)) && active(effect, frame, timing)).at(-1)
+      (effect.targetId === layer.id || (layer.groupId && effect.targetId === layer.groupId)) && canvasEffectActive(scene, effect, frame, timing)).at(-1)
     const rise = target('rise'), focus = target('focus')
     const wordCount = lines.flat().reduce((max, piece) => Math.max(max, piece.word + 1), 1)
     const letterCount = lines.flat().reduce((max, piece) => Math.max(max, piece.firstLetter + graphemes(piece.text).length), 1)
@@ -176,8 +145,8 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
     })
   }
 
-  function drawLayer(ctx: LayerCanvasContext, layer: Layer, frame: number, timing?: LayerTiming) {
-    if (!visible(layer, frame, timing)) return
+  function drawLayer(ctx: LayerCanvasContext, layer: Layer, frame: number, timing?: LayerTimingOverride, position?: LayerPosition) {
+    if (!canvasItemVisible(layer, frame, timing)) return
     ctx.save()
     if (layer.kind === 'effect') {
       if (layer.effect === 'grain' && layer.intensity * layer.opacity > 0) {
@@ -202,7 +171,9 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
       return
     }
     const w = layer.width * width, h = layer.height * height
-    ctx.translate(layer.x * width, layer.y * height)
+    const x = position?.id === layer.id ? position.x : layer.x
+    const y = position?.id === layer.id ? position.y : layer.y
+    ctx.translate(x * width, y * height)
     ctx.globalAlpha *= layer.opacity
     transform(ctx, layer.id, w, h, frame, timing)
     if (layer.kind === 'text') drawText(ctx, layer, w, frame, timing)
@@ -227,14 +198,16 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
     ctx.restore()
   }
 
-  function drawGroup(group: LayerGroup, frame: number, timing?: LayerTiming) {
-    if (!visible(group, frame, timing)) return
+  function drawGroup(group: LayerGroup, layers: Layer[], frame: number, timing?: LayerTimingOverride, position?: LayerPosition) {
+    if (!canvasItemVisible(group, frame, timing)) return
     groupSurface ??= surface(width, height)
     groupSurface.clearRect(0, 0, width, height)
-    for (const layer of scene.layers) if (layer.groupId === group.id) drawLayer(groupSurface, layer, frame, timing)
+    for (const layer of layers) drawLayer(groupSurface, layer, frame, timing, position)
     context.save()
     context.globalAlpha *= group.opacity
-    context.translate(group.x * width, group.y * height)
+    const x = position?.id === group.id ? position.x : group.x
+    const y = position?.id === group.id ? position.y : group.y
+    context.translate(x * width, y * height)
     context.translate(width / 2, height / 2)
     context.scale(group.scale, group.scale)
     context.translate(-width / 2, -height / 2)
@@ -244,20 +217,16 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
   }
 
   return {
-    draw(frame: number, timing?: LayerTiming) {
+    draw(frame: number, timing?: LayerTimingOverride, position?: LayerPosition) {
       context.save()
       context.setTransform(1, 0, 0, 1, 0, 0)
       context.globalAlpha = 1
       context.globalCompositeOperation = 'source-over'
       context.fillStyle = '#121310'
       context.fillRect(0, 0, width, height)
-      const painted = new Set<string>()
-      for (const layer of scene.layers) {
-        const group = layer.groupId && groups.get(layer.groupId)
-        if (!group) drawLayer(context, layer, frame, timing)
-        else if ((layer.kind !== 'effect' || layer.effect === 'grain') && !painted.has(group.id)) {
-          painted.add(group.id); drawGroup(group, frame, timing)
-        }
+      for (const unit of canvasPaintUnits(scene)) {
+        if (unit.kind === 'layer') drawLayer(context, unit.layer, frame, timing, position)
+        else drawGroup(unit.group, unit.layers, frame, timing, position)
       }
       context.restore()
     },

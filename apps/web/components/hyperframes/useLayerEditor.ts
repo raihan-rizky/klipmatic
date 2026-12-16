@@ -13,6 +13,7 @@ export function useLayerEditor(projectId: string, revisionId: string) {
   const [remote, setRemote] = useState<LayerSceneDto | null>(null)
   const [document, setDocument] = useState<Composition | null>(null)
   const [error, setError] = useState<LayerRequestError | null>(null)
+  const [reconnecting, setReconnecting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [, updateHistory] = useState(0)
   const remoteRef = useRef<LayerSceneDto | null>(null)
@@ -25,6 +26,11 @@ export function useLayerEditor(projectId: string, revisionId: string) {
   const live = useRef(true)
   const conflict = useRef(false)
   const accounted = useRef(new Set<string>())
+  const currentPath = useRef(path)
+  const loadedPath = useRef(path)
+  const nextRead = useRef(0)
+  const settledRead = useRef(0)
+  currentPath.current = path
 
   const write = useCallback((next: Composition) => {
     documentRef.current = next
@@ -33,14 +39,18 @@ export function useLayerEditor(projectId: string, revisionId: string) {
 
   const accept = useCallback((next: LayerSceneDto, acknowledged?: Composition) => {
     const previous = remoteRef.current
-    if (!live.current || (previous && next.sequence < previous.sequence && !acknowledged)) return
+    if (!live.current || currentPath.current !== path || (previous && next.sequence < previous.sequence && !acknowledged)) return
     if (!acknowledged && previous?.sequence === next.sequence &&
       JSON.stringify(previous.images) === JSON.stringify(next.images)) {
       const priorProgress = previous.workerProgress
       const progress = next.workerProgress
-      if ((!progress && priorProgress) || (progress && (!priorProgress ||
-        progress.availability.observedAt > priorProgress.availability.observedAt))) {
-        const updated = { ...previous, workerProgress: progress }
+      const newerWorker = (!progress && priorProgress) || (progress && (!priorProgress ||
+        progress.availability.observedAt > priorProgress.availability.observedAt))
+      const newerGeneration = next.generation?.cursor !== previous.generation?.cursor &&
+        (!next.generation || !previous.generation || next.generation.observedAt >= previous.generation.observedAt)
+      if (newerWorker || newerGeneration) {
+        const updated = { ...previous, workerProgress: newerWorker ? progress : priorProgress,
+          generation: newerGeneration ? next.generation : previous.generation }
         remoteRef.current = updated
         setRemote(updated)
       }
@@ -91,21 +101,51 @@ export function useLayerEditor(projectId: string, revisionId: string) {
         setError(new LayerRequestError('The composition changed in another tab. Save as a new version.', 'LAYER_CONFLICT'))
       }
     }
-  }, [write])
+  }, [path, write])
 
   const refresh = useCallback(async () => {
+    const read = ++nextRead.current
+    const current = () => live.current && currentPath.current === path && read >= settledRead.current
     try {
-      const cursor = remoteRef.current?.sequence
-      const next = await layerRequest<LayerSceneDto | null>(cursor === undefined ? path : path + '?after=' + cursor + '&worker=1')
+      const snapshot = remoteRef.current
+      const cursor = snapshot?.sequence
+      const next = await layerRequest<LayerSceneDto | null>(cursor === undefined ? path
+        : path + '?after=' + cursor + '&worker=1&progress=' + encodeURIComponent(snapshot?.generation?.cursor ?? ''))
+      if (!current()) return
+      settledRead.current = read
       if (next) accept(next)
+      setReconnecting(false)
     }
     catch (cause) {
-      if (live.current && !remoteRef.current) setError(cause instanceof LayerRequestError ? cause : new LayerRequestError('Layers could not be loaded.'))
+      if (!current()) return
+      settledRead.current = read
+      if (remoteRef.current) {
+        if (!(cause instanceof LayerRequestError) || cause.status === 0 || cause.status === 408 ||
+          cause.status === 429 || cause.status >= 500) setReconnecting(true)
+        else setError(cause)
+      } else setError(cause instanceof LayerRequestError ? cause : new LayerRequestError('Layers could not be loaded.'))
     }
   }, [accept, path])
 
   useEffect(() => {
     live.current = true
+    if (loadedPath.current !== path) {
+      loadedPath.current = path
+      remoteRef.current = null
+      documentRef.current = null
+      undo.current = []
+      redo.current = []
+      accounted.current.clear()
+      editSession.current = undefined
+      saveRef.current = null
+      interruptedSave.current = null
+      conflict.current = false
+      setRemote(null)
+      setDocument(null)
+      setError(null)
+      setSaving(false)
+      setReconnecting(false)
+    }
     void refresh()
     const interval = window.setInterval(() => void refresh(), 2000)
     let unsubscribe: (() => void) | undefined
@@ -121,14 +161,14 @@ export function useLayerEditor(projectId: string, revisionId: string) {
       unsubscribe?.()
       window.clearInterval(interval)
     }
-  }, [projectId, refresh, revisionId])
+  }, [path, projectId, refresh, revisionId])
 
   const flush = useCallback(async () => {
     if (saveRef.current) return saveRef.current
     let attempt: SaveAttempt | undefined
     const run = async () => {
       if (interruptedSave.current && !conflict.current) await refresh()
-      while (live.current) {
+      while (live.current && currentPath.current === path) {
         if (conflict.current) throw new LayerRequestError('Reload the saved version or save as a new version.', 'LAYER_CONFLICT')
         const scene = documentRef.current
         const base = remoteRef.current
@@ -147,11 +187,12 @@ export function useLayerEditor(projectId: string, revisionId: string) {
         setSaving(true)
         const next = await layerRequest<LayerSceneDto>(path, 'PATCH', { ...delta, expectedVersion: base.version })
         accept(next, scene)
-        if (!live.current) return
+        if (!live.current || currentPath.current !== path) return
         setError(null)
       }
     }
     const save = run().catch(cause => {
+      if (currentPath.current !== path) throw cause
       const failure = cause instanceof LayerRequestError ? cause : new LayerRequestError('Changes could not be saved.')
       if (failure.code === 'LAYER_CONFLICT') conflict.current = true
       else if (attempt && (failure.status === 0 || failure.status === 408 || failure.status === 429 || failure.status >= 500)) {
@@ -160,8 +201,10 @@ export function useLayerEditor(projectId: string, revisionId: string) {
       if (live.current) setError(failure)
       throw cause
     }).finally(() => {
-      saveRef.current = null
-      if (live.current) setSaving(false)
+      if (currentPath.current === path) {
+        saveRef.current = null
+        if (live.current) setSaving(false)
+      }
     })
     saveRef.current = save
     await save
@@ -172,8 +215,13 @@ export function useLayerEditor(projectId: string, revisionId: string) {
       if (interruptedSave.current && !conflict.current) void flush().catch(() => undefined)
       else void refresh()
     }
+    const disconnect = () => { if (remoteRef.current) setReconnecting(true) }
     window.addEventListener('online', reconnect)
-    return () => window.removeEventListener('online', reconnect)
+    window.addEventListener('offline', disconnect)
+    return () => {
+      window.removeEventListener('online', reconnect)
+      window.removeEventListener('offline', disconnect)
+    }
   }, [flush, refresh])
 
   const dirty = !!document && !!remote && hasLayerDelta(layerDelta(remote.document, document))
@@ -218,7 +266,7 @@ export function useLayerEditor(projectId: string, revisionId: string) {
   }
 
   return {
-    path, remote, document, error, setError, saving, dirty, refresh, flush, edit,
+    path, remote, document, error, setError, saving, dirty, reconnecting, refresh, flush, edit,
     endEditSession(session: string) { if (editSession.current === session) editSession.current = undefined },
     current: () => documentRef.current,
     canUndo: undo.current.length > 0, canRedo: redo.current.length > 0,

@@ -4,6 +4,8 @@ import { Eye, EyeOff, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { EFFECTS, LAYER_FONTS, SHAPES, type Composition, type Layer, type LayerGroup, type Presentation } from '../../../../packages/hyperframes/src/layers'
 import type { LayerSuggestion } from '@/lib/hyperframes/layers'
+import type { LayerGenerationRun } from '@/lib/hyperframes/generationProgress'
+import { LayerRunStatus } from './LayerGenerationStrip'
 import { layerNames } from './LayerTimeline'
 import type { WaitingLayer } from './layerTimelineState'
 import styles from './layerEditor.module.css'
@@ -25,6 +27,7 @@ function Numeric({ label, value, min, max, disabled, onChange }: {
 interface InspectorProps {
   scene: Composition; layer?: Layer; group?: LayerGroup; waiting?: WaitingLayer; images: Record<string, string>
   pending: WaitingLayer[]; prompt: string; suggestion?: LayerSuggestion
+  generation?: LayerGenerationRun; generationObservedAt?: string; reconnecting?: boolean; dependencyName?: string
   onLayer: (id: string, patch: Partial<Layer>, session?: string) => void
   onGroup: (id: string, patch: Partial<LayerGroup>) => void
   onGroupShift: (start: number) => void; onEndEdit: (session: string) => void
@@ -35,20 +38,26 @@ interface InspectorProps {
   onImage: (file: File) => void; busy: boolean; generationEnabled: boolean
 }
 
-export default function LayerInspector({ scene, layer, group, waiting, images, pending, prompt, suggestion, onLayer, onGroup,
+export default function LayerInspector({ scene, layer, group, waiting, images, pending, prompt, suggestion, generation,
+  generationObservedAt, reconnecting = false, dependencyName, onLayer, onGroup,
   onGroupShift, onEndEdit, onMove, onRemove, onDetach, onSelect, onVisibility, onEditPending, onRetry,
   onPromptChange, onSendPrompt, onAcceptSuggestion, onCopySuggestion, onImage, busy, generationEnabled }: InspectorProps) {
   const [mode, setMode] = useState<'manual' | 'prompt'>('manual')
   const [nameDraft, setNameDraft] = useState<string | null>(null)
   const item = layer ?? group
+  const generationStatus = generation && <LayerRunStatus run={generation} reconnecting={reconnecting}
+    observedAt={generationObservedAt} ready={Boolean(layer)} onRetry={onRetry} />
   if (!item) return <aside id="layer-properties" tabIndex={-1} className={styles.inspector} aria-label="Layer properties">
     <div className={styles.panelTop}><h2>Properties</h2></div>
     {waiting ? <div className={styles.inspectorBody}>
       <h3 className={styles.selectionName}>{waiting.name}</h3>
-      <p className={styles.inspectorNote}>{waiting.status === 'failed' ? 'Generation failed.' : 'This layer is generating.'} You can start with a manual layer in the same slot.</p>
+      {generationStatus}
+      <p className={styles.inspectorNote}>{dependencyName ? 'Waiting for ' + dependencyName + '. '
+        : !generation ? waiting.status === 'failed' ? 'Generation failed. ' : 'This layer is generating. ' : ''}
+        You can start with a manual layer in the same slot.</p>
       <div className={styles.actions}>
         <button type="button" className={styles.inspectorAction} onClick={onEditPending}>Edit manually now</button>
-        {waiting.status === 'failed' && <button type="button" className={styles.button} onClick={() => onRetry(waiting.runId)}>Retry generation</button>}
+        {waiting.status === 'failed' && !generation?.retryable && <button type="button" className={styles.button} onClick={() => onRetry(waiting.runId)}>Retry generation</button>}
       </div>
     </div> : <p className={styles.inspectorBody}>Select a layer to edit its properties.</p>}
   </aside>
@@ -75,14 +84,15 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
     <div className={styles.panelTop}><h2>Properties</h2><span>{layer ? layerNames[layer.kind] : 'Style group'}</span></div>
     <div className={styles.inspectorBody}>
       <h3 className={styles.selectionName}>{item.name}</h3>
+      {generationStatus}
       {canPrompt && <div className={styles.inspectorModes} role="group" aria-label="Layer editing mode">
         <button type="button" aria-pressed={!showingPrompt} onClick={() => setMode('manual')}>Manual edit</button>
         <button type="button" aria-pressed={showingPrompt} onClick={() => setMode('prompt')}>Layer prompt</button>
       </div>}
 
       {showingPrompt ? <>
-        {layerRun?.status === 'pending' && <p className={styles.inspectorNote} role="status">Generating changes. You can keep editing.</p>}
-        {layerRun?.status === 'failed' && <div className={styles.inspectorNote} role="status">The layer prompt failed. <button type="button" className={styles.inlineAction} onClick={() => onRetry(layerRun.runId)}>Retry</button></div>}
+        {!generation && layerRun?.status === 'pending' && <p className={styles.inspectorNote} role="status">Generating changes. You can keep editing.</p>}
+        {!generation && layerRun?.status === 'failed' && <div className={styles.inspectorNote} role="status">The layer prompt failed. <button type="button" className={styles.inlineAction} onClick={() => onRetry(layerRun.runId)}>Retry</button></div>}
         <form onSubmit={event => { event.preventDefault(); onSendPrompt() }}>
           <label className={styles.label}>Prompt for this layer
             <textarea className={styles.field} rows={4} value={prompt} maxLength={4000}

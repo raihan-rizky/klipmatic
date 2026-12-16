@@ -1,0 +1,95 @@
+.viewport {
+  max-width: 100%;
+  overflow: auto hidden;
+  overscroll-behavior-inline: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+}
+
+.scrollCanvas {
+  width: max-content;
+  min-width: 100%;
+}
+
+.row {
+  grid-template-columns: var(--track-label) var(--timeline-track-width);
+  width: var(--timeline-canvas-width);
+}
+
+.pinnedLabel {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: #22271d;
+}
+
+.trackLabel {
+  background: #191d16;
+}
+
+.well {
+  width: var(--timeline-track-width);
+  min-width: var(--timeline-track-width);
+}
+
+.clipMove { cursor: grab; }
+.clipMove:active { cursor: grabbing; }
+.groupMoveBlocked { cursor: default; }
+
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .25rem;
+  min-height: 2.4rem;
+  padding: .25rem .65rem;
+  border-top: 1px solid #3e4438;
+  background: #22271d;
+}
+
+.toolButton {
+  min-width: 2.25rem;
+  min-height: 2rem;
+  padding: .25rem .5rem;
+  border: 1px solid #555e4b;
+  border-radius: 3px;
+  background: #30372a;
+  color: #f0eedf;
+  font-family: inherit;
+  font-size: .76rem;
+}
+
+.toolButton[aria-pressed="true"] { border-color: #b4cc78; color: #e8f5c5; }
+.toolButton:disabled { opacity: .48; }
+.toolButton:focus-visible { outline: 2px solid #bddc68; outline-offset: 2px; }
+
+.zoomLabel {
+  min-width: 3.2rem;
+  color: #c3c6b8;
+  text-align: center;
+  font-family: ui-monospace, "Cascadia Mono", monospace;
+  font-size: .7rem;
+}
+
+.snapStatus {
+  margin-inline-end: auto;
+  color: #d5ec9b;
+  font-size: .73rem;
+}
+
+.snapMarker {
+  position: absolute;
+  z-index: 4;
+  inset-block: 0;
+  width: 2px;
+  transform: translateX(-1px);
+  background: #e4f9a2;
+  box-shadow: 0 0 0 1px #20251b, 0 0 9px #d3f183;
+  pointer-events: none;
+}
+
+.emptyTrack { min-height: 49px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .viewport { scroll-behavior: auto; }
+}

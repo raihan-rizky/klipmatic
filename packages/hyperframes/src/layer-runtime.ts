@@ -1,6 +1,8 @@
 import type { Composition, Layer } from './layers'
 
 export type LayerTiming = Pick<Layer, 'id' | 'start' | 'end'>
+export type LayerTimingOverride = LayerTiming | readonly LayerTiming[]
+export type LayerPosition = Pick<Layer, 'id' | 'x' | 'y'>
 
 // The isolated renderer embeds this function. Keep browser dependencies inside it.
 export function mountComposition(root: HTMLElement, scene: Composition, images: Record<string, string>): { seek(frame: number, preview?: LayerTiming): void } {

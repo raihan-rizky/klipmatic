@@ -68,6 +68,46 @@ test('a worker progress refresh leaves the unsaved timeline and undo history in 
   expect(result.current.document).toEqual(initial)
 })
 
+test('same-sequence progress recovers from a network loss without replacing locally edited text', async () => {
+  const headline = makeLayer('text', 'headline', 0, 150)
+  const initial = { ...createComposition(DEFAULT_OUTPUT), layers: [headline] }
+  const generation = (count: number): NonNullable<LayerSceneDto['generation']> => ({
+    observedAt: `2026-12-16T10:00:0${count}.000Z`, cursor: 'progress-' + count,
+    scene: { runId: 'scene-run', attempt: 1, mode: 'scene', stage: 'generating_layers', queuedAt: '2026-12-16T09:59:00.000Z',
+      stageAt: '2026-12-16T10:00:00.000Z', readyCount: count, slots: null, finishedAt: null, retryable: false, eta: null },
+    byLayer: {},
+  })
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json(layerScene(initial, { generation: generation(3) })))
+    .mockRejectedValueOnce(new TypeError('Offline'))
+    .mockResolvedValueOnce(Response.json(layerScene(initial, { generation: generation(4) })))
+  vi.stubGlobal('fetch', fetcher)
+  const { result } = renderHook(() => useLayerEditor('project', 'revision'))
+  await waitFor(() => expect(result.current.remote?.generation?.scene?.readyCount).toBe(3))
+  act(() => result.current.edit({ ...initial, layers: [{ ...headline, text: 'My edit' }] }))
+  await act(async () => { await result.current.refresh() })
+  expect(result.current.reconnecting).toBe(true)
+  expect(result.current.remote?.generation?.scene?.readyCount).toBe(3)
+  await act(async () => { await result.current.refresh() })
+  expect(result.current.reconnecting).toBe(false)
+  expect(result.current.remote?.generation?.scene?.readyCount).toBe(4)
+  expect(result.current.document?.layers[0]).toMatchObject({ text: 'My edit' })
+  expect(fetcher.mock.calls[2]?.[0]).toContain('progress=progress-3')
+})
+
+test('a read that resolves after the next revision opens cannot restore the first revision', async () => {
+  const document = createComposition(DEFAULT_OUTPUT)
+  let resolvePrevious!: (response: Response) => void
+  const fetcher = vi.fn()
+    .mockReturnValueOnce(new Promise<Response>(resolve => { resolvePrevious = resolve }))
+    .mockResolvedValueOnce(Response.json(layerScene(document, { revisionId: 'next', sequence: 1 })))
+  vi.stubGlobal('fetch', fetcher)
+  const { result, rerender } = renderHook(({ revision }) => useLayerEditor('project', revision), { initialProps: { revision: 'old' } })
+  rerender({ revision: 'next' })
+  await waitFor(() => expect(result.current.remote?.revisionId).toBe('next'))
+  await act(async () => { resolvePrevious(Response.json(layerScene(document, { revisionId: 'old', sequence: 9 }))) })
+  expect(result.current.remote?.revisionId).toBe('next')
+})
+
 test('autosave works after a connection recovers from a failed initial load', async () => {
   const headline = makeLayer('text', 'headline', 0, 150)
   const initial = { ...createComposition(DEFAULT_OUTPUT), layers: [headline] }

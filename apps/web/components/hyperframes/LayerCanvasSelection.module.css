@@ -1,0 +1,42 @@
+.surface {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+
+.surface:focus-visible { outline: 2px solid var(--canvas-selection-accent, #d2f870); outline-offset: -3px; }
+.surface[data-dragging="true"] { cursor: grabbing; }
+
+.selection {
+  position: absolute;
+  border: 1px solid var(--canvas-selection-accent, #d2f870);
+  box-shadow: 0 0 0 1px #10140c;
+  pointer-events: none;
+}
+
+.handle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: 1px solid #18200f;
+  background: var(--canvas-selection-accent, #d2f870);
+}
+
+.topLeft { left: -4px; top: -4px; }
+.topRight { right: -4px; top: -4px; }
+.bottomLeft { left: -4px; bottom: -4px; }
+.bottomRight { right: -4px; bottom: -4px; }
+
+.guide {
+  position: absolute;
+  z-index: 2;
+  background: #e6ffab;
+  box-shadow: 0 0 3px #0f130b;
+  pointer-events: none;
+}
+
+.vertical { top: 0; bottom: 0; width: 1px; }
+.horizontal { left: 0; right: 0; height: 1px; }

@@ -1,16 +1,25 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createLayerCanvasRenderer } from '../../../../packages/hyperframes/src/layer-canvas'
+import { canvasLayerGeometry } from '../../../../packages/hyperframes/src/layer-canvas-geometry'
 import { prepareLayerCanvasMedia, type LayerCanvasMedia } from '../../../../packages/hyperframes/src/layer-canvas-media'
-import type { LayerTiming } from '../../../../packages/hyperframes/src/layer-runtime'
+import type { LayerPosition, LayerTimingOverride } from '../../../../packages/hyperframes/src/layer-runtime'
 import type { Composition } from '../../../../packages/hyperframes/src/layers'
+import LayerCanvasSelection from './LayerCanvasSelection'
 
-export default function LayerCanvas({ scene, images, frame, timing }: { scene: Composition; images: Record<string, string>; frame: number; timing?: LayerTiming }) {
+export default function LayerCanvas({ scene, images, frame, timing, selected, expanded, onSelect, onPause, onPosition }: {
+  scene: Composition; images: Record<string, string>; frame: number; timing?: LayerTimingOverride
+  selected?: string | null; expanded?: ReadonlySet<string>; onSelect?: (id: string) => void
+  onPause?: () => void; onPosition?: (position: LayerPosition) => void
+}) {
   const root = useRef<HTMLCanvasElement>(null)
   const refresh = useRef<(() => void) | null>(null)
-  const current = useRef({ frame, timing })
-  current.current = { frame, timing }
+  const mediaRef = useRef<LayerCanvasMedia | null>(null)
+  const [positionPreview, setPositionPreview] = useState<LayerPosition | null>(null)
+  const [mediaEpoch, setMediaEpoch] = useState(0)
+  const current = useRef({ frame, timing, position: positionPreview })
+  current.current = { frame, timing, position: positionPreview }
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -30,9 +39,12 @@ export default function LayerCanvas({ scene, images, frame, timing }: { scene: C
       try {
         while (!abort.signal.aborted && drawn !== version) {
           const next = version
-          const { frame, timing } = current.current
+          const { frame, timing, position } = current.current
           await media.prepareFrame(frame, timing)
-          if (!abort.signal.aborted && next === version) renderer.draw(frame, timing)
+          if (!abort.signal.aborted && next === version) {
+            renderer.draw(frame, timing, position ?? undefined)
+            setMediaEpoch(epoch => epoch + 1)
+          }
           drawn = next
         }
       } catch (cause) { report(cause) }
@@ -43,15 +55,24 @@ export default function LayerCanvas({ scene, images, frame, timing }: { scene: C
     void prepareLayerCanvasMedia(scene, images, abort.signal).then(prepared => {
       if (abort.signal.aborted) { prepared.dispose(); return }
       media = prepared
+      mediaRef.current = prepared
       renderer = createLayerCanvasRenderer(context, scene, media)
       void paint()
     }).catch(report)
-    return () => { abort.abort(); media?.dispose(); renderer?.dispose(); refresh.current = null }
+    return () => { abort.abort(); media?.dispose(); renderer?.dispose(); mediaRef.current = null; refresh.current = null }
   }, [scene, images])
 
-  useEffect(() => { refresh.current?.() }, [frame, timing])
+  useEffect(() => { refresh.current?.() }, [frame, timing, positionPreview])
+  const geometry = useMemo(() => canvasLayerGeometry(scene, frame, {
+    timing, position: positionPreview ?? undefined,
+    hasImage: assetId => !!mediaRef.current?.image(assetId),
+  }), [scene, frame, timing, positionPreview, mediaEpoch])
+  const previewPosition = (position: LayerPosition | null) => setPositionPreview(position)
+  const commitPosition = (position: LayerPosition) => { setPositionPreview(null); onPosition?.(position) }
   return <div className="relative w-full overflow-hidden bg-background" style={{ aspectRatio: scene.output.width / scene.output.height }}>
     <canvas ref={root} aria-label="Composition preview" className="block h-auto w-full" width={scene.output.width} height={scene.output.height} />
+    {selected !== undefined && <LayerCanvasSelection scene={scene} geometry={geometry} selected={selected} expanded={expanded}
+      frame={frame} onSelect={onSelect} onPause={onPause} onPreviewPosition={previewPosition} onPosition={commitPosition} />}
     {error && <p role="status" className="absolute inset-x-0 bottom-0 bg-background p-2">{error}</p>}
   </div>
 }

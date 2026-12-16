@@ -1,0 +1,43 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import { LayerGenerationStrip } from '../components/hyperframes/LayerGenerationStrip'
+import type { LayerGenerationRun } from '../lib/hyperframes/generationProgress'
+
+afterEach(() => { cleanup(); vi.useRealTimers() })
+
+const observedAt = '2026-12-16T10:00:00.000Z'
+const run: LayerGenerationRun = {
+  runId: 'run', attempt: 1, mode: 'scene', stage: 'generating_layers', queuedAt: '2026-12-16T09:59:24.000Z',
+  stageAt: observedAt, finishedAt: null, readyCount: 3, retryable: false,
+  slots: [
+    { id: 'backdrop', state: 'ready' }, { id: 'grid', state: 'ready' }, { id: 'headline', state: 'ready' },
+    { id: 'detail', state: 'skipped', reason: 'group_removed' },
+    { id: 'caption', state: 'pending' }, { id: 'rise', state: 'pending', dependencyId: 'caption' },
+  ],
+  eta: { lowerAt: '2026-12-16T10:00:20.000Z', upperAt: '2026-12-16T10:00:45.000Z' },
+}
+
+test('the progress strip shows the observed count and stops guessing after the ETA', () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+  const select = vi.fn()
+  render(<LayerGenerationStrip run={run} observedAt={observedAt} reconnecting={false}
+    layerNames={{ headline: 'Headline', detail: 'Detail' }} selectedId={null} onSelectSlot={select} onRetry={() => {}} />)
+  expect(screen.getByText('3 of 6 layers ready')).toBeTruthy()
+  expect(screen.getByText('About 20–45 s left')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Headline, Ready' }))
+  expect(select).toHaveBeenCalledWith('headline')
+  fireEvent.click(screen.getByRole('button', { name: 'Detail, Skipped' }))
+  expect(screen.getByText('The style group was removed.')).toBeTruthy()
+  act(() => vi.advanceTimersByTime(46_000))
+  expect(screen.getByText('Taking longer than usual')).toBeTruthy()
+  expect(screen.queryByText(/About .* left/)).toBeNull()
+})
+
+test('reconnecting leaves readiness visible and hides the old estimate', () => {
+  render(<LayerGenerationStrip run={run} observedAt={observedAt} reconnecting
+    layerNames={{}} selectedId={null} onSelectSlot={() => {}} onRetry={() => {}} />)
+  expect(screen.getByText('Reconnecting')).toBeTruthy()
+  expect(screen.getByText('3 of 6 layers ready')).toBeTruthy()
+  expect(screen.queryByText(/About .* left/)).toBeNull()
+})
