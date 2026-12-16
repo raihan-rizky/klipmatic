@@ -4,11 +4,11 @@ interface ErrorBody {
   error?: { message?: unknown }
 }
 
-export async function createPreviewClip(candidateId: string, signal?: AbortSignal) {
+export async function createPreviewClip(candidateId: string, signal?: AbortSignal, resumeClipId?: string) {
   const response = await fetch('/api/clips', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ candidateId }),
+    body: JSON.stringify({ candidateId, clipId: resumeClipId }),
     signal,
   })
   const body = (await response.json().catch(() => ({}))) as ErrorBody & {
@@ -31,9 +31,10 @@ export async function createPreviewClip(candidateId: string, signal?: AbortSigna
 export async function fetchClipPreviewStatus(
   clipId: string,
   signal?: AbortSignal,
+  sourceSegment = false,
 ): Promise<ClipPreviewStatus> {
-  const response = await fetch(`/api/clips/${clipId}/preview`, {
-    signal,
+  const response = await fetch(`/api/clips/${clipId}/preview${sourceSegment ? '?source=segment' : ''}`, {
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000),
     cache: 'no-store',
   })
   const body = (await response.json().catch(() => ({}))) as ErrorBody &

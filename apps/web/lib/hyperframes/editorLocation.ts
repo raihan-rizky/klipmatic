@@ -1,4 +1,5 @@
 import { UUID } from './errors'
+import { historyHref, isHistoryView } from '../history'
 
 export function editorHref(projectId?: string, revisionId?: string, exportId?: string): string {
   if (!projectId) return '/editor'
@@ -11,6 +12,10 @@ export function editorHref(projectId?: string, revisionId?: string, exportId?: s
 export function editorReturnPath(value: unknown): string {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return '/'
   const url = new URL(value, 'https://klipmatic.invalid')
+  if (url.pathname === '/projects') {
+    const view = url.searchParams.get('view')
+    return historyHref(isHistoryView(view) ? view : 'semua')
+  }
   const clip = url.pathname.match(/^\/clips\/([^/]+)$/)
   if (clip && UUID.test(clip[1]!)) return '/clips/' + clip[1]
   if (url.pathname !== '/editor') return '/'

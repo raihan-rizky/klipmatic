@@ -51,6 +51,7 @@ import type { ClipEditorPayload } from '@/lib/clipTypes'
 import { BUILTIN_MEDIA, getBuiltInAsset } from '@/lib/builtinMedia'
 import { browserExportSupport, exportClipMp4 } from '@/lib/browserExport'
 import { detectFaceFocusX } from '@/lib/faceFocus'
+import { historyHref } from '@/lib/history'
 import { downloadEncodedTimeline, saveEncodedTimeline, type EncodedTimelineExport } from '@/lib/hyperframes/browserSave'
 import { loadSegmentObjectUrl } from '@/lib/segmentCache'
 
@@ -325,6 +326,21 @@ function ReadyClipEditor({
     clipId,
     spec: history.present,
   })
+  const [returning, setReturning] = useState(false)
+  const linkedAnalysis = Boolean(payload.clip.candidateId)
+
+  async function returnToHistory() {
+    if (returning || exportInProgress.current) return
+    setReturning(true)
+    try {
+      await autosave.flush()
+      window.location.assign(linkedAnalysis ? '/projects/' + payload.clip.projectId + '#hasil-klip' : historyHref('editor'))
+    } catch {
+      // The autosave error stays visible in the editor.
+    } finally {
+      setReturning(false)
+    }
+  }
 
   function mediaTimelineUrl(mediaId: string, savedExport: boolean) {
     const source = savedExport ? 'exports' : 'revisions'
@@ -564,7 +580,7 @@ function ReadyClipEditor({
     try {
       await saveEncodedTimeline(payload.clip.projectId, clipId, file, setProgress)
       setUnsavedExports(current => current.filter(item => item.file.requestKey !== file.requestKey))
-      showToast('MP4 siap di Video tersimpan.', 'success')
+      showToast('MP4 tersimpan di Riwayat, bagian Video Tersimpan.', 'success')
       void refreshGeneratedMedia()
     } catch (cause) {
       const error = cause instanceof Error ? cause.message : 'Video gagal disimpan.'
@@ -613,7 +629,7 @@ function ReadyClipEditor({
       })
       if (!generated) {
         await markRenderStatus('done')
-        showToast('Ekspor selesai dan file sudah diunduh.', 'success')
+        showToast('MP4 sudah diunduh ke perangkat ini.', 'success')
       }
     } catch (cause) {
       if (!generated) await markRenderStatus('failed').catch(() => undefined)
@@ -740,6 +756,11 @@ function ReadyClipEditor({
             exportBlockedReason={auditioning ? 'Terapkan atau batalkan pratinjau gaya.' : undefined}
             onExport={() => void runExport()}
             generated={Boolean(payload.clip.originRevisionId)}
+            returnAction={{
+              label: returning ? 'Menyimpan edit…' : linkedAnalysis ? 'Kembali ke hasil' : 'Kembali ke Riwayat',
+              disabled: returning || exportPhase !== null,
+              run: () => void returnToHistory(),
+            }}
           />
         }
         preview={

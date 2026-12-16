@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
+import { ANALYSIS_STAGE_LABELS } from '@/lib/history'
 import type { PublicJob } from '@/lib/projectJobs'
 import { WorkerAvailability } from './WorkerAvailability'
 import { cn } from '@/lib/utils'
@@ -19,9 +20,9 @@ type PipelineJob = JobState & {
   availability?: PublicJob['availability']
 }
 
-const PIPELINE_TYPES = ['ingest', 'transcribe', 'analyze', 'prepare_thumbnails', 'render_previews'] as const
+const PIPELINE_LABELS = [...new Set(Object.values(ANALYSIS_STAGE_LABELS))]
 
-export function JobProgress({ projectId }: { projectId: string }) {
+export function JobProgress({ projectId, initialJobId }: { projectId: string; initialJobId?: string }) {
   const [job, setJob] = useState<PipelineJob | null>(null)
   const [pollError, setPollError] = useState<string | null>(null)
   const [initialLoadDone, setInitialLoadDone] = useState(false)
@@ -31,6 +32,7 @@ export function JobProgress({ projectId }: { projectId: string }) {
   const [now, setNow] = useState(Date.now())
   const clock = useRef({server:Date.now(),tick:performance.now()})
   const refreshed = useRef(new Set<string>())
+  const lastJob = useRef({ projectId, id: initialJobId })
   const retryInFlight = useRef(false)
   const refreshResults = useRouter().refresh
 
@@ -81,8 +83,13 @@ export function JobProgress({ projectId }: { projectId: string }) {
           availability:latest.availability,
         })
 
+        const previous = lastJob.current
+        lastJob.current = { projectId, id: latest.id }
+        const stageChanged = previous.projectId === projectId && previous.id && latest.id !== previous.id
         if (latest.status==='done' && !refreshed.current.has(latest.id)) {
           refreshed.current.add(latest.id)
+          refreshResults()
+        } else if (stageChanged) {
           refreshResults()
         }
         if (latest.status==='queued' || latest.status==='running') timer=setTimeout(refreshJob,latest.timeout ? 10000 : 3000)
@@ -153,8 +160,7 @@ export function JobProgress({ projectId }: { projectId: string }) {
   }
 
   const failed = Boolean(job.timeout) || job.status === 'failed' || job.status === 'dead'
-  const currentIndex = Math.min(3,PIPELINE_TYPES.indexOf(job.type))
-  const labels = ['Ambil video', 'Transkripsi', 'Cari highlight', 'Siapkan preview']
+  const currentIndex = PIPELINE_LABELS.indexOf(ANALYSIS_STAGE_LABELS[job.type])
 
   return (
     <Card className={cn(failed && 'border-danger/35')}>
@@ -162,18 +168,19 @@ export function JobProgress({ projectId }: { projectId: string }) {
         <div className="flex items-center justify-between gap-4">
           <div>
             <p className="text-xs font-black uppercase tracking-[0.16em] text-primary">
-              {failed ? 'Proses terhenti' : job.status==='done' ? 'Pipeline selesai' : 'Pipeline aktif'}
+              {failed ? 'Proses terhenti' : job.status==='done' ? 'Analisis selesai' : 'Progres analisis'}
             </p>
             <p role="status" className={cn('mt-1 font-bold', failed && 'text-danger')}>
               {progressLabel(job,now)}
             </p>
           </div>
-          {!failed && (
+          {!failed && job.status === 'running' && job.progress > 0 && (
             <span className="font-mono text-sm font-bold text-primary">{job.progress}%</span>
           )}
         </div>
         {(job.status === 'queued' || job.status === 'running') && <WorkerAvailability snapshot={job.availability} className="mt-2" />}
-        {!failed && <Progress className="mt-4" value={job.progress} aria-label="Progress pipeline" />}
+        {!failed && job.status === 'running' && job.progress > 0 &&
+          <Progress className="mt-4" value={job.progress} aria-label="Progres tahap saat ini" />}
         {pollError && <p role="alert" className="mt-3 text-sm text-danger">{pollError}</p>}
         {retryError && <p role="alert" className="mt-3 text-sm text-danger">{retryError}</p>}
         {failed && <div className="mt-4 flex gap-3">
@@ -185,7 +192,7 @@ export function JobProgress({ projectId }: { projectId: string }) {
         </div>}
 
         <ol className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {labels.map((label, index) => {
+          {PIPELINE_LABELS.map((label, index) => {
             const complete = index < currentIndex || (index === currentIndex && job.status === 'done')
             const active = index === currentIndex && !complete
             const stageFailed = active && failed

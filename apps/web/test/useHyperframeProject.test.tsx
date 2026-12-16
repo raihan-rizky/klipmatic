@@ -8,6 +8,27 @@ const draft = { ...DEFAULT_DRAFT, prompt: 'A quiet morning.' }
 const initial: HyperframeProjectDto = { id: 'project', title: 'Morning', draft, draftVersion: 1, activeRevisionId: null, selectedRevisionId: null, revisions: [] }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear() })
 
+test('saves a new prompt as an editable project before generating a video', async () => {
+  const blank = { ...initial, draft: DEFAULT_DRAFT, draftVersion: 0 }
+  const fetcher = vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (url === '/api/hyperframes/projects' && init.method === 'POST') return Response.json({ projectId: initial.id })
+    if (init.method === 'PATCH') return Response.json(initial)
+    return Response.json(blank)
+  })
+  vi.stubGlobal('fetch', fetcher)
+  const { result } = renderHook(() => useHyperframeProject(undefined, undefined, {
+    ownerId: 'owner', onProjectCreated: vi.fn(),
+  }))
+  act(() => result.current.edit({ prompt: draft.prompt }))
+  await act(async () => { await result.current.saveDraft() })
+
+  expect(result.current.project?.id).toBe(initial.id)
+  expect(result.current.saved).toBe(true)
+  const save = fetcher.mock.calls.find(([, init]) => init?.method === 'PATCH')!
+  expect(JSON.parse(String(save[1]?.body))).toMatchObject({ draft: { prompt: draft.prompt }, expectedVersion: 0 })
+  expect(fetcher.mock.calls.some(([url, init]) => url.endsWith('/revisions') && init?.method === 'POST')).toBe(false)
+})
+
 test('recovers the exact outstanding submission after a remount', async () => {
   let writes = 0
   const submissions: string[] = []

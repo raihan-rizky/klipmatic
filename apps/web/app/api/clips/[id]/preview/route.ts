@@ -13,12 +13,16 @@ function missing() {
 
 export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(
   '/api/clips/[id]/preview',
-  async (_request, ctx, log) => {
+  async (request, ctx, log) => {
   const user = await currentAppUser()
   if (!user) return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Silakan masuk dulu.' } }, { status: 401 })
 
   try {
-    return NextResponse.json(await loadClipPreview(sql, user.id, (await ctx.params).id))
+    const { id } = await ctx.params
+    const preview = new URL(request.url).searchParams.get('source') === 'segment'
+      ? await loadClipPreview(sql, user.id, id, true)
+      : await loadClipPreview(sql, user.id, id)
+    return NextResponse.json(preview)
   } catch (error) {
     if (error instanceof ClipNotFoundError) return missing()
     log.error('clip.preview.failed', errorFields(error))

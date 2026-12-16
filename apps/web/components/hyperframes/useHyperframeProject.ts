@@ -231,6 +231,49 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     try { return await pendingProject } finally { creatingProject.current = null }
   }
 
+  async function draftWithUploads(id: string): Promise<HyperframeDraft> {
+    const assetIds = [...draftRef.current.assetIds]
+    const stagedIds = new Set<string>()
+    for (const file of files) {
+      let assetId = uploaded.current.get(file)
+      if (!assetId) {
+        const asset = await uploadMediaAsset(id, file, progress => setBusy(`Mengunggah ${file.name}: ${Math.round(progress * 100)}%`))
+        assetId = asset.id
+        uploaded.current.set(file, assetId)
+      }
+      stagedIds.add(assetId)
+      if (!assetIds.includes(assetId)) assetIds.push(assetId)
+    }
+    if (stagedIds.size) {
+      const deadline = Date.now() + 120000
+      while (true) {
+        const listing = await request<{ assets: Array<{ id: string; status: string }> }>(`/api/projects/${id}/assets`)
+        const preparing = [...stagedIds].map(assetId => listing.assets.find(asset => asset.id === assetId))
+        if (preparing.some(asset => !asset || ['failed', 'expired'].includes(asset.status))) {
+          throw new RequestError('Gambar gagal diperiksa. Hapus lampiran tersebut, lalu unggah ulang.', 'ASSET_FAILED')
+        }
+        if (preparing.every(asset => asset?.status === 'ready')) break
+        if (Date.now() >= deadline) throw new RequestError('Gambar masih diproses. Coba lagi setelah gambar siap.', 'ASSET_PENDING')
+        setBusy('Memeriksa gambar')
+        await new Promise(resolve => setTimeout(resolve, 1500))
+      }
+    }
+    return { ...draftRef.current, assetIds }
+  }
+
+  const saveDraft = () => perform(async () => {
+    const existingId = projectRef.current?.id
+    if (existingId && recover(existingId)) throw new RequestError('Tunggu permintaan aktif selesai untuk menyimpan draf.', 'PROJECT_BUSY')
+    if (!existingId && !draftRef.current.prompt.trim() && !files.length) return
+    setBusy('Menyimpan draf')
+    const id = await ensureProject()
+    const snapshot = await draftWithUploads(id)
+    await save(snapshot)
+    draftRef.current = snapshot
+    setDraft(snapshot)
+    setFiles([])
+  })
+
   const generate = (baseRevisionId?: string) => perform(async () => {
     const existingId = projectRef.current?.id
     const outstanding = existingId && recover(existingId)
@@ -250,29 +293,8 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     setBusy('Menyiapkan gambar')
     const id = await ensureProject()
     if (!pending.current) await save(draftRef.current)
-    const assetIds = [...draftRef.current.assetIds]
-    for (const file of files) {
-      let assetId = uploaded.current.get(file)
-      if (!assetId) {
-        const asset = await uploadMediaAsset(id, file, progress => setBusy(`Mengunggah ${file.name}: ${Math.round(progress * 100)}%`))
-        assetId = asset.id
-        uploaded.current.set(file, assetId)
-      }
-      if (!assetIds.includes(assetId)) assetIds.push(assetId)
-    }
-    if (files.length) {
-      const deadline = Date.now() + 120000
-      while (true) {
-        const listing = await request<{ assets: Array<{ id: string; status: string }> }>(`/api/projects/${id}/assets`)
-        const preparing = [...uploaded.current.values()].filter(assetId => assetIds.includes(assetId)).map(assetId => listing.assets.find(asset => asset.id === assetId))
-        if (preparing.some(asset => !asset || ['failed', 'expired'].includes(asset.status))) throw new RequestError('Gambar gagal diperiksa. Hapus lampiran tersebut, lalu unggah ulang.', 'ASSET_FAILED')
-        if (preparing.every(asset => asset?.status === 'ready')) break
-        if (Date.now() >= deadline) throw new RequestError('Gambar masih diproses. Coba buat video lagi setelah gambar siap.', 'ASSET_PENDING')
-        setBusy('Memeriksa gambar')
-        await new Promise(resolve => setTimeout(resolve, 1500))
-      }
-    }
-    const snapshot = { ...draftRef.current, assetIds, ...(baseRevisionId ? { baseRevisionId } : {}) }
+    const uploadedDraft = await draftWithUploads(id)
+    const snapshot = baseRevisionId ? { ...uploadedDraft, baseRevisionId } : uploadedDraft
     const signature = JSON.stringify(snapshot)
     await save(snapshot)
     remember(id, { originRevisionId: selectedId, url: `/api/hyperframes/projects/${id}/revisions`, body: { draft: snapshot, expectedVersion: draftVersion.current, requestKey: crypto.randomUUID() } })
@@ -308,5 +330,5 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     return result.clipId
   }, [])
 
-  return { project, draft, selected, dirty, files, setFiles, edit, restore, generate, retry, reloadDraft, openTimeline, ensureProject, canOpenTarget, refresh, busy, saving, saved: JSON.stringify(draft) === savedDraft.current && !files.length, error, setError, connected, loading }
+  return { project, draft, selected, dirty, files, setFiles, edit, restore, generate, saveDraft, retry, reloadDraft, openTimeline, ensureProject, canOpenTarget, refresh, busy, saving, saved: JSON.stringify(draft) === savedDraft.current && !files.length, error, setError, connected, loading }
 }

@@ -31,7 +31,7 @@ const REASONS = new Set([...TRANSIENT_REASONS,...CONFIG_REASONS,'SOURCE_UNSUPPOR
   'SOURCE_RESTRICTED','INVALID_RANGE','PROJECT_MISMATCH','CLIP_MISMATCH','STATE_CHANGED',
   'CAPACITY','STAGING_LIMIT','MEMORY_LIMIT','DISK_LIMIT','PROFILE_LIMIT'])
 const CODES = new Set<string>([...ERROR_CODES,'RESOURCE_LIMIT'])
-const MAX_QUEUE_WAIT_MS = 5 * 60_000
+export const MAX_QUEUE_WAIT_MS = 5 * 60_000
 
 function retryable(job: {status:string;error_code:string|null;reason:string|null}) {
   if (!['dead','failed'].includes(job.status) || CONFIG_REASONS.has(job.reason ?? '')

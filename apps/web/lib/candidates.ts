@@ -1,4 +1,5 @@
 import type { Sql } from 'postgres'
+import { DEFAULT_EDIT_SPEC } from '@klipmatic/engine'
 
 export interface CandidateView {
   id: string
@@ -14,6 +15,7 @@ export interface CandidateView {
   thumbnailUrl: string | null
   previewStatus: 'pending' | 'rendering' | 'ready' | 'failed'
   previewUrl: string | null
+  savedClipId?: string
 }
 
 export type PipelineJobStatus = 'queued' | 'running' | 'done' | 'failed' | 'dead'
@@ -42,12 +44,18 @@ export async function listCandidates(
     select c.id, c.start_sec, c.end_sec, c.score, c.title, c.hook_text,
            c.reason, c.transcript_slice, c.thumbnail_status,
            c.thumbnail_r2_key, s.thumbnail_url as source_thumbnail_url,
-           c.preview_status, c.preview_r2_key
+           c.preview_status, c.preview_r2_key, saved.id as saved_clip_id
       from clip_candidates c
       join projects p on p.id = c.project_id
       join sources s on s.id = p.source_id
+      left join lateral (
+        select cl.id from clips cl
+        where cl.project_id = p.id and cl.candidate_id = c.id
+          and cl.edit_spec not in ('{}'::jsonb, ${sql.json(JSON.parse(JSON.stringify(DEFAULT_EDIT_SPEC)))}::jsonb)
+        order by coalesce(cl.updated_at, cl.created_at) desc, cl.id desc limit 1
+      ) saved on true
      where c.project_id = ${projectId} and p.user_id = ${userId}
-     order by c.score desc, c.start_sec asc
+     order by c.score desc, c.start_sec asc, c.id
      limit 10
   `
   // Kolom numeric datang sebagai string dari driver: presisi arbitrer tidak
@@ -73,6 +81,7 @@ export async function listCandidates(
       r.preview_status === 'ready' && r.preview_r2_key
         ? `/api/candidates/${r.id as string}/preview-file`
         : null,
+    ...(r.saved_clip_id ? { savedClipId: String(r.saved_clip_id) } : {}),
   }))
 }
 
@@ -158,12 +167,6 @@ export function formatRange(startSec: number, endSec: number): string {
 
 export type ProjectViewState = 'progress' | 'no-job' | 'results'
 
-/**
- * Bilah progress hanya relevan selama hasil belum ada; begitu kandidat muncul
- * pekerjaannya sudah selesai dan bilah progress cuma jadi kebisingan. Dipisah
- * dari komponen halaman supaya percabangan tiga keadaan ini bisa diuji tanpa
- * merender server component yang menyentuh cookie dan database.
- */
 export function projectViewState(args: {
   hasActiveJob: boolean
   candidateCount: number

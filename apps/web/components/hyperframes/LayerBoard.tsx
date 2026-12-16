@@ -359,7 +359,8 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
       {local.state.phase === 'rendering' && `Rendering ${local.state.frame} of ${local.state.total}`}
       {local.state.phase === 'saving' && `Saving video ${Math.round(local.state.progress * 100)}%`}
       {(local.state.phase === 'saved' || ((phase === 'idle' || phase === 'active-elsewhere') && remoteAttempt?.state === 'ready')) && <>
-        MP4 ready <button type="button" className={styles.button} onClick={event => onSaved(event.currentTarget)}>Saved videos</button>
+        MP4 tersimpan. <button type="button" className={styles.button} onClick={event => onSaved(event.currentTarget)}>Saved videos</button>
+        <a className={styles.button} href="/projects?view=video">Lihat di Riwayat</a>
       </>}
       {(phase === 'idle' || phase === 'active-elsewhere') && remoteAttempt?.state === 'active' && 'Rendering in another tab or device.'}
       {(phase === 'idle' || phase === 'active-elsewhere') && remoteAttempt?.state === 'retryable' &&
@@ -403,7 +404,10 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
       <WorkerAvailability snapshot={workerProgress.availability} />
     </div>}
     {render && <div className={styles.status} role="status">
-      {render.status === 'ready' ? <>MP4 ready <button type="button" className={styles.button} onClick={event => onSaved(event.currentTarget)}>Saved videos</button></>
+      {render.status === 'ready' ? <>
+        MP4 tersimpan. <button type="button" className={styles.button} onClick={event => onSaved(event.currentTarget)}>Saved videos</button>
+        <a className={styles.button} href="/projects?view=video">Lihat di Riwayat</a>
+      </>
         : render.status === 'failed' || renderProgress?.timedOut ? <>
           {renderProgress?.timedOut ? 'Processing timed out' : 'Render failed'}{' '}
           <button type="button" className={styles.button} disabled={rendering} onClick={() => void retryRender(render.id)}>Retry render</button></>

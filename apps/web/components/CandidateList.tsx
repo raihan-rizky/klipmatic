@@ -153,7 +153,7 @@ export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
                     <p className="text-sm text-muted">
                       {'Saran gaya · ' + clipStyleLabel(recommendClipStyle(candidate.title, candidate.hookText))}
                     </p>
-                    <CreateClipButton candidateId={candidate.id} />
+                    <CreateClipButton candidateId={candidate.id} resumeClipId={candidate.savedClipId} />
                   </div>
                 </CardContent>
               </Card>
@@ -168,7 +168,7 @@ export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
           open
           hasPrevious={activeIndex > 0}
           hasNext={activeIndex < candidates.length - 1}
-          initialClipId={clipIds[activeCandidate.id] ?? null}
+          initialClipId={activeCandidate.savedClipId ?? clipIds[activeCandidate.id] ?? null}
           onOpenChange={(open) => {
             if (!open) {
               const opener = previewButtons.current[activeIndex]

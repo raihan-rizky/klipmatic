@@ -41,6 +41,7 @@ export function EditorHeader({
   onExport,
   generated = false,
   uploading = false,
+  returnAction,
 }: {
   title: string
   duration: number
@@ -55,6 +56,7 @@ export function EditorHeader({
   onExport: () => void
   generated?: boolean
   uploading?: boolean
+  returnAction?: { label: string; disabled: boolean; run: () => void }
 }) {
   const exportHintId = useId()
   const action = exporting
@@ -65,9 +67,10 @@ export function EditorHeader({
       <header className="border-b border-border bg-surface px-4 py-3 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-primary">
-              Video editor
-            </p>
+            {returnAction
+              ? <Button type="button" size="sm" variant="ghost" onClick={returnAction.run}
+                className="-ml-3" disabled={returnAction.disabled}>{returnAction.label}</Button>
+              : <p className="text-xs font-black uppercase tracking-[0.18em] text-primary">Video editor</p>}
             <h1 className="truncate text-xl font-black tracking-normal sm:text-2xl">
               {title}
             </h1>

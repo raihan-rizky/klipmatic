@@ -133,6 +133,7 @@ export async function loadClipPreview(
   sql: Sql,
   userId: string,
   clipId: string,
+  sourceSegment = false,
 ): Promise<ClipPreviewStatus> {
   if (!UUID_RE.test(clipId)) throw new ClipNotFoundError()
   const generated = await loadGeneratedClipObject(sql, userId, clipId)
@@ -162,9 +163,9 @@ export async function loadClipPreview(
       left join lateral (
         select j.id, j.status, j.error_code
           from jobs j
-         where j.type = 'render_previews'
-           and j.project_id = p.id
-         order by j.created_at desc
+         where j.project_id = p.id
+           and ${sourceSegment ? sql`j.type = 'fetch_segments' and j.payload->>'clip_id' = cl.id::text` : sql`j.type = 'render_previews'`}
+         order by j.created_at desc, j.id desc
          limit 1
       ) job on true
      where cl.id = ${clipId}
@@ -172,9 +173,10 @@ export async function loadClipPreview(
      limit 1`
   if (!row) throw new ClipNotFoundError()
 
-  const prerenderReady = row.preview_status === 'ready' && Boolean(row.preview_r2_key)
+  const prerenderReady = !sourceSegment && row.preview_status === 'ready' && Boolean(row.preview_r2_key)
   const segmentReady = Boolean(row.segment_id) && !Boolean(row.segment_is_fixture)
-  const failed = Boolean(row.segment_is_fixture) || row.preview_status === 'failed' || row.job_status === 'failed' || row.job_status === 'dead'
+  const failed = Boolean(row.segment_is_fixture) || (!sourceSegment && row.preview_status === 'failed')
+    || row.job_status === 'failed' || row.job_status === 'dead'
 
   if (prerenderReady) {
     return {
@@ -196,10 +198,10 @@ export async function loadClipPreview(
       prerendered: false,
     }
   }
-  const previewStatus = row.preview_status as 'pending' | 'rendering' | 'ready' | 'failed' | null
+  const rendering = sourceSegment ? row.job_status === 'running' : row.preview_status === 'rendering'
   return {
     clipId: row.id as string,
-    status: failed ? 'failed' : previewStatus === 'rendering' ? 'rendering' : 'pending',
+    status: failed ? 'failed' : rendering ? 'rendering' : 'pending',
     url: null,
     jobId: (row.job_id as string | null) ?? null,
     errorCode: (row.job_error_code as string | null) ?? null,
@@ -233,8 +235,11 @@ export async function createClipFromCandidate(
   sql: Sql,
   userId: string,
   candidateId: string,
+  resumeClipId?: string,
 ): Promise<{ clipId: string; jobId: string | null }> {
-  if (!UUID_RE.test(candidateId)) throw new ClipNotFoundError()
+  if (!UUID_RE.test(candidateId) || (resumeClipId !== undefined && !UUID_RE.test(resumeClipId))) {
+    throw new ClipNotFoundError()
+  }
 
   return sql.begin(async (tx) => {
     const [candidate] = await tx`
@@ -247,7 +252,9 @@ export async function createClipFromCandidate(
 
     const [existing] = await tx`
       select id from clips where candidate_id = ${candidateId} and project_id = ${candidate.project_id}
-      order by created_at desc limit 1`
+        ${resumeClipId ? tx`and id = ${resumeClipId}` : tx``}
+      order by created_at desc, id desc limit 1`
+    if (resumeClipId && !existing) throw new ClipNotFoundError()
     const clipId = existing
       ? (existing.id as string)
       : ((

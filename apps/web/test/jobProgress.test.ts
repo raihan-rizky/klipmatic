@@ -28,6 +28,10 @@ describe('progressLabel', () => {
     )
   })
 
+  test.each([[1, 'Sedang diproses'], [2, 'Mencoba ulang (2/3)']])('running attempt %i omits unmeasured progress', (attempts, label) => {
+    expect(progressLabel({ status: 'running', progress: 0, errorCode: null, attempts })).toBe(label)
+  })
+
   test('selesai', () => {
     expect(progressLabel({ status: 'done', progress: 100, errorCode: null })).toBe('Selesai')
   })

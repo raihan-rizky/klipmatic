@@ -82,6 +82,7 @@ export function useEditorAutosave({
   useEffect(() => {
     if (status === 'saved') return
     const warn = (event: BeforeUnloadEvent) => {
+      if (saved.current === latest.current) return
       event.preventDefault()
       event.returnValue = ''
     }

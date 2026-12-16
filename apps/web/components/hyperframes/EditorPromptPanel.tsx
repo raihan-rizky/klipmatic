@@ -68,6 +68,16 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
       onChange={state.edit} onSubmit={onGenerate ?? (() => void state.generate())}
       disabled={!!state.busy || state.loading} canGenerate={enabled && !active && !conflict}
       busy={state.busy} hasRevisions={!!state.project?.revisions.length} />
+    <div className="flex flex-wrap items-center gap-2">
+      {state.project && state.saved && !state.busy && !state.saving
+        ? <p role="status" className="text-sm text-muted">
+          Draf tersimpan di <a href="/projects?view=editor" className="font-bold underline underline-offset-4">Editor Tersimpan</a>.
+        </p>
+        : <button type="button" className={styles.secondary}
+          disabled={!!state.busy || state.saving || state.loading || conflict ||
+            (!state.project && !state.draft.prompt.trim() && !state.files.length)}
+          onClick={() => void state.saveDraft()}>Simpan draf</button>}
+    </div>
     {!!state.project?.revisions.length && <RevisionHistory revisions={state.project.revisions}
       selectedId={target?.id ?? state.selected?.id} onSelect={onSelectRevision ?? state.restore} disabled={!!state.busy} />}
   </section>

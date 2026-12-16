@@ -26,8 +26,8 @@ import {
 type PreviewState =
   | { kind: 'idle' }
   | { kind: 'preparing'; clipId: string | null }
-  | { kind: 'ready'; clipId: string; url: string }
-  | { kind: 'failed'; clipId: string | null; message: string }
+  | { kind: 'ready'; clipId: string; url: string; prerendered: boolean }
+  | { kind: 'failed'; clipId: string | null; message: string; recoverPreview?: boolean }
 
 export interface CandidatePreviewModalProps {
   candidate: CandidateView
@@ -80,7 +80,7 @@ export function CandidatePreviewModal({
   const router = useRouter()
   const [state, setState] = useState<PreviewState>(() =>
     candidate.previewUrl
-      ? { kind: 'ready', clipId: initialClipId ?? '', url: candidate.previewUrl }
+      ? { kind: 'ready', clipId: '', url: candidate.previewUrl, prerendered: true }
       : { kind: 'idle' },
   )
   const operationRef = useRef<AbortController | null>(null)
@@ -102,22 +102,23 @@ export function CandidatePreviewModal({
     // membuat clip dulu; jalur create-clip hanya untuk kandidat yang belum
     // di-render oleh worker.
     if (candidate.previewUrl) {
-      setState({ kind: 'ready', clipId: initialClipId ?? '', url: candidate.previewUrl })
+      setState({ kind: 'ready', clipId: '', url: candidate.previewUrl, prerendered: true })
     } else {
       setState({ kind: 'idle' })
     }
     return stopMedia
-  }, [candidate.id, candidate.previewUrl, initialClipId, open, stopMedia])
+  }, [candidate.id, candidate.previewUrl, open, stopMedia])
 
   const poll = useCallback(async (clipId: string, signal: AbortSignal) => {
     let retryIndex = 0
-    while (!signal.aborted) {
+    const deadline = Date.now() + 5 * 60_000
+    while (!signal.aborted && Date.now() < deadline) {
       let transientError = false
       try {
-        const status = await fetchClipPreviewStatus(clipId, signal)
+        const status = await fetchClipPreviewStatus(clipId, signal, true)
         retryIndex = 0
         if (status.status === 'ready' && status.url) {
-          setState({ kind: 'ready', clipId, url: status.url })
+          setState({ kind: 'ready', clipId, url: status.url, prerendered: false })
           return
         }
         if (status.status === 'failed') {
@@ -134,7 +135,7 @@ export function CandidatePreviewModal({
       }
 
       try {
-        const wait = POLL_DELAYS[Math.min(retryIndex, POLL_DELAYS.length - 1)]!
+        const wait = Math.min(POLL_DELAYS[Math.min(retryIndex, POLL_DELAYS.length - 1)]!, Math.max(0, deadline - Date.now()))
         await delay(wait, signal)
         if (transientError) {
           retryIndex = Math.min(retryIndex + 1, POLL_DELAYS.length - 1)
@@ -144,28 +145,26 @@ export function CandidatePreviewModal({
         throw error
       }
     }
+    if (!signal.aborted) setState({ kind: 'failed', clipId, message: 'Pratinjau belum siap. Coba cek lagi.' })
   }, [])
 
-  const startPreview = useCallback(async (forceCreate = false) => {
+  const startPreview = useCallback(async () => {
     stopMedia()
     const operation = new AbortController()
     operationRef.current = operation
-    const knownClipId = forceCreate ? null : initialClipId
-    setState({ kind: 'preparing', clipId: knownClipId })
+    setState({ kind: 'preparing', clipId: initialClipId })
 
     try {
-      const clipId = knownClipId ?? (
-        await createPreviewClip(candidate.id, operation.signal)
-      ).clipId
-      if (!knownClipId) onClipResolved(candidate.id, clipId)
+      const { clipId } = await createPreviewClip(candidate.id, operation.signal, initialClipId ?? undefined)
       if (operation.signal.aborted) return
+      if (clipId !== initialClipId) onClipResolved(candidate.id, clipId)
       setState({ kind: 'preparing', clipId })
       await poll(clipId, operation.signal)
     } catch (error) {
       if (isAbort(error) || operation.signal.aborted) return
       setState({
         kind: 'failed',
-        clipId: knownClipId,
+        clipId: initialClipId,
         message: error instanceof Error ? error.message : 'Gagal menyiapkan preview.',
       })
     }
@@ -179,31 +178,26 @@ export function CandidatePreviewModal({
   }, [onNext, onPrevious, stopMedia])
 
   const editClip = useCallback(async () => {
-    const clipId = state.kind === 'idle'
-      ? initialClipId
-      : state.clipId
-    if (clipId) {
-      router.push(`/clips/${clipId}`)
-      return
-    }
-
+    const knownClip = state.kind === 'idle' ? null : state.clipId
+    const clipId = candidate.savedClipId || knownClip || initialClipId
     stopMedia()
     const operation = new AbortController()
     operationRef.current = operation
-    setState({ kind: 'preparing', clipId: null })
+    setState({ kind: 'preparing', clipId })
     try {
-      const created = await createPreviewClip(candidate.id, operation.signal)
+      const created = await createPreviewClip(candidate.id, operation.signal, clipId ?? undefined)
+      if (operation.signal.aborted) return
       onClipResolved(candidate.id, created.clipId)
       router.push(`/clips/${created.clipId}`)
     } catch (error) {
       if (isAbort(error) || operation.signal.aborted) return
       setState({
         kind: 'failed',
-        clipId: null,
+        clipId,
         message: error instanceof Error ? error.message : 'Gagal membuka editor.',
       })
     }
-  }, [candidate.id, initialClipId, onClipResolved, router, state, stopMedia])
+  }, [candidate.id, candidate.savedClipId, initialClipId, onClipResolved, router, state, stopMedia])
 
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen) stopMedia()
@@ -258,10 +252,15 @@ export function CandidatePreviewModal({
               src={state.url}
               poster={poster}
               controls
-              autoPlay={Boolean(candidate.previewUrl)}
-              muted={Boolean(candidate.previewUrl)}
+              autoPlay={state.prerendered}
+              muted={state.prerendered}
               playsInline
               preload="auto"
+              onError={() => setState({
+                kind: 'failed', clipId: state.clipId || initialClipId,
+                message: state.prerendered ? 'Pratinjau tersimpan belum bisa diputar.' : 'Potongan video belum bisa diputar.',
+                recoverPreview: state.prerendered,
+              })}
             />
           ) : (
             <>
@@ -295,10 +294,10 @@ export function CandidatePreviewModal({
                       type="button"
                       variant="secondary"
                       className="mt-3"
-                      onClick={() => void startPreview(true)}
+                      onClick={() => void startPreview()}
                     >
                       <RotateCcw className="size-4" aria-hidden="true" />
-                      Coba lagi
+                      {state.recoverPreview ? 'Siapkan pratinjau' : 'Coba lagi'}
                     </Button>
                   </div>
                 )}
@@ -330,7 +329,7 @@ export function CandidatePreviewModal({
             </Button>
             <Button type="button" onClick={() => void editClip()}>
               <Clapperboard className="size-4" aria-hidden="true" />
-              Edit klip
+              {candidate.savedClipId ? 'Lanjutkan edit' : 'Edit klip'}
             </Button>
             <Button
               type="button"

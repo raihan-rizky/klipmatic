@@ -32,9 +32,9 @@ export function progressLabel(job: JobState, nowMs = Date.now()): string {
       }
       return 'Menunggu giliran...'
     case 'running':
-      if (attempts>1) return `Mencoba ulang (${attempts}/${maximum}) · ${job.progress}%`
+      if (attempts>1) return `Mencoba ulang (${attempts}/${maximum})${job.progress > 0 ? ` · ${job.progress}%` : ''}`
       if (job.phase==='preparing' || job.phase==='resolving') return 'Menyiapkan video'
-      return `Memproses... ${job.progress}%`
+      return job.progress > 0 ? `Memproses... ${job.progress}%` : 'Sedang diproses'
     case 'done':
       return 'Selesai'
     case 'failed':

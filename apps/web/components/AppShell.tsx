@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { Clapperboard, KeyRound, Plus, UserRound } from 'lucide-react'
+import { Clapperboard, History, KeyRound, Plus, UserRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 
@@ -48,6 +48,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             aria-label="Navigasi utama"
             className="relative z-10 ml-auto flex pointer-events-auto items-center gap-1 sm:gap-2"
           >
+            <Button asChild variant="ghost" size="sm" className="gap-1 px-2 sm:gap-2 sm:px-3">
+              <a href="/projects"><History className="hidden size-4 min-[370px]:block" aria-hidden="true" />Riwayat</a>
+            </Button>
             <Button asChild variant="ghost" size="sm">
               <Link href="/editor" aria-label="Buka editor"><Clapperboard className="size-4" aria-hidden="true" /><span className="hidden sm:inline">Buka editor</span></Link>
             </Button>

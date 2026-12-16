@@ -1,0 +1,17 @@
+.primaryAction {
+  color: var(--primary-foreground);
+}
+
+.view {
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.view:hover {
+  color: var(--foreground);
+}
+
+.view[aria-current="page"] {
+  border-color: var(--primary);
+  color: var(--primary);
+}

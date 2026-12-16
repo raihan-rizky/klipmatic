@@ -53,6 +53,12 @@ export default async function ProjectPage({
     thumbnailJobStatus,
     pipelineJobStatus: pipelineJob?.status,
   })
+  const readyPreviews = candidates.filter(candidate => candidate.previewUrl).length
+  const failedPreviews = candidates.filter(candidate => candidate.previewStatus === 'failed').length
+  const hasSavedEdits = candidates.some(candidate => candidate.savedClipId)
+  const preparingPreviews = pipelineJob?.type === 'prepare_thumbnails' || pipelineJob?.type === 'render_previews'
+  const activePreviews = preparingPreviews && !pipelineJob?.timeout &&
+    (pipelineJob?.status === 'queued' || pipelineJob?.status === 'running')
 
   return (
     <section className="space-y-8">
@@ -61,21 +67,21 @@ export default async function ProjectPage({
         title="Kandidat klip"
         description="Pilih momen dengan hook paling kuat, lalu buka editor untuk mengatur crop dan caption."
         actions={
-          <Button asChild variant="secondary">
-            <Link href="/">
-              <ArrowLeft className="size-4" aria-hidden="true" />
-              Video baru
-            </Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="secondary"><Link href="/projects?view=analisis">
+              <ArrowLeft className="size-4" aria-hidden="true" />Riwayat Analisis
+            </Link></Button>
+            <Button asChild variant="ghost"><Link href="/#url-video">Video baru</Link></Button>
+          </div>
         }
       />
 
-      {view === 'progress' && <JobProgress projectId={id} />}
+      {view === 'progress' && <JobProgress key={id} projectId={id} initialJobId={pipelineJob?.id} />}
       {view === 'no-job' && (
         <StatePanel
           tone="warning"
           title="Belum ada kandidat klip."
-          description="Belum ada analisis yang berjalan untuk proyek ini."
+          description={pipelineJob?.status === 'done' ? 'Analisis selesai tanpa kandidat untuk video ini.' : 'Belum ada analisis yang berjalan untuk proyek ini.'}
           action={
             <Button asChild variant="secondary">
               <Link href="/">Masukkan link</Link>
@@ -85,10 +91,17 @@ export default async function ProjectPage({
       )}
 
       {candidates.length > 0 && (
-        <div>
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-lg font-black tracking-normal">Hasil teratas</h2>
-            <span className="text-sm text-muted">{candidates.length} kandidat</span>
+        <section id="hasil-klip" className="scroll-mt-32" aria-labelledby="hasil-klip-title">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+            <h2 id="hasil-klip-title" className="text-lg font-black tracking-normal">Hasil teratas</h2>
+            <div className="space-y-1 text-sm text-muted">
+              <div role="status">
+                <p>{candidates.length} kandidat tersimpan</p>
+                {activePreviews && <p>{readyPreviews}/{candidates.length} pratinjau siap</p>}
+                {failedPreviews > 0 && <p>{failedPreviews} pratinjau gagal</p>}
+              </div>
+              {hasSavedEdits && <p>Draf klip ada di <Link href="/projects?view=editor" className="font-bold underline underline-offset-4">Editor Tersimpan</Link>.</p>}
+            </div>
           </div>
           <PreviewRenderRefresh
             projectId={id}
@@ -97,7 +110,7 @@ export default async function ProjectPage({
             )}
           />
           <CandidateList candidates={candidates} />
-        </div>
+        </section>
       )}
     </section>
   )

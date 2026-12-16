@@ -61,6 +61,19 @@ test('completed previews refresh results once and stop polling',async()=>{
   expect(deps.refresh).toHaveBeenCalledTimes(1)
   expect(fetcher).toHaveBeenCalledTimes(1)
 })
+
+test('refreshes candidate results when analysis hands off to previews', async () => {
+  let job = { ...base, id: 'analysis', type: 'analyze', status: 'running' }
+  fetcher.mockImplementation(async () => Response.json({ job, server_time: '2026-12-12T12:00:00Z' }))
+  await mount()
+  expect(deps.refresh).not.toHaveBeenCalled()
+
+  job = { ...job, id: 'thumbnails', type: 'prepare_thumbnails', status: 'queued' }
+  await act(async () => { vi.advanceTimersByTime(3000) })
+  expect(deps.refresh).toHaveBeenCalledTimes(1)
+  await act(async () => { vi.advanceTimersByTime(3000) })
+  expect(deps.refresh).toHaveBeenCalledTimes(1)
+})
 test('configuration failures provide settings instead of retry',async()=>{
   fetcher.mockImplementation(async()=>Response.json({job:{...base,error_code:'BYOK_INVALID',can_retry:false},
     server_time:'2026-12-12T12:00:00Z'}))
