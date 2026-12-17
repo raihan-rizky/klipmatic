@@ -1,8 +1,10 @@
 # Browser source sessions
 
-Each uncached video attempt creates a clean Chrome profile and a new CLIProxy sticky lease. Source metadata, captions and media resolution share that identity. The worker resolves private media URLs and required headers, closes Chrome/MCP/the relay, then transfers media directly over the VPS connection. FFmpeg receives only private loopback range endpoints. Signed URLs, cookies and credentials never enter job payloads, public status, object metadata or command-line arguments.
+Each uncached video attempt creates a clean Chrome profile and a new CLIProxy sticky lease. The worker closes Chrome and MCP after collecting cookies and the user agent. The extractor uses that context and the same verified relay to resolve the media URLs and headers. The worker closes the relay before transferring media directly from the VPS. FFmpeg receives private loopback range endpoints. Signed URLs, cookies and credentials never enter job payloads, public status, object metadata or command-line arguments.
 
-A direct 403, expired handoff or transient network failure returns to the queue. There are three attempts total, with 60 and 300 second delays and any longer Retry-After. Each attempt allocates at most two leases while excluding prior job egress and the worker's last egress. Proxy authentication/configuration and unavailable/private source failures stop immediately. Manual retry creates one owned replacement job and preserves history.
+A direct 403, expired handoff or transient network failure returns to the queue. There are three attempts total, with 60 and 300 second delays and any longer Retry-After. Each attempt has two lease allocations within one 120-second bootstrap, including any allocation that fails during its initial probe. An eligible egress failure uses the spare lease only after the browser and relay close. The worker excludes verified egress from earlier allocations, earlier attempts for the same job, and the last lease on the worker. Proxy authentication and configuration failures and unavailable or private sources stop immediately. Manual retry creates one owned replacement job and preserves history.
+
+Use `source.bootstrap.retry`, `job.retry_scheduled`, and `job.failed` to trace failures by job ID and attempt. The `phase`, `reason`, `http_status`, and `response_from` fields distinguish a proxy CONNECT refusal, an egress-probe response, and a source response. A resource limit hit during an attempt records its specific reason, such as `MEMORY_LIMIT`.
 
 ## Runtime and configuration
 
@@ -41,7 +43,7 @@ uv run --no-sync python -m scripts.verify_source_download \
   --history-file /scratch/verifier-history.json
 ```
 
-The verifier makes one attempt per invocation and stores only private egress fingerprints in its mode-0600 history. Reuse that history for subsequent controlled checks. It resolves audio and video before closing the source session, then decodes both samples. Exit 0 requires media, lifecycle and cleanup checks to pass. The report contains only hashes, durations, HTTP status counts, consumed direct body bytes and resource peaks. Sample duration bounds output, not total CDN traffic. Treat any failure as a failed gate; do not reinterpret metadata success as a pass or repeatedly run the verifier without respecting source backoff.
+The verifier makes one attempt per invocation and stores only private egress fingerprints in its mode-0600 history. Reuse that history for subsequent controlled checks. It verifies Chrome has stopped before extraction and that the relay stops before media transfer. For an existing candidate, use `--video-only --segment-start START --segment-seconds DURATION`. The video canary accepts up to 120 seconds and its sample includes audio. The report includes the requested range, media hashes, decoded durations, HTTP status counts, consumed direct body bytes, and resource peaks. FFmpeg may read more source bytes than the output duration requires. Exit 0 requires decoded media and complete cleanup. Respect the source backoff before repeating a failed check.
 
 For deterministic image verification, run `uv run --no-sync python -m scripts.verify_worker_image --report /scratch/image-report.json` in a disposable, network-disabled container. This report is explicitly marked as a fixture and does not establish YouTube availability.
 

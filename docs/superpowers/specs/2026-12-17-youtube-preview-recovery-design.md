@@ -1,6 +1,6 @@
 # Pemulihan pratinjau YouTube di Riwayat
 
-17 Desember 2026. Pengguna memilih perbaikan worker Coolify yang ada. Desain ini menunggu persetujuan sebelum implementasi.
+17 Desember 2026. Pengguna memilih perbaikan worker Coolify yang ada dan menyetujui desain ini.
 
 ## Tujuan
 
