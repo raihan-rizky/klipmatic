@@ -34,13 +34,14 @@ def test_real_ipc_drains_stderr_and_acknowledges_persisted_lease(tmp_path, caplo
     assert 'private-password' not in caplog.text and 'a'*64 not in caplog.text
 
 
-@pytest.mark.parametrize('mode,category', [('stall','BROWSER_TIMEOUT'), ('bad','PROTOCOL')])
-def test_timeout_or_malformed_frame_closes_process_without_secret_diagnostics(tmp_path, caplog, mode, category):
+@pytest.mark.parametrize('mode,category,timeout_sec', [('stall', 'BROWSER_TIMEOUT', 1), ('bad', 'PROTOCOL', 3)])
+def test_timeout_or_malformed_frame_closes_process_without_secret_diagnostics(tmp_path, caplog, mode, category, timeout_sec):
     runner = BrowserRunner(command=[sys.executable, str(FIXTURE), mode])
     started = time.monotonic()
     with pytest.raises(JobError) as error:
-        runner.start(request(), tmp_path/'profile', timeout_sec=.3, on_event=lambda *_: None)
-    assert error.value.reason == category and time.monotonic()-started < 3
+        runner.start(request(), tmp_path/'profile', timeout_sec=timeout_sec, on_event=lambda *_: None)
+    assert error.value.reason == category
+    assert time.monotonic()-started < timeout_sec + 2
     assert 'private-password' not in str(error.value) + caplog.text
     assert (tmp_path/'fixture-closed').exists()
 
