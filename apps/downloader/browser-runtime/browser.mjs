@@ -1,6 +1,6 @@
 import { mkdir, realpath, lstat, rm, writeFile, readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { allocateLease, egressFingerprint, SessionError } from './proxy.mjs';
+import { allocateLease, egressFingerprint, proxyCanRetry, sessionDiagnostic, SessionError } from './proxy.mjs';
 import { launchMcp } from './mcp.mjs';
 
 const textOf = result => (result?.content ?? []).filter(c => c.type === 'text').map(c => c.text).join('\n');
@@ -32,11 +32,23 @@ function cookieJar(header, hostname, secure) {
 
 export async function startSession(input, options = {}) {
   validate(input);
+  const deadlineEpochMs = Math.min(input.deadlineEpochMs, Date.now() + 120_000);
+  const config = options.config ?? JSON.parse(await readFile(process.env.CLIPROXY_SESSION_CONFIG_FILE, 'utf8'));
+  const excludedEgress = [...input.excludedEgress];
+  try {
+    return await startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress });
+  } catch (error) {
+    const proxyPhase = ['allocate_proxy', 'browser_egress', 'verify_egress'].includes(error.phase);
+    if (!proxyPhase || !proxyCanRetry(error) || options.signal?.aborted || Date.now() + 4000 >= deadlineEpochMs) throw error;
+    await options.onEvent?.('bootstrap_retry', sessionDiagnostic(error));
+    return startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress });
+  }
+}
+
+async function startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress }) {
   const signal = options.signal;
   const checkCancelled = () => { if (signal?.aborted) throw new SessionError('SESSION_CANCELLED'); };
   checkCancelled();
-  const deadlineEpochMs = Math.min(input.deadlineEpochMs, Date.now() + 120_000);
-  const config = options.config ?? JSON.parse(await readFile(process.env.CLIPROXY_SESSION_CONFIG_FILE, 'utf8'));
   let lease, mcp, profileOwned = false, profileReal, closed = false, metadataClient, closePromise;
   let phase = 'profile';
   const close = () => closePromise ??= (async () => {
@@ -94,9 +106,11 @@ export async function startSession(input, options = {}) {
     profileReal = await realpath(input.profileDir);
     checkCancelled();
     phase = 'allocate_proxy';
-    lease = await allocateLease(config, { excludedEgress: input.excludedEgress, maxAllocations: 2, deadlineEpochMs, signal });
+    lease = await allocateLease(config, { excludedEgress, maxAllocations: 1, deadlineEpochMs, signal });
     checkCancelled();
+    phase = 'persist_egress';
     await options.onEvent?.('lease_verified', { egressFingerprint: lease.fingerprint });
+    excludedEgress.push(lease.fingerprint);
     checkCancelled();
     phase = 'launch_browser';
     mcp = await (options.mcpFactory ?? launchMcp)({ profileDir: input.profileDir,
@@ -107,9 +121,15 @@ export async function startSession(input, options = {}) {
     const pageId = Number(pages.match(/(?:^|\n)(\d+):/m)?.[1]);
     if (!pageId) throw new SessionError('BROWSER_UNAVAILABLE');
     phase = 'browser_egress';
-    await navigate({ pageId, type: 'url', url: config.egressUrl });
-    const ip = await evaluate(pageId, '() => JSON.parse(document.body.innerText).ip');
-    if (egressFingerprint(ip, config.fingerprintKey) !== lease.fingerprint) throw new SessionError('PROXY_UNAVAILABLE');
+    try {
+      await navigate({ pageId, type: 'url', url: config.egressUrl });
+      const ip = await evaluate(pageId, '() => JSON.parse(document.body.innerText).ip');
+      if (egressFingerprint(ip, config.fingerprintKey) !== lease.fingerprint) {
+        throw new SessionError('PROXY_UNAVAILABLE', null, null, 'egress_probe');
+      }
+    } catch (error) {
+      throw lease.probeFailure() ?? error;
+    }
     const pauseScript = `(() => { HTMLMediaElement.prototype.play = function () { this.pause(); return Promise.resolve(); }; })();`;
     phase = 'source_navigation';
     await navigate({ pageId, type: 'url', url: input.url, initScript: pauseScript });
@@ -133,13 +153,17 @@ export async function startSession(input, options = {}) {
       const detail = textOf(await tool('get_network_request', { pageId, reqid }));
       cookieHeader = detail.match(/^\s*-?\s*cookie:\s*(.+)$/im)?.[1] ?? cookieHeader;
     }
+    phase = 'stop_browser';
+    // Release Chrome before extraction so it does not compete for the source worker's memory.
+    await mcp.close();
+    mcp = undefined;
     phase = 'verify_egress';
-    await lease.verify();
+    await lease.verify(deadlineEpochMs);
     const cookieFile = join(input.profileDir, 'cookies.txt');
     await writeFile(cookieFile, cookieJar(cookieHeader, source.hostname, source.protocol === 'https:'), { mode: 0o600 });
     const ready = { proxyUrl: lease.proxyUrl, cookieFile, userAgent: browserState.userAgent,
       egressFingerprint: lease.fingerprint, expiresAt: lease.expiresAt, extractorArgs: [] };
-    checkCancelled();
+    remaining();
     signal?.addEventListener('abort', closeOnAbort, { once: true });
     return {
       ready, close, metrics: lease.metrics,
@@ -154,7 +178,12 @@ export async function startSession(input, options = {}) {
       },
     };
   } catch (error) {
-    await close();
+    try { await close(); }
+    catch {
+      const failure = new SessionError('BROWSER_CLEANUP');
+      failure.phase = phase;
+      throw failure;
+    }
     const safe = signal?.aborted ? new SessionError('SESSION_CANCELLED')
       : error instanceof SessionError ? error : new SessionError('BROWSER_UNAVAILABLE');
     safe.phase = phase;

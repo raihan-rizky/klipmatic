@@ -92,3 +92,25 @@ test('metadata retry deadline survives the private protocol', async () => {
   assert.equal(frame.error.httpStatus, 429);
   assert.equal(frame.error.retryAfterEpochMs, 1200000);
 });
+
+test('only known failure phases and response origins cross the helper protocol', async () => {
+  const { runProtocol } = await import('../runner.mjs');
+  const { SessionError } = await import('../proxy.mjs');
+  const input = new PassThrough(), output = new PassThrough(), signals = new EventEmitter();
+  let received = '';
+  output.on('data', chunk => { received += chunk; });
+  const running = runProtocol({ input, output, signals, start: async ({ phase }) => {
+    const error = new SessionError('PROXY_UNAVAILABLE', 404);
+    Object.assign(error, { phase, responseFrom: 'proxy', details: 'private-proxy-url' });
+    throw error;
+  } });
+  input.end(['browser_egress', 'private-probe-url'].map((phase, index) =>
+    JSON.stringify({ id: index + 1, action: 'start', payload: { phase } })).join('\n') + '\n');
+  await running;
+  const frames = received.trim().split('\n').map(JSON.parse);
+  assert.equal(frames[0].error.phase, 'browser_egress');
+  assert.equal(frames[0].error.responseFrom, 'proxy');
+  assert.equal(frames[0].error.httpStatus, 404);
+  assert.ok(!frames[1].error.phase);
+  assert.doesNotMatch(received, /private-/);
+});

@@ -116,6 +116,39 @@ test('HTTPS CONNECT authentication failure also stops after one lease', async t 
   assert.equal(server.usernames.size, 1);
 });
 
+test('proxy CONNECT 404 preserves its upstream status instead of becoming an origin failure', async t => {
+  const { allocateLease } = await import('../proxy.mjs');
+  const server = await upstream(t, { connectStatus: 404 });
+  server.config.egressUrl = 'https://example.invalid/egress';
+  await assert.rejects(allocateLease(server.config, { maxAllocations: 1 }),
+    { category: 'PROXY_UNAVAILABLE', httpStatus: 404, responseFrom: 'proxy' });
+});
+
+test('a proxy Retry-After ends lease allocation and preserves its deadline', async t => {
+  const { allocateLease } = await import('../proxy.mjs');
+  const server = await upstream(t, { connectStatus: 429, connectRetryAfter: '600' });
+  server.config.egressUrl = 'https://example.invalid/egress';
+  const started = Date.now();
+  await assert.rejects(allocateLease(server.config), error => {
+    assert.equal(error.category, 'PROXY_UNAVAILABLE');
+    assert.equal(error.httpStatus, 429);
+    assert.ok(error.retryAfterEpochMs >= started + 600000);
+    return true;
+  });
+  assert.equal(server.usernames.size, 1);
+});
+
+test('a stalled CONNECT ends within the allocated probe deadline', async t => {
+  const { allocateLease } = await import('../proxy.mjs');
+  const server = await upstream(t, { stallConnect: true });
+  server.config.egressUrl = 'https://example.invalid/egress';
+  const started = performance.now();
+  await assert.rejects(allocateLease(server.config, { maxAllocations: 1, deadlineEpochMs: Date.now() + 250 }),
+    { category: 'PROXY_UNAVAILABLE', responseFrom: 'egress_probe' });
+  assert.equal(server.tunnelHeaders.length, 1);
+  assert.ok(performance.now() - started < 1500);
+});
+
 test('source relay blocks YouTube media tunnels before they reach the paid proxy', async t => {
   const { allocateLease } = await import('../proxy.mjs');
   const fixture = await upstream(t, { connectStatus: 502 });

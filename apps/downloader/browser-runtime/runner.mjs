@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline';
 import { startSession } from './browser.mjs';
-import { SessionError } from './proxy.mjs';
+import { sessionDiagnostic, SessionError } from './proxy.mjs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
@@ -74,7 +74,7 @@ try {
       } else throw new SessionError('PROTOCOL');
     } catch (error) {
       const safe = error instanceof SessionError ? error : new SessionError('PROTOCOL');
-      write({ id, error: { category: safe.category, httpStatus: safe.httpStatus, retryAfterEpochMs: safe.retryAfterEpochMs } });
+      write({ id, error: sessionDiagnostic(safe) });
     }
   }
 } finally {
