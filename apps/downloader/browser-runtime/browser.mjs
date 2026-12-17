@@ -38,7 +38,8 @@ export async function startSession(input, options = {}) {
   try {
     return await startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress });
   } catch (error) {
-    const proxyPhase = ['allocate_proxy', 'browser_egress', 'verify_egress'].includes(error.phase);
+    const proxyPhase = error.responseFrom === 'proxy'
+      || ['allocate_proxy', 'browser_egress', 'verify_egress'].includes(error.phase);
     if (!proxyPhase || !proxyCanRetry(error) || options.signal?.aborted || Date.now() + 4000 >= deadlineEpochMs) throw error;
     await options.onEvent?.('bootstrap_retry', sessionDiagnostic(error));
     return startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress });
@@ -106,7 +107,7 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     profileReal = await realpath(input.profileDir);
     checkCancelled();
     phase = 'allocate_proxy';
-    lease = await allocateLease(config, { excludedEgress, maxAllocations: 1, deadlineEpochMs, signal });
+    lease = await allocateLease(config, { excludedEgress, maxAllocations: 1, deadlineEpochMs, signal, sourceUrl: input.url });
     checkCancelled();
     phase = 'persist_egress';
     await options.onEvent?.('lease_verified', { egressFingerprint: lease.fingerprint });
@@ -121,14 +122,10 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     const pageId = Number(pages.match(/(?:^|\n)(\d+):/m)?.[1]);
     if (!pageId) throw new SessionError('BROWSER_UNAVAILABLE');
     phase = 'browser_egress';
-    try {
-      await navigate({ pageId, type: 'url', url: config.egressUrl });
-      const ip = await evaluate(pageId, '() => JSON.parse(document.body.innerText).ip');
-      if (egressFingerprint(ip, config.fingerprintKey) !== lease.fingerprint) {
-        throw new SessionError('PROXY_UNAVAILABLE', null, null, 'egress_probe');
-      }
-    } catch (error) {
-      throw lease.probeFailure() ?? error;
+    await navigate({ pageId, type: 'url', url: config.egressUrl });
+    const ip = await evaluate(pageId, '() => JSON.parse(document.body.innerText).ip');
+    if (egressFingerprint(ip, config.fingerprintKey) !== lease.fingerprint) {
+      throw new SessionError('PROXY_UNAVAILABLE', null, null, 'egress_probe');
     }
     const pauseScript = `(() => { HTMLMediaElement.prototype.play = function () { this.pause(); return Promise.resolve(); }; })();`;
     phase = 'source_navigation';
@@ -159,6 +156,7 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     mcp = undefined;
     phase = 'verify_egress';
     await lease.verify(deadlineEpochMs);
+    lease.clearCooldowns();
     const cookieFile = join(input.profileDir, 'cookies.txt');
     await writeFile(cookieFile, cookieJar(cookieHeader, source.hostname, source.protocol === 'https:'), { mode: 0o600 });
     const ready = { proxyUrl: lease.proxyUrl, cookieFile, userAgent: browserState.userAgent,
@@ -166,7 +164,7 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     remaining();
     signal?.addEventListener('abort', closeOnAbort, { once: true });
     return {
-      ready, close, metrics: lease.metrics,
+      ready, close, metrics: lease.metrics, proxyRetryAfter: lease.proxyRetryAfter,
       async metadata(url) {
         if (closed || Date.now() >= lease.expiresAt - 60_000) throw new SessionError('SESSION_EXPIRED');
         await lease.verify();
@@ -178,6 +176,9 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
       },
     };
   } catch (error) {
+    const target = phase === 'browser_egress' ? config.egressUrl
+      : ['source_navigation', 'source_context'].includes(phase) ? input.url : null;
+    const failure = (target && lease?.connectFailure(target)) || error;
     try { await close(); }
     catch {
       const failure = new SessionError('BROWSER_CLEANUP');
@@ -185,7 +186,7 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
       throw failure;
     }
     const safe = signal?.aborted ? new SessionError('SESSION_CANCELLED')
-      : error instanceof SessionError ? error : new SessionError('BROWSER_UNAVAILABLE');
+      : failure instanceof SessionError ? failure : new SessionError('BROWSER_UNAVAILABLE');
     safe.phase = phase;
     safe.traffic = lease?.metrics();
     throw safe;

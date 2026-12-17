@@ -42,22 +42,23 @@ def test_verifier_fails_if_resolution_succeeds_but_direct_media_is_403(media_ori
 
 @pytest.mark.parametrize('media_origin', ['factory'], indirect=True)
 def test_verifier_decodes_a_nonzero_candidate_range_with_only_video_resolution(media_origin, monkeypatch):
-    from app import ytdlp
+    from app import media_transfer
     from scripts.verify_source_download import verify
 
-    ranges = []
-    download = ytdlp.download_section
+    seeks = []
+    run_command = media_transfer.run_command
 
-    def verify_range(url, start, end, dest, **options):
-        ranges.append((start, end))
-        return download(url, start, end, dest, **options)
+    def verify_seek(args, **options):
+        if options['operation'] == 'direct_media':
+            seeks.extend(float(args[index+1]) for index, arg in enumerate(args) if arg == '-ss')
+        return run_command(args, **options)
 
-    monkeypatch.setattr(ytdlp, 'download_section', verify_range)
+    monkeypatch.setattr(media_transfer, 'run_command', verify_seek)
     state = media_origin
     report = verify(state.url, audio_seconds=None, segment_start=1, segment_seconds=1.5,
                     runner=state.runner_factory(), limits=state.limits)
     assert report['ok'], report
-    assert ranges == [(1, 2.5)]
+    assert seeks == [1, 1]
     assert report['segment'] == {'start_sec': 1, 'end_sec': 2.5}
     assert set(report['media']) == {'video'}
     assert report['media']['video']['duration_sec'] == pytest.approx(1.5, abs=.15)

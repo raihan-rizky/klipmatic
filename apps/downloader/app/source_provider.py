@@ -78,6 +78,11 @@ def source_command(args: list[str], *, session, operation: str, timeout_sec: flo
             failure.phase = operation
             raise failure from None
         response_from = data.get('response_from')
+        if data['reason'] == 'PROXY_UNAVAILABLE' and response_from == 'proxy' and status is not None and after is None:
+            try:
+                after = session.proxy_retry_after(status)
+            except JobError:
+                session.check_active()
         raise JobError(data['code'], 'Source access did not complete.', data['terminal'],
                        reason=data['reason'], http_status=status, retry_after=after, phase=operation,
                        response_from=response_from if response_from in ('proxy', 'source') else None)

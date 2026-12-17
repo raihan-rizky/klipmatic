@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
-import { through, upstream } from './fixtures.mjs';
+import { through, throughTunnel, upstream } from './fixtures.mjs';
 
 async function setup(t, upstreamOptions) {
   const root = await mkdtemp(join(tmpdir(), 'klipmatic-browser-test-'));
@@ -41,6 +41,15 @@ function browserFactory(state) {
           state.onNavigate?.();
           if (state.navigationDelay) await new Promise(resolve => setTimeout(resolve, state.navigationDelay));
           location.href = args.url;
+          if (args.url === state.tunnelTarget) {
+            await throughTunnel(options.proxyUrl, args.url).catch(error => {
+              if (!state.navigationErrorAsText) throw error;
+              location.href = 'chrome-error://chromewebdata/';
+            });
+            if (location.href.startsWith('chrome-error:')) {
+              return { content: [{ type: 'text', text: 'Unable to navigate' }] };
+            }
+          }
           const { body } = await through(options.proxyUrl, args.url);
           document.body.innerText = args.url === state.egressUrl && state.starts.length <= state.badEgressBrowsers
             ? JSON.stringify({ ip: '198.51.100.9' }) : body;
@@ -155,6 +164,37 @@ test('a failed initial allocation and a Chrome egress failure consume both lease
   assert.equal(events[0].data.phase, 'allocate_proxy');
   assert.equal(events[0].data.httpStatus, 503);
   await assert.rejects(stat(input.profileDir), { code: 'ENOENT' });
+});
+
+test('a source CONNECT cooldown after successful Chrome egress prevents another bootstrap', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const fixture = await setup(t, { connectStatus: 429, connectRetryAfter: '600' });
+  const input = { ...fixture.request(1), url: 'https://source.invalid/watch' };
+  const state = { starts: [], media: [], closed: 0, tunnelTarget: input.url, navigationErrorAsText: true };
+  const began = Date.now();
+  await assert.rejects(startSession(input, { config: fixture.config, mcpFactory: browserFactory(state) }), error => {
+    assert.equal(error.category, 'PROXY_UNAVAILABLE');
+    assert.equal(error.phase, 'source_context');
+    assert.equal(error.responseFrom, 'proxy');
+    assert.equal(error.httpStatus, 429);
+    assert.ok(error.retryAfterEpochMs >= began + 600000);
+    return true;
+  });
+  assert.equal(state.closed, 1);
+  assert.equal(fixture.usernames.size, 1);
+  await assert.rejects(stat(input.profileDir), { code: 'ENOENT' });
+});
+
+test('proxy CONNECT cooldown remains available during extraction after Chrome closes', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const fixture = await setup(t, { connectStatus: 503, connectRetryAfter: '600' });
+  const state = { starts: [], media: [], closed: 0 };
+  const session = await startSession(fixture.request(1), { config: fixture.config, mcpFactory: browserFactory(state) });
+  t.after(() => session.close());
+  const began = Date.now();
+  await assert.rejects(throughTunnel(session.ready.proxyUrl, 'https://source.invalid/watch'));
+  assert.ok(session.proxyRetryAfter(503) >= began + 600000);
+  assert.equal(session.proxyRetryAfter(404), null);
 });
 
 test('verified egress is emitted before bootstrap and bootstrap failure cleans up', async t => {

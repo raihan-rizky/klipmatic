@@ -234,3 +234,32 @@ def test_extractor_distinguishes_proxy_connect_404_from_source_404():
     assert (tunnel.reason, tunnel.http_status, tunnel.response_from) == ('PROXY_UNAVAILABLE', 404, 'proxy')
     assert (origin.reason, origin.http_status, origin.response_from) == ('SOURCE_UNAVAILABLE', 404, 'source')
     assert not tunnel.terminal and origin.terminal
+
+
+def test_extractor_recovers_proxy_connect_retry_after_from_its_lease(monkeypatch, tmp_path):
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from app.source_provider import source_command
+
+    after = datetime.now(timezone.utc) + timedelta(minutes=10)
+    lookups = []
+
+    def proxy_retry_after(status):
+        lookups.append(status)
+        return after
+
+    session = SimpleNamespace(proxy_url='http://127.0.0.1:8888', cookie_file=tmp_path/'cookies.txt',
+                              user_agent='test-browser', extractor_args=(), check_source=lambda: None,
+                              operation_timeout=lambda maximum: maximum, proxy_retry_after=proxy_retry_after)
+    monkeypatch.setattr('app.source_provider.run_command', lambda *_args, **_options: SimpleNamespace(
+        returncode=1, stderr=json.dumps({
+            'code': 'INTERNAL', 'reason': 'PROXY_UNAVAILABLE', 'terminal': False, 'http_status': 429,
+            'response_from': 'proxy',
+        }),
+    ))
+    with pytest.raises(JobError) as error:
+        source_command(['https://example.invalid/source'], session=session, operation='resolve_media')
+    assert lookups == [429]
+    assert error.value.retry_after == after
+    assert error.value.response_from == 'proxy'

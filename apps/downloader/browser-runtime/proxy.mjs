@@ -40,7 +40,7 @@ export function retryAfterEpoch(value, now = Date.now()) {
 
 export function proxyCanRetry(error) {
   return error instanceof SessionError && ['PROXY_UNAVAILABLE', 'BROWSER_UNAVAILABLE', 'BROWSER_TIMEOUT'].includes(error.category)
-    && error.httpStatus !== 429 && error.retryAfterEpochMs === null;
+    && error.httpStatus !== 429 && !(error.retryAfterEpochMs > Date.now());
 }
 
 export function validateConfig(config) {
@@ -70,6 +70,15 @@ export function egressFingerprint(ip, key) {
 }
 
 const probeUnavailable = () => new SessionError('PROXY_UNAVAILABLE', null, null, 'egress_probe');
+
+function authority(hostname, port) {
+  return `${hostname.toLowerCase().replace(/\.$/, '')}:${port}`;
+}
+
+function urlAuthority(url) {
+  const { hostname, port, protocol } = new URL(url);
+  return authority(hostname, port || (protocol === 'https:' ? 443 : 80));
+}
 
 function proxyResponseError(status, headers, responseFrom) {
   const auth = status === 407 || status === 597 || (responseFrom === 'proxy' && status === 401);
@@ -131,12 +140,13 @@ async function readEgress(target, proxyUrl, timeoutMs, signal, connectError) {
 
 /** A template is supplied only after validating its syntax in the account UI. */
 export async function allocateLease(config, { excludedEgress = [], maxAllocations = 2,
-  deadlineEpochMs = Date.now() + 120_000, signal } = {}) {
+  deadlineEpochMs = Date.now() + 120_000, signal, sourceUrl } = {}) {
   validateConfig(config);
   if (![1, 2].includes(maxAllocations) || !Array.isArray(excludedEgress)) throw new SessionError('PROXY_CONFIG');
   const target = new URL(config.egressUrl);
-  const targetHost = target.hostname.replace(/\.$/, '');
-  const targetPort = Number(target.port || (target.protocol === 'https:' ? 443 : 80));
+  const probeAuthority = urlAuthority(target);
+  const trackedAuthorities = new Set([probeAuthority]);
+  if (sourceUrl) trackedAuthorities.add(urlAuthority(sourceUrl));
   let lastError = probeUnavailable();
   for (let allocation = 0; allocation < maxAllocations; allocation++) {
     if (signal?.aborted) throw new SessionError('SESSION_CANCELLED');
@@ -145,7 +155,8 @@ export async function allocateLease(config, { excludedEgress = [], maxAllocation
     upstream.username = config.usernameTemplate.replace('{session}', randomBytes(4).toString('hex'));
     upstream.password = config.password;
     const traffic = { upstreamRxBytes: 0, upstreamTxBytes: 0, blockedMediaConnections: 0 };
-    let tunnelError;
+    const connectErrors = new Map();
+    const cooldowns = new Map();
     const relay = new Server({ host: '127.0.0.1', port: 0, verbose: false,
       prepareRequestFunction: ({ hostname, port }) => {
         const host = hostname.toLowerCase().replace(/\.$/, '');
@@ -156,16 +167,19 @@ export async function allocateLease(config, { excludedEgress = [], maxAllocation
           traffic.blockedMediaConnections++;
           throw new RequestError('Media transfer requires a direct connection', 403);
         }
-        const customTag = host === targetHost && Number(port) === targetPort ? 'egress_probe' : undefined;
+        const connection = authority(host, port);
+        const customTag = trackedAuthorities.has(connection) ? connection : undefined;
         return { upstreamProxyUrl: upstream.href, customTag };
       } });
     relay.on('tunnelConnectFailed', ({ customTag, response }) => {
-      if (customTag === 'egress_probe') {
-        tunnelError = proxyResponseError(response.statusCode, response.headers, 'proxy');
+      const error = proxyResponseError(response.statusCode, response.headers, 'proxy');
+      if (customTag) connectErrors.set(customTag, error);
+      if (error.retryAfterEpochMs) {
+        cooldowns.set(error.httpStatus, Math.max(error.retryAfterEpochMs, cooldowns.get(error.httpStatus) ?? 0));
       }
     });
     relay.on('tunnelConnectResponded', ({ customTag }) => {
-      if (customTag === 'egress_probe') tunnelError = undefined;
+      if (customTag) connectErrors.delete(customTag);
     });
     relay.on('connectionClosed', ({ stats }) => {
       traffic.upstreamRxBytes += stats?.trgRxBytes ?? 0;
@@ -195,19 +209,23 @@ export async function allocateLease(config, { excludedEgress = [], maxAllocation
       const proxyUrl = `http://127.0.0.1:${relay.port}`;
       const expiresAt = Date.now() + config.ttlSeconds * 1000;
       const probe = (deadline = expiresAt) => {
-        tunnelError = undefined;
+        connectErrors.delete(probeAuthority);
         const remaining = Math.min(10_000, deadline - Date.now(), expiresAt - Date.now());
         if (remaining <= 0) throw probeUnavailable();
-        return readEgress(target, proxyUrl, remaining, signal, () => tunnelError);
+        return readEgress(target, proxyUrl, remaining, signal, () => connectErrors.get(probeAuthority));
       };
       const fingerprint = egressFingerprint(await probe(deadlineEpochMs), config.fingerprintKey);
       if (excludedEgress.includes(fingerprint)) throw probeUnavailable();
-      tunnelError = undefined;
       expiryTimer = setTimeout(() => { void close().catch(() => {}); }, expiresAt - Date.now());
       expiryTimer.unref();
       return {
         fingerprint, expiresAt, proxyUrl, close, metrics,
-        probeFailure: () => tunnelError,
+        connectFailure: url => connectErrors.get(urlAuthority(url)),
+        clearCooldowns: () => cooldowns.clear(),
+        proxyRetryAfter: status => {
+          const after = cooldowns.get(status);
+          return after > Date.now() ? after : null;
+        },
         async verify(deadline = expiresAt) {
           try {
             if (closed || Date.now() >= expiresAt

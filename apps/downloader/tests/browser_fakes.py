@@ -18,6 +18,9 @@ class FakeHandle:
             raise RuntimeError('source already closed')
         return {'title': 'fixture', 'duration': 120}
 
+    def proxy_retry_after(self, status):
+        return None
+
     def close(self):
         self.closed = True
 

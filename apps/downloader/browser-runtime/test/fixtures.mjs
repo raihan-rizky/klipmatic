@@ -1,4 +1,5 @@
 import { createServer, request } from 'node:http';
+import { get, Agent } from 'node:https';
 import { connect } from 'node:net';
 const key = 'test-only-fingerprint-key-32-bytes';
 
@@ -15,6 +16,20 @@ export async function through(proxyUrl, target) {
     req.on('error', reject);
     req.end();
   });
+}
+
+export async function throughTunnel(proxyUrl, target) {
+  const agent = new Agent({ proxyEnv: { HTTPS_PROXY: proxyUrl, NO_PROXY: '' } });
+  try {
+    await new Promise((resolve, reject) => {
+      const req = get(target, { agent, signal: AbortSignal.timeout(2000) }, res => {
+        res.on('end', resolve);
+        res.on('error', reject);
+        res.resume();
+      });
+      req.on('error', reject);
+    });
+  } finally { agent.destroy(); }
 }
 
 export async function upstream(t, { fixedIp, status = 200, unstable = false, sessionLength, delayMs = 0,

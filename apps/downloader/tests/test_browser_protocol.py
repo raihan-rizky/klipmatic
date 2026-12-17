@@ -23,6 +23,8 @@ def test_real_ipc_drains_stderr_and_acknowledges_persisted_lease(tmp_path, caplo
     try:
         assert events == [('lease_verified', {'egressFingerprint': 'a'*64})]
         assert handle.metadata(request().url)['durationSec'] == 120
+        assert handle.proxy_retry_after(429).timestamp() >= time.time()+590
+        assert handle.proxy_retry_after(404) is None
         assert 'private-agent' not in repr(handle.ready)
         with pytest.raises(TypeError):
             json.dumps(handle.ready)

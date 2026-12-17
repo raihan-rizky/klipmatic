@@ -43,6 +43,16 @@ def session_error(reason, http_status=None):
                     reason=reason, http_status=status)
 
 
+def _decode_retry_after(after):
+    if type(after) in (int, float) and after > 0:
+        try:
+            if math.isfinite(after):
+                return datetime.fromtimestamp(after/1000, timezone.utc)
+        except (ValueError, OverflowError, OSError):
+            raise session_error('PROTOCOL') from None
+    return None
+
+
 def _decode_failure(data):
     if not isinstance(data, dict):
         raise session_error('PROTOCOL')
@@ -53,13 +63,7 @@ def _decode_failure(data):
     response_from = data.get('responseFrom')
     if response_from in _RESPONSE_ORIGINS:
         failure.response_from = response_from
-    after = data.get('retryAfterEpochMs')
-    if type(after) in (int, float) and after > 0:
-        try:
-            if math.isfinite(after):
-                failure.retry_after = datetime.fromtimestamp(after/1000, timezone.utc)
-        except (ValueError, OverflowError, OSError):
-            raise session_error('PROTOCOL') from None
+    failure.retry_after = _decode_retry_after(data.get('retryAfterEpochMs'))
     return failure
 
 
@@ -206,6 +210,13 @@ class BrowserHandle:
             raise session_error('SESSION_EXPIRED')
         return self.call('metadata', {'url': url}, min(25, remaining))
 
+    def proxy_retry_after(self, status):
+        remaining = self.ready.expires_at - time.time() - 60
+        if remaining <= 0:
+            raise session_error('SESSION_EXPIRED')
+        result = self.call('proxy_retry_after', {'httpStatus': status}, min(3, remaining))
+        return _decode_retry_after(result.get('retryAfterEpochMs'))
+
     def close(self):
         with self._close_lock:
             if self.closed:
@@ -258,7 +269,10 @@ class BrowserRunner:
             handle.ready = SessionReady.from_frame(handle.call('start', payload, timeout_sec, on_event), profile_dir)
             return handle
         except BaseException:
-            handle.close()
+            try:
+                handle.close()
+            except Exception:  # noqa: BLE001 - give the source supervisor a stable cleanup failure
+                raise session_error('BROWSER_CLEANUP') from None
             raise
 
     def cancel(self):

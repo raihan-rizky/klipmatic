@@ -49,6 +49,9 @@ else:
                     'retryAfterEpochMs': (time.time()+600)*1000 if mode == 'metadata-rate-limit' else None}}), flush=True)
             else:
                 print(json.dumps({'id': frame['id'], 'result': {'durationSec': 120, 'title': 'fixture'}}), flush=True)
+        elif frame['action'] == 'proxy_retry_after':
+            after = (time.time()+600)*1000 if frame['payload']['httpStatus'] == 429 else None
+            print(json.dumps({'id': frame['id'], 'result': {'retryAfterEpochMs': after}}), flush=True)
         elif frame['action'] == 'close':
             close()
 close()

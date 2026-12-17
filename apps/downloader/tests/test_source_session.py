@@ -75,13 +75,16 @@ def test_bootstrap_deadline_closes_every_owned_process(tmp_path):
     assert time.monotonic() - started < 2 and runner.all_closed
 
 
-def test_bootstrap_capacity_stop_keeps_supervisor_reason(tmp_path, monkeypatch):
+@pytest.mark.parametrize('helper_reason', ['SESSION_CANCELLED', 'BROWSER_CLEANUP', None])
+def test_bootstrap_capacity_stop_keeps_supervisor_reason(tmp_path, monkeypatch, helper_reason):
     class CancelledRunner(FakeRunner):
         def start(self, *args, **kwargs):
             try:
                 return super().start(*args, **kwargs)
             except JobError:
-                raise JobError('INTERNAL', 'Helper stopped.', reason='SESSION_CANCELLED') from None
+                if helper_reason is None:
+                    raise subprocess.TimeoutExpired('fixture-helper', 1) from None
+                raise JobError('INTERNAL', 'Helper stopped.', reason=helper_reason) from None
 
     runner = CancelledRunner(delay=10)
 

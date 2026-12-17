@@ -138,6 +138,14 @@ test('a proxy Retry-After ends lease allocation and preserves its deadline', asy
   assert.equal(server.usernames.size, 1);
 });
 
+test('a zero Retry-After permits the spare lease for a transient 503', async t => {
+  const { allocateLease } = await import('../proxy.mjs');
+  const server = await upstream(t, { connectStatus: 503, connectRetryAfter: '0' });
+  server.config.egressUrl = 'https://example.invalid/egress';
+  await assert.rejects(allocateLease(server.config), { category: 'PROXY_UNAVAILABLE', httpStatus: 503 });
+  assert.equal(server.usernames.size, 2);
+});
+
 test('a stalled CONNECT ends within the allocated probe deadline', async t => {
   const { allocateLease } = await import('../proxy.mjs');
   const server = await upstream(t, { stallConnect: true });

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -129,6 +130,10 @@ class DownloadContext:
         self.check_active()
         return result
 
+    def proxy_retry_after(self, status):
+        self.check_source()
+        return self._handle.proxy_retry_after(status)
+
     def close_source(self):
         with self._lock:
             if self._source_closed:
@@ -231,8 +236,9 @@ def source_session(request: SessionRequest, *, runner: BrowserRunner, limits: Se
     except BaseException as error:
         raised = error
         if context is None or context._ready is None:
-            if (context is not None and context._failure is not None and isinstance(error, JobError)
-                    and error.reason in {'SESSION_CANCELLED', 'BROWSER_UNAVAILABLE', 'BROWSER_TIMEOUT'}):
+            if context is not None and context._failure is not None and isinstance(error, Exception):
+                if isinstance(error, subprocess.TimeoutExpired) or getattr(error, 'reason', None) == 'BROWSER_CLEANUP':
+                    emit(log, 'source.cleanup.failed', level=logging.WARNING, reason='BROWSER_CLEANUP')
                 raised = context._failure
             if isinstance(raised, JobError) and raised.phase is None:
                 raised.phase = 'bootstrap'
