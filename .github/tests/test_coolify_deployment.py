@@ -174,6 +174,7 @@ class CoolifyDeploymentTests(unittest.TestCase):
         deployment = expected['deployment_id']
         browser = {key: expected[key] for key in ('export_id', 'sha256', 'width', 'height', 'frame_count')}
         browser['bytes'] = 876
+        browser['recovery'] = {'layer_count': 48, 'frame_count': 900, 'server_render_jobs': 0}
         saved = {'sha256': browser['sha256'], 'bytes': browser['bytes']}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -189,6 +190,9 @@ class CoolifyDeploymentTests(unittest.TestCase):
                     self.assertEqual(result.returncode, code, result.stderr)
                     if code == 0:
                         self.assertEqual(trigger.verify_staging(json.loads(result.stdout), TESTED_COMMIT, minimum_version=2), fixture['images'])
+            (root / 'browser-db.json').write_text(json.dumps({'server_render_jobs': 0, 'saved_assets': [saved]}), encoding='utf-8')
+            (root / 'browser.json').write_text(json.dumps({**browser, 'recovery': {**browser['recovery'], 'frame_count': 899}}), encoding='utf-8')
+            self.assertEqual(self.staging_report(directory, deployment).returncode, 1)
             (root / 'browser.json').write_text('', encoding='utf-8')
             result = self.staging_report(directory, deployment, browser_exit=124)
             self.assertEqual(result.returncode, 1, result.stderr)

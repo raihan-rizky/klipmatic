@@ -12,7 +12,7 @@ Open **Editor** or bookmark `/editor` to start with the prompt and an empty time
 
 ### Shared 9Router credential
 
-The Python generation worker sends every new generation and automatic repair to `cx/gpt-6-luna` on 9Router with `reasoning_effort=max`. Set the router client key and base URL in a private worker env file. Its default path with the development overlay is `output/deployment/hyperframes-9router.env`. Production Compose looks for `/etc/klipmatic/hyperframes-9router.env`. On Coolify, set `HYPERFRAMES_9ROUTER_ENV_FILE` to the file's absolute host path so Docker mounts it in the Python worker.
+The Python generation worker uses `cx/gpt-6-luna` on 9Router. Set the router client key and base URL in a private worker env file. Its default path with the development overlay is `output/deployment/hyperframes-9router.env`. Production Compose looks for `/etc/klipmatic/hyperframes-9router.env`. On Coolify, set `HYPERFRAMES_9ROUTER_ENV_FILE` to the file's absolute host path so Docker mounts it in the Python worker.
 
 ```dotenv
 HYPERFRAMES_9ROUTER_API_KEY=<Klipmatic client key from 9Router>
@@ -26,6 +26,8 @@ Apply migrations through `packages/db/migrations/0011_client_render_cutover.sql`
 The production migration runner applies new numbered migrations once and refreshes row-security policies transactionally on each run. Reapplying the policy file is safe; it is required when upgrading an existing installation to include the new Hyperframes tables and generated-media ownership rules.
 
 The Python worker handles `hyperframes_layers`. Generation needs `DATABASE_URL`, R2 credentials and the offline font manifest. Layer generation uses streaming output from the configured 9Router endpoint. The Node coordinator serves sealed legacy previews and cleans up temporary artifacts. The browser uses the same canvas compositor for the layer preview and video frames.
+
+Layer generation defaults to `max` reasoning effort. The private worker env file can set `HYPERFRAMES_LAYER_SCENE_EFFORT`, `HYPERFRAMES_LAYER_NEW_EFFORT`, `HYPERFRAMES_LAYER_CHANGE_EFFORT`, `HYPERFRAMES_LAYER_MODULES_EFFORT`, and `HYPERFRAMES_LAYER_GROUP_EFFORT` independently. Qualify a setting on the deployed 9Router adapter before changing the corresponding default. The worker records dispatch, first visible text, plan acceptance, and first layer separately. The synthetic provider benchmark is `python -m scripts.benchmark_layer_generation` from `apps/downloader`.
 
 Set these values on the web process:
 

@@ -4,6 +4,7 @@ import { BufferSource, Input, MP4 } from 'mediabunny'
 import postgres from 'postgres'
 import puppeteer from 'puppeteer-core'
 import { stageLoopbackProxy } from './stage-loopback-proxy.mjs'
+import { exerciseEditorRecovery } from './staged-editor-recovery.mjs'
 
 async function signUp(origin) {
   const jar = new Map()
@@ -177,7 +178,10 @@ async function runStagingBrowser() {
       args: ['--no-sandbox', '--disable-dev-shm-usage', `--proxy-server=${origin.origin}`, `--proxy-bypass-list=<-loopback>;${origin.host}`],
       defaultViewport: { width: 1440, height: 900 } })
     const { report } = await exerciseEditor(browser, origin, owner, other)
-    if (partialDb) await exerciseEditor(browser, origin, owner, other, 401, partialDb)
+    if (partialDb) {
+      await exerciseEditor(browser, origin, owner, other, 401, partialDb)
+      report.recovery = await exerciseEditorRecovery(browser, origin, owner, partialDb)
+    }
     process.stdout.write(JSON.stringify(report) + '\n')
   } finally {
     await browser?.close()

@@ -208,7 +208,7 @@ stage=browser_export
 browser_exit=0
 if [[ "$smoke_exit" == 0 ]]; then
   bun build apps/web/scripts/staged-browser-export.mjs --target=node --outfile "$work/browser-smoke.mjs" >&2
-  timeout --kill-after=5s 480s "${compose[@]}" run --rm --no-deps --pull never -T --entrypoint node \
+  timeout --kill-after=5s 540s "${compose[@]}" run --rm --no-deps --pull never -T --entrypoint node \
     -e APP_URL="$APP_URL" -e SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" -e KLIPMATIC_CHECK_PARTIAL_LAYER_EXPORT=1 \
     worker --input-type=module - < "$work/browser-smoke.mjs" > "$work/browser.json" || browser_exit=$?
   if [[ "$browser_exit" == 0 ]]; then
@@ -252,16 +252,18 @@ try:
     browser = json.loads((root / "browser.json").read_text())
     export = str(UUID(browser["export_id"]))
     evidence = json.loads((root / "browser-db.json").read_text())
+    recovery = browser.get("recovery", {})
     jobs = evidence["server_render_jobs"]
     verified = (storage_exit == browser_exit == "0" and probe["status"] == "passed"
                 and probe["revision"] == revision and probe["deployment_id"] == project
                 and probe["stage"] == "browser_storage.verify" and probe["fixture_sha256"] == BROWSER_FIXTURE_SHA
                 and (browser["width"], browser["height"], browser["frame_count"]) == (1080, 1920, 300)
+                and (recovery.get("layer_count"), recovery.get("frame_count"), recovery.get("server_render_jobs")) == (48, 900, 0)
                 and evidence["saved_assets"] == [{"sha256": browser["sha256"], "bytes": browser["bytes"]}]
                 and re.fullmatch(r"[a-f0-9]{64}", browser["sha256"]) is not None and jobs == 0)
     smoke.update(export_id=export, sha256=browser["sha256"],
                  width=browser["width"], height=browser["height"], frame_count=browser["frame_count"],
-                 server_render_jobs=jobs)
+                 server_render_jobs=jobs, editor_recovery=recovery)
 except (OSError, KeyError, TypeError, ValueError):
     verified = False
 if not verified:
