@@ -6,6 +6,8 @@ A direct 403, expired handoff or transient network failure returns to the queue.
 
 Use `source.bootstrap.retry`, `job.retry_scheduled`, and `job.failed` to trace failures by job ID and attempt. The `phase`, `reason`, `http_status`, and `response_from` fields distinguish a proxy CONNECT refusal, an egress-probe response, and a source response. A resource limit hit during an attempt records its specific reason, such as `MEMORY_LIMIT`.
 
+A fatal transfer error stops both FFmpeg inputs. The worker keeps the first error and its `Retry-After` for the queue decision.
+
 ## Runtime and configuration
 
 The worker image includes Node 24.23.0, Chrome 159.0.8154.59 (archive SHA256 in `browser-runtime/runtime-lock.json`), Chrome DevTools MCP 1.16.0, proxy-chain 3.0.4, youtubei.js 14.0.0, undici 6.29.2, Deno 2.9.4 and locked Python dependencies. Production runs `uv run --no-sync`; it installs nothing on startup. Chrome automation uses MCP only. No debugging port is published.
@@ -34,10 +36,10 @@ CI installs the helper with `npm ci`, runs its Node tests, locked Python tests, 
 
 Nightly checks source metadata. Set the Actions secret `CLIPROXY_TEST_SESSION_JSON` to a dedicated test configuration to run the canary in the pinned worker image. Missing configuration reports `PROXY_CONFIG` before network access. Keep production credentials on the worker host. The media verifier below runs separately over the existing authorized SSH path.
 
-For a real source, use a disposable instance of the candidate worker image with the same private config mount and outbound network as deployment, plus a writable private scratch directory. Do not attach a production database or job queue. Run:
+For a real source, use a disposable instance of the candidate worker image with the same private config mount and outbound network as deployment. Mount a private, disk-backed directory at `/scratch` with at least 1 GiB plus 544 MiB free. The worker checks this filesystem before it creates a session. A small `/tmp` tmpfs can hold runtime caches. Do not attach a production database or job queue.
 
 ```sh
-uv run --no-sync python -m scripts.verify_source_download \
+SOURCE_SESSION_ROOT=/scratch/sessions uv run --no-sync python -m scripts.verify_source_download \
   --url 'https://www.youtube.com/watch?v=srREmJr8BwI' \
   --report /scratch/media-report.json --audio-seconds 5 --segment-seconds 1 \
   --history-file /scratch/verifier-history.json
