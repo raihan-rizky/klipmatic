@@ -99,10 +99,14 @@ def run_claimed(conn: psycopg.Connection, job: Job, handlers: dict[str, Handler]
         emit(log, 'job.lease_lost', duration_ms=elapsed_ms(started))
     except JobError as error:
         conn.rollback()
+        failure_fields = {key: value for key, value in {
+            "error_code": error.code, "reason": error.reason, "phase": error.phase,
+            "http_status": error.http_status, "response_from": error.response_from,
+        }.items() if value is not None}
         if error.waits_for_capacity:
             deferred = defer_job(conn, job)
             emit(log, 'job.capacity_wait' if deferred else 'job.lease_lost',
-                 reason='CAPACITY', duration_ms=elapsed_ms(started))
+                 duration_ms=elapsed_ms(started), **failure_fields)
             return True
         decision = fail_job(
             conn,
@@ -125,19 +129,19 @@ def run_claimed(conn: psycopg.Connection, job: Job, handlers: dict[str, Handler]
                 log,
                 "job.failed",
                 level=logging.WARNING,
-                error_code=error.code,
                 duration_ms=elapsed_ms(started),
+                **failure_fields,
             )
         else:
             emit(
                 log,
                 "job.retry_scheduled",
                 level=logging.WARNING,
-                error_code=error.code,
                 next_attempt=job.attempts + 1,
                 retry_delay_sec=max(_retry_delay(job.attempts), round((decision.run_after - datetime.now(timezone.utc)).total_seconds())),
                 retry_at=decision.run_after.isoformat(),
                 duration_ms=elapsed_ms(started),
+                **failure_fields,
             )
     except Exception as error:  # noqa: BLE001 - last-resort worker boundary
         conn.rollback()

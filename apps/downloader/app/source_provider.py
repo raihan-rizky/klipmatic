@@ -51,8 +51,14 @@ def source_command(args: list[str], *, session, operation: str, timeout_sec: flo
               '--proxy', session.proxy_url, '--cookies', str(session.cookie_file), '--user-agent', session.user_agent]
     for value in session.extractor_args:
         common += ['--extractor-args', value]
-    result = run_command([sys.executable, '-m', 'app.source_extract', *common, *args], tool='yt-dlp', operation=operation,
-                         timeout_sec=timeout_sec, env=provider_env(os.environ, session), session=session)
+    try:
+        result = run_command([sys.executable, '-m', 'app.source_extract', *common, *args], tool='yt-dlp',
+                             operation=operation, timeout_sec=timeout_sec,
+                             env=provider_env(os.environ, session), session=session)
+    except JobError as error:
+        if error.phase is None:
+            error.phase = operation
+        raise
     if result.returncode:
         try:
             data = json.loads(result.stderr)
@@ -68,7 +74,11 @@ def source_command(args: list[str], *, session, operation: str, timeout_sec: flo
             if after is not None and after.tzinfo is None:
                 raise ValueError()
         except (ValueError, TypeError, KeyError):
-            raise classify_source_error(result.stderr) from None
+            failure = classify_source_error(result.stderr)
+            failure.phase = operation
+            raise failure from None
+        response_from = data.get('response_from')
         raise JobError(data['code'], 'Source access did not complete.', data['terminal'],
-                       reason=data['reason'], http_status=status, retry_after=after)
+                       reason=data['reason'], http_status=status, retry_after=after, phase=operation,
+                       response_from=response_from if response_from in ('proxy', 'source') else None)
     return result

@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 
 import yt_dlp
 from yt_dlp.globals import plugin_dirs
+from yt_dlp.networking.exceptions import ProxyError
 
+from app.errors import JobError
 from app.source_errors import classify_source_error, http_error
 
 
@@ -21,6 +24,17 @@ class QuietLogger:
         pass
 
 
+def proxy_failure(error):
+    tunnel = re.search(r'(?:tunnel connection failed:\s*|CONNECT tunnel failed,\s*response\s+)'
+                       r'([1-5]\d{2})(?:\s+UPSTREAM([1-5]\d{2}))?\b', str(error), re.IGNORECASE)
+    status = int(tunnel[2] or tunnel[1]) if tunnel else None
+    if status in (401, 407, 597):
+        return JobError('INTERNAL', 'Source proxy authentication failed.', True, reason='PROXY_AUTH',
+                        http_status=407 if status == 597 else status, response_from='proxy')
+    return JobError('INTERNAL', 'Source proxy did not connect.', reason='PROXY_UNAVAILABLE',
+                    http_status=status, response_from='proxy')
+
+
 def failure_record(error):
     pending, seen = [error], set()
     while pending and len(seen) < 24:
@@ -28,6 +42,8 @@ def failure_record(error):
         if current is None or id(current) in seen:
             continue
         seen.add(id(current))
+        if isinstance(current, ProxyError):
+            return proxy_failure(current)
         response = getattr(current, 'response', None)
         status = getattr(current, 'status', None) or getattr(current, 'code', None)
         headers = getattr(response, 'headers', None) or getattr(current, 'headers', None)
@@ -61,7 +77,7 @@ def main(argv=None):
     except Exception as error:  # noqa: BLE001 - redact errors at the subprocess boundary
         failure = failure_record(error)
         print(json.dumps({'code': failure.code, 'reason': failure.reason, 'terminal': failure.terminal,
-                          'http_status': failure.http_status,
+                          'http_status': failure.http_status, 'response_from': failure.response_from,
                           'retry_after': failure.retry_after.isoformat() if failure.retry_after else None}), file=sys.stderr)
         return 1
 

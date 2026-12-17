@@ -55,7 +55,8 @@ class _DirectTransport:
 
 
 def _network_error(timeout=False):
-    return JobError('INTERNAL', 'Direct media transfer did not complete.', reason='SOURCE_TIMEOUT' if timeout else 'SOURCE_NETWORK')
+    return JobError('INTERNAL', 'Direct media transfer did not complete.',
+                    reason='SOURCE_TIMEOUT' if timeout else 'SOURCE_NETWORK', phase='downloading')
 
 
 @contextmanager
@@ -135,7 +136,7 @@ def direct_response(media, track, session, *, range_header=None, cancelled=None,
             response = connection = None
             target = next_url
         if response.status not in (200, 206):
-            raise http_error(response.status, response.getheader('Retry-After'))
+            raise http_error(response.status, response.getheader('Retry-After'), phase='downloading')
         content_type = response.getheader('Content-Type', '').lower()
         if 'text/html' in content_type or 'application/json' in content_type:
             raise JobError('INTERNAL', 'The media response is not a media file.', reason='EXTRACTOR')

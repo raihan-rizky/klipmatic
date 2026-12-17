@@ -23,6 +23,14 @@ if mode == 'bad':
     time.sleep(60)
 elif mode == 'stall':
     time.sleep(60)
+elif mode == 'bootstrap-proxy-error':
+    failure = {
+        'category': 'PROXY_UNAVAILABLE', 'httpStatus': 404, 'phase': 'browser_egress',
+        'responseFrom': 'proxy', 'details': 'private-proxy-details',
+    }
+    print(json.dumps({'id': start['id'], 'event': 'bootstrap_retry', 'data': failure}), flush=True)
+    print(json.dumps({'id': start['id'], 'error': {**failure, 'phase': 'allocate_proxy'}}), flush=True)
+    time.sleep(60)
 else:
     print(json.dumps({'id': start['id'], 'event': 'lease_verified', 'data': {'egressFingerprint': 'a'*64}}), flush=True)
     ack = json.loads(sys.stdin.readline())

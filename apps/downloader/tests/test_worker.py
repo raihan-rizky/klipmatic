@@ -145,12 +145,15 @@ def test_job_error_logs_retry_schedule(conn, caplog):
     enqueue(conn, "ingest", {})
 
     def handler(_conn, _job):
-        raise JobError("SOURCE_BLOCKED", "sensitive detail", terminal=False)
+        raise JobError("INTERNAL", "sensitive detail", reason="PROXY_UNAVAILABLE", http_status=404,
+                       phase="browser_egress", response_from="proxy")
 
     run_once(conn, "w1", {"ingest": handler})
 
     event = next(item for item in _events(caplog) if item[0] == "job.retry_scheduled")
-    assert event[1]["error_code"] == "SOURCE_BLOCKED"
+    assert event[1]["error_code"] == "INTERNAL"
+    assert event[1]["reason"] == "PROXY_UNAVAILABLE"
+    assert (event[1]["phase"], event[1]["response_from"], event[1]["http_status"]) == ("browser_egress", "proxy", 404)
     assert event[1]["next_attempt"] == 2
     assert event[1]["retry_delay_sec"] == 60
     assert "sensitive detail" not in caplog.text
@@ -161,12 +164,14 @@ def test_terminal_error_logs_failed(conn, caplog):
     enqueue(conn, "ingest", {})
 
     def handler(_conn, _job):
-        raise JobError("SOURCE_UNAVAILABLE", "private title", terminal=True)
+        raise JobError("SOURCE_UNAVAILABLE", "private title", terminal=True, reason="SOURCE_UNAVAILABLE",
+                       http_status=404, phase="resolve_media", response_from="source")
 
     run_once(conn, "w1", {"ingest": handler})
 
     event = next(item for item in _events(caplog) if item[0] == "job.failed")
     assert event[1]["error_code"] == "SOURCE_UNAVAILABLE"
+    assert (event[1]["phase"], event[1]["response_from"], event[1]["http_status"]) == ("resolve_media", "source", 404)
     assert "private title" not in caplog.text
 
 

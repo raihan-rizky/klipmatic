@@ -230,6 +230,14 @@ def source_session(request: SessionRequest, *, runner: BrowserRunner, limits: Se
         context.check_active()
     except BaseException as error:
         raised = error
+        if context is None or context._ready is None:
+            if (context is not None and context._failure is not None and isinstance(error, JobError)
+                    and error.reason in {'SESSION_CANCELLED', 'BROWSER_UNAVAILABLE', 'BROWSER_TIMEOUT'}):
+                raised = context._failure
+            if isinstance(raised, JobError) and raised.phase is None:
+                raised.phase = 'bootstrap'
+        if raised is not error:
+            raise raised from None
         raise
     finally:
         stop.set()

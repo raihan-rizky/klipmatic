@@ -225,3 +225,12 @@ def test_retry_after_survives_optional_provider_fallbacks(provider, monkeypatch,
         else:
             fetch_youtube_transcript(url, 10, session=session, client=session)
     assert caught.value is failure
+def test_extractor_distinguishes_proxy_connect_404_from_source_404():
+    from app.source_extract import failure_record
+    from yt_dlp.networking.exceptions import ProxyError
+
+    tunnel = failure_record(ProxyError('Tunnel connection failed: 590 UPSTREAM404'))
+    origin = failure_record(RuntimeError('HTTP Error 404: Not Found'))
+    assert (tunnel.reason, tunnel.http_status, tunnel.response_from) == ('PROXY_UNAVAILABLE', 404, 'proxy')
+    assert (origin.reason, origin.http_status, origin.response_from) == ('SOURCE_UNAVAILABLE', 404, 'source')
+    assert not tunnel.terminal and origin.terminal

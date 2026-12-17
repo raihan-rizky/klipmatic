@@ -1,4 +1,5 @@
 import json
+import logging
 import sys
 import time
 from pathlib import Path
@@ -48,6 +49,23 @@ def test_persistence_fence_failure_closes_helper_before_ready(tmp_path):
     runner = BrowserRunner(command=[sys.executable, str(FIXTURE), 'normal'])
     with pytest.raises(StaleAttempt):
         runner.start(request(), tmp_path/'profile', timeout_sec=3, on_event=observe)
+    assert (tmp_path/'fixture-closed').exists()
+
+
+def test_bootstrap_diagnostic_preserves_proxy_status_and_logs_only_safe_fields(tmp_path, caplog):
+    caplog.set_level(logging.WARNING)
+    runner = BrowserRunner(command=[sys.executable, str(FIXTURE), 'bootstrap-proxy-error'])
+    with pytest.raises(JobError) as error:
+        runner.start(request(), tmp_path/'profile', timeout_sec=3, on_event=lambda *_: None)
+    assert error.value.reason == 'PROXY_UNAVAILABLE'
+    assert error.value.http_status == 404 and not error.value.terminal
+    assert error.value.phase == 'allocate_proxy' and error.value.response_from == 'proxy'
+    records = [record for record in caplog.records if getattr(record, 'event_name', '') == 'source.bootstrap.retry']
+    assert len(records) == 1
+    assert records[0].event_fields == {
+        'reason': 'PROXY_UNAVAILABLE', 'phase': 'browser_egress', 'http_status': 404, 'response_from': 'proxy',
+    }
+    assert 'private-proxy-details' not in caplog.text + str(error.value)
     assert (tmp_path/'fixture-closed').exists()
 
 

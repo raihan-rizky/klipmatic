@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from app.browser_protocol import SessionRequest
 from app.errors import JobError, StaleAttempt
-from app.session_resources import SessionLimits
+from app.session_resources import SessionLimits, resource_error
 from app.source_session import source_session
 
 from tests.browser_fakes import FakeRunner
@@ -25,19 +25,39 @@ def request():
 
 
 def test_heartbeat_during_bootstrap_and_direct_transfer(tmp_path):
-    runner = FakeRunner(delay=.2)
+    bootstrapping = threading.Event()
+    bootstrap_heartbeat = threading.Event()
+    transfer_heartbeat = threading.Event()
     beats = []
+
+    class WaitingRunner(FakeRunner):
+        def start(self, request, profile_dir, *, timeout_sec, on_event):
+            def wait_for_heartbeat(name, data):
+                on_event(name, data)
+                bootstrapping.set()
+                assert bootstrap_heartbeat.wait(3)
+
+            return super().start(request, profile_dir, timeout_sec=timeout_sec, on_event=wait_for_heartbeat)
+
+    runner = WaitingRunner()
+
+    def beat():
+        beats.append(time.monotonic())
+        if bootstrapping.is_set():
+            bootstrap_heartbeat.set()
+        if runner.handles and runner.all_closed:
+            transfer_heartbeat.set()
+
     with source_session(request(), runner=runner, limits=limits(tmp_path),
-                        heartbeat=lambda: beats.append(time.monotonic()), observe=lambda *_: None) as session:
+                        heartbeat=beat, observe=lambda *_: None) as session:
         assert session.metadata_fetch(request().url)['duration'] == 120
         session.close_source()
         assert runner.all_closed
-        # Transfer remains supervised after the source browser/relay are closed.
-        time.sleep(.2)
+        assert transfer_heartbeat.wait(3)
         session.check_active()
         with pytest.raises(JobError):
             session.metadata_fetch(request().url)
-    assert len(beats) >= 4
+    assert len(beats) >= 3
     assert max(b-a for a,b in itertools.pairwise(beats)) < 15
     assert not session.staging_dir.exists()
 
@@ -53,6 +73,33 @@ def test_bootstrap_deadline_closes_every_owned_process(tmp_path):
         pytest.fail('Timed-out bootstrap yielded a session')
     assert error.value.reason == 'BROWSER_TIMEOUT'
     assert time.monotonic() - started < 2 and runner.all_closed
+
+
+def test_bootstrap_capacity_stop_keeps_supervisor_reason(tmp_path, monkeypatch):
+    class CancelledRunner(FakeRunner):
+        def start(self, *args, **kwargs):
+            try:
+                return super().start(*args, **kwargs)
+            except JobError:
+                raise JobError('INTERNAL', 'Helper stopped.', reason='SESSION_CANCELLED') from None
+
+    runner = CancelledRunner(delay=10)
+
+    def exhaust_capacity(*_):
+        if runner.requests:
+            raise resource_error('MEMORY_LIMIT')
+
+    monkeypatch.setattr('app.source_session.check_resources', exhaust_capacity)
+    with (
+        pytest.raises(JobError) as error,
+        source_session(request(), runner=runner, limits=limits(tmp_path),
+                       heartbeat=lambda: None, observe=lambda *_: None),
+    ):
+        pytest.fail('Resource-stopped bootstrap yielded a session')
+    assert (error.value.code, error.value.reason, error.value.phase) == ('RESOURCE_LIMIT', 'MEMORY_LIMIT', 'bootstrap')
+    assert not error.value.waits_for_capacity
+    assert runner.all_closed
+    assert not list((tmp_path/'sessions').glob('session-*'))
 
 
 def test_one_browser_slot_and_cleanup_on_exception(tmp_path):
@@ -152,7 +199,8 @@ def test_profile_and_staging_quota_cancel_the_session(tmp_path):
         (session.staging_dir/'oversized').write_bytes(b'x' * 17)
         time.sleep(.1)
         session.check_active()
-    assert error.value.code == 'RESOURCE_LIMIT' and runner.all_closed
+    assert (error.value.code, error.value.reason) == ('RESOURCE_LIMIT', 'STAGING_LIMIT')
+    assert runner.all_closed
 
 
 def test_source_context_is_not_serializable_and_repr_has_no_secrets(tmp_path):

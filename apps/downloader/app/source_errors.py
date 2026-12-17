@@ -20,14 +20,16 @@ def retry_after(value: str | None) -> datetime | None:
         return None
 
 
-def http_error(status: int, retry_after_value: str | None = None) -> JobError:
+def http_error(status: int, retry_after_value: str | None = None, *, phase: str | None = None) -> JobError:
     if status == 407:
-        return JobError('INTERNAL', 'Source proxy authentication failed.', True, reason='PROXY_AUTH', http_status=status)
+        return JobError('INTERNAL', 'Source proxy authentication failed.', True, reason='PROXY_AUTH',
+                        http_status=status, phase=phase, response_from='proxy')
     if status in (404, 410):
-        return JobError('SOURCE_UNAVAILABLE', 'The source is unavailable.', True, reason='SOURCE_UNAVAILABLE', http_status=status)
+        return JobError('SOURCE_UNAVAILABLE', 'The source is unavailable.', True, reason='SOURCE_UNAVAILABLE',
+                        http_status=status, phase=phase, response_from='source')
     return JobError('SOURCE_BLOCKED', 'Source access did not complete.',
                     reason='RATE_LIMIT' if status == 429 else 'SOURCE_HTTP', http_status=status,
-                    retry_after=retry_after(retry_after_value))
+                    retry_after=retry_after(retry_after_value), phase=phase, response_from='source')
 
 
 def classify_source_error(text: str) -> JobError:
