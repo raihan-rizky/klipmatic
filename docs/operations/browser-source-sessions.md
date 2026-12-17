@@ -28,6 +28,8 @@ Chrome runs as root in the existing container and requires `BROWSER_ALLOW_NO_SAN
 
 The worker supervises one browser at a time. Bootstrap is limited to 120 seconds; heartbeats run every 5 seconds (maximum allowed 15). Per attempt ceilings are 32 MiB profile, 512 MiB staging and 1.5 GiB summed owned-process RSS. At least 950 MiB available memory and `1 GiB reserve + profile/staging budgets` of disk are required before allocation. The runtime continuously checks actual usage and deadlines. Media deadlines remain shorter than the sticky TTL with a 60 second margin. Large batches are rejected before allocating a lease when their staging estimate exceeds the quota.
 
+YouTube video format resolution has a 150-second deadline. Socket inactivity still times out within 15 seconds, and the preview dialog keeps its five-minute waiting window.
+
 Before a rollout, verify free disk is at least `max(3 GiB, measured pull/unpack + staging + reserve)` and keep at least 1 GiB free throughout operation. A small canary does not prove full-video capacity or the maximum source duration. Do not delete unrelated images, volumes or workloads to make a build pass. Build production artifacts in CI or a Linux development host with sufficient capacity.
 
 Session cleanup uses manifests with exact process start identities and directory ownership checks; it refuses symlinks and unrelated directories. A cleanup failure prevents the next browser launch. Before manual cleanup, verify the resolved path is under the intended source-session root and that the manifest owner is no longer live. Do not delete a personal Chrome profile or reuse a PID by name.

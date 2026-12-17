@@ -14,6 +14,7 @@ from app.source_errors import classify_source_error
 from app.subprocesses import run_command
 
 _PROXY_KEYS = {'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'}
+DEFAULT_SOURCE_COMMAND_TIMEOUT_SEC = 60
 
 
 def session_cookie_jar(session):
@@ -43,7 +44,9 @@ def provider_env(base: Mapping[str, str], session) -> dict[str, str]:
     return result
 
 
-def source_command(args: list[str], *, session, operation: str, timeout_sec: float = 60):
+def source_command(
+    args: list[str], *, session, operation: str, timeout_sec: float = DEFAULT_SOURCE_COMMAND_TIMEOUT_SEC,
+):
     session.check_source()
     common = ['--ignore-config', '--no-plugin-dirs', '--no-playlist', '--no-warnings',
               '--retries', '0', '--extractor-retries', '0', '--fragment-retries', '0', '--file-access-retries', '0',

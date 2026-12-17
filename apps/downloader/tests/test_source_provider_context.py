@@ -59,6 +59,29 @@ def test_metadata_fallback_uses_this_attempt_not_global_adapter(monkeypatch):
     assert result.title == 'Current attempt' and result.duration_sec == 30
 
 
+@pytest.mark.parametrize('url,kind,expected_seconds', [
+    ('https://www.youtube.com/watch?v=CdZccrrQiCA', 'video', 150),
+    ('https://youtu.be/CdZccrrQiCA', 'video', 150),
+    ('https://www.youtube.com/watch?v=CdZccrrQiCA', 'audio', 60),
+    ('https://www.tiktok.com/@fixture/video/123456', 'video', 60),
+])
+def test_media_resolution_gives_only_youtube_video_the_longer_deadline(monkeypatch, url, kind, expected_seconds):
+    session = object()
+    received = []
+    stopped = JobError('INTERNAL', 'Stopped at the extractor boundary.')
+
+    def extract(args, *, session, operation, timeout_sec=60):
+        received.append((session, operation, timeout_sec))
+        raise stopped
+
+    monkeypatch.setattr(ytdlp, 'source_command', extract)
+    with pytest.raises(JobError) as error:
+        ytdlp.resolve_media(url, kind=kind, session=session)
+
+    assert error.value is stopped
+    assert received == [(session, 'resolve_media', expected_seconds)]
+
+
 def test_metadata_caption_and_resolution_share_identity_then_audio_is_direct(media_origin, monkeypatch, caplog):
     from app.providers.youtube_captions import fetch_youtube_caption
     state, session = media_origin, media_origin.session
