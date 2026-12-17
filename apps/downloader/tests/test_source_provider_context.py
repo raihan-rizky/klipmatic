@@ -59,6 +59,29 @@ def test_metadata_fallback_uses_this_attempt_not_global_adapter(monkeypatch):
     assert result.title == 'Current attempt' and result.duration_sec == 30
 
 
+@pytest.mark.parametrize('url,kind,expected_seconds', [
+    ('https://www.youtube.com/watch?v=CdZccrrQiCA', 'video', 150),
+    ('https://youtu.be/CdZccrrQiCA', 'video', 150),
+    ('https://www.youtube.com/watch?v=CdZccrrQiCA', 'audio', 60),
+    ('https://www.tiktok.com/@fixture/video/123456', 'video', 60),
+])
+def test_media_resolution_gives_only_youtube_video_the_longer_deadline(monkeypatch, url, kind, expected_seconds):
+    session = object()
+    received = []
+    stopped = JobError('INTERNAL', 'Stopped at the extractor boundary.')
+
+    def extract(args, *, session, operation, timeout_sec=60):
+        received.append((session, operation, timeout_sec))
+        raise stopped
+
+    monkeypatch.setattr(ytdlp, 'source_command', extract)
+    with pytest.raises(JobError) as error:
+        ytdlp.resolve_media(url, kind=kind, session=session)
+
+    assert error.value is stopped
+    assert received == [(session, 'resolve_media', expected_seconds)]
+
+
 def test_metadata_caption_and_resolution_share_identity_then_audio_is_direct(media_origin, monkeypatch, caplog):
     from app.providers.youtube_captions import fetch_youtube_caption
     state, session = media_origin, media_origin.session
@@ -225,3 +248,41 @@ def test_retry_after_survives_optional_provider_fallbacks(provider, monkeypatch,
         else:
             fetch_youtube_transcript(url, 10, session=session, client=session)
     assert caught.value is failure
+def test_extractor_distinguishes_proxy_connect_404_from_source_404():
+    from app.source_extract import failure_record
+    from yt_dlp.networking.exceptions import ProxyError
+
+    tunnel = failure_record(ProxyError('Tunnel connection failed: 590 UPSTREAM404'))
+    origin = failure_record(RuntimeError('HTTP Error 404: Not Found'))
+    assert (tunnel.reason, tunnel.http_status, tunnel.response_from) == ('PROXY_UNAVAILABLE', 404, 'proxy')
+    assert (origin.reason, origin.http_status, origin.response_from) == ('SOURCE_UNAVAILABLE', 404, 'source')
+    assert not tunnel.terminal and origin.terminal
+
+
+def test_extractor_recovers_proxy_connect_retry_after_from_its_lease(monkeypatch, tmp_path):
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from app.source_provider import source_command
+
+    after = datetime.now(timezone.utc) + timedelta(minutes=10)
+    lookups = []
+
+    def proxy_retry_after(status):
+        lookups.append(status)
+        return after
+
+    session = SimpleNamespace(proxy_url='http://127.0.0.1:8888', cookie_file=tmp_path/'cookies.txt',
+                              user_agent='test-browser', extractor_args=(), check_source=lambda: None,
+                              operation_timeout=lambda maximum: maximum, proxy_retry_after=proxy_retry_after)
+    monkeypatch.setattr('app.source_provider.run_command', lambda *_args, **_options: SimpleNamespace(
+        returncode=1, stderr=json.dumps({
+            'code': 'INTERNAL', 'reason': 'PROXY_UNAVAILABLE', 'terminal': False, 'http_status': 429,
+            'response_from': 'proxy',
+        }),
+    ))
+    with pytest.raises(JobError) as error:
+        source_command(['https://example.invalid/source'], session=session, operation='resolve_media')
+    assert lookups == [429]
+    assert error.value.retry_after == after
+    assert error.value.response_from == 'proxy'

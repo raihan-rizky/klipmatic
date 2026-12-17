@@ -75,7 +75,7 @@ for (const stop of ['SIGTERM', 'EOF']) test(`${stop} cancels pending bootstrap a
   assert.equal(signals.listenerCount('SIGTERM'), 0);
 });
 
-test('metadata retry deadline survives the private protocol', async () => {
+test('source and relay retry deadlines survive the private protocol', async () => {
   const { runProtocol } = await import('../runner.mjs');
   const { SessionError } = await import('../proxy.mjs');
   const input = new PassThrough(), output = new PassThrough(), signals = new EventEmitter();
@@ -84,11 +84,37 @@ test('metadata retry deadline survives the private protocol', async () => {
   const running = runProtocol({ input, output, signals, start: async () => ({
     ready: {}, close: async () => {},
     metadata: async () => { throw new SessionError('SOURCE_HTTP', 429, 1200000); },
+    proxyRetryAfter: status => status === 503 ? 1300000 : null,
   }) });
   input.end(JSON.stringify({ id: 1, action: 'start', payload: {} }) + '\n'
-    + JSON.stringify({ id: 2, action: 'metadata', payload: {} }) + '\n');
+    + JSON.stringify({ id: 2, action: 'metadata', payload: {} }) + '\n'
+    + JSON.stringify({ id: 3, action: 'proxy_retry_after', payload: { httpStatus: 503 } }) + '\n');
   await running;
-  const frame = received.trim().split('\n').map(JSON.parse).find(item => item.id === 2);
+  const frames = received.trim().split('\n').map(JSON.parse);
+  const frame = frames.find(item => item.id === 2);
   assert.equal(frame.error.httpStatus, 429);
   assert.equal(frame.error.retryAfterEpochMs, 1200000);
+  assert.deepEqual(frames.find(item => item.id === 3).result, { retryAfterEpochMs: 1300000 });
+});
+
+test('only known failure phases and response origins cross the helper protocol', async () => {
+  const { runProtocol } = await import('../runner.mjs');
+  const { SessionError } = await import('../proxy.mjs');
+  const input = new PassThrough(), output = new PassThrough(), signals = new EventEmitter();
+  let received = '';
+  output.on('data', chunk => { received += chunk; });
+  const running = runProtocol({ input, output, signals, start: async ({ phase }) => {
+    const error = new SessionError('PROXY_UNAVAILABLE', 404);
+    Object.assign(error, { phase, responseFrom: 'proxy', details: 'private-proxy-url' });
+    throw error;
+  } });
+  input.end(['browser_egress', 'private-probe-url'].map((phase, index) =>
+    JSON.stringify({ id: index + 1, action: 'start', payload: { phase } })).join('\n') + '\n');
+  await running;
+  const frames = received.trim().split('\n').map(JSON.parse);
+  assert.equal(frames[0].error.phase, 'browser_egress');
+  assert.equal(frames[0].error.responseFrom, 'proxy');
+  assert.equal(frames[0].error.httpStatus, 404);
+  assert.ok(!frames[1].error.phase);
+  assert.doesNotMatch(received, /private-/);
 });

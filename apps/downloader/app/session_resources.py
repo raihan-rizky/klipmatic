@@ -206,11 +206,14 @@ def check_resources(limits: SessionLimits, manifest: SessionManifest):
                 rss += int(fields[1]) * os.sysconf('SC_PAGE_SIZE')
             except (FileNotFoundError, ProcessLookupError):
                 pass
-    if (available_disk(limits.disk_path or limits.root) < limits.reserve_bytes
-            or tree_bytes(manifest.directory/'profile') > limits.profile_bytes
-            or tree_bytes(manifest.directory/'staging') > limits.staging_bytes
-            or rss > limits.rss_bytes):
-        raise resource_error()
+    if available_disk(limits.disk_path or limits.root) < limits.reserve_bytes:
+        raise resource_error('DISK_LIMIT')
+    if tree_bytes(manifest.directory/'profile') > limits.profile_bytes:
+        raise resource_error('PROFILE_LIMIT')
+    if tree_bytes(manifest.directory/'staging') > limits.staging_bytes:
+        raise resource_error('STAGING_LIMIT')
+    if rss > limits.rss_bytes:
+        raise resource_error('MEMORY_LIMIT')
 
 
 def cleanup_owned_session(root: Path, manifest: SessionManifest) -> None:

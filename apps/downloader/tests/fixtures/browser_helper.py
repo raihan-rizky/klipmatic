@@ -23,6 +23,14 @@ if mode == 'bad':
     time.sleep(60)
 elif mode == 'stall':
     time.sleep(60)
+elif mode == 'bootstrap-proxy-error':
+    failure = {
+        'category': 'PROXY_UNAVAILABLE', 'httpStatus': 404, 'phase': 'browser_egress',
+        'responseFrom': 'proxy', 'details': 'private-proxy-details',
+    }
+    print(json.dumps({'id': start['id'], 'event': 'bootstrap_retry', 'data': failure}), flush=True)
+    print(json.dumps({'id': start['id'], 'error': {**failure, 'phase': 'allocate_proxy'}}), flush=True)
+    time.sleep(60)
 else:
     print(json.dumps({'id': start['id'], 'event': 'lease_verified', 'data': {'egressFingerprint': 'a'*64}}), flush=True)
     ack = json.loads(sys.stdin.readline())
@@ -41,6 +49,9 @@ else:
                     'retryAfterEpochMs': (time.time()+600)*1000 if mode == 'metadata-rate-limit' else None}}), flush=True)
             else:
                 print(json.dumps({'id': frame['id'], 'result': {'durationSec': 120, 'title': 'fixture'}}), flush=True)
+        elif frame['action'] == 'proxy_retry_after':
+            after = (time.time()+600)*1000 if frame['payload']['httpStatus'] == 429 else None
+            print(json.dumps({'id': frame['id'], 'result': {'retryAfterEpochMs': after}}), flush=True)
         elif frame['action'] == 'close':
             close()
 close()

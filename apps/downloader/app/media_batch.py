@@ -83,7 +83,8 @@ def verify_local_media(path, *, kind, expected_duration=None, session=None):
 def safe_media_error(error):
     if isinstance(error, JobError):
         return JobError(error.code, 'Media processing did not complete.', error.terminal,
-            reason=error.reason or 'MEDIA_PROCESSING', http_status=error.http_status, retry_after=error.retry_after)
+            reason=error.reason or 'MEDIA_PROCESSING', http_status=error.http_status, retry_after=error.retry_after,
+            phase=error.phase, response_from=error.response_from)
     return JobError('INTERNAL', 'Media processing did not complete.', reason='MEDIA_PROCESSING')
 
 

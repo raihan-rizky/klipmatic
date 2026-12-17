@@ -5,14 +5,17 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from app.errors import JobError
 from app.media_transfer import download_file, download_range
 from app.resolved_media import ResolvedMedia, invalid_media
 from app.source_errors import classify_source_error
-from app.source_provider import source_command
+from app.source_provider import DEFAULT_SOURCE_COMMAND_TIMEOUT_SEC, source_command
+from app.source_urls import source_access_url
 
 MAX_DURATION_SEC = 4 * 60 * 60
+YOUTUBE_VIDEO_RESOLVE_TIMEOUT_SEC = 150
 
 
 @dataclass(frozen=True)
@@ -42,12 +45,13 @@ def parse_meta(raw: dict[str, Any]) -> SourceMeta:
                       duration_sec=duration, thumbnail_url=raw.get('thumbnail'), availability=raw.get('availability') or 'public')
 
 
-def _extract(url, session, *, selector=None):
+def _extract(url, session, *, selector=None, timeout_sec=DEFAULT_SOURCE_COMMAND_TIMEOUT_SEC):
     args = ['--skip-download', '--dump-single-json']
     if selector:
         args += ['-f', selector]
     args.append(url)
-    result = source_command(args, session=session, operation='probe' if selector is None else 'resolve_media')
+    operation = 'probe' if selector is None else 'resolve_media'
+    result = source_command(args, session=session, operation=operation, timeout_sec=timeout_sec)
     if result.returncode:
         raise classify_ytdlp_error(result.stderr)
     try:
@@ -84,7 +88,10 @@ def resolve_media(url: str, *, kind: str, session) -> ResolvedMedia:
         selector = 'bestvideo[height<=1080][vcodec^=avc1][protocol^=http]+bestaudio[protocol^=http]/best[height<=1080][protocol^=http]'
     else:
         raise ValueError('Unknown media kind')
-    data = _extract(url, session, selector=selector)
+    timeout_sec = DEFAULT_SOURCE_COMMAND_TIMEOUT_SEC
+    if kind == 'video' and urlsplit(source_access_url(url)).hostname == 'www.youtube.com':
+        timeout_sec = YOUTUBE_VIDEO_RESOLVE_TIMEOUT_SEC
+    data = _extract(url, session, selector=selector, timeout_sec=timeout_sec)
     try:
         return ResolvedMedia(data, session=session, source_url=url, kind=kind)
     except (ValueError, TypeError, OSError):

@@ -14,13 +14,16 @@ class JobError(Exception):
 
     def __init__(self, code: str, message: str = "", terminal: bool = False, *,
                  reason: str | None = None, http_status: int | None = None,
-                 retry_after: datetime | None = None):
+                 retry_after: datetime | None = None, phase: str | None = None,
+                 response_from: str | None = None):
         super().__init__(message or code)
         self.code = code
         self.terminal = terminal
         self.reason = reason
         self.http_status = http_status
         self.retry_after = retry_after
+        self.phase = phase
+        self.response_from = response_from
 
     @property
     def waits_for_capacity(self) -> bool:

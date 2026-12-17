@@ -20,12 +20,14 @@ from app import ytdlp
 from app.browser_protocol import BrowserRunner, SessionRequest
 from app.errors import JobError
 from app.ffmpeg import probe_media, sha256_file
-from app.session_resources import is_alive, tree_bytes
+from app.session_resources import discover_owned, is_alive, tree_bytes
 from app.source_provider import direct_env
 from app.source_runtime import source_limits, validate_source_runtime
 from app.source_session import source_session
 from app.source_urls import source_access_url
 from app.subprocesses import run_command
+
+MAX_SEGMENT_SECONDS = 120
 
 
 def _decode(path, kind, seconds, session):
@@ -43,18 +45,23 @@ def _decode(path, kind, seconds, session):
             'sha256': sha256_file(path)}
 
 
-def verify(url, *, audio_seconds=5, segment_seconds=1, runner=None, limits=None,
+def verify(url, *, audio_seconds=5, segment_start=0, segment_seconds=1, runner=None, limits=None,
            excluded_egress=(), on_lease=None):
-    for value in (audio_seconds, segment_seconds):
-        if not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 < value <= 60:
-            raise ValueError('Sample duration must be greater than zero and at most 60 seconds')
+    if audio_seconds is not None and (not isinstance(audio_seconds, (int, float)) or not 0 < audio_seconds <= 60):
+        raise ValueError('Audio duration must be greater than zero and at most 60 seconds')
+    if not isinstance(segment_seconds, (int, float)) or not 0 < segment_seconds <= MAX_SEGMENT_SECONDS:
+        raise ValueError(f'Video duration must be greater than zero and at most {MAX_SEGMENT_SECONDS} seconds')
+    if not isinstance(segment_start, (int, float)) or not 0 <= segment_start <= ytdlp.MAX_DURATION_SEC - segment_seconds:
+        raise ValueError('The video segment must be within the supported source duration')
+    segment_end = segment_start + segment_seconds
     injected = runner is not None
     runner = runner or BrowserRunner()
     limits = limits or source_limits()
     revision = os.environ.get('SOURCE_REVISION', '')
     report = {'ok': False, 'revision': revision if re.fullmatch(r'[0-9a-f]{7,40}', revision) else 'unknown',
         'provider': 'cliproxy', 'attempt_count': 1, 'fixture': injected, 'media': {},
-        'source_closed_before_media': False, 'transport': 'vps-direct',
+        'browser_closed_before_extraction': False, 'source_closed_before_media': False,
+        'segment': {'start_sec': segment_start, 'end_sec': segment_end}, 'transport': 'vps-direct',
         'resources': {'profile_peak_bytes': 0, 'staging_peak_bytes': 0, 'cgroup_peak_bytes': 0}}
     started = time.monotonic()
     stopped = threading.Event()
@@ -90,7 +97,10 @@ def verify(url, *, audio_seconds=5, segment_seconds=1, runner=None, limits=None,
         url = source_access_url(url)
         request = SessionRequest('verifier-'+uuid.uuid4().hex, 1, 'operator-verifier', url, tuple(excluded_egress))
         with source_session(request, runner=runner, limits=limits, heartbeat=sample, observe=observe) as session:
-            audio = ytdlp.resolve_media(url, kind='audio', session=session)
+            report['browser_closed_before_extraction'] = not discover_owned(session.cookie_file.parent, [])
+            if not report['browser_closed_before_extraction']:
+                raise JobError('INTERNAL', 'Chrome is still running before extraction.', True, reason='BROWSER_CLEANUP')
+            audio = ytdlp.resolve_media(url, kind='audio', session=session) if audio_seconds is not None else None
             video = ytdlp.resolve_media(url, kind='video', session=session)
             session.close_source()
             relay = urlsplit(session.proxy_url)
@@ -100,16 +110,18 @@ def verify(url, *, audio_seconds=5, segment_seconds=1, runner=None, limits=None,
             report['source_closed_before_media'] = session.source_closed and relay_closed and not is_alive(getattr(runner, 'identity', None))
             if not report['source_closed_before_media']:
                 raise JobError('INTERNAL', 'Source cleanup failed.', True, reason='BROWSER_CLEANUP')
-            output = ytdlp.download_audio(url, session.staging_dir/'audio.webm', lambda _: None,
-                session=session, media=audio, limit_sec=audio_seconds)
-            report['media']['audio'] = _decode(output, 'audio', audio_seconds, session)
-            output = ytdlp.download_section(url, 0, segment_seconds, session.staging_dir/'video.mp4',
+            if audio_seconds is not None:
+                output = ytdlp.download_audio(url, session.staging_dir/'audio.webm', lambda _: None,
+                    session=session, media=audio, limit_sec=audio_seconds)
+                report['media']['audio'] = _decode(output, 'audio', audio_seconds, session)
+            output = ytdlp.download_section(url, segment_start, segment_end, session.staging_dir/'video.mp4',
                 session=session, media=video)
             report['media']['video'] = _decode(output, 'video', segment_seconds, session)
             sample()
         report['ok'] = True
     except JobError as error:
-        report.update(error_code=error.code, reason=error.reason, http_status=error.http_status,
+        report.update(error_code=error.code, reason=error.reason, http_status=error.http_status, phase=error.phase,
+            response_from=error.response_from,
             retry_after=error.retry_after.isoformat() if error.retry_after else None)
     except Exception:  # noqa: BLE001 - operator reports must never contain private diagnostics
         report.update(error_code='INTERNAL', reason='VERIFICATION_FAILED')
@@ -130,7 +142,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url', required=True)
     parser.add_argument('--report', type=Path, required=True)
-    parser.add_argument('--audio-seconds', type=float, default=5)
+    audio = parser.add_mutually_exclusive_group()
+    audio.add_argument('--audio-seconds', type=float, default=5)
+    audio.add_argument('--video-only', action='store_true', help='Verify the video segment without a separate audio sample')
+    parser.add_argument('--segment-start', type=float, default=0)
     parser.add_argument('--segment-seconds', type=float, default=1)
     parser.add_argument('--history-file', type=Path)
     args = parser.parse_args(argv)
@@ -151,10 +166,11 @@ def main(argv=None):
         history_path.chmod(0o600)
 
     try:
-        result = verify(args.url, audio_seconds=args.audio_seconds, segment_seconds=args.segment_seconds,
+        result = verify(args.url, audio_seconds=None if args.video_only else args.audio_seconds,
+            segment_start=args.segment_start, segment_seconds=args.segment_seconds,
             excluded_egress=history, on_lease=remember)
-    except ValueError:
-        parser.error('Sample durations must be between zero and 60 seconds')
+    except ValueError as error:
+        parser.error(str(error))
     args.report.write_text(json.dumps(result, indent=2)+'\n')
     print(json.dumps(result))
     return 0 if result['ok'] else 1

@@ -14,6 +14,7 @@ from app.source_errors import classify_source_error
 from app.subprocesses import run_command
 
 _PROXY_KEYS = {'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'}
+DEFAULT_SOURCE_COMMAND_TIMEOUT_SEC = 60
 
 
 def session_cookie_jar(session):
@@ -43,7 +44,9 @@ def provider_env(base: Mapping[str, str], session) -> dict[str, str]:
     return result
 
 
-def source_command(args: list[str], *, session, operation: str, timeout_sec: float = 60):
+def source_command(
+    args: list[str], *, session, operation: str, timeout_sec: float = DEFAULT_SOURCE_COMMAND_TIMEOUT_SEC,
+):
     session.check_source()
     common = ['--ignore-config', '--no-plugin-dirs', '--no-playlist', '--no-warnings',
               '--retries', '0', '--extractor-retries', '0', '--fragment-retries', '0', '--file-access-retries', '0',
@@ -51,8 +54,14 @@ def source_command(args: list[str], *, session, operation: str, timeout_sec: flo
               '--proxy', session.proxy_url, '--cookies', str(session.cookie_file), '--user-agent', session.user_agent]
     for value in session.extractor_args:
         common += ['--extractor-args', value]
-    result = run_command([sys.executable, '-m', 'app.source_extract', *common, *args], tool='yt-dlp', operation=operation,
-                         timeout_sec=timeout_sec, env=provider_env(os.environ, session), session=session)
+    try:
+        result = run_command([sys.executable, '-m', 'app.source_extract', *common, *args], tool='yt-dlp',
+                             operation=operation, timeout_sec=timeout_sec,
+                             env=provider_env(os.environ, session), session=session)
+    except JobError as error:
+        if error.phase is None:
+            error.phase = operation
+        raise
     if result.returncode:
         try:
             data = json.loads(result.stderr)
@@ -68,7 +77,16 @@ def source_command(args: list[str], *, session, operation: str, timeout_sec: flo
             if after is not None and after.tzinfo is None:
                 raise ValueError()
         except (ValueError, TypeError, KeyError):
-            raise classify_source_error(result.stderr) from None
+            failure = classify_source_error(result.stderr)
+            failure.phase = operation
+            raise failure from None
+        response_from = data.get('response_from')
+        if data['reason'] == 'PROXY_UNAVAILABLE' and response_from == 'proxy' and status is not None and after is None:
+            try:
+                after = session.proxy_retry_after(status)
+            except JobError:
+                session.check_active()
         raise JobError(data['code'], 'Source access did not complete.', data['terminal'],
-                       reason=data['reason'], http_status=status, retry_after=after)
+                       reason=data['reason'], http_status=status, retry_after=after, phase=operation,
+                       response_from=response_from if response_from in ('proxy', 'source') else None)
     return result

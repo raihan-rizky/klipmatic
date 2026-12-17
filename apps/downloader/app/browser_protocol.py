@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import queue
@@ -16,11 +17,16 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from app.errors import JobError
+from app.observability import emit
 from app.session_resources import discover_owned, process_identity, stop_owned
 from app.source_errors import http_error
 
 _CATEGORIES = frozenset({'PROTOCOL', 'BROWSER_CONFIG', 'PROXY_CONFIG', 'PROXY_AUTH', 'PROXY_UNAVAILABLE',
     'BROWSER_UNAVAILABLE', 'BROWSER_TIMEOUT', 'BROWSER_CLEANUP', 'SESSION_EXPIRED', 'SESSION_CANCELLED', 'UNSUPPORTED_PLATFORM'})
+_PHASES = ('profile', 'allocate_proxy', 'persist_egress', 'launch_browser', 'browser_egress',
+           'source_navigation', 'source_context', 'read_cookies', 'stop_browser', 'verify_egress', 'metadata')
+_RESPONSE_ORIGINS = ('proxy', 'egress_probe', 'source')
+log = logging.getLogger(__name__)
 
 
 def session_error(reason, http_status=None):
@@ -30,11 +36,35 @@ def session_error(reason, http_status=None):
         return JobError('INTERNAL', 'Source extraction did not complete.', reason='EXTRACTOR')
     if reason == 'SOURCE_UNSUPPORTED':
         return JobError('SOURCE_UNSUPPORTED', 'This source is not supported.', True, reason='SOURCE_UNSUPPORTED')
-    reason = reason if reason in _CATEGORIES else 'PROTOCOL'
+    reason = reason if isinstance(reason, str) and reason in _CATEGORIES else 'PROTOCOL'
     status = http_status if type(http_status) is int and 100 <= http_status <= 599 else None
     return JobError('INTERNAL', 'The source session could not complete.',
                     reason in {'PROXY_AUTH', 'PROXY_CONFIG', 'BROWSER_CONFIG', 'UNSUPPORTED_PLATFORM'},
                     reason=reason, http_status=status)
+
+
+def _decode_retry_after(after):
+    if type(after) in (int, float) and after > 0:
+        try:
+            if math.isfinite(after):
+                return datetime.fromtimestamp(after/1000, timezone.utc)
+        except (ValueError, OverflowError, OSError):
+            raise session_error('PROTOCOL') from None
+    return None
+
+
+def _decode_failure(data):
+    if not isinstance(data, dict):
+        raise session_error('PROTOCOL')
+    failure = session_error(data.get('category'), data.get('httpStatus'))
+    phase = data.get('phase')
+    if phase in _PHASES:
+        failure.phase = phase
+    response_from = data.get('responseFrom')
+    if response_from in _RESPONSE_ORIGINS:
+        failure.response_from = response_from
+    failure.retry_after = _decode_retry_after(data.get('retryAfterEpochMs'))
+    return failure
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +182,11 @@ class BrowserHandle:
                 if frame.get('id') != ident:
                     raise session_error('PROTOCOL')
                 if 'event' in frame:
+                    if action == 'start' and frame['event'] == 'bootstrap_retry':
+                        failure = _decode_failure(frame.get('data'))
+                        emit(log, 'source.bootstrap.retry', level=logging.WARNING, reason=failure.reason,
+                             phase=failure.phase, http_status=failure.http_status, response_from=failure.response_from)
+                        continue
                     if frame['event'] != 'lease_verified' or not isinstance(frame.get('data'), dict):
                         raise session_error('PROTOCOL')
                     fingerprint = frame['data'].get('egressFingerprint', '')
@@ -160,16 +195,9 @@ class BrowserHandle:
                     on_event('lease_verified', {'egressFingerprint': fingerprint})
                     self._write({'id': ident, 'action': 'event_ack', 'event': 'lease_verified'})
                 elif 'error' in frame:
-                    error = frame['error']
-                    if not isinstance(error, dict):
-                        raise session_error('PROTOCOL')
-                    failure = session_error(error.get('category'), error.get('httpStatus'))
-                    after = error.get('retryAfterEpochMs')
-                    if type(after) in (int, float) and math.isfinite(after) and after > 0:
-                        try:
-                            failure.retry_after = datetime.fromtimestamp(after/1000, timezone.utc)
-                        except (ValueError, OverflowError, OSError):
-                            raise session_error('PROTOCOL') from None
+                    failure = _decode_failure(frame['error'])
+                    if action == 'metadata' and failure.phase is None:
+                        failure.phase = 'metadata'
                     raise failure
                 elif isinstance(frame.get('result'), dict):
                     return frame['result']
@@ -181,6 +209,13 @@ class BrowserHandle:
         if remaining <= 0:
             raise session_error('SESSION_EXPIRED')
         return self.call('metadata', {'url': url}, min(25, remaining))
+
+    def proxy_retry_after(self, status):
+        remaining = self.ready.expires_at - time.time() - 60
+        if remaining <= 0:
+            raise session_error('SESSION_EXPIRED')
+        result = self.call('proxy_retry_after', {'httpStatus': status}, min(3, remaining))
+        return _decode_retry_after(result.get('retryAfterEpochMs'))
 
     def close(self):
         with self._close_lock:
@@ -234,7 +269,10 @@ class BrowserRunner:
             handle.ready = SessionReady.from_frame(handle.call('start', payload, timeout_sec, on_event), profile_dir)
             return handle
         except BaseException:
-            handle.close()
+            try:
+                handle.close()
+            except Exception:  # noqa: BLE001 - give the source supervisor a stable cleanup failure
+                raise session_error('BROWSER_CLEANUP') from None
             raise
 
     def cancel(self):

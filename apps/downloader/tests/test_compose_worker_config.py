@@ -50,7 +50,7 @@ def test_worker_locks_default_ytdlp_ejs_dependencies():
     config = tomllib.loads((downloader / "pyproject.toml").read_text())
     lock = (downloader / "uv.lock").read_text()
 
-    assert "yt-dlp[default]==2026.7.4" in config["project"]["dependencies"]
+    assert "yt-dlp[default]==2026.12.12" in config["project"]["dependencies"]
     assert 'name = "yt-dlp-ejs"' in lock
 
 

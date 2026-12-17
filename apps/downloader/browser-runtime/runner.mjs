@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline';
 import { startSession } from './browser.mjs';
-import { SessionError } from './proxy.mjs';
+import { sessionDiagnostic, SessionError } from './proxy.mjs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
@@ -69,12 +69,16 @@ try {
         write({ id, result: session.ready });
       } else if (request.action === 'metadata' && session) {
         write({ id, result: await session.metadata(request.payload?.url) });
+      } else if (request.action === 'proxy_retry_after' && session) {
+        const status = request.payload?.httpStatus;
+        if (!Number.isInteger(status) || status < 400 || status > 599) throw new SessionError('PROTOCOL');
+        write({ id, result: { retryAfterEpochMs: session.proxyRetryAfter(status) } });
       } else if (request.action === 'close') {
         await shutdown(); write({ id, result: { closed: true } });
       } else throw new SessionError('PROTOCOL');
     } catch (error) {
       const safe = error instanceof SessionError ? error : new SessionError('PROTOCOL');
-      write({ id, error: { category: safe.category, httpStatus: safe.httpStatus, retryAfterEpochMs: safe.retryAfterEpochMs } });
+      write({ id, error: sessionDiagnostic(safe) });
     }
   }
 } finally {

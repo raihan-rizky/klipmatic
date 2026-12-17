@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, stat, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, stat, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
-import { through, upstream } from './fixtures.mjs';
+import { through, throughTunnel, upstream } from './fixtures.mjs';
 
-async function setup(t) {
+async function setup(t, upstreamOptions) {
   const root = await mkdtemp(join(tmpdir(), 'klipmatic-browser-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const server = await upstream(t);
+  const server = await upstream(t, upstreamOptions);
   return { ...server, root, request: (attempt, excludedEgress = []) => ({
     jobId: 'test-job', workerId: 'test-worker', attempt, url: server.mediaUrl,
     excludedEgress, profileDir: join(root, `attempt-${attempt}`), deadlineEpochMs: Date.now() + 10_000,
@@ -41,7 +41,18 @@ function browserFactory(state) {
           state.onNavigate?.();
           if (state.navigationDelay) await new Promise(resolve => setTimeout(resolve, state.navigationDelay));
           location.href = args.url;
-          document.body.innerText = (await through(options.proxyUrl, args.url)).body;
+          if (args.url === state.tunnelTarget) {
+            await throughTunnel(options.proxyUrl, args.url).catch(error => {
+              if (!state.navigationErrorAsText) throw error;
+              location.href = 'chrome-error://chromewebdata/';
+            });
+            if (location.href.startsWith('chrome-error:')) {
+              return { content: [{ type: 'text', text: 'Unable to navigate' }] };
+            }
+          }
+          const { body } = await through(options.proxyUrl, args.url);
+          document.body.innerText = args.url === state.egressUrl && state.starts.length <= state.badEgressBrowsers
+            ? JSON.stringify({ ip: '198.51.100.9' }) : body;
           return { content: [{ type: 'text', text: 'navigated' }] };
         }
         if (name === 'evaluate_script') {
@@ -87,19 +98,103 @@ test('fresh lease and profile per attempt, with no cookies carried across sessio
   assert.doesNotMatch(secondCookie, /secret1/);
 });
 
-test('close releases browser, relay, profile and cookie file and pauses playback', async t => {
+test('handoff releases Chrome and retains the verified relay and cookies until final close', async t => {
   const { startSession } = await import('../browser.mjs');
   const fixture = await setup(t);
-  const state = { starts: [], media: [], closed: 0 };
+  const state = { starts: [], media: [], closed: 0, closeDelay: 80 };
   const input = fixture.request(1);
   const session = await startSession(input, { config: fixture.config, mcpFactory: browserFactory(state) });
+  t.after(() => session.close());
   assert.equal(state.media[0].paused, true);
   assert.equal(state.media[0].autoplay, false);
+  assert.equal(state.closed, 1);
+  assert.match(await readFile(session.ready.cookieFile, 'utf8'), /httponly\tsecret1/);
+  assert.deepEqual(await through(session.ready.proxyUrl, fixture.mediaUrl), { status: 200, body: 'media bytes' });
   await session.close();
   await session.close();
   assert.equal(state.closed, 1);
   await assert.rejects(stat(input.profileDir), { code: 'ENOENT' });
   await assert.rejects(through(session.ready.proxyUrl, fixture.mediaUrl), { code: 'ECONNREFUSED' });
+});
+
+test('an egress mismatch cleans up before a distinct lease and a clean Chrome profile are used', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const fixture = await setup(t);
+  const input = fixture.request(1);
+  const state = { starts: [], media: [], closed: 0, egressUrl: fixture.config.egressUrl, badEgressBrowsers: 1 };
+  const recreate = browserFactory(state);
+  const events = [];
+  const marker = join(input.profileDir, 'browser-owned');
+  const session = await startSession(input, {
+    config: fixture.config,
+    onEvent: (event, data) => events.push({ event, data }),
+    mcpFactory: async options => {
+      if (!state.starts.length) await writeFile(marker, 'first');
+      else {
+        assert.equal(state.closed, 1);
+        assert.equal(options.deadlineEpochMs, state.starts[0].deadlineEpochMs);
+        await assert.rejects(stat(marker), { code: 'ENOENT' });
+        await assert.rejects(through(state.starts[0].proxyUrl, fixture.mediaUrl), { code: 'ECONNREFUSED' });
+      }
+      return recreate(options);
+    },
+  });
+  t.after(() => session.close());
+  assert.equal(fixture.usernames.size, 2);
+  assert.equal(state.closed, 2);
+  assert.deepEqual(events.map(({ event }) => event), ['lease_verified', 'bootstrap_retry', 'lease_verified']);
+  assert.equal(events[1].data.phase, 'browser_egress');
+  assert.notEqual(events[0].data.egressFingerprint, session.ready.egressFingerprint);
+  assert.equal(events[2].data.egressFingerprint, session.ready.egressFingerprint);
+});
+
+test('a failed initial allocation and a Chrome egress failure consume both lease slots', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const fixture = await setup(t, { unavailableLeases: 1 });
+  const input = fixture.request(1);
+  const state = { starts: [], media: [], closed: 0, egressUrl: fixture.config.egressUrl, badEgressBrowsers: 1 };
+  const events = [];
+  await assert.rejects(startSession(input, {
+    config: fixture.config, mcpFactory: browserFactory(state),
+    onEvent: (event, data) => events.push({ event, data }),
+  }), { category: 'PROXY_UNAVAILABLE', phase: 'browser_egress' });
+  assert.equal(fixture.usernames.size, 2);
+  assert.equal(state.closed, 1);
+  assert.deepEqual(events.map(({ event }) => event), ['bootstrap_retry', 'lease_verified']);
+  assert.equal(events[0].data.phase, 'allocate_proxy');
+  assert.equal(events[0].data.httpStatus, 503);
+  await assert.rejects(stat(input.profileDir), { code: 'ENOENT' });
+});
+
+test('a source CONNECT cooldown after successful Chrome egress prevents another bootstrap', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const fixture = await setup(t, { connectStatus: 429, connectRetryAfter: '600' });
+  const input = { ...fixture.request(1), url: 'https://source.invalid/watch' };
+  const state = { starts: [], media: [], closed: 0, tunnelTarget: input.url, navigationErrorAsText: true };
+  const began = Date.now();
+  await assert.rejects(startSession(input, { config: fixture.config, mcpFactory: browserFactory(state) }), error => {
+    assert.equal(error.category, 'PROXY_UNAVAILABLE');
+    assert.equal(error.phase, 'source_context');
+    assert.equal(error.responseFrom, 'proxy');
+    assert.equal(error.httpStatus, 429);
+    assert.ok(error.retryAfterEpochMs >= began + 600000);
+    return true;
+  });
+  assert.equal(state.closed, 1);
+  assert.equal(fixture.usernames.size, 1);
+  await assert.rejects(stat(input.profileDir), { code: 'ENOENT' });
+});
+
+test('proxy CONNECT cooldown remains available during extraction after Chrome closes', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const fixture = await setup(t, { connectStatus: 503, connectRetryAfter: '600' });
+  const state = { starts: [], media: [], closed: 0 };
+  const session = await startSession(fixture.request(1), { config: fixture.config, mcpFactory: browserFactory(state) });
+  t.after(() => session.close());
+  const began = Date.now();
+  await assert.rejects(throughTunnel(session.ready.proxyUrl, 'https://source.invalid/watch'));
+  assert.ok(session.proxyRetryAfter(503) >= began + 600000);
+  assert.equal(session.proxyRetryAfter(404), null);
 });
 
 test('verified egress is emitted before bootstrap and bootstrap failure cleans up', async t => {
@@ -130,11 +225,11 @@ test('an existing profile is not reused or deleted', async t => {
   assert.equal(fixture.usernames.size, 0);
 });
 
-test('a repeated close waits for browser exit and profile cleanup before direct transfer', async t => {
+test('a repeated close waits for profile cleanup before direct transfer', async t => {
   const { startSession } = await import('../browser.mjs');
   const fixture = await setup(t);
   const input = fixture.request(1);
-  const state = { starts: [], media: [], closed: 0, closeDelay: 80 };
+  const state = { starts: [], media: [], closed: 0 };
   const session = await startSession(input, { config: fixture.config, mcpFactory: browserFactory(state) });
   const firstClose = session.close();
   try {
@@ -171,10 +266,10 @@ test('failed browser cleanup retains its profile while disconnecting the source 
   const fixture = await setup(t);
   const input = fixture.request(1);
   const state = { starts: [], media: [], closed: 0, closeError: new SessionError('BROWSER_CLEANUP') };
-  const session = await startSession(input, { config: fixture.config, mcpFactory: browserFactory(state) });
-  await assert.rejects(session.close(), { category: 'BROWSER_CLEANUP' });
+  await assert.rejects(startSession(input, { config: fixture.config, mcpFactory: browserFactory(state) }),
+    { category: 'BROWSER_CLEANUP', phase: 'stop_browser' });
   assert.equal((await stat(input.profileDir)).isDirectory(), true);
-  await assert.rejects(through(session.ready.proxyUrl, fixture.mediaUrl), { code: 'ECONNREFUSED' });
+  await assert.rejects(through(state.starts[0].proxyUrl, fixture.mediaUrl), { code: 'ECONNREFUSED' });
 });
 
 test('a stalled cookie HEAD response does not prevent using its captured request headers', async t => {

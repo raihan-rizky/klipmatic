@@ -1,6 +1,8 @@
 import http.client
 import threading
 import time
+from contextlib import closing
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
@@ -65,6 +67,30 @@ def test_range_adapter_shutdown_disconnects_stalled_upstream(media_origin):
     response.close()
     client.close()
     assert not any(thread.is_alive() for thread in adapter_handlers)
+
+
+@pytest.mark.parametrize('media_origin', ['factory'], indirect=True)
+@pytest.mark.parametrize('status', [403, 429])
+def test_range_adapter_stops_both_inputs_after_upstream_rejection(media_origin, status):
+    state = media_origin
+    state.media_status, state.retry_after = status, '600'
+    tracks = [SimpleNamespace(url=state.direct+path, headers={}) for path in ('/video.mp4', '/audio.webm')]
+    media = SimpleNamespace(tracks=tracks, check=lambda _: None, timeout=lambda _: 3)
+    session = SimpleNamespace(source_closed=True)
+
+    with _range_inputs(media, session) as (urls, failures):
+        for url in urls:
+            target = urlsplit(url)
+            with closing(http.client.HTTPConnection(target.hostname, target.port, timeout=5)) as client:
+                client.request('GET', target.path)
+                with client.getresponse() as response:
+                    assert response.status == 502
+                    response.read()
+
+    assert [call['path'] for call in state.calls] == ['/video.mp4']
+    error, = failures
+    assert (error.http_status, error.phase, error.response_from) == (status, 'downloading', 'source')
+    assert error.retry_after is not None
 
 
 def test_handoff_rejects_other_context_source_and_expiry(media_origin):

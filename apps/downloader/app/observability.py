@@ -26,6 +26,7 @@ _SAFE_FIELD_KEYS = {
     'phase',
     'reason',
     'http_status',
+    'response_from',
     'service',
     'status',
     'queue_wait_ms',

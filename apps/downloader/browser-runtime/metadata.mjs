@@ -1,11 +1,9 @@
 import { Innertube } from 'youtubei.js';
 import { fetch, ProxyAgent } from 'undici';
-import { SessionError } from './proxy.mjs';
+import { retryAfterEpoch, SessionError } from './proxy.mjs';
 
 export function sourceHttpError(response, now = Date.now()) {
-  const value = response.headers.get('retry-after')?.trim();
-  const after = value && /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value ?? '');
-  return new SessionError('SOURCE_HTTP', response.status, Number.isFinite(after) ? after : null);
+  return new SessionError('SOURCE_HTTP', response.status, retryAfterEpoch(response.headers.get('retry-after'), now), 'source');
 }
 
 export function metadataFromInfo(info) {

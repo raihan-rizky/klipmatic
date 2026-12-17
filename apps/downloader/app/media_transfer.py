@@ -55,7 +55,8 @@ class _DirectTransport:
 
 
 def _network_error(timeout=False):
-    return JobError('INTERNAL', 'Direct media transfer did not complete.', reason='SOURCE_TIMEOUT' if timeout else 'SOURCE_NETWORK')
+    return JobError('INTERNAL', 'Direct media transfer did not complete.',
+                    reason='SOURCE_TIMEOUT' if timeout else 'SOURCE_NETWORK', phase='downloading')
 
 
 @contextmanager
@@ -135,7 +136,7 @@ def direct_response(media, track, session, *, range_header=None, cancelled=None,
             response = connection = None
             target = next_url
         if response.status not in (200, 206):
-            raise http_error(response.status, response.getheader('Retry-After'))
+            raise http_error(response.status, response.getheader('Retry-After'), phase='downloading')
         content_type = response.getheader('Content-Type', '').lower()
         if 'text/html' in content_type or 'application/json' in content_type:
             raise JobError('INTERNAL', 'The media response is not a media file.', reason='EXTRACTOR')
@@ -297,6 +298,7 @@ def _range_inputs(media, session):
     """FFmpeg gets loopback ranges; only this direct client holds private URLs."""
     token, failures = secrets.token_hex(16), []
     stopping = threading.Event()
+    failure_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -308,6 +310,9 @@ def _range_inputs(media, session):
                 self.send_error(404)
                 return
             try:
+                if stopping.is_set():
+                    self.send_error(502)
+                    return
                 # Apply backpressure while FFmpeg is probing another input or
                 # encoding its last frames. Otherwise the loopback send buffer
                 # can fill with megabytes of unneeded upstream ranges.
@@ -324,8 +329,10 @@ def _range_inputs(media, session):
                         media.check(session)
                         self.wfile.write(chunk)
             except JobError as error:
-                if not stopping.is_set():
-                    failures.append(error)
+                with failure_lock:
+                    if not stopping.is_set():
+                        failures.append(error)
+                        stopping.set()
                 try:
                     self.send_error(502)
                 except (BrokenPipeError, ConnectionResetError):

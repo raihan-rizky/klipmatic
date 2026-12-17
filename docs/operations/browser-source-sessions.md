@@ -1,8 +1,12 @@
 # Browser source sessions
 
-Each uncached video attempt creates a clean Chrome profile and a new CLIProxy sticky lease. Source metadata, captions and media resolution share that identity. The worker resolves private media URLs and required headers, closes Chrome/MCP/the relay, then transfers media directly over the VPS connection. FFmpeg receives only private loopback range endpoints. Signed URLs, cookies and credentials never enter job payloads, public status, object metadata or command-line arguments.
+Each uncached video attempt creates a clean Chrome profile and a new CLIProxy sticky lease. The worker closes Chrome and MCP after collecting cookies and the user agent. The extractor uses that context and the same verified relay to resolve the media URLs and headers. The worker closes the relay before transferring media directly from the VPS. FFmpeg receives private loopback range endpoints. Signed URLs, cookies and credentials never enter job payloads, public status, object metadata or command-line arguments.
 
-A direct 403, expired handoff or transient network failure returns to the queue. There are three attempts total, with 60 and 300 second delays and any longer Retry-After. Each attempt allocates at most two leases while excluding prior job egress and the worker's last egress. Proxy authentication/configuration and unavailable/private source failures stop immediately. Manual retry creates one owned replacement job and preserves history.
+A direct 403, expired handoff or transient network failure returns to the queue. There are three attempts total, with 60 and 300 second delays and any longer Retry-After. Each attempt has two lease allocations within one 120-second bootstrap, including any allocation that fails during its initial probe. An eligible egress failure uses the spare lease only after the browser and relay close. The worker excludes verified egress from earlier allocations, earlier attempts for the same job, and the last lease on the worker. Proxy authentication and configuration failures and unavailable or private sources stop immediately. Manual retry creates one owned replacement job and preserves history.
+
+Use `source.bootstrap.retry`, `job.retry_scheduled`, and `job.failed` to trace failures by job ID and attempt. The `phase`, `reason`, `http_status`, and `response_from` fields distinguish a proxy CONNECT refusal, an egress-probe response, and a source response. A resource limit hit during an attempt records its specific reason, such as `MEMORY_LIMIT`.
+
+A fatal transfer error stops both FFmpeg inputs. The worker keeps the first error and its `Retry-After` for the queue decision.
 
 ## Runtime and configuration
 
@@ -14,6 +18,8 @@ Development Compose defaults to the ignored `output/deployment/cliproxy-session.
 
 The JSON keys are `host`, `port`, `usernameTemplate`, `password`, `fingerprintKey`, `ttlSeconds`, and `egressUrl`. Obtain the account's actual sticky username format through CLIProxy's generator. `usernameTemplate` contains exactly one `{session}` placeholder. The verified account uses eight hexadecimal session characters and a 30 minute TTL. Keep the random fingerprint key stable across worker restarts so exclusion history remains comparable. The egress URL must use HTTPS; HTTP is accepted only for the loopback test fixture. Do not guess account suffixes or replace this file with a global HTTP_PROXY.
 
+If `allocate_proxy` reports `PROXY_UNAVAILABLE` after CONNECT 200, check that the tunnel completes TLS and returns JSON with an `ip` field. Compare direct and proxied HTTPS to the configured endpoint. Validate any replacement in a disposable worker with the same sticky proxy, browser verification, and the exact media range. A 403 with `phase=downloading` and `response_from=source` comes from the direct media request and follows the worker's queue retry policy.
+
 `SOURCE_SESSION_MODE=always` is the sole supported mode. The worker checks config permissions/shape, pinned binaries/dependencies and capacity before connecting to the job database. Missing or invalid configuration prevents job claims, including local/cache jobs. Fix the configuration before restarting; no automatic direct-source fallback exists. Worker proxy settings do not apply to database, storage or AI clients.
 
 Chrome runs as root in the existing container and requires `BROWSER_ALLOW_NO_SANDBOX=1`. Compose restricts the container with dropped capabilities, no-new-privileges, a PID limit and a 2 GiB memory limit; it does not expose CDP. A future non-root sandbox setup requires its own runtime verification.
@@ -21,6 +27,8 @@ Chrome runs as root in the existing container and requires `BROWSER_ALLOW_NO_SAN
 ## Capacity and lifecycle
 
 The worker supervises one browser at a time. Bootstrap is limited to 120 seconds; heartbeats run every 5 seconds (maximum allowed 15). Per attempt ceilings are 32 MiB profile, 512 MiB staging and 1.5 GiB summed owned-process RSS. At least 950 MiB available memory and `1 GiB reserve + profile/staging budgets` of disk are required before allocation. The runtime continuously checks actual usage and deadlines. Media deadlines remain shorter than the sticky TTL with a 60 second margin. Large batches are rejected before allocating a lease when their staging estimate exceeds the quota.
+
+YouTube video format resolution has a 150-second deadline. Socket inactivity still times out within 15 seconds, and the preview dialog keeps its five-minute waiting window.
 
 Before a rollout, verify free disk is at least `max(3 GiB, measured pull/unpack + staging + reserve)` and keep at least 1 GiB free throughout operation. A small canary does not prove full-video capacity or the maximum source duration. Do not delete unrelated images, volumes or workloads to make a build pass. Build production artifacts in CI or a Linux development host with sufficient capacity.
 
@@ -32,16 +40,16 @@ CI installs the helper with `npm ci`, runs its Node tests, locked Python tests, 
 
 Nightly checks source metadata. Set the Actions secret `CLIPROXY_TEST_SESSION_JSON` to a dedicated test configuration to run the canary in the pinned worker image. Missing configuration reports `PROXY_CONFIG` before network access. Keep production credentials on the worker host. The media verifier below runs separately over the existing authorized SSH path.
 
-For a real source, use a disposable instance of the candidate worker image with the same private config mount and outbound network as deployment, plus a writable private scratch directory. Do not attach a production database or job queue. Run:
+For a real source, use a disposable instance of the candidate worker image with the same private config mount and outbound network as deployment. Mount a private, disk-backed directory at `/scratch` with at least 1 GiB plus 544 MiB free. The worker checks this filesystem before it creates a session. A small `/tmp` tmpfs can hold runtime caches. Do not attach a production database or job queue.
 
 ```sh
-uv run --no-sync python -m scripts.verify_source_download \
+SOURCE_SESSION_ROOT=/scratch/sessions uv run --no-sync python -m scripts.verify_source_download \
   --url 'https://www.youtube.com/watch?v=srREmJr8BwI' \
   --report /scratch/media-report.json --audio-seconds 5 --segment-seconds 1 \
   --history-file /scratch/verifier-history.json
 ```
 
-The verifier makes one attempt per invocation and stores only private egress fingerprints in its mode-0600 history. Reuse that history for subsequent controlled checks. It resolves audio and video before closing the source session, then decodes both samples. Exit 0 requires media, lifecycle and cleanup checks to pass. The report contains only hashes, durations, HTTP status counts, consumed direct body bytes and resource peaks. Sample duration bounds output, not total CDN traffic. Treat any failure as a failed gate; do not reinterpret metadata success as a pass or repeatedly run the verifier without respecting source backoff.
+The verifier makes one attempt per invocation and stores only private egress fingerprints in its mode-0600 history. Reuse that history for subsequent controlled checks. It verifies Chrome has stopped before extraction and that the relay stops before media transfer. For an existing candidate, use `--video-only --segment-start START --segment-seconds DURATION`. The video canary accepts up to 120 seconds and its sample includes audio. The report includes the requested range, media hashes, decoded durations, HTTP status counts, consumed direct body bytes, and resource peaks. FFmpeg may read more source bytes than the output duration requires. Exit 0 requires decoded media and complete cleanup. Respect the source backoff before repeating a failed check.
 
 For deterministic image verification, run `uv run --no-sync python -m scripts.verify_worker_image --report /scratch/image-report.json` in a disposable, network-disabled container. This report is explicitly marked as a fixture and does not establish YouTube availability.
 

@@ -40,8 +40,42 @@ def test_verifier_fails_if_resolution_succeeds_but_direct_media_is_403(media_ori
     assert report['transfer']['status_counts'] == {'403': 1}
 
 
+@pytest.mark.parametrize('media_origin', ['factory'], indirect=True)
+def test_verifier_decodes_a_nonzero_candidate_range_with_only_video_resolution(media_origin, monkeypatch):
+    from app import media_transfer
+    from scripts.verify_source_download import verify
+
+    seeks = []
+    run_command = media_transfer.run_command
+
+    def verify_seek(args, **options):
+        if options['operation'] == 'direct_media':
+            seeks.extend(float(args[index+1]) for index, arg in enumerate(args) if arg == '-ss')
+        return run_command(args, **options)
+
+    monkeypatch.setattr(media_transfer, 'run_command', verify_seek)
+    state = media_origin
+    report = verify(state.url, audio_seconds=None, segment_start=1, segment_seconds=1.5,
+                    runner=state.runner_factory(), limits=state.limits)
+    assert report['ok'], report
+    assert seeks == [1, 1]
+    assert report['segment'] == {'start_sec': 1, 'end_sec': 2.5}
+    assert set(report['media']) == {'video'}
+    assert report['media']['video']['duration_sec'] == pytest.approx(1.5, abs=.15)
+    assert report['browser_closed_before_extraction'] and report['source_closed_before_media']
+    assert report['cleanup']['ok'] and report['transfer']['body_bytes'] > 0
+
+
 @pytest.mark.parametrize('seconds', [0, -1, float('nan'), float('inf'), 61])
 def test_verifier_rejects_unbounded_samples(seconds):
     from scripts.verify_source_download import verify
     with pytest.raises(ValueError):
         verify('https://example.test/video', audio_seconds=seconds, segment_seconds=1)
+
+
+@pytest.mark.parametrize('start,seconds', [(-1, 1), (float('nan'), 2), (0, 121), (14399, 2)])
+def test_verifier_rejects_an_invalid_candidate_range(start, seconds):
+    from scripts.verify_source_download import verify
+
+    with pytest.raises(ValueError):
+        verify('https://example.test/video', segment_start=start, segment_seconds=seconds)
