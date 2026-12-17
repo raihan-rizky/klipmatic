@@ -10,6 +10,7 @@ import type { HyperframeProjectDto } from '@/lib/hyperframes/types'
 import type { HyperframeExportMode } from '@/lib/hyperframes/exportMode'
 import type { Presentation } from '../../../../packages/hyperframes/src/layers'
 import { AddLayerForm } from './AddLayerForm'
+import { EmptyLayerRow, openLayerForm } from './EmptyLayerRow'
 import { layerCommand } from './layerEditorClient'
 import type { InitialLayerAction } from './LayerBoard'
 import styles from './hyperframes.module.css'
@@ -35,7 +36,9 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ta
   const [stylesOpen, setStylesOpen] = useState(false)
   const savedOpener = useRef<HTMLButtonElement>(null)
   const styleOpener = useRef<HTMLButtonElement>(null)
+  const layerDisclosure = useRef<HTMLDetailsElement>(null)
   const [blankBusy, setBlankBusy] = useState(false)
+  const starting = useRef(false)
   const [blankError, setBlankError] = useState('')
   const [initialAction, setInitialAction] = useState<InitialLayerAction>()
   const [interactive, setInteractive] = useState(false)
@@ -78,6 +81,8 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ta
     catch { return false }
   }
   async function startBlank(action: InitialLayerAction) {
+    if (starting.current) return false
+    starting.current = true
     setBlankBusy(true)
     setBlankError('')
     try {
@@ -88,12 +93,15 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ta
       await state.refresh()
       return true
     } catch (cause) { setBlankError(cause instanceof Error ? cause.message : 'Timeline gagal dibuat.'); return false }
-    finally { setBlankBusy(false) }
+    finally { starting.current = false; setBlankBusy(false) }
   }
   const chooseStyle = (id: string, presentation: Presentation) => state.edit({ layerStyleId: id, layerPresentation: presentation, starterId: null })
   const panel = <EditorPromptPanel state={state} enabled={generationEnabled} exportMode={exportMode} target={clipId ? undefined : target} collapsible={!!clipId} initiallyOpen
     onGenerate={() => void (async () => {
       if (await saveWorkingLayers()) await state.generate(target?.layered && target.sourceStatus === 'ready' ? target.id : undefined)
+    })()}
+    onGenerateWithStarters={() => void (async () => {
+      if (await saveWorkingLayers()) await state.generate(target?.layered ? target.id : undefined, 'modules')
     })()}
     onSelectRevision={revision => void (async () => {
       if (!await saveWorkingLayers()) return
@@ -115,7 +123,7 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ta
     }}>Retry</button></div>}
     <div className={layerStyles.editorLayout} data-editing={!!target?.layered}>
       <div className={layerStyles.workspace}>
-      {target?.layered && state.project ? <LayerBoard key={target.id} projectId={state.project.id} revisionId={target.id}
+      {target?.layered && state.project ? <LayerBoard key={target.id} ownerId={ownerId} projectId={state.project.id} revisionId={target.id}
         exportMode={exportMode} targetExportId={target.id === targetRevisionId ? targetExportId : undefined}
         draft={state.draft} generationEnabled={generationEnabled} initialAction={initialAction} saveGuard={saveLayers} onAction={() => setInitialAction(undefined)}
         onSaved={opener => { savedOpener.current = opener; setSavedOpen(true) }} onStyle={chooseStyle} onFork={id => {
@@ -134,17 +142,17 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ta
     </div>
     {!target?.layered && <section aria-label="Empty timeline" className="border-t border-border p-4">
       <div className={layerStyles.actions}><h2 className="mr-auto text-sm font-bold">Timeline</h2>
-        <button ref={styleOpener} type="button" className={layerStyles.button} disabled={!interactive} onClick={() => setStylesOpen(true)}>Layer styles</button>
+        <button ref={styleOpener} type="button" className={layerStyles.button} disabled={!interactive || blankBusy} onClick={() => setStylesOpen(true)}>Add starter</button>
         <AddLayerForm images={{}} targets={[]} enabled={generationEnabled} busy={blankBusy || !interactive} onAdd={layer => startBlank({ kind: 'manual', layer })}
-          onPrompt={input => startBlank({ kind: 'prompt', input })} />
+          disclosureRef={layerDisclosure} onPrompt={input => startBlank({ kind: 'prompt', input })} />
       </div>
       {blankError && <p className={layerStyles.error} role="alert">{blankError}</p>}
       {(blankBusy || (targetId && !target)) && <div className={layerStyles.shelfSkeleton} role="status" aria-label="Preparing timeline" />}
       <div className="border-b border-border pb-1 font-mono text-xs text-muted">0:00</div>
-      <p className="mt-2 min-h-9 border-l-2 border-primary bg-background p-2 text-xs text-muted">Add a layer to get started.</p>
+      <EmptyLayerRow onOpen={() => openLayerForm(layerDisclosure)} />
     </section>}
     {stylesOpen && <LayerStyleBrowser output={state.draft.output} returnFocus={styleOpener} onClose={() => setStylesOpen(false)} onChoose={chooseStyle}
-      onInsert={(id, presentation) => void startBlank({ kind: 'preset', id, presentation })} />}
+      onInsert={(id, presentation, options) => void startBlank({ kind: 'preset', id, presentation, options })} />}
     {savedOpen && <SavedVideos projectId={state.project?.id} returnFocus={savedOpener} onClose={() => setSavedOpen(false)} />}
   </section>
 }

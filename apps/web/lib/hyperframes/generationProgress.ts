@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 
 export type GenerationStage = 'queued' | 'starting' | 'preparing_media' | 'waiting_for_ai' |
-  'generating_layers' | 'completed' | 'failed' | 'superseded'
+  'receiving_ai' | 'generating_layers' | 'completed' | 'failed' | 'superseded'
 export type LayerGenerationMode = 'scene' | 'new' | 'change'
 
 export interface LayerGenerationSlot {
@@ -19,6 +19,7 @@ export interface LayerGenerationRun {
   stage: GenerationStage
   queuedAt: string
   stageAt: string
+  lastProgressAt?: string
   finishedAt: string | null
   slots: LayerGenerationSlot[] | null
   readyCount: number
@@ -41,6 +42,7 @@ interface AttemptRow {
   dispatched_at: string | null
   first_content_at: string | null
   first_ready_at: string | null
+  first_text_at?: string | null
   finished_at: string | null
   updated_at: string
   outcome: 'completed' | 'failed' | 'superseded' | null
@@ -76,15 +78,18 @@ function runProgress(row: GenerationRunRow, unfinishedRuns: ReadonlySet<string>)
   let stage: GenerationStage = 'queued'
   if (outcome) stage = outcome
   else if (attempt?.first_content_at || attempt?.first_ready_at) stage = 'generating_layers'
+  else if (attempt?.first_text_at) stage = 'receiving_ai'
   else if (attempt?.dispatched_at) stage = 'waiting_for_ai'
   else if (attempt?.media_started_at) stage = 'preparing_media'
   else if (attempt?.claimed_at || row.status === 'running') stage = 'starting'
   const queuedAt = iso(attempt?.queued_at ?? row.created_at)
-  const stageAt = iso(finished ?? attempt?.first_content_at ?? attempt?.first_ready_at ?? attempt?.dispatched_at ??
+  const stageAt = iso(finished ?? attempt?.first_content_at ?? attempt?.first_ready_at ?? attempt?.first_text_at ?? attempt?.dispatched_at ??
     attempt?.media_started_at ?? attempt?.claimed_at ?? queuedAt)
+  const lastProgressAt = (slots ?? []).reduce((latest, slot) => slot.settledAt && iso(slot.settledAt) > latest
+    ? iso(slot.settledAt) : latest, stageAt)
   return {
     runId: row.run_id, attempt: attempt?.attempt ?? Math.max(1, row.job_attempt ?? 0), mode: row.mode,
-    stage, queuedAt, stageAt, finishedAt: finished ? iso(finished) : null,
+    stage, queuedAt, stageAt, lastProgressAt, finishedAt: finished ? iso(finished) : null,
     slots, readyCount: attempt?.ready_count ?? 0,
     retryable: (stage === 'failed' || (!finished && row.timed_out)) &&
       hasGenerationWork(slots !== null, unfinishedRuns.has(row.run_id)),

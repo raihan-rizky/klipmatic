@@ -1,0 +1,41 @@
+import { expect, test } from 'vitest'
+import { createComposition, makeLayer } from '../../../packages/hyperframes/src/layers'
+import { layerDelta } from '../components/hyperframes/layerEditorClient'
+import { rebaseLayerDraft } from '../components/hyperframes/layerDraftRecovery'
+
+const scene = createComposition({ width: 1080, height: 1920, fps: 30, duration: 10 })
+const title = makeLayer('text', 'title', 0, 150)
+const base = { ...scene, layers: [title] }
+
+test('a recovered text edit keeps a remote trim and a later generated layer', () => {
+  const edited = { ...scene, layers: [{ ...title, text: 'My edit' }] }
+  const generated = makeLayer('shape', 'new', 150, 300)
+  const remote = { ...scene, layers: [{ ...title, end: 90 }, generated] }
+  const result = rebaseLayerDraft({ base, baseVersion: 0, delta: layerDelta(base, edited) }, remote, 1)
+  expect(result.conflicts).toEqual([])
+  expect(result.document.layers).toEqual([{ ...title, text: 'My edit', end: 90 }, generated])
+})
+
+test('a lost response can acknowledge an older edit without dropping a later draft edit', () => {
+  const first = { ...scene, layers: [{ ...title, text: 'First' }] }
+  const latest = { ...scene, layers: [{ ...title, text: 'Second' }] }
+  const generated = makeLayer('shape', 'new', 150, 300)
+  const saved = { ...first, layers: [...first.layers, generated] }
+  const result = rebaseLayerDraft({
+    base, baseVersion: 0, delta: layerDelta(base, latest),
+    submitted: { version: 0, document: first, delta: layerDelta(base, first) },
+  }, saved, 1)
+  expect(result.conflicts).toEqual([])
+  expect(result.document.layers).toEqual([{ ...title, text: 'Second' }, generated])
+})
+
+test('overlapping fields stay available for review while disjoint fields survive either choice', () => {
+  const edited = { ...scene, layers: [{ ...title, text: 'Mine', end: 90 }] }
+  const remote = { ...scene, layers: [{ ...title, text: 'Other tab' }] }
+  const draft = { base, baseVersion: 0, delta: layerDelta(base, edited) }
+  const result = rebaseLayerDraft(draft, remote, 1)
+  expect(result.conflicts[0]).toMatchObject({ current: 'Other tab', proposed: 'Mine' })
+  expect(result.document.layers[0]).toMatchObject({ text: 'Other tab', end: 90 })
+  const review = rebaseLayerDraft(draft, remote, 1, new Set([result.conflicts[0]!.key]))
+  expect(review.document.layers[0]).toMatchObject({ text: 'Mine', end: 90 })
+})

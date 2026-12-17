@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type postgres from 'postgres'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
 import { makeLayer } from '../../../packages/hyperframes/src/layers'
+import { insertLayerModule } from '../../../packages/hyperframes/src/layer-modules'
 import { renderLayerSnapshot, listSavedVideos, retryLayerExport } from '../lib/hyperframes/exports'
 import { createBlankLayerScene, forkLayerScene, getLayerScene, promptLayer, retryLayerRun, saveLayerEdit } from '../lib/hyperframes/layers'
 import { layerDelta } from '../components/hyperframes/layerEditorClient'
@@ -24,6 +25,43 @@ beforeAll(async () => {
   visitor = await makeUser(sql, 'layers-visitor@example.test')
 }, 120_000)
 afterAll(async () => { await sql?.end() })
+
+test('a starter prompt captures exactly its current members and leaves the timeline editable', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await createBlankLayerScene(sql, owner, projectId, DEFAULT_DRAFT, randomUUID())
+  const blank = await getLayerScene(sql, owner, projectId, revisionId)
+  const starter = insertLayerModule(blank.document, 'takeaway', 'close', 12, 'grouped')
+  const unrelated = makeLayer('text', 'other', 0, 90)
+  await saveLayerEdit(sql, owner, projectId, revisionId, { expectedVersion: 0, ...layerDelta(blank.document, {
+    ...starter, layers: [...starter.layers, unrelated],
+  }) })
+  const { layerId: targetId, jobId } = await promptLayer(sql, owner, projectId, revisionId, {
+    groupId: 'close-style', prompt: 'Shorten the takeaway', requestKey: randomUUID(),
+  })
+  expect(targetId).toBe('close-style')
+  const [row] = await sql`select r.request from hyperframe_layer_runs r join jobs j on j.payload->>'run_id'=r.id::text where j.id=${jobId}`
+  expect(row?.request.slots.map((layer: { id: string }) => layer.id)).toEqual(starter.layers.map(layer => layer.id))
+  const working = await getLayerScene(sql, owner, projectId, revisionId)
+  expect(working.generation?.byLayer['close-style']?.stage).toBe('queued')
+  expect(working.document.layers.map(layer => layer.id)).toContain('other')
+})
+
+test('generation with starters freezes the catalog and clones the authored base into a new revision', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId: base } = await createBlankLayerScene(sql, owner, projectId, DEFAULT_DRAFT, randomUUID())
+  const before = (await getLayerScene(sql, owner, projectId, base)).document
+  const authored = insertLayerModule(before, 'kinetic-title', 'original', 10, 'grouped')
+  await saveLayerEdit(sql, owner, projectId, base, { expectedVersion: 0, ...layerDelta(before, authored) })
+  const result = await submitHyperframeRevision(sql, owner, projectId, {
+    draft: { ...DEFAULT_DRAFT, prompt: 'Add a comparison of ice and water', baseRevisionId: base, generationMode: 'modules' },
+    expectedVersion: 0, requestKey: randomUUID(),
+  })
+  expect(result.revisionId).not.toBe(base)
+  expect((await getLayerScene(sql, owner, projectId, result.revisionId)).document).toEqual(authored)
+  const [row] = await sql`select request from hyperframe_layer_runs where revision_id=${result.revisionId}`
+  expect(row?.request.moduleCatalog.version).toBe(1)
+  expect(row?.request.moduleCatalog.entries.map((entry: { id: string }) => entry.id)).toContain('comparison')
+})
 
 test('saving a trim preserves layer content published after the edit was started', async () => {
   const { projectId } = await createHyperframeProject(sql, owner, randomUUID())

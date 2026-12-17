@@ -10,6 +10,7 @@ import {
 } from './layerTimelineState'
 import styles from './layerEditor.module.css'
 import timelineStyles from './layerTimeline.module.css'
+import { EmptyLayerRow } from './EmptyLayerRow'
 
 export const layerNames: Record<LayerKind, string> = {
   text: 'Text', image: 'Image', shape: 'Shape', background: 'Background', effect: 'Effect',
@@ -35,7 +36,7 @@ type ActiveDrag = {
   parentRange: { id: string; start: number; end: number } | null
 }
 
-export function LayerTimeline({ scene, pending, loading, frame, selected, expanded, trim, timingPreview, rowStatuses, onSeek, onSelect, onExpand, onVisibility, onTimingPreview, onTimingCommit, onTrimPreview, onTrim, onRetry }: {
+export function LayerTimeline({ scene, pending, loading, frame, selected, expanded, trim, timingPreview, rowStatuses, onSeek, onSelect, onExpand, onVisibility, onTimingPreview, onTimingCommit, onTrimPreview, onTrim, onRetry, onActivateEmpty }: {
   scene: Composition; pending: WaitingLayer[]; loading: boolean; frame: number; selected: string | null; expanded: ReadonlySet<string>; trim: LayerTrim | null
   timingPreview?: LayerTimingPreview | null
   rowStatuses?: Readonly<Record<string, string>>
@@ -43,6 +44,7 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
   onVisibility: (id: string) => void; onTrimPreview: (trim: LayerTrim | null) => void; onTrim: (trim: LayerTrim) => void
   onTimingPreview?: (preview: LayerTimingPreview | null) => void
   onTimingCommit?: (ranges: LayerTimingChange[]) => void
+  onActivateEmpty?: () => void
 }) {
   const seekId = useId()
   const viewport = useRef<HTMLDivElement>(null)
@@ -338,7 +340,7 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
         </div>
         {!rows.length && (loading
           ? <div className={styles.shelfSkeleton} role="status" aria-label="Preparing layers" />
-          : <p className={styles.emptyRows}>Add a layer or generate a composition to get started.</p>)}
+          : <EmptyLayerRow onOpen={onActivateEmpty} style={rowStyle} />)}
         {rows.map(({ type, item, nested }) => {
           const pendingUpdates = pending.filter(value => value.id === item.id || type === 'group' && value.groupId === item.id)
           const failed = pendingUpdates.find(value => value.status === 'failed')

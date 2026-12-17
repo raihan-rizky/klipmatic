@@ -71,7 +71,8 @@ export async function saveHyperframeDraft(sql: Sql, userId: string, projectId: s
     if (project.draft_version !== expectedVersion) throw new HyperframeError('DRAFT_CONFLICT', 'This draft changed in another tab. Reload the saved draft before saving again.', 409)
     if (draft.baseRevisionId) {
       const [base] = await tx`select r.id from hyperframe_revisions r left join hyperframe_layer_scenes s on s.revision_id=r.id
-        where r.id=${draft.baseRevisionId} and r.project_id=${projectId} and (r.source_status='ready' or s.state='ready')`
+        where r.id=${draft.baseRevisionId} and r.project_id=${projectId}
+          and (r.source_status='ready' or s.state='ready' or (${draft.generationMode === 'modules'} and s.revision_id is not null))`
       if (!base) throw new HyperframeError('BASE_NOT_READY', 'Choose a revision with validated source.')
     }
     await tx`update hyperframe_projects set draft = ${tx.json(JSON.parse(JSON.stringify(draft)))}, draft_version = draft_version + 1, updated_at = now() where project_id = ${projectId}`

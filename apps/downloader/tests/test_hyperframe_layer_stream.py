@@ -27,9 +27,12 @@ def test_releases_a_complete_layer_before_asking_for_the_next_chunk():
 
 
 def test_openai_compat_stream_publishes_content_instead_of_reasoning():
+    seen = []
+
     def response(request):
         body = json.loads(request.content)
         assert body["stream"] is True
+        assert body["reasoning_effort"] == "medium"
         assert "response_format" not in body
         records = [
             {"choices": [{"delta": {"reasoning_content": "private"}}]},
@@ -40,7 +43,14 @@ def test_openai_compat_stream_publishes_content_instead_of_reasoning():
 
     key = ApiKeyRecord("demo", "openai_compat", "https://example.test/v1", "cx/gpt-6-luna", "fixture")
     with httpx.Client(transport=httpx.MockTransport(response)) as client:
-        assert list(provider_records(key, "Layer prompt", http=client)) == [{"type": "done"}]
+        assert list(provider_records(key, "Layer prompt", effort="medium", on_text=lambda: seen.append("text"), http=client)) == [{"type": "done"}]
+    assert seen == ["text"]
+
+
+def test_records_recovers_at_an_ndjson_boundary():
+    events = list(records(['{"type":"plan"}\nbroken\n{"type":"layer","layer":{"id":"later"}}']))
+    assert events[1]["type"] == "invalid_record"
+    assert events[2]["layer"]["id"] == "later"
 
 
 def enqueue_stream_scene(conn, monkeypatch):
@@ -134,6 +144,100 @@ def test_prepared_effect_stays_unpublished_if_its_target_fails(conn, monkeypatch
     slots, ready_count = conn.execute("select slots,ready_count from hyperframe_layer_run_attempts where run_id=%s", (run,)).fetchone()
     assert ready_count == 0
     assert [(item["id"], item["state"]) for item in slots] == [("title", "failed"), ("effect", "failed")]
+
+
+def test_invalid_middle_layer_keeps_its_slot_and_publishes_later_layers(conn, monkeypatch):
+    job, revision, run = enqueue_stream_scene(conn, monkeypatch)
+    def stream(_key, _prompt):
+        yield {"type": "plan", "slots": [{"id": key, "kind": "text"} for key in ("first", "bad", "last")]}
+        yield {"type": "layer", "layer": {"id": "first", "text": "First"}}
+        yield {"type": "invalid_record"}
+        yield {"type": "layer", "layer": {"id": "bad", "x": 200}}
+        yield {"type": "layer", "layer": {"id": "last", "text": "Last"}}
+        yield {"type": "done"}
+
+    with pytest.raises(JobError) as failure:
+        layer_generation.generate_layers(conn, job, None, call=stream)
+    assert failure.value.code == "LAYER_STREAM_INCOMPLETE"
+    conn.rollback()
+    settle_hyperframe_job_failure(conn, job.type, job.payload, failure.value.code, "Interrupted")
+    conn.commit()
+    document, pending = conn.execute(
+        "select document,pending from hyperframe_layer_scenes where revision_id=%s", (revision,)
+    ).fetchone()
+    assert [layer["id"] for layer in document["layers"]] == ["first", "last"]
+    assert [(slot["id"], slot["status"]) for slot in pending] == [("bad", "failed")]
+    telemetry = conn.execute("""select first_plan_at,first_layer_at,rejected_records
+        from hyperframe_layer_run_attempts where run_id=%s""", (run,)).fetchone()
+    assert telemetry[0] <= telemetry[1] and telemetry[2] == 2
+
+
+@pytest.mark.parametrize("newer", [False, True])
+def test_group_prompt_publishes_one_scoped_result_and_respects_a_newer_member_prompt(conn, monkeypatch, newer):
+    job, revision, run = enqueue_stream_scene(conn, monkeypatch)
+    group = {"id": "starter", "name": "Starter", "styleId": "takeaway", "presentation": "grouped",
+             "start": 0, "end": 300, "x": 0, "y": 0, "scale": 1, "opacity": 1, "hidden": False}
+    layers = [layer_generation.normalize_layer(
+        {"id": key, "kind": kind}, {"id": key, "kind": kind, "groupId": parent}, 300, [], ["Inter"], set())
+        for key, kind, parent in (("base", "background", "starter"), ("title", "text", "starter"), ("other", "text", None))]
+    document = {"version": 1, "output": {"width": 1080, "height": 1080, "duration": 10, "fps": 30},
+                "groups": [group], "layers": layers}
+    conn.execute("update hyperframe_layer_scenes set document=%s where revision_id=%s", (Jsonb(document), revision))
+    conn.execute("""update hyperframe_layer_runs set request=%s,target_id='starter' where id=%s""",
+                 (Jsonb({"mode": "change", "targetId": "starter", "groupId": "starter", "slots": layers[:2]}), run))
+    conn.commit()
+
+    def stream(_key, _prompt):
+        if newer:
+            with new_conn() as writer:
+                writer.execute("""insert into hyperframe_layer_runs (id,revision_id,project_id,ordinal,target_id,request)
+                    values (gen_random_uuid(),%s,%s,2,'title','{"mode":"change"}')""", (revision, job.project_id))
+        yield {"type": "group", "patches": [
+            {"id": "base", "patch": {"color": "#000099"}}, {"id": "title", "patch": {"text": "Ice floats"}},
+        ]}
+
+    layer_generation.generate_layers(conn, job, None, call=stream)
+    saved, suggestions = conn.execute("select document,suggestions from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
+    assert len(suggestions) == 1
+    assert saved["layers"][2] == layers[2]
+    if newer:
+        assert saved["layers"] == layers
+        assert [change["layer"]["id"] for change in suggestions[0]["changes"]] == ["base"]
+    else:
+        assert saved["layers"][0]["color"] == "#000099"
+        assert saved["layers"][1]["text"] == "Ice floats"
+        assert suggestions[0]["applied"] is True
+
+
+def test_module_plan_instantiates_authored_layout_then_streams_content(conn, monkeypatch):
+    job, revision, run = enqueue_stream_scene(conn, monkeypatch)
+    group = {"id": "template-style", "name": "Kinetic Title", "styleId": "kinetic-title", "presentation": "grouped",
+             "start": 0, "end": 120, "x": 0, "y": 0, "scale": 1, "opacity": 1, "hidden": False}
+    title = layer_generation.normalize_layer({"id": "template-title", "kind": "text", "text": "Sample"},
+        {"id": "template-title", "kind": "text", "start": 0, "end": 120, "groupId": group["id"]}, 300, [], ["Inter"], set())
+    accent = layer_generation.normalize_layer({"id": "template-line", "kind": "shape"},
+        {"id": "template-line", "kind": "shape", "start": 0, "end": 120, "groupId": group["id"]}, 300, [], ["Inter"], set())
+    catalog = {"version": 1, "entries": [{"id": "kinetic-title", "description": "Title", "group": group,
+                "layers": [accent, title]}]}
+    request = {"mode": "scene", "prompt": "Explain why ice floats", "slots": [], "moduleCatalog": catalog}
+    conn.execute("update hyperframe_layer_runs set request=%s where id=%s", (Jsonb(request), run))
+    conn.commit()
+
+    def stream(_key, prompt):
+        assert "kinetic-title" in prompt
+        yield {"type": "plan", "modules": [{"id": "opener", "module": "kinetic-title", "start": 30, "end": 150}]}
+        with new_conn() as observer:
+            before, pending = observer.execute("select document,pending from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
+            assert [item["id"] for item in before["layers"]] == ["m-opener-line"]
+            assert [item["id"] for item in pending] == ["m-opener-title"]
+        yield {"type": "layer", "layer": {"id": "m-opener-title", "text": "Why Ice Floats"}}
+
+    layer_generation.generate_layers(conn, job, None, call=stream)
+    document = conn.execute("select document from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()[0]
+    assert document["groups"][0]["id"] == "m-opener-style"
+    assert document["layers"][1]["id"] == "m-opener-title"
+    assert document["layers"][1]["text"] == "Why Ice Floats"
+    assert document["layers"][1]["start"] == 30 and document["layers"][1]["end"] == 150
 
 
 def test_scoped_text_edit_publishes_a_patch_without_reading_unrelated_assets(conn, monkeypatch):

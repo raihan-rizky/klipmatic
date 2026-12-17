@@ -6,7 +6,7 @@ import styles from './layerEditor.module.css'
 
 export const generationLabels: Record<GenerationStage, string> = {
   queued: 'Queued', starting: 'Starting worker', preparing_media: 'Preparing media',
-  waiting_for_ai: 'Waiting for AI', generating_layers: 'Generating layers',
+  waiting_for_ai: 'Waiting for AI', receiving_ai: 'Receiving AI response', generating_layers: 'Generating layers',
   completed: 'Generation complete', failed: 'Generation needs attention', superseded: 'Superseded',
 }
 
@@ -42,8 +42,10 @@ function runTime(run: LayerGenerationRun, now: number, reconnecting: boolean) {
   const slow = remaining !== null && remaining <= 0
   const lower = run.eta ? Math.max(0, Math.floor((Date.parse(run.eta.lowerAt) - now) / 5000) * 5) : 0
   const upper = remaining !== null && remaining > 0 ? Math.ceil(remaining / 5000) * 5 : 0
+  const since = Math.max(0, Math.floor((end - Date.parse(run.lastProgressAt ?? run.stageAt)) / 1000))
   return {
     elapsed,
+    since: !run.finishedAt && since >= 10 ? 'Last update ' + since + ' s ago' : null,
     estimate: upper ? 'About ' + (lower && lower < upper ? lower + '–' : '') + upper + ' s left' : null,
     title: reconnecting ? 'Reconnecting' : slow ? 'Taking longer than usual' : generationLabels[run.stage],
     slow,
@@ -74,7 +76,9 @@ export function LayerGenerationStrip({ run, reconnecting, observedAt, layerNames
     <div className={styles.generationLabel}>
       <strong>{time.title}</strong>
       {run.stage === 'queued' && availability}
-      {run.retryable && <button className={styles.button} type="button" onClick={() => onRetry(run.runId)}>Retry generation</button>}
+      {run.retryable && <button className={styles.button} type="button" onClick={() => onRetry(run.runId)}>
+        {run.slots ? 'Retry unfinished layers' : 'Retry generation'}
+      </button>}
     </div>
     {slots && <div className={styles.generationSummary}>
       <div className={styles.generationMarks} role="group" aria-label="Layers in this generation">
@@ -88,7 +92,8 @@ export function LayerGenerationStrip({ run, reconnecting, observedAt, layerNames
       <span>{count}{(skipped > 0 || failed > 0) && <small>{skipped > 0 ? ' · ' + skipped + ' skipped' : ''}{failed > 0 ? ' · ' + failed + ' failed' : ''}</small>}</span>
       {location?.reason && <p className={styles.generationDetail}>{skipNotes[location.reason]}</p>}
     </div>}
-    <div className={styles.generationTime}><strong>{time.elapsed}</strong>{time.estimate && <span>{time.estimate}</span>}</div>
+    <div className={styles.generationTime}><strong>{time.elapsed}</strong>{time.estimate && <span>{time.estimate}</span>}
+      {time.since && <span>{time.since}</span>}</div>
     <p role="status" className={styles.generationAnnouncement}>{[time.title, summary].filter(Boolean).join('. ')}</p>
   </section>
 }
@@ -100,7 +105,7 @@ export function LayerRunStatus({ run, reconnecting, observedAt, ready, onRetry }
   const time = runTime(run, now, reconnecting)
   return <div className={styles.layerRunStatus}>
     <span role="status">{time.title}{ready && !run.finishedAt ? ' · You can keep editing' : ''}</span>
-    <small>{[time.elapsed, time.estimate].filter(Boolean).join(' · ')}</small>
+    <small>{[time.elapsed, time.estimate, time.since].filter(Boolean).join(' · ')}</small>
     {run.retryable && <button type="button" className={styles.inlineAction} onClick={() => onRetry(run.runId)}>Retry</button>}
   </div>
 }

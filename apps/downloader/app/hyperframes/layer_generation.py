@@ -11,9 +11,10 @@ from psycopg.types.json import Jsonb
 from app.errors import JobError
 from app.hyperframes.fonts import font_manifest
 from app.hyperframes.inputs import prepare_inputs
-from app.hyperframes.layer_prompt import build_scoped_prompt, scoped_layer_fields
+from app.hyperframes.layer_modules import expand_module_plan, module_prompt
+from app.hyperframes.layer_prompt import build_group_prompt, build_scoped_prompt, scoped_layer_fields
 from app.hyperframes.layer_state import insert_layer, release_prepared
-from app.hyperframes.layer_stream import provider_records
+from app.hyperframes.layer_stream import layer_effort, provider_records
 from app.hyperframes.lease import LeaseHeartbeat, assert_lease
 from app.hyperframes.provider import hyperframe_provider
 from app.queue import Job
@@ -44,7 +45,7 @@ def name(value, limit=80, empty=False) -> str:
 
 
 def number(value, low, high, whole=False):
-    if type(value) not in (int, float) or not math.isfinite(value) or value < low or value > high or (whole and value != int(value)):
+    if type(value) not in (int, float) or value < low or value > high or not math.isfinite(value) or (whole and value != int(value)):
         invalid("Nilai lapisan berada di luar rentang.")
     return int(value) if whole else value
 
@@ -185,6 +186,34 @@ def checkpoint_stage(conn, job, stage, prompt_bytes=None):
     conn.commit()
 
 
+def record_stream_milestone(conn, job, column):
+    if column not in ("first_text_at", "first_plan_at", "first_layer_at"):
+        raise ValueError("Invalid stream milestone")
+    conn.execute(f"""update hyperframe_layer_run_attempts set {column}=clock_timestamp(),updated_at=clock_timestamp()
+        where run_id=%s and attempt=%s and finished_at is null and {column} is null""",
+        (job.payload["run_id"], job.attempts))
+
+
+def checkpoint_dispatch(conn, job, prompt, effort, path):
+    assert_lease(conn, job)
+    conn.execute("""update hyperframe_layer_run_attempts set reasoning_effort=%s,generation_path=%s
+        where run_id=%s and attempt=%s and finished_at is null""", (effort, path, job.payload["run_id"], job.attempts))
+    checkpoint_stage(conn, job, "dispatched", len(prompt.encode("utf-8")))
+
+
+def checkpoint_first_text(conn, job):
+    assert_lease(conn, job)
+    record_stream_milestone(conn, job, "first_text_at")
+    conn.commit()
+
+
+def checkpoint_rejected_record(conn, job):
+    assert_lease(conn, job)
+    conn.execute("""update hyperframe_layer_run_attempts set rejected_records=rejected_records+1
+        where run_id=%s and attempt=%s and finished_at is null""", (job.payload["run_id"], job.attempts))
+    conn.commit()
+
+
 def record_checkpoint_slots(conn, job, before, pending, layers, *, accepted=None, suggested=None):
     run_id = job.payload["run_id"]
     remaining = {(item["runId"], item["id"]): item for item in pending}
@@ -207,7 +236,7 @@ def record_checkpoint_slots(conn, job, before, pending, layers, *, accepted=None
                          (owner, owner, Jsonb(changes)))
 
 
-def checkpoint_plan(conn, job, planned, style_effect=None):
+def checkpoint_plan(conn, job, planned, style_effect=None, *, groups=(), module_plan=None):
     assert_lease(conn, job)
     revision_id = job.payload["revision_id"]
     document, pending, touched = conn.execute("""select document,pending,touched_layers from hyperframe_layer_scenes
@@ -220,19 +249,119 @@ def checkpoint_plan(conn, job, planned, style_effect=None):
             target = next((item for item in reversed(planned) if item["kind"] != "effect"), None)
         effect = {**style_effect, "targetId": target["id"] if target else None}
         planned = [*planned, {**slot(effect, document["output"]["duration"] * 30), "prepared": effect}]
-    if any(item["id"] in reserved for item in planned) or len(occupied) + len(planned) > MAX_LAYERS:
+    fresh_ids = [item["id"] for item in [*planned, *groups]]
+    if reserved.intersection(fresh_ids) or len(set(fresh_ids)) != len(fresh_ids) or len(occupied) + len(planned) > MAX_LAYERS:
         invalid("Rencana bertabrakan dengan lapisan di timeline atau melebihi batas.")
     ordering = [item["id"] for item in planned]
-    pending.extend({**item, "runId": job.payload["run_id"], "before": ordering[index + 1:]} for index, item in enumerate(planned))
-    prior_pending = pending
+    document["groups"].extend(groups)
+    listed = [{**item, "runId": job.payload["run_id"], "before": ordering[index + 1:]} for index, item in enumerate(planned)]
+    ready = [item for item in listed if item.get("authored")]
+    for item in ready:
+        insert_layer(document["layers"], item["authored"], item["before"])
+    pending.extend(item for item in listed if not item.get("authored"))
+    prior_pending = [*pending, *ready]
     pending = release_prepared(document, pending, touched)
     conn.execute("""update hyperframe_layer_scenes set document=%s,pending=%s,sequence=sequence+1,updated_at=now()
         where revision_id=%s""", (Jsonb(document), Jsonb(pending), revision_id))
     record_stage(conn, job, "first_content")
+    record_stream_milestone(conn, job, "first_plan_at")
     accepted = [{"id": item["id"], "dependencyId": item.get("prepared", {}).get("targetId")} for item in planned]
     record_checkpoint_slots(conn, job, prior_pending, pending, document["layers"], accepted=accepted)
+    if module_plan is not None:
+        conn.execute("update hyperframe_layer_runs set request=request || %s where id=%s",
+                     (Jsonb({"modulePlan": module_plan}), job.payload["run_id"]))
     conn.execute("update jobs set updated_at=clock_timestamp() where id=%s", (job.id,))
     conn.commit()
+
+
+def newer_prompt_targets(conn, revision_id, ordinal, ids):
+    return {row[0] for row in conn.execute("""select distinct member.id
+        from hyperframe_layer_runs r cross join lateral (
+          select r.target_id as id where r.request->>'groupId' is null
+          union all select layer->>'id' from jsonb_array_elements(coalesce(r.request->'slots','[]')) layer
+          where r.request->>'groupId' is not null
+        ) member where r.revision_id=%s and r.ordinal>%s and r.request->>'mode'='change'
+          and member.id=any(%s)""", (revision_id, ordinal, ids)).fetchall()}
+
+
+def checkpoint_group_prompt(conn, job, run, ordinal, changes):
+    assert_lease(conn, job)
+    revision_id = job.payload["revision_id"]
+    document, suggestions = conn.execute("""select document,suggestions from hyperframe_layer_scenes
+        where revision_id=%s and project_id=%s for update""", (revision_id, job.project_id)).fetchone()
+    target = run["groupId"]
+    current = {layer["id"]: layer for layer in document["layers"] if layer["groupId"] == target}
+    group = next((item for item in document["groups"] if item["id"] == target), None)
+    superseded = newer_prompt_targets(conn, revision_id, ordinal, list(current))
+    same_group_prompt = conn.execute("""select 1 from hyperframe_layer_runs
+        where revision_id=%s and target_id=%s and ordinal>%s limit 1""", (revision_id, target, ordinal)).fetchone()
+    eligible = [change for change in changes if change["layer"]["id"] in current
+                and change["layer"]["id"] not in superseded and not same_group_prompt]
+    apply = bool(group and eligible and len(eligible) == len(changes))
+    updated = {}
+    for change in eligible:
+        before, proposed, fields = change["before"], change["layer"], change["fields"]
+        actual = current[proposed["id"]]
+        candidate = {**actual, **{field: proposed[field] for field in fields}}
+        if any(actual[field] != before[field] for field in fields):
+            apply = False
+        if {"start", "end"}.intersection(fields) and not (group["start"] <= candidate["start"] < candidate["end"] <= group["end"]):
+            apply = False
+        updated[proposed["id"]] = candidate
+    layers = [updated.get(layer["id"], layer) for layer in document["layers"]]
+    assets = {layer["assetId"] for layer in layers if layer["kind"] == "image" and layer.get("assetId")}
+    if len(assets) > 5:
+        invalid("The starter would exceed the composition's image limit.")
+    if apply:
+        for change in eligible:
+            layer_id = change["layer"]["id"]
+            change.update(before=current[layer_id], layer=updated[layer_id])
+        document["layers"] = layers
+    if eligible:
+        suggestions = (suggestions + [{"id": job.payload["run_id"], "targetId": target,
+                        "applied": apply, "changes": eligible}])[-MAX_LAYERS:]
+    conn.execute("""update hyperframe_layer_scenes set document=%s,suggestions=%s,sequence=sequence+1,updated_at=now()
+        where revision_id=%s""", (Jsonb(document), Jsonb(suggestions), revision_id))
+    record_stage(conn, job, "first_content")
+    record_stream_milestone(conn, job, "first_layer_at")
+    conn.execute("update hyperframe_layer_runs set status='done' where id=%s", (job.payload["run_id"],))
+    conn.commit()
+
+
+def generate_group_edit(conn, job, run, ordinal, document, frames, image_ids, fonts, stream):
+    originals = {layer["id"]: layer for layer in run["slots"]}
+    targets = {item["id"] for item in document["layers"] if item["kind"] != "effect"}
+    targets.update(group["id"] for group in document["groups"])
+    for event in stream:
+        if event.get("type") == "done":
+            break
+        try:
+            patches = event.get("patches")
+            if event.get("type") != "group" or not isinstance(patches, list) or len(patches) > len(originals):
+                invalid("The starter edit contains invalid member changes.")
+            changes = []
+            seen = set()
+            for raw in patches:
+                layer_id = ident(raw.get("id") if isinstance(raw, dict) else None)
+                before = originals.get(layer_id)
+                if not before or layer_id in seen:
+                    invalid("The starter edit targets an unavailable member.")
+                seen.add(layer_id)
+                values = scoped_layer_fields(raw, {**before, "mode": "change"})
+                result = normalize_layer(values, before, frames, image_ids, fonts, targets, before)
+                fields = {key for key in raw["patch"] if result[key] != before[key]}
+                if fields.intersection(("start", "end")):
+                    fields.update(("start", "end"))
+                if fields:
+                    changes.append({"before": before, "layer": result, "fields": sorted(fields)})
+        except JobError as error:
+            if error.code != "COMPOSITION_INVALID":
+                raise
+            checkpoint_rejected_record(conn, job)
+            continue
+        checkpoint_group_prompt(conn, job, run, ordinal, changes)
+        return
+    raise JobError("LAYER_STREAM_INCOMPLETE", "No complete starter edit was received. Retry the prompt.", terminal=True)
 
 
 def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
@@ -251,9 +380,8 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
     pending = [item for item in pending if item not in waiting]
     suggested = None
     if run["mode"] == "change":
-        active = conn.execute("""select 1 from hyperframe_layer_runs
-            where revision_id=%s and target_id=%s and ordinal>%s limit 1""", (revision_id, layer_id, ordinal)).fetchone()
-        if not active:
+        newer = newer_prompt_targets(conn, revision_id, ordinal, [layer_id])
+        if not newer and current:
             suggestion = {
                 "id": job.payload["run_id"], "targetId": layer_id, "before": run.get("expected"),
                 "layer": layer, "applied": current == run.get("expected") and edit_sequences.get(layer_id, 0) < ordinal,
@@ -262,6 +390,10 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
             suggested = layer_id
             if suggestion["applied"]:
                 layers = [layer if item["id"] == layer_id else item for item in layers]
+        else:
+            conn.execute("select record_layer_generation_slots(%s,%s,null,%s)",
+                         (job.payload["run_id"], job.attempts, Jsonb([{"id": layer_id, "state": "skipped",
+                          "reason": "superseded" if newer else "layer_removed"}])))
     elif not current and layer_id not in touched and waiting:
         group_id = layer["groupId"]
         if not group_id or any(item["id"] == group_id for item in document["groups"]):
@@ -275,33 +407,42 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
     if len({item["id"] for item in [*layers, *pending]}) > MAX_LAYERS:
         invalid("Jumlah lapisan melebihi batas.")
     if len({item["assetId"] for item in layers if item["kind"] == "image" and item.get("assetId")}) > 5:
-        invalid("Komposisi mendukung maksimal lima gambar berbeda.")
+        # The draft layer exceeded the current composition budget. No checkpoint was written.
+        conn.rollback()
+        return False
     conn.execute("""update hyperframe_layer_scenes set document=%s,pending=%s,suggestions=%s,sequence=sequence+1,updated_at=now()
         where revision_id=%s""", (Jsonb(document), Jsonb(pending), Jsonb(suggestions), revision_id))
     record_stage(conn, job, "first_content")
+    record_stream_milestone(conn, job, "first_layer_at")
     record_checkpoint_slots(conn, job, prior_pending, pending, layers, suggested=suggested)
     conn.execute("update jobs set updated_at=clock_timestamp() where id=%s", (job.id,))
     conn.commit()
+    return True
 
 
 def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
-                    call: Callable[..., Iterable[dict]] = provider_records):
+                    call: Callable[..., Iterable[dict]] | None = None):
     revision_id = job.payload["revision_id"]
     loaded = load_run(conn, job)
     if loaded is None:
         return
     run, _, document, draft, starter, parent_id, ordinal = loaded
-    scoped = run["mode"] in ("new", "change")
+    group_edit = run["mode"] == "change" and bool(run.get("groupId"))
+    scoped = run["mode"] in ("new", "change") and not group_edit
     slots = run.get("slots", [])
     if scoped and len(slots) != 1:
         invalid("The prompt must target one layer.")
+    if group_edit and not 1 <= len(slots) <= MAX_LAYERS:
+        invalid("The prompt must target an existing starter.")
     parent = None
-    if parent_id and not scoped:
+    if parent_id and run["mode"] == "scene":
         previous = conn.execute("select document from hyperframe_layer_scenes where revision_id=%s and project_id=%s",
                                 (parent_id, job.project_id)).fetchone()
         parent = previous[0] if previous else None
         conn.commit()
     asset_ids = None
+    if group_edit and not any(item["kind"] == "image" for item in slots):
+        asset_ids = set()
     if scoped:
         requested_slot = slots[0]
         if requested_slot["kind"] != "image":
@@ -325,14 +466,48 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
     ordering = list(expected)
     completed = set()
     finished = False
+    catalog = run.get("moduleCatalog")
+    module_selected = bool(run.get("modulePlan"))
     key = hyperframe_provider()
-    prompt = (build_scoped_prompt(run, document, image_ids, fonts) if scoped else
+    prompt = (build_group_prompt(run, document, image_ids, fonts) if group_edit else
+              build_scoped_prompt(run, document, image_ids, fonts) if scoped else
+              module_prompt(catalog, run, document, image_ids, fonts) if catalog and not slots else
               prompt_for(run, document, draft, starter, parent, originals, image_ids, fonts))
-    checkpoint_stage(conn, job, "dispatched", len(prompt.encode("utf-8")))
-    for event in call(key, prompt):
+    generation_path = "group" if group_edit else "modules" if catalog else "layers"
+    effort = layer_effort(run["mode"] if generation_path == "layers" else generation_path)
+    checkpoint_dispatch(conn, job, prompt, effort, generation_path)
+    stream = (call(key, prompt) if call is not None else provider_records(
+        key, prompt, effort=effort, on_text=lambda: checkpoint_first_text(conn, job)))
+    if group_edit:
+        generate_group_edit(conn, job, run, ordinal, document, frames, image_ids, fonts, stream)
+        return
+    for event in stream:
         if event.get("type") == "plan":
+            if expected:
+                checkpoint_rejected_record(conn, job)
+                continue
+            if catalog and "modules" in event:
+                layers, groups = expand_module_plan(event, catalog, document, MAX_LAYERS)
+                targets = {item["id"] for item in [*layers, *document["layers"]] if item["kind"] != "effect"}
+                targets.update(group["id"] for group in [*document["groups"], *groups])
+                planned = []
+                for native in layers:
+                    descriptor = slot(native, frames)
+                    if native["kind"] == "text":
+                        originals[native["id"]] = native
+                        expected[native["id"]] = descriptor
+                        descriptor = {**descriptor, "draft": native}
+                    else:
+                        normalized = normalize_layer(native, descriptor, frames, image_ids, fonts, targets)
+                        descriptor = {**descriptor, "prepared" if native["kind"] == "effect" else "authored": normalized}
+                    planned.append(descriptor)
+                checkpoint_plan(conn, job, planned, groups=groups, module_plan=event["modules"])
+                document["groups"].extend(groups)
+                ordering = [item["id"] for item in planned]
+                module_selected = True
+                continue
             slots = event.get("slots")
-            if expected or run["mode"] != "scene" or event.get("version", 1) != 1 or not isinstance(slots, list) or not 1 <= len(slots) <= MAX_LAYERS:
+            if run["mode"] != "scene" or event.get("version", 1) != 1 or not isinstance(slots, list) or not 1 <= len(slots) <= MAX_LAYERS:
                 invalid("Rencana awal lapisan tidak cocok.")
             planned = [slot(item, frames) for item in slots]
             if any(item.get("groupId") is not None for item in planned):
@@ -343,21 +518,33 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
             ordering = list(expected)
             checkpoint_plan(conn, job, planned, run.get("styleEffect"))
         elif event.get("type") == "layer":
-            raw = event.get("layer")
-            if not isinstance(raw, dict):
-                invalid("Data lapisan tidak valid.")
-            requested = ident(raw.get("id"))
-            if requested in completed:
+            if not expected:
+                invalid("A layer arrived before the scene plan.")
+            try:
+                raw = event.get("layer")
+                if not isinstance(raw, dict):
+                    invalid("Data lapisan tidak valid.")
+                requested = ident(raw.get("id"))
+                if requested in completed:
+                    continue
+                if requested not in expected:
+                    invalid("Lapisan ini tidak ada dalam rencana.")
+                targets = {item["id"] for item in [*expected.values(), *document["layers"]] if item["kind"] != "effect"}
+                targets.update(group["id"] for group in document["groups"])
+                if scoped:
+                    raw = scoped_layer_fields(raw, {**originals[requested], "mode": run["mode"], "validTargets": sorted(targets)})
+                if module_selected and (not isinstance(raw.get("text"), str) or not raw["text"].strip()):
+                    invalid("The starter text is empty.")
+                layer = normalize_layer(raw, expected[requested], frames, image_ids, fonts, targets, originals.get(requested),
+                                        authored=module_selected or run.get("fixedPreset", False), new=run["mode"] == "new")
+            except JobError as error:
+                if error.code != "COMPOSITION_INVALID":
+                    raise
+                checkpoint_rejected_record(conn, job)
                 continue
-            if requested not in expected:
-                invalid("Lapisan ini tidak ada dalam rencana.")
-            targets = {item["id"] for item in [*expected.values(), *document["layers"]] if item["kind"] != "effect"}
-            targets.update(group["id"] for group in document["groups"])
-            if scoped:
-                raw = scoped_layer_fields(raw, {**originals[requested], "mode": run["mode"], "validTargets": sorted(targets)})
-            layer = normalize_layer(raw, expected[requested], frames, image_ids, fonts, targets, originals.get(requested),
-                                    authored=run.get("fixedPreset", False), new=run["mode"] == "new")
-            checkpoint_layer(conn, job, layer, run, ordinal, ordering)
+            if not checkpoint_layer(conn, job, layer, run, ordinal, ordering):
+                checkpoint_rejected_record(conn, job)
+                continue
             completed.add(requested)
             if completed == set(expected):
                 finished = True
@@ -365,10 +552,12 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
         elif event.get("type") == "done":
             finished = True
             break
-        else:
+        elif not expected:
             invalid("Catatan generasi lapisan tidak dikenali.")
+        else:
+            checkpoint_rejected_record(conn, job)
     assert_lease(conn, job)
-    received_all = finished and bool(expected) and completed == set(expected)
+    received_all = finished and bool(expected)
     unfinished = received_all and conn.execute("""select exists (select 1 from hyperframe_layer_scenes s,
         jsonb_array_elements(s.pending) item where s.revision_id=%s and item->>'runId'=%s)""",
         (revision_id, job.payload["run_id"])).fetchone()[0]

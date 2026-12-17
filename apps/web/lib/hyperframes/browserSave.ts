@@ -50,13 +50,17 @@ export async function uploadBrowserMp4(url: string, file: Blob, options: { signa
 }
 
 export async function saveBrowserLayerMp4(projectId: string, exportId: string, leaseId: string, file: Blob,
-  signal: AbortSignal, onProgress?: (fraction: number) => void) {
+  signal: AbortSignal, onProgress?: (fraction: number) => void, checksum?: string) {
   const root = `/api/hyperframes/projects/${projectId}/exports/${exportId}/browser`
-  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
-  const sha256 = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('')
+  const sha256 = checksum ?? await mp4Digest(file)
   const { uploadUrl } = await post<{ uploadUrl: string | null }>(root + '/upload', { leaseId, sha256, bytes: file.size }, signal)
   if (uploadUrl) await uploadBrowserMp4(uploadUrl, file, { signal, onProgress })
   return post<{ exportId: string }>(root + '/complete', { leaseId }, signal)
+}
+
+export async function mp4Digest(file: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
+  return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('')
 }
 
 export function downloadEncodedTimeline(file: EncodedTimelineExport): void {

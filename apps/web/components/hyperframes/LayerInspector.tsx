@@ -3,12 +3,46 @@
 import { Eye, EyeOff, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { EFFECTS, LAYER_FONTS, SHAPES, type Composition, type Layer, type LayerGroup, type Presentation } from '../../../../packages/hyperframes/src/layers'
-import type { LayerSuggestion } from '@/lib/hyperframes/layers'
+import type { LayerGroupSuggestion, LayerSuggestion } from '@/lib/hyperframes/layers'
 import type { LayerGenerationRun } from '@/lib/hyperframes/generationProgress'
 import { LayerRunStatus } from './LayerGenerationStrip'
 import { layerNames } from './LayerTimeline'
 import type { WaitingLayer } from './layerTimelineState'
 import styles from './layerEditor.module.css'
+
+function StarterPromptReview({ result, members, busy, onApply }: {
+  result: LayerGroupSuggestion; members: Layer[]; busy: boolean; onApply: InspectorProps['onApplyStarterPrompt']
+}) {
+  const [checked, setChecked] = useState<string[]>([])
+  const sets = result.changes.flatMap(change => {
+    const member = members.find(layer => layer.id === change.layer.id)
+    if (!member || member.kind !== change.layer.kind) return []
+    const current = new Map(Object.entries(member))
+    const proposed = new Map(Object.entries(change.layer))
+    const fields = change.fields.includes('start')
+      ? [['start', 'end'], ...change.fields.filter(field => !['start', 'end'].includes(field)).map(field => [field])]
+      : change.fields.map(field => [field])
+    return fields.map(group => ({ id: member.id, name: member.name, fields: group, key: member.id + ':' + group[0],
+      before: group.map(field => String(current.get(field) ?? 'Empty')).join(' – '),
+      after: group.map(field => String(proposed.get(field) ?? 'Empty')).join(' – ') }))
+  })
+  const selected = new Map<string, string[]>()
+  for (const item of sets) if (checked.includes(item.key)) selected.set(item.id, [...(selected.get(item.id) ?? []), ...item.fields])
+  return <fieldset className={styles.inspectorNote}>
+    <legend>Review starter changes</legend>
+    {sets.map(item => <label key={item.key} className={styles.visibilityField}>
+      <span>{item.name} · {item.fields.length === 2 ? 'Timing' : item.fields[0]}
+        <small>{item.before} → {item.after}</small>
+      </span>
+      <input type="checkbox" checked={checked.includes(item.key)} onChange={event => {
+        setChecked(current => event.target.checked ? [...current, item.key] : current.filter(key => key !== item.key))
+      }} />
+    </label>)}
+    {sets.length > 0 && <button type="button" className={styles.inspectorAction} disabled={busy || selected.size === 0}
+      onClick={() => onApply(result, [...selected].map(([id, fields]) => ({ id, fields })))}>Apply selected changes</button>}
+    {!sets.length && <p>The proposed layers are no longer available.</p>}
+  </fieldset>
+}
 
 function Numeric({ label, value, min, max, disabled, onChange }: {
   label: string; value: number; min: number; max: number; disabled?: boolean; onChange: (value: number) => void
@@ -27,6 +61,8 @@ function Numeric({ label, value, min, max, disabled, onChange }: {
 interface InspectorProps {
   scene: Composition; layer?: Layer; group?: LayerGroup; waiting?: WaitingLayer; images: Record<string, string>
   pending: WaitingLayer[]; prompt: string; suggestion?: LayerSuggestion
+  starterSuggestion?: LayerGroupSuggestion
+  onApplyStarterPrompt: (suggestion: LayerGroupSuggestion, selection: Array<{ id: string; fields: string[] }>) => void
   generation?: LayerGenerationRun; generationObservedAt?: string; reconnecting?: boolean; dependencyName?: string
   onLayer: (id: string, patch: Partial<Layer>, session?: string) => void
   onGroup: (id: string, patch: Partial<LayerGroup>) => void
@@ -38,7 +74,7 @@ interface InspectorProps {
   onImage: (file: File) => void; busy: boolean; generationEnabled: boolean
 }
 
-export default function LayerInspector({ scene, layer, group, waiting, images, pending, prompt, suggestion, generation,
+export default function LayerInspector({ scene, layer, group, waiting, images, pending, prompt, suggestion, starterSuggestion, onApplyStarterPrompt, generation,
   generationObservedAt, reconnecting = false, dependencyName, onLayer, onGroup,
   onGroupShift, onEndEdit, onMove, onRemove, onDetach, onSelect, onVisibility, onEditPending, onRetry,
   onPromptChange, onSendPrompt, onAcceptSuggestion, onCopySuggestion, onImage, busy, generationEnabled }: InspectorProps) {
@@ -77,7 +113,7 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
   const groupPending = !!group && pending.some(candidate => candidate.groupId === group.id)
   const missingTarget = layer?.kind === 'effect' && layer.effect !== 'grain' && !targets.some(target => target.id === layer.targetId)
   const layerRun = pending.find(candidate => candidate.id === layer?.id)
-  const canPrompt = !!layer && generationEnabled
+  const canPrompt = (!!layer || members.length > 0) && generationEnabled
   const showingPrompt = canPrompt && mode === 'prompt'
 
   return <aside id="layer-properties" tabIndex={-1} className={styles.inspector} aria-label="Layer properties">
@@ -87,19 +123,24 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
       {generationStatus}
       {canPrompt && <div className={styles.inspectorModes} role="group" aria-label="Layer editing mode">
         <button type="button" aria-pressed={!showingPrompt} onClick={() => setMode('manual')}>Manual edit</button>
-        <button type="button" aria-pressed={showingPrompt} onClick={() => setMode('prompt')}>Layer prompt</button>
+        <button type="button" aria-pressed={showingPrompt} onClick={() => setMode('prompt')}>{group ? 'Starter prompt' : 'Layer prompt'}</button>
       </div>}
 
       {showingPrompt ? <>
         {!generation && layerRun?.status === 'pending' && <p className={styles.inspectorNote} role="status">Generating changes. You can keep editing.</p>}
         {!generation && layerRun?.status === 'failed' && <div className={styles.inspectorNote} role="status">The layer prompt failed. <button type="button" className={styles.inlineAction} onClick={() => onRetry(layerRun.runId)}>Retry</button></div>}
         <form onSubmit={event => { event.preventDefault(); onSendPrompt() }}>
-          <label className={styles.label}>Prompt for this layer
+          <label className={styles.label}>{group ? 'Prompt for this starter' : 'Prompt for this layer'}
             <textarea className={styles.field} rows={4} value={prompt} maxLength={4000}
               onChange={event => onPromptChange(event.target.value)} required />
           </label>
-          <button type="submit" className={styles.inspectorAction} disabled={busy || layerRun?.status === 'pending' || !prompt.trim()}>Generate layer edit</button>
+          <button type="submit" className={styles.inspectorAction} disabled={busy || Boolean(generation && !generation.finishedAt) || layerRun?.status === 'pending' || !prompt.trim()}>
+            {group ? 'Generate starter edit' : 'Generate layer edit'}
+          </button>
         </form>
+        {starterSuggestion && (starterSuggestion.applied
+          ? <p role="status" className={styles.inspectorNote}>Starter prompt changes applied.</p>
+          : <StarterPromptReview key={starterSuggestion.id} result={starterSuggestion} members={members} busy={busy} onApply={onApplyStarterPrompt} />)}
         {suggestion && (suggestion.applied
           ? <p className={styles.inspectorNote} role="status">Prompt changes applied.</p>
           : <div className={styles.inspectorNote}>
@@ -116,7 +157,8 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
           <textarea className={styles.field} rows={3} maxLength={1200} value={layer.text}
             onChange={event => edit({ text: event.target.value }, textSession)} onBlur={() => onEndEdit(textSession)} />
         </label>}
-        {suggestion && !suggestion.applied && canPrompt && <button type="button" className={styles.inlineAction} onClick={() => setMode('prompt')}>Review prompt result</button>}
+        {((suggestion && !suggestion.applied) || (starterSuggestion && !starterSuggestion.applied)) && canPrompt &&
+          <button type="button" className={styles.inlineAction} onClick={() => setMode('prompt')}>Review prompt result</button>}
         <label className={styles.visibilityField}>{item.hidden || parent?.hidden ? <EyeOff aria-hidden size={17} /> : <Eye aria-hidden size={17} />}
           <span>Visibility <small>{item.hidden ? 'Hidden' : parent?.hidden ? 'Parent group is hidden' : 'Visible'}</small></span>
           <input type="checkbox" aria-label="Show layer in preview and export" checked={!item.hidden} onChange={() => onVisibility(item.id)} />

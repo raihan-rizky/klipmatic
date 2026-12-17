@@ -9,7 +9,8 @@ const mocks = vi.hoisted(() => ({ command: vi.fn(), request: vi.fn(), encode: vi
 vi.mock('../components/hyperframes/layerEditorClient', () => ({ layerCommand: mocks.command, layerRequest: mocks.request }))
 vi.mock('../lib/browserMp4', () => ({ canEncodeBrowserMp4: mocks.support }))
 vi.mock('../lib/hyperframes/encodeLayers', () => ({ encodeLayerMp4: mocks.encode }))
-vi.mock('../lib/hyperframes/browserSave', () => ({ saveBrowserLayerMp4: mocks.save, downloadMp4: vi.fn() }))
+vi.mock('../lib/hyperframes/browserSave', () => ({ saveBrowserLayerMp4: mocks.save, downloadMp4: vi.fn(),
+  mp4Digest: async () => 'a'.repeat(64) }))
 
 beforeEach(() => vi.resetAllMocks())
 
@@ -43,10 +44,10 @@ test('recognizes a saved file after the finalize response is lost', async () => 
   const document = { ...createComposition(DEFAULT_OUTPUT), layers: [makeLayer('text', 'title', 0, 120)] }
   const file = new Blob(['mp4'], { type: 'video/mp4' })
   mocks.support.mockResolvedValue({ supported: true })
-  mocks.command.mockResolvedValue({ state: 'claimed', exportId: 'export', leaseId: 'lease', document, images: {} })
+  mocks.command.mockResolvedValue({ state: 'claimed', exportId: 'export', leaseId: 'lease', revisionId: 'revision', document, images: {} })
   mocks.encode.mockResolvedValue(file)
   mocks.save.mockRejectedValue(new Error('Connection closed'))
-  mocks.request.mockResolvedValue({ state: 'ready', exportId: 'export' })
+  mocks.request.mockResolvedValue({ state: 'ready', exportId: 'export', revisionId: 'revision' })
   const { result } = renderHook(() => useBrowserLayerExport('project', 'revision'))
   await act(async () => { await result.current.render(document) })
   expect(result.current.state).toMatchObject({ phase: 'saved', exportId: 'export' })

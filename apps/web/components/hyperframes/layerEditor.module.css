@@ -227,6 +227,12 @@ textarea.field { min-height: 76px; resize: vertical; }
 .canvasSkeleton { width: 100%; height: 100%; aspect-ratio: var(--frame-ratio, .5625); }
 .inspectorSkeleton, .shelfSkeleton { min-height: 5rem; margin: .65rem; }
 .emptyRows, .status, .error { margin: .55rem .75rem; padding: .48rem .55rem; color: var(--muted); font-size: .83rem; }
+.emptyLayerRow {
+  display: flex; align-items: center; gap: .55rem; width: 100%; min-height: 42px; margin-top: .25rem;
+  padding: .5rem .7rem; border: 1px dashed var(--line); border-inline-start: 3px solid var(--accent);
+  background: var(--panel); color: var(--muted); font-size: .83rem; text-align: left;
+}
+.emptyLayerRow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .status { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; border: 1px solid var(--line); background: #23271e; }
 .generationStrip {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center;

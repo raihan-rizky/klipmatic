@@ -223,6 +223,22 @@ def build_scoped_prompt(request: dict, document: dict, image_ids: list[str], fon
     ])
 
 
+def build_group_prompt(request: dict, document: dict, image_ids: list[str], fonts: list[str]) -> str:
+    layers = request["slots"]
+    return "\n".join((
+        'Edit only the supplied starter members. Return one NDJSON record: {"type":"group","patches":[{"id":"member-id","patch":{"text":"..."}}]}.',
+        "Return only members and fields that need changing. Keep ID, kind, group membership and effect targets.",
+        "Use integer frame timing. Geometry uses fractions of output width and height. Keep all members in the group's time range.",
+        "Use only the supplied images and fonts. Return data only.",
+        json.dumps({"instruction": request.get("prompt", ""), "output": document["output"],
+                    "group": _group_context(document, request["groupId"]),
+                    "layers": [{"layer": _layer_context(layer), "editable": sorted(_COMMON_FIELDS | _kind_fields(layer["kind"]))}
+                               for layer in layers],
+                    "ownedImages": image_ids if any(layer["kind"] == "image" for layer in layers) else [],
+                    "fonts": fonts if any(layer["kind"] == "text" for layer in layers) else []}, ensure_ascii=False),
+    ))
+
+
 def scoped_layer_fields(raw: dict, expected: dict) -> dict:
     """Validate a scoped layer event and merge its patch over the expected layer."""
     if not isinstance(raw, dict) or not isinstance(expected, dict):

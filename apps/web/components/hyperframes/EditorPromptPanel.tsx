@@ -14,10 +14,11 @@ import styles from './hyperframes.module.css'
 
 type Controller = ReturnType<typeof useHyperframeProject>
 
-export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', target, collapsible, initiallyOpen = false, onSelectRevision, onGenerate }: {
+export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', target, collapsible, initiallyOpen = false, onSelectRevision, onGenerate, onGenerateWithStarters }: {
   state: Controller; enabled: boolean; target?: HyperframeRevisionDto | null; collapsible?: boolean; initiallyOpen?: boolean
   onSelectRevision?: (revision: HyperframeRevisionDto) => void
   onGenerate?: () => void
+  onGenerateWithStarters?: () => void
   exportMode?: HyperframeExportMode
 }) {
   const active = state.project?.revisions.find(item => item.id === state.project?.activeRevisionId)
@@ -65,7 +66,7 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
       {copyError && <p role="alert">{copyError}</p>}
     </div>}
     <PromptComposer compact draft={state.draft} files={state.files} onFiles={state.setFiles}
-      onChange={state.edit} onSubmit={onGenerate ?? (() => void state.generate())}
+      onChange={state.edit} onSubmit={onGenerate ?? (() => void state.generate())} onGenerateWithStarters={onGenerateWithStarters}
       disabled={!!state.busy || state.loading} canGenerate={enabled && !active && !conflict}
       busy={state.busy} hasRevisions={!!state.project?.revisions.length} />
     <div className="flex flex-wrap items-center gap-2">

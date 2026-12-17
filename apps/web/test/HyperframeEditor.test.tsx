@@ -32,6 +32,8 @@ test('direct entry displays the prompt and an empty timeline without creating a 
   render(<HyperframeEditor ownerId="owner" generationEnabled />)
   expect(screen.getByLabelText('Project prompt')).toBeTruthy()
   expect(screen.getByRole('region', { name: 'Empty timeline' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Empty layer', pressed: true })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Add starter' })).toBeTruthy()
   expect(fetcher).not.toHaveBeenCalled()
 })
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
 import { createComposition, FRAME_ID, LAYER_KINDS, makeLayer, MAX_LAYERS, mergeComposition, parseComposition, parseLayer, type Composition, type CompositionChanges, type Layer, type LayerKind, type PendingLayer } from '../../../../packages/hyperframes/src/layers'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
+import { compileModuleCatalog, type LayerModuleOptions } from '../../../../packages/hyperframes/src/layer-modules'
 import { HyperframeError, notFound, requireId } from './errors'
 import { hasGenerationWork, layerGenerationReport, type GenerationRunRow, type LayerGenerationReport, type LayerGenerationMode } from './generationProgress'
 import { layerAssets } from './layerAssets'
@@ -12,6 +13,9 @@ import { requireVersion, validateDraft } from './validation'
 import { ownedWorkerProgress, recoverOwnedWorkerJob, type WorkerAvailabilitySnapshot } from '../workerJobs'
 
 export interface LayerSuggestion { id: string; targetId: string; before: Layer; layer: Layer; applied: boolean }
+export interface LayerGroupChange { before: Layer; layer: Layer; fields: string[] }
+export interface LayerGroupSuggestion { id: string; targetId: string; changes: LayerGroupChange[]; applied: boolean }
+type SavedSuggestion = LayerSuggestion | LayerGroupSuggestion
 export interface LayerSceneDto {
   revisionId: string
   version: number
@@ -21,6 +25,7 @@ export interface LayerSceneDto {
   document: Composition
   pending: Array<PendingLayer & { runId: string }>
   suggestions: LayerSuggestion[]
+  groupSuggestions?: LayerGroupSuggestion[]
   images: Record<string, string>
   workerProgress?: { timedOut: boolean; runId: string | null; availability: WorkerAvailabilitySnapshot }
   generation?: LayerGenerationReport
@@ -32,7 +37,10 @@ interface LayerRun {
   slots: Layer[]
   expected?: Layer
   targetId?: string
+  groupId?: string
   fixedPreset?: boolean
+  moduleCatalog?: ReturnType<typeof compileModuleCatalog>
+  modulePlan?: unknown
   styleEffect?: Extract<Layer, { kind: 'effect' }>
 }
 
@@ -75,7 +83,7 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
           case when r.request->>'mode'='scene' then '' else coalesce(r.target_id,r.request->'slots'->0->>'id') end as target_id) scope
         where r.revision_id=s.revision_id and r.project_id=s.project_id
           and (scope.mode='scene' or (scope.mode in ('new','change') and exists (
-            select 1 from jsonb_array_elements(s.document->'layers' || s.pending) item where item->>'id'=scope.target_id
+            select 1 from jsonb_array_elements((s.document->'layers') || (s.document->'groups') || s.pending) item where item->>'id'=scope.target_id
           )))
         order by scope.target_id,r.ordinal desc
       ) r
@@ -85,7 +93,9 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
     where s.project_id=${projectId} and s.revision_id=${revisionId} and p.user_id=${userId}`
   if (!row) notFound()
   const pending = row.pending as Pending[]
-  const working = row.state === 'generating' || row.state === 'pending' || pending.some(item => item.status === 'pending')
+  const runs = row.runs as GenerationRunRow[]
+  const working = row.state === 'generating' || row.state === 'pending' || pending.some(item => item.status === 'pending') ||
+    runs.some(run => run.status === 'queued' || run.status === 'running')
   const generation = layerGenerationReport(row.runs as GenerationRunRow[], row.observed_at as Date, new Set(pending.map(item => item.runId)))
   const progressChanged = afterProgress !== undefined && afterProgress !== (generation?.cursor ?? '')
   if (after === Number(row.sequence) && !(watchWorkers && (working || progressChanged))) return null
@@ -94,15 +104,18 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
   const assets = await layerAssets(sql, userId, projectId, revisionId)
   const document = validComposition(row.document)
   const frames = document.output.duration * document.output.fps
+  const suggestions = (row.suggestions as SavedSuggestion[]).filter(item => {
+    const current = generation?.byLayer[item.targetId]
+    return !current || current.runId === item.id
+  })
   return {
     revisionId, version: Number(row.edit_version), sequence: Number(row.sequence), state: row.state,
     error: row.error_message ?? null, document,
-    suggestions: (row.suggestions as LayerSuggestion[]).filter(item => {
-      const current = generation?.byLayer[item.targetId]
-      return !current || current.runId === item.id
-    }).map(item => ({
+    suggestions: suggestions.filter((item): item is LayerSuggestion => !('changes' in item)).map(item => ({
       ...item, before: parseLayer(item.before, frames), layer: parseLayer(item.layer, frames),
     })),
+    groupSuggestions: suggestions.filter((item): item is LayerGroupSuggestion => 'changes' in item &&
+      document.groups.some(group => group.id === item.targetId)),
     pending: pending.map(({ prepared: _prepared, ...item }) => item),
     ...(progress ? { workerProgress: progress } : {}),
     ...(generation ? { generation } : {}),
@@ -153,13 +166,25 @@ async function enqueueLayerRun(
   return String(job!.id)
 }
 
-export async function startLayerGeneration(tx: TransactionSql, userId: string, projectId: string, revisionId: string, draft: HyperframeDraft) {
+function modulePalette(draft: HyperframeDraft): LayerModuleOptions | undefined {
+  const style = draft.layerStyleId && findLayerStyle(draft.layerStyleId)
+  if (!style || style.effect) return undefined
+  const sample = insertLayerStyle(createComposition(draft.output), style.id, 'theme', 0, 'separate')
+  const text = sample.layers.find(layer => layer.kind === 'text')
+  const surface = sample.layers.find(layer => layer.kind === 'background' || layer.kind === 'shape')
+  const accent = sample.layers.find(layer => layer.kind === 'shape' && layer !== surface)
+  return text && surface ? { palette: { ink: text.color, font: text.font, surface: surface.color,
+    accent: accent?.kind === 'shape' ? accent.color : text.color } } : undefined
+}
+
+export async function startLayerGeneration(tx: TransactionSql, userId: string, projectId: string, revisionId: string, draft: HyperframeDraft, carried?: Composition) {
   const style = draft.layerStyleId ? findLayerStyle(draft.layerStyleId) : undefined
-  let scene = createComposition(draft.output)
+  const modular = draft.generationMode === 'modules'
+  let scene = carried ?? createComposition(draft.output)
   let slots: Layer[] = []
   let plan: Array<{ layer: Layer; before: string[]; prepared?: boolean }> = []
   let styleEffect: LayerRun['styleEffect']
-  if (style) {
+  if (style && !modular) {
     scene = insertLayerStyle(scene, style.id, 'preset', 0, draft.layerPresentation ?? 'separate')
     if (!style.effect) {
       slots = scene.layers.filter(layer => layer.kind === 'text' || (layer.kind === 'image' && draft.assetIds.length > 0))
@@ -179,7 +204,8 @@ export async function startLayerGeneration(tx: TransactionSql, userId: string, p
   await tx`insert into hyperframe_layer_scenes (project_id,revision_id,document,state)
     values (${projectId},${revisionId},${tx.json(json(scene))},'pending')`
   return enqueueLayerRun(tx, userId, projectId, revisionId, {
-    mode: 'scene', prompt: draft.prompt, slots, fixedPreset: !!style && !style.effect, styleEffect,
+    mode: 'scene', prompt: draft.prompt, slots, fixedPreset: !modular && !!style && !style.effect, styleEffect,
+    ...(modular ? { moduleCatalog: compileModuleCatalog(scene.output, draft.layerPresentation ?? 'grouped', modulePalette(draft)) } : {}),
   }, plan)
 }
 
@@ -272,6 +298,19 @@ export async function promptLayer(sql: Sql, userId: string, projectId: string, r
     const [row] = await tx`select document from hyperframe_layer_scenes where revision_id=${revisionId} and project_id=${projectId} for update`
     if (!row) notFound()
     const doc = row.document as Composition
+    if (input.groupId !== undefined) {
+      const group = doc.groups.find(item => item.id === input.groupId)
+      if (!group || input.targetId !== undefined) notFound()
+      const slots = doc.layers.filter(layer => layer.groupId === group.id)
+      if (!slots.length) throw new HyperframeError('EMPTY_STARTER', 'Add a ready layer to this starter before prompting.')
+      await authorizeLayerImages(tx as unknown as Sql, userId, projectId, revisionId, { ...doc, layers: slots })
+      const jobId = await enqueueLayerRun(tx, userId, projectId, revisionId, {
+        mode: 'change', prompt, groupId: group.id, targetId: group.id, slots,
+      }, [])
+      const result = { jobId, layerId: group.id }
+      await finishRequest(tx, receipt.id, projectId, result)
+      return result
+    }
     const frames = doc.output.duration * doc.output.fps
     const start = typeof input.frame === 'number' && Number.isFinite(input.frame) ? Math.max(0, Math.min(frames - 1, Math.round(input.frame))) : 0
     const existing = typeof input.targetId === 'string' ? doc.layers.find(layer => layer.id === input.targetId) : null
@@ -352,14 +391,91 @@ export async function retryLayerRun(sql: Sql, userId: string, projectId: string,
     })
     const retry = {
       ...old, slots: slots.length ? plan.filter(item => !item.prepared).map(item => item.layer) : old.slots,
+      ...(old.modulePlan ? { fixedPreset: true } : {}),
       ...(slots.length ? { styleEffect: undefined } : {}),
     }
-    const jobId = await enqueueLayerRun(tx, userId, projectId, revisionId, retry, slots.length ? plan : undefined)
+    if (old.groupId) {
+      const [scene] = await tx`select document from hyperframe_layer_scenes where revision_id=${revisionId} and project_id=${projectId}`
+      const originalIds = new Set(old.slots.map(layer => layer.id))
+      const members = validComposition(scene?.document).layers.filter(layer => layer.groupId === old.groupId && originalIds.has(layer.id))
+      if (!members.length) throw new HyperframeError('RETRY_UNAVAILABLE', 'The starter members are no longer available.', 409)
+      const latest = await tx`select ordinal from hyperframe_layer_runs where id=${row.id}`
+      const newer = await newerMemberPrompts(tx, revisionId, Number(latest[0]?.ordinal), members.map(layer => layer.id))
+      retry.slots = members.filter(layer => !newer.has(layer.id))
+      if (!retry.slots.length) throw new HyperframeError('RETRY_UNAVAILABLE', 'Newer prompts already cover these layers.', 409)
+    }
+    const jobId = await enqueueLayerRun(tx, userId, projectId, revisionId, retry, old.groupId ? [] : slots.length ? plan : undefined)
     if (retry.mode === 'scene') {
       await tx`update hyperframe_projects set active_revision_id=${revisionId},updated_at=now()
         where project_id=${projectId} and active_revision_id is null`
     }
     const result = { jobId }
+    await finishRequest(tx, receipt.id, projectId, result)
+    return result
+  })
+}
+
+async function newerMemberPrompts(tx: TransactionSql, revisionId: string, ordinal: number, ids: string[]) {
+  const rows = await tx`select distinct member.id
+    from hyperframe_layer_runs r cross join lateral (
+      select r.target_id as id where r.request->>'groupId' is null
+      union all select layer->>'id' from jsonb_array_elements(coalesce(r.request->'slots','[]')) layer
+      where r.request->>'groupId' is not null
+    ) member where r.revision_id=${revisionId} and r.ordinal>${ordinal} and r.request->>'mode'='change'
+      and member.id=any(${ids}::text[])`
+  return new Set(rows.map(row => String(row.id)))
+}
+
+export async function applyGroupPrompt(sql: Sql, userId: string, projectId: string, revisionId: string, input: Record<string, unknown>) {
+  requireId(revisionId)
+  requireId(input.runId)
+  requireId(input.requestKey)
+  const runId = input.runId
+  const requestKey = input.requestKey
+  const choices = input.choices as Array<{ id: string; fields: string[]; current: Record<string, unknown> }> | undefined
+  if (!Array.isArray(choices) || choices.length < 1 || choices.length > MAX_LAYERS ||
+    choices.some(choice => !choice || typeof choice.id !== 'string' || !Array.isArray(choice.fields) || !choice.fields.length ||
+      choice.fields.some(field => typeof field !== 'string') || !choice.current || typeof choice.current !== 'object') ||
+    new Set(choices.map(choice => choice.id)).size !== choices.length) {
+    throw new HyperframeError('INVALID_LAYERS', 'Select starter changes to apply.')
+  }
+  return sql.begin(async tx => {
+    const receipt = await reserveRequest(tx, userId, requestKey, 'apply-starter-prompt', { projectId, revisionId, runId, choices })
+    await lockProject(tx, userId, projectId)
+    if (receipt.result) return { applied: true }
+    const [row] = await tx`select s.*,r.ordinal from hyperframe_layer_scenes s join hyperframe_layer_runs r on r.revision_id=s.revision_id
+      where s.revision_id=${revisionId} and s.project_id=${projectId} and r.id=${runId} for update of s`
+    if (!row) notFound()
+    const doc = validComposition(row.document)
+    const suggestions = row.suggestions as SavedSuggestion[]
+    const suggestion = suggestions.find((item): item is LayerGroupSuggestion => item.id === runId && 'changes' in item && !item.applied)
+    const group = suggestion && doc.groups.find(item => item.id === suggestion.targetId)
+    if (!suggestion || !group) notFound()
+    const newer = await newerMemberPrompts(tx, revisionId, Number(row.ordinal), choices.map(choice => choice.id))
+    const applied = choices.map(choice => {
+      const proposed = suggestion.changes.find(change => change.layer.id === choice.id)
+      const current = doc.layers.find(layer => layer.id === choice.id && layer.groupId === group.id)
+      const fields = [...new Set(choice.fields)]
+      if (fields.includes('start') !== fields.includes('end')) throw new HyperframeError('INVALID_LAYERS', 'Review both timing fields together.')
+      if (!proposed || !current || newer.has(choice.id) || current.kind !== proposed.layer.kind ||
+        fields.some(field => !proposed.fields.includes(field) || (current as unknown as Record<string, unknown>)[field] !== choice.current[field])) {
+        throw new HyperframeError('LAYER_CONFLICT', 'This starter changed. Reopen the result to review the latest values.', 409)
+      }
+      const updates = Object.entries(proposed.layer).filter(([field]) => fields.includes(field))
+      const layer = { ...current, ...Object.fromEntries(updates) }
+      if (fields.includes('start') && (layer.start < group.start || layer.end > group.end)) {
+        throw new HyperframeError('INVALID_LAYERS', 'The proposed timing is outside the current starter.')
+      }
+      return { before: current, layer, fields }
+    })
+    const next = validComposition(mergeComposition(doc, { changes: applied.map(({ layer }) => ({ id: layer.id, value: layer })) }))
+    await authorizeLayerImages(tx as unknown as Sql, userId, projectId, revisionId, next)
+    const sequences = { ...row.layer_edit_sequences, ...Object.fromEntries(applied.map(item => [item.layer.id, Number(row.sequence) + 1])) }
+    await tx`update hyperframe_layer_scenes set document=${tx.json(json(next))},edit_version=edit_version+1,sequence=sequence+1,
+      layer_edit_sequences=${tx.json(sequences)},updated_at=now(),
+      suggestions=${tx.json(json(suggestions.map(item => item.id === runId ? { ...item, applied: true, changes: applied } : item)))}
+      where revision_id=${revisionId}`
+    const result = { applied: true }
     await finishRequest(tx, receipt.id, projectId, result)
     return result
   })

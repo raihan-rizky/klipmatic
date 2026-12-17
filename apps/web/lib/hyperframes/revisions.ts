@@ -4,7 +4,7 @@ import { recoverOwnedWorkerJob } from '../workerJobs'
 import { getStarter } from '../../../../packages/hyperframes/src/catalogue'
 import { getGuidance } from '../../../../packages/hyperframes/src/guidance'
 import { HyperframeError, notFound, requireId } from './errors'
-import { startLayerGeneration } from './layers'
+import { startLayerGeneration, validComposition } from './layers'
 import { lockProject } from './projects'
 import { reserveRequest, finishRequest } from './requests'
 import { validateDraft, requireVersion } from './validation'
@@ -18,7 +18,15 @@ async function ensureBase(tx: TransactionSql, projectId: string, id: string | nu
 }
 
 async function insertRevision(tx: TransactionSql, userId: string, projectId: string, draft: HyperframeDraft, retryOf: string | null = null, frozenStarter?: unknown): Promise<SubmittedRevision> {
-  await ensureBase(tx, projectId, draft.baseRevisionId)
+  const sourceId = draft.baseRevisionId
+  const [source] = draft.generationMode === 'modules' && sourceId
+    ? await tx`select document from hyperframe_layer_scenes where revision_id=${sourceId} and project_id=${projectId} for share` : []
+  if (!source) await ensureBase(tx, projectId, sourceId)
+  const carried = source ? validComposition(source.document) : undefined
+  const carriedAssets = carried?.layers.flatMap(layer => layer.kind === 'image' && layer.assetId ? [layer.assetId] : []) ?? []
+  const assetIds = [...new Set([...carriedAssets, ...draft.assetIds])]
+  if (assetIds.length > 5) throw new HyperframeError('INVALID_INPUTS', 'Use up to five images, including images in the source timeline.')
+  if (carried) draft = { ...draft, assetIds, output: carried.output }
   const [last] = await tx`select coalesce(max(number), 0) + 1 as number from hyperframe_revisions where project_id = ${projectId}`
   const revisionId = randomUUID()
   const style = getStarter(draft.starterId)
@@ -44,7 +52,7 @@ async function insertRevision(tx: TransactionSql, userId: string, projectId: str
       } else await holdInput(tx, userId, projectId, revisionId, assetId, `input-${index + 1}`)
     }
   }
-  const jobId = await startLayerGeneration(tx, userId, projectId, revisionId, draft)
+  const jobId = await startLayerGeneration(tx, userId, projectId, revisionId, draft, carried)
   await tx`update hyperframe_projects set active_revision_id = ${revisionId}, selected_revision_id = ${revisionId}, updated_at = now() where project_id = ${projectId}`
   return { revisionId, jobId, layered: true }
 }

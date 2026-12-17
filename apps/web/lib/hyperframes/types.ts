@@ -9,6 +9,7 @@ export interface HyperframeDraft {
   baseRevisionId: string | null
   layerStyleId?: string | null
   layerPresentation?: 'separate' | 'grouped'
+  generationMode?: 'modules'
 }
 
 export const DEFAULT_DRAFT: HyperframeDraft = { prompt: '', starterId: null, output: DEFAULT_OUTPUT, assetIds: [], baseRevisionId: null }

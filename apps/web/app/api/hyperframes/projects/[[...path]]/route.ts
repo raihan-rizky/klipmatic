@@ -8,7 +8,7 @@ import { openHyperframeTimeline, appendHyperframeRevision } from '@/lib/hyperfra
 import { deliverHyperframeArtifact } from '@/lib/hyperframes/artifacts'
 import { createSourcePreview } from '@/lib/hyperframes/preview'
 import { submissionReceipt } from '@/lib/hyperframes/requests'
-import { createBlankLayerScene, forkLayerScene, getLayerScene, promptLayer, retryLayerRun, saveLayerEdit } from '@/lib/hyperframes/layers'
+import { applyGroupPrompt, createBlankLayerScene, forkLayerScene, getLayerScene, promptLayer, retryLayerRun, saveLayerEdit } from '@/lib/hyperframes/layers'
 import { deliverLayerAsset, snapshotLayerAsset } from '@/lib/hyperframes/layerAssets'
 import { completeTimelineUpload, deliverSavedVideo, listSavedVideos, renderLayerSnapshot, reserveTimelineUpload, retryLayerExport } from '@/lib/hyperframes/exports'
 import { beginBrowserLayerExport, browserLayerExportStatus, retryBrowserLayerExport, updateBrowserLayerLease } from '@/lib/hyperframes/browserLayerExports'
@@ -85,6 +85,7 @@ export const POST = hyperframeRoute(async (request, path, userId) => {
     const [projectId, , revisionId, , action] = path
     if (action === 'assets') return NextResponse.json(await snapshotLayerAsset(sql, userId, projectId!, revisionId!, body.assetId))
     if (action === 'fork') return NextResponse.json(await forkLayerScene(sql, userId, projectId!, revisionId!, body), { status: 201 })
+    if (action === 'apply-starter-prompt') return NextResponse.json(await applyGroupPrompt(sql, userId, projectId!, revisionId!, body))
     if (action === 'browser-export') {
       requireExportMode('browser')
       return NextResponse.json(await beginBrowserLayerExport(sql, userId, projectId!, revisionId!, { document: body.document, requestKey: body.requestKey }))

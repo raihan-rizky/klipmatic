@@ -8,9 +8,10 @@ import { StyleGallery } from './StyleGallery'
 import { StyleSample } from './StyleSample'
 import styles from './hyperframes.module.css'
 
-export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disabled, canGenerate, busy, hasRevisions, compact = false }: {
+export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, onGenerateWithStarters, disabled, canGenerate, busy, hasRevisions, compact = false }: {
   draft: HyperframeDraft; files: File[]; onFiles: (files: File[]) => void; onChange: (patch: Partial<HyperframeDraft>) => void;
   onSubmit: () => void; disabled: boolean; canGenerate: boolean; busy: string | null; hasRevisions: boolean; compact?: boolean
+  onGenerateWithStarters?: () => void
 }) {
   const [galleryOpen, setGalleryOpen] = useState(false)
   const [fileError, setFileError] = useState<string | null>(null)
@@ -64,6 +65,8 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
       <p className={styles.muted}>Video tanpa audio. Tambahkan musik atau suara di timeline.</p>
       </div>
       <button type="submit" className={styles.primary} disabled={!interactive || !canGenerate || disabled}>{busy ?? (compact ? (hasRevisions ? 'Generate new version' : 'Generate preview') : (hasRevisions ? 'Buat pratinjau baru' : 'Buat pratinjau'))}</button>
+      {onGenerateWithStarters && <button type="button" className={styles.secondary}
+        disabled={!interactive || !canGenerate || disabled || !draft.prompt.trim()} onClick={onGenerateWithStarters}>Generate with starters</button>}
     </fieldset>
     <StyleGallery open={galleryOpen} value={draft.starterId} onApply={starterId => onChange({ starterId, layerStyleId: null })} onClose={() => setGalleryOpen(false)} returnFocus={opener} />
   </form>

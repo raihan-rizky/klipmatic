@@ -5,14 +5,18 @@ import dynamic from 'next/dynamic'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { detachLayer, FRAME_ID, makeLayer, parseComposition, type Composition, type Layer, type LayerGroup, type LayerKind, type Presentation } from '../../../../packages/hyperframes/src/layers'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
+import { insertLayerModule, LAYER_MODULES } from '../../../../packages/hyperframes/src/layer-modules'
 import type { HyperframeDraft } from '@/lib/hyperframes/types'
 import type { SavedVideo } from '@/lib/hyperframes/exports'
 import type { HyperframeExportMode } from '@/lib/hyperframes/exportMode'
 import type { BrowserLayerStatus } from '@/lib/hyperframes/browserExportTypes'
-import type { LayerSuggestion } from '@/lib/hyperframes/layers'
+import type { LayerGroupSuggestion, LayerSuggestion } from '@/lib/hyperframes/layers'
 import { WorkerAvailability } from '@/components/WorkerAvailability'
 import { uploadMediaAsset } from '../editor/assetUpload'
 import { AddLayerForm, type LayerPrompt } from './AddLayerForm'
+import { openLayerForm } from './EmptyLayerRow'
+import { DraftRecoveryPanel } from './DraftRecoveryPanel'
+import type { StarterChoices } from './LayerStyleBrowser'
 import { LayerTimeline } from './LayerTimeline'
 import { LayerGenerationStrip, generationLabels } from './LayerGenerationStrip'
 import { layerCommand, LayerRequestError, layerRequest } from './layerEditorClient'
@@ -28,15 +32,15 @@ const Inspector = dynamic(() => import('./LayerInspector'), { ssr: false, loadin
 const StyleBrowser = dynamic(() => import('./LayerStyleBrowser'), { ssr: false })
 
 export type InitialLayerAction = { kind: 'manual'; layer: LayerKind } |
-  { kind: 'prompt'; input: LayerPrompt } | { kind: 'preset'; id: string; presentation: Presentation }
+  { kind: 'prompt'; input: LayerPrompt } | { kind: 'preset'; id: string; presentation: Presentation; options?: StarterChoices }
 
-export function LayerBoard({ projectId, revisionId, draft, generationEnabled, exportMode = 'legacy', targetExportId, initialAction, saveGuard, onAction, onStyle, onFork, onSaved }: {
-  projectId: string; revisionId: string; draft: HyperframeDraft; generationEnabled: boolean; initialAction?: InitialLayerAction
+export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEnabled, exportMode = 'legacy', targetExportId, initialAction, saveGuard, onAction, onStyle, onFork, onSaved }: {
+  ownerId: string; projectId: string; revisionId: string; draft: HyperframeDraft; generationEnabled: boolean; initialAction?: InitialLayerAction
   saveGuard: RefObject<(() => Promise<void>) | null>
   exportMode?: HyperframeExportMode; targetExportId?: string
   onAction: () => void; onStyle: (id: string, presentation: Presentation) => void; onFork: (id: string) => void; onSaved: (opener: HTMLButtonElement) => void
 }) {
-  const editor = useLayerEditor(projectId, revisionId)
+  const editor = useLayerEditor(projectId, revisionId, ownerId)
   const scene = editor.document
   const remote = editor.remote
   const [selected, setSelected] = useState<string | null>(null)
@@ -52,12 +56,13 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
   const [playing, setPlaying] = useState(false)
   const [stylesOpen, setStylesOpen] = useState(false)
   const styleOpener = useRef<HTMLButtonElement>(null)
+  const layerDisclosure = useRef<HTMLDetailsElement>(null)
   const [busy, setBusy] = useState(false)
   const acting = useRef(false)
   const uploadedImages = useRef(new WeakMap<File, string>())
   const [render, setRender] = useState<SavedVideo | { id: string; status: 'queued' } | null>(null)
   const [rendering, setRendering] = useState(false)
-  const local = useBrowserLayerExport(projectId, revisionId)
+  const local = useBrowserLayerExport(projectId, revisionId, ownerId, exportMode === 'browser')
   const phase = local.state.phase
   const localBusy = phase === 'preparing' || phase === 'rendering' || phase === 'saving'
   const [remoteAttempt, setRemoteAttempt] = useState<BrowserLayerStatus | null>(null)
@@ -220,20 +225,25 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
     if (added) setSelected(fresh.id)
     return added
   }
-  const insert = (id: string, presentation: Presentation) => {
+  const insert = (id: string, presentation: Presentation, options?: StarterChoices) => {
     const instance = crypto.randomUUID()
     const chosen = findLayerStyle(id)
+    if (LAYER_MODULES.some(module => module.id === id)) {
+      if (change(current => insertLayerModule(current, id, instance, frame, presentation, options))) {
+        const inserted = editor.current()!
+        const first = inserted.layers.filter(item => item.id.startsWith(instance + '-'))
+        const groupId = inserted.groups.find(item => item.id === instance + '-style')?.id
+        setSelected((presentation === 'grouped' && groupId) || (first.find(item => item.kind === 'text') ?? first[0])?.id || null)
+      }
+      return
+    }
     if (!chosen) return
     const inserted = change(current => {
       if (!chosen.effect || chosen.effect === 'grain') return insertLayerStyle(current, id, instance, frame, presentation)
-      const textOnly = chosen.effect === 'rise' || chosen.effect === 'focus'
-      const accepts = (item: Layer) => textOnly ? item.kind === 'text' : item.kind !== 'effect'
-      const ready = current.layers.filter(accepts)
-      const targetGroup = current.groups.find(item => item.id === selected && ready.some(candidate => candidate.groupId === item.id))
-      const target = targetGroup ?? ready.find(item => item.id === selected) ?? ready.find(item => !item.hidden) ?? ready[0]
-      if (target) return insertLayerStyle(current, id, instance, frame, presentation, target.id)
-      const text = makeLayer('text', crypto.randomUUID(), frame, limit)
-      return insertLayerStyle({ ...current, layers: [...current.layers, text] }, id, instance, frame, presentation, text.id)
+      if (!options?.targetId || ![...current.layers, ...current.groups].some(item => item.id === options.targetId)) {
+        throw new Error('Choose a layer or group for this effect.')
+      }
+      return insertLayerStyle(current, id, instance, frame, presentation, options.targetId)
     })
     if (!inserted) return
     const groupId = instance + '-style'
@@ -247,7 +257,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
     }
     await editor.flush()
     const item = await layerCommand<{ layerId: string }>(editor.path + '/prompt', { ...input, frame })
-    if (!input.targetId) setSelected(current => current === selected ? item.layerId : current)
+    if (!input.targetId && !input.groupId) setSelected(current => current === selected ? item.layerId : current)
     await editor.refresh()
   })
   const retryPrompt = (runId: string) => {
@@ -257,20 +267,32 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
     })
   }
   const sendLayerPrompt = () => {
-    if (!layer) return
-    const id = layer.id
+    const id = (layer ?? group)?.id
+    if (!id) return
     const value = promptDrafts[id]
-    if (!value?.trim() || pending.some(item => item.id === id && item.status === 'pending')) return
-    void prompt({ prompt: value, targetId: id }).then(sent => {
+    if (!value?.trim() || selectedRun && !selectedRun.finishedAt || pending.some(item => item.id === id && item.status === 'pending')) return
+    void prompt({ prompt: value, ...(group ? { groupId: id } : { targetId: id }) }).then(sent => {
       if (sent) setPromptDrafts(drafts => drafts[id] === value ? { ...drafts, [id]: '' } : drafts)
     })
   }
+  const applyStarterPrompt = (result: LayerGroupSuggestion, selectedFields: Array<{ id: string; fields: string[] }>) =>
+    void perform(async () => {
+      // Capture the values the user just reviewed before awaiting autosave.
+      const reviewedScene = editor.current()
+      const choices = selectedFields.map(({ id, fields }) => {
+        const item = reviewedScene?.layers.find(layer => layer.id === id)
+        return { id, fields, current: Object.fromEntries(Object.entries(item ?? {}).filter(([field]) => fields.includes(field))) }
+      })
+      await editor.flush()
+      await layerCommand(editor.path + '/apply-starter-prompt', { runId: result.id, choices })
+      await editor.refresh()
+    })
   useEffect(() => {
     if (!scene || !initialAction || didInitialAction.current) return
     didInitialAction.current = true
     if (initialAction.kind === 'manual') add(initialAction.layer)
     if (initialAction.kind === 'prompt') void prompt(initialAction.input)
-    if (initialAction.kind === 'preset') insert(initialAction.id, initialAction.presentation)
+    if (initialAction.kind === 'preset') insert(initialAction.id, initialAction.presentation, initialAction.options)
     onAction()
   }, [scene, initialAction]) // The opening action is a single command.
 
@@ -380,7 +402,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
     <div className={styles.panelTop}>
       <h2>Composition</h2>
       <div className={styles.actions}>
-        <button ref={styleOpener} type="button" className={styles.button} onClick={() => setStylesOpen(true)}>Layer styles</button>
+        <button ref={styleOpener} type="button" className={styles.button} disabled={!scene} onClick={() => setStylesOpen(true)}>Add starter</button>
         <button type="button" className={styles.primary} onClick={() => {
           if (exportMode === 'browser') { const snapshot = editor.current(); if (snapshot) void local.render(snapshot) }
           else void renderNow()
@@ -393,16 +415,16 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
       layerNames={names} selectedId={selected} onSelectSlot={showGenerationSlot} onRetry={retryPrompt}
       availability={workerProgress && <WorkerAvailability snapshot={workerProgress.availability} />} />
     {exportMode === 'paused' && <p role="status">Rendering is temporarily paused. Saved videos are available.</p>}
-    {exportMode === 'browser' && (phase !== 'idle' || remoteAttempt || local.downloadable) && <div className={styles.status} role="status">
+    {exportMode === 'browser' && (phase !== 'idle' || remoteAttempt || local.downloadable || local.recoveryFiles.length > 0) && <div className={styles.status} role="status">
       {local.state.phase === 'preparing' && 'Preparing media'}
       {local.state.phase === 'rendering' && `Rendering ${local.state.frame} of ${local.state.total}`}
       {local.state.phase === 'saving' && `Saving video ${Math.round(local.state.progress * 100)}%`}
       {(local.state.phase === 'saved' || ((phase === 'idle' || phase === 'active-elsewhere') && remoteAttempt?.state === 'ready')) && <>
-        MP4 tersimpan. <button type="button" className={styles.button} onClick={event => onSaved(event.currentTarget)}>Saved videos</button>
-        <a className={styles.button} href="/projects?view=video">Lihat di Riwayat</a>
+        MP4 saved. <button type="button" className={styles.button} onClick={event => onSaved(event.currentTarget)}>Saved videos</button>
+        <a className={styles.button} href="/projects?view=video">View history</a>
       </>}
-      {(phase === 'idle' || phase === 'active-elsewhere') && remoteAttempt?.state === 'active' && 'Rendering in another tab or device.'}
-      {(phase === 'idle' || phase === 'active-elsewhere') && remoteAttempt?.state === 'retryable' &&
+      {(phase === 'idle' || phase === 'active-elsewhere') && remoteAttempt?.state === 'active' && 'Another export attempt is still active.'}
+      {(phase === 'idle' || phase === 'active-elsewhere') && remoteAttempt?.state === 'retryable' && !local.hasFileFor(remoteAttempt.exportId) &&
         <button type="button" className={styles.button} onClick={() => void local.retry(remoteAttempt.exportId)}>Retry render</button>}
       {local.state.phase === 'failed' && <>
         <span>{local.state.reason}</span>
@@ -412,13 +434,23 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
           }}>Retry render</button>}
       </>}
       {localBusy && <button type="button" className={styles.button} onClick={local.cancel}>Cancel</button>}
-      {local.downloadable && <button type="button" className={styles.button} onClick={local.download}>Download MP4</button>}
+      {local.downloadable && <button type="button" className={styles.button} onClick={() => local.download()}>Download MP4</button>}
+      {local.storageUnavailable && local.downloadable && phase !== 'saved' && <p>Save or download the MP4 before closing this tab.</p>}
+      {!localBusy && local.recoveryFiles.filter(item => !(local.state.phase === 'failed' && local.state.file && local.state.exportId === item.id))
+        .map(item => <div key={item.id} className={styles.actions}>
+          <span>MP4 ready to save · {new Date(item.updatedAt).toLocaleTimeString()}</span>
+          <button type="button" className={styles.button} disabled={remoteAttempt?.exportId === item.id && remoteAttempt.state === 'active'}
+            onClick={() => void local.retrySave(item.id)}>Retry save</button>
+          <button type="button" className={styles.button} onClick={() => local.download(item.id)}>Download MP4</button>
+          <button type="button" className={styles.button} onClick={() => void local.discardRecovery(item.id)}>Discard local copy</button>
+        </div>)}
     </div>}
     {editor.error && <div role="alert" className={styles.error}>
       <p>{editor.error.message}</p>
       {editor.error.code === 'LAYER_CONFLICT'
         ? <div className={styles.actions}><button type="button" className={styles.button} onClick={editor.reload}>Reload saved version</button><button type="button" className={styles.button} onClick={() => void perform(async () => {
           const result = await layerCommand<{ revisionId: string }>(editor.path + '/fork', { document: editor.current() })
+          await editor.discardDraft().catch(() => {})
           onFork(result.revisionId)
         })}>Save as a new version</button></div>
         : <button type="button" className={styles.button} onClick={() => {
@@ -427,6 +459,18 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
           else void editor.refresh()
         }}>Retry</button>}
     </div>}
+    {remote && editor.recoverable.length > 0 && <DraftRecoveryPanel drafts={editor.recoverable} review={editor.reviewDraft}
+      document={remote.document} version={remote.version} busy={busy || editor.saving || editor.dirty}
+      onRestore={(record, fields) => void perform(async () => {
+        const restored = await editor.restoreDraft(record, fields, fields ? remote.sequence : undefined)
+        if (!restored && fields) throw new LayerRequestError('The draft could not be applied. Review the saved timeline or save it as a new version.')
+      })}
+      onDiscard={record => void perform(() => editor.discardDraft(record))}
+      onFork={(record, document) => void perform(async () => {
+        const result = await layerCommand<{ revisionId: string }>(editor.path + '/fork', { document })
+        await editor.discardDraft(record).catch(() => {})
+        onFork(result.revisionId)
+      })} />}
     {remote?.error && remote.state === 'failed' && !sceneRun && !pending.some(item => item.status === 'failed') && <div role="status" className={styles.status}>
       {remote.error}
       <button type="button" className={styles.button} onClick={() => void perform(async () => {
@@ -474,7 +518,10 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
             setPlaying(!playing)
           }}>{playing ? <Pause aria-hidden size={17} /> : <Play aria-hidden size={17} />}</button>
           <span className={styles.timecode}>{(previewFrame / fps).toFixed(2)} / {duration}s</span>
-          <span className={styles.saveStatus} role="status">{editor.saving ? 'Saving' : editor.dirty ? 'Unsaved changes' : remote ? 'Saved' : ''}</span>
+          <span className={styles.saveStatus} role="status">{editor.saving ? 'Saving' : editor.dirty
+            ? editor.deviceDraft === 'saved' ? 'Saved on this device' : 'Unsaved changes' : remote ? 'Saved' : ''}
+            {editor.deviceDraft === 'unavailable' && ' · Reload recovery unavailable'}
+          </span>
         </div>
       </section>
 
@@ -489,7 +536,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
                 <Trash2 aria-hidden size={16} />
               </button>
             </>}
-            <AddLayerForm images={images} enabled={generationEnabled} busy={busy || !scene} onAdd={add} onPrompt={prompt}
+            <AddLayerForm images={images} enabled={generationEnabled} busy={busy || !scene} onAdd={add} onPrompt={prompt} disclosureRef={layerDisclosure}
               targets={scene ? [...scene.layers.filter(item => item.kind !== 'effect'), ...scene.groups] : []} />
           </div>
         </div>
@@ -505,7 +552,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
           })}
           onVisibility={id => change(current => toggleLayerVisibility(current, id))}
           onTrimPreview={next => { if (next) setPlaying(false); setTrim(next) }} onTrim={finishTrim}
-          onRetry={retryPrompt} /> : <div className={styles.shelfSkeleton} role="status" aria-label="Loading timeline" />}
+          onRetry={retryPrompt} onActivateEmpty={() => openLayerForm(layerDisclosure)} /> : <div className={styles.shelfSkeleton} role="status" aria-label="Loading timeline" />}
         {(layer || group || waiting) && <a className={styles.mobileProperties} href="#layer-properties">Layer properties <span aria-hidden="true">↓</span></a>}
         {orphans.map(result => <div key={result.id} className={styles.status}>
           The prompt result for {result.layer.name} is available.
@@ -514,7 +561,9 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
       </div>
 
       {scene && <Inspector key={selected ?? 'empty'} scene={scene} layer={layer} group={group} waiting={waiting} images={images}
-        pending={pending} prompt={layer ? promptDrafts[layer.id] ?? '' : ''} suggestion={suggestion}
+        pending={pending} prompt={selected ? promptDrafts[selected] ?? '' : ''} suggestion={suggestion}
+        starterSuggestion={group ? remote?.groupSuggestions?.find(item => item.targetId === group.id) : undefined}
+        onApplyStarterPrompt={applyStarterPrompt}
         generation={selectedRun} generationObservedAt={generation?.observedAt} reconnecting={editor.reconnecting} dependencyName={dependencyName}
         onLayer={updateLayer} onGroup={updateGroup} onGroupShift={shiftGroup} onEndEdit={editor.endEditSession}
         onMove={move} onDetach={() => { if (layer) change(current => detachLayer(current, layer.id)) }}
@@ -525,7 +574,7 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
             setFrame(waiting.start)
           }
         }} onRetry={retryPrompt}
-        onPromptChange={value => { if (layer) setPromptDrafts(drafts => ({ ...drafts, [layer.id]: value })) }} onSendPrompt={sendLayerPrompt}
+        onPromptChange={value => { if (selected) setPromptDrafts(drafts => ({ ...drafts, [selected]: value })) }} onSendPrompt={sendLayerPrompt}
         onAcceptSuggestion={accepting} onCopySuggestion={copySuggestion}
         onImage={file => {
           const id = layer?.id
@@ -535,6 +584,9 @@ export function LayerBoard({ projectId, revisionId, draft, generationEnabled, ex
           })
         }} busy={busy} generationEnabled={generationEnabled} />}
     </div>
-    {stylesOpen && <StyleBrowser output={output} returnFocus={styleOpener} onChoose={onStyle} onInsert={insert} onClose={() => setStylesOpen(false)} />}
+    {stylesOpen && <StyleBrowser output={output} images={images} targets={[
+      ...(scene?.layers.filter(item => item.kind !== 'effect').map(item => ({ id: item.id, name: item.name, kind: item.kind })) ?? []),
+      ...(scene?.groups.map(item => ({ id: item.id, name: item.name, kind: 'group' as const })) ?? []),
+    ]} returnFocus={styleOpener} onChoose={onStyle} onInsert={insert} onClose={() => setStylesOpen(false)} />}
   </div>
 }

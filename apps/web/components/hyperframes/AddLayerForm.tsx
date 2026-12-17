@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { LAYER_KINDS, type LayerKind } from '../../../../packages/hyperframes/src/layers'
 import { layerNames } from './LayerTimeline'
 import styles from './layerEditor.module.css'
@@ -9,17 +9,20 @@ export interface LayerPrompt {
   prompt: string
   kind?: LayerKind
   targetId?: string
+  groupId?: string
   effectTarget?: string
   assetId?: string
   file?: File
 }
 
-export function AddLayerForm({ images, targets, onAdd, onPrompt, enabled, busy }: {
+export function AddLayerForm({ images, targets, onAdd, onPrompt, enabled, busy, disclosureRef }: {
   images: Record<string, string>; targets: Array<{ id: string; name: string }>
   onAdd: (kind: LayerKind) => boolean | Promise<boolean>; onPrompt: (input: LayerPrompt) => Promise<boolean>; enabled: boolean; busy: boolean
+  disclosureRef?: RefObject<HTMLDetailsElement | null>
 }) {
   const formId = useId()
-  const disclosure = useRef<HTMLDetailsElement>(null)
+  const localDisclosure = useRef<HTMLDetailsElement>(null)
+  const disclosure = disclosureRef ?? localDisclosure
   const [kind, setKind] = useState<LayerKind>('text')
   const [prompt, setPrompt] = useState('')
   const [assetId, setAssetId] = useState('')

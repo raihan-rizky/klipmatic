@@ -274,7 +274,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     setFiles([])
   })
 
-  const generate = (baseRevisionId?: string) => perform(async () => {
+  const generate = (baseRevisionId?: string, generationMode?: HyperframeDraft['generationMode']) => perform(async () => {
     const existingId = projectRef.current?.id
     const outstanding = existingId && recover(existingId)
     if (existingId && outstanding) {
@@ -294,7 +294,8 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     const id = await ensureProject()
     if (!pending.current) await save(draftRef.current)
     const uploadedDraft = await draftWithUploads(id)
-    const snapshot = baseRevisionId ? { ...uploadedDraft, baseRevisionId } : uploadedDraft
+    const snapshot = { ...uploadedDraft, baseRevisionId: baseRevisionId ?? (generationMode ? null : uploadedDraft.baseRevisionId), generationMode }
+    if (!generationMode) delete snapshot.generationMode
     const signature = JSON.stringify(snapshot)
     await save(snapshot)
     remember(id, { originRevisionId: selectedId, url: `/api/hyperframes/projects/${id}/revisions`, body: { draft: snapshot, expectedVersion: draftVersion.current, requestKey: crypto.randomUUID() } })
