@@ -12,7 +12,8 @@ export function DraftRecoveryPanel({ drafts, review, document, version, busy, on
   const [selected, setSelected] = useState<string[]>([])
   const details = review && rebaseLayerDraft(review, document, version)
   return <div className={styles.status} aria-label="Draft recovery">
-    <strong>{drafts.length === 1 ? 'Unsaved edits on this device' : 'Choose a draft to recover'}</strong>
+    <strong>{review?.id === 'current-conflict' ? 'Review overlapping edits'
+      : drafts.length === 1 ? 'Unsaved edits on this device' : 'Choose a draft to recover'}</strong>
     {drafts.filter(record => record.id !== review?.id).map(record => <div key={record.id} className={styles.actions}>
       <span>{new Date(record.updatedAt).toLocaleString()} · {record.delta.changes.length} layer changes</span>
       <button type="button" className={styles.button} disabled={busy} onClick={() => { setSelected([]); onRestore(record) }}>Review recovered edits</button>

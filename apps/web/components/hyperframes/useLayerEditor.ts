@@ -60,7 +60,7 @@ export function useLayerEditor(projectId: string, revisionId: string, ownerId?: 
     const sequence = ++journalSequence.current
     const source = conflictBase.current ?? base
     const delta = layerDelta(source.document, next)
-    const content = hasLayerDelta(delta) ? { base: source.document, baseVersion: source.version, delta,
+    const content = (hasLayerDelta(delta) || submitted) ? { base: source.document, baseVersion: source.version, delta,
       submitted: submitted && { version: submitted.version, document: submitted.document, delta: submitted.delta } } : null
     setDeviceDraft(content ? 'pending' : null)
     try {
@@ -92,16 +92,18 @@ export function useLayerEditor(projectId: string, revisionId: string, ownerId?: 
     }
     const latest = previous && next.sequence < previous.sequence ? previous : next
     const newerEdit = !acknowledged && previous && latest.version > previous.version
+    let settledInterruptedSave = false
     if (newerEdit) {
       const interrupted = interruptedSave.current
       if (saveRef.current && !interrupted) return
       if (interrupted) {
         interruptedSave.current = null
+        settledInterruptedSave = true
         // A lost response can still leave the submitted edit saved on the server.
-        if (latest.version === interrupted.version + 1 && isLayerDeltaApplied(latest.document, interrupted.delta)) {
+        if (isLayerDeltaApplied(latest.document, interrupted.delta)) {
           acknowledged = interrupted.document
-          setError(current => current === interrupted.error ? null : current)
         }
+        setError(current => current === interrupted.error ? null : current)
       }
     }
     const baseline = acknowledged ?? previous?.document
@@ -116,7 +118,7 @@ export function useLayerEditor(projectId: string, revisionId: string, ownerId?: 
       } else {
         conflict.current = true
         conflictBase.current = previous
-        setError(new LayerRequestError('Layers changed in another tab. Reload or save as a new version.', 'LAYER_CONFLICT'))
+        setError(new LayerRequestError('Layers changed while you were editing. Review the overlapping edits.', 'LAYER_CONFLICT'))
       }
     }
     if (previous) {
@@ -144,14 +146,31 @@ export function useLayerEditor(projectId: string, revisionId: string, ownerId?: 
         updateHistory(value => value + 1)
       }
     }
-    latest.suggestions.forEach(result => accounted.current.add(result.id))
+    latest.suggestions.filter(result => result.applied).forEach(result => accounted.current.add(result.id))
     latest.groupSuggestions?.filter(result => result.applied).forEach(result => accounted.current.add(result.id))
     remoteRef.current = latest
     setRemote(latest)
     if (!previous) setError(null)
+    const draftBase = conflictBase.current
+    const local = documentRef.current
+    if (draftBase && local) {
+      // Carry disjoint updates into both sides so they stay outside the draft being reviewed.
+      const incoming = layerDelta(draftBase.document, latest.document)
+      const background = rebaseLayerDraft({ base: draftBase.document, baseVersion: draftBase.version, delta: incoming },
+        local, draftBase.version)
+      if (background.valid && background.dirty) {
+        try {
+          const carried = layerDelta(local, background.document)
+          conflictBase.current = { ...draftBase, document: applyLayerDelta(draftBase.document, carried) }
+          write(background.document)
+          void remember(latest, background.document)
+        } catch { /* Keep the draft intact if the incoming structure depends on a conflicting change. */ }
+      } else if (settledInterruptedSave) void remember(latest, local)
+      return
+    }
     if (!outgoing || !hasLayerDelta(outgoing)) {
       write(latest.document)
-      if (acknowledged) void remember(latest, latest.document)
+      if (acknowledged || settledInterruptedSave) void remember(latest, latest.document)
     }
     else {
       try {
@@ -174,19 +193,21 @@ export function useLayerEditor(projectId: string, revisionId: string, ownerId?: 
       const cursor = snapshot?.sequence
       const next = await layerRequest<LayerSceneDto | null>(cursor === undefined ? path
         : path + '?after=' + cursor + '&worker=1&progress=' + encodeURIComponent(snapshot?.generation?.cursor ?? ''))
-      if (!current()) return
+      if (!current()) return false
       settledRead.current = read
       if (next) accept(next)
       setReconnecting(false)
+      return true
     }
     catch (cause) {
-      if (!current()) return
+      if (!current()) return false
       settledRead.current = read
       if (remoteRef.current) {
         if (!(cause instanceof LayerRequestError) || cause.status === 0 || cause.status === 408 ||
           cause.status === 429 || cause.status >= 500) setReconnecting(true)
         else setError(cause)
       } else setError(cause instanceof LayerRequestError ? cause : new LayerRequestError('Layers could not be loaded.'))
+      return false
     }
   }, [accept, path])
 
@@ -230,31 +251,44 @@ export function useLayerEditor(projectId: string, revisionId: string, ownerId?: 
 
   const flush = useCallback(async () => {
     if (saveRef.current) return saveRef.current
-    let attempt: LayerSaveAttempt | undefined
     const run = async () => {
-      if (interruptedSave.current && !conflict.current) await refresh()
+      if (interruptedSave.current && !conflict.current) {
+        const interrupted = interruptedSave.current
+        if (!await refresh()) throw interrupted.error
+      }
       while (live.current && currentPath.current === path) {
         if (conflict.current) throw new LayerRequestError('Reload the saved version or save as a new version.', 'LAYER_CONFLICT')
         const scene = documentRef.current
         const base = remoteRef.current
         if (!scene || !base) return
         const delta = layerDelta(base.document, scene)
-        if (!hasLayerDelta(delta)) {
-          const interrupted = interruptedSave.current
-          if (interrupted) {
-            interruptedSave.current = null
-            setError(current => current === interrupted.error ? null : current)
-          }
-          return
-        }
-        attempt = { version: base.version, document: scene, delta }
+        const unresolved = interruptedSave.current
+        if (!hasLayerDelta(delta) && !unresolved) return
+        const attempt = unresolved ?? { version: base.version, document: scene, delta }
+        const needsFence = unresolved && hasLayerDelta(layerDelta(unresolved.document, scene))
         activeSave.current = attempt
-        interruptedSave.current = null
         setSaving(true)
         await remember(base, scene, attempt)
         if (!live.current || currentPath.current !== path) return
-        const next = await layerRequest<LayerSceneDto>(path, 'PATCH', { ...delta, expectedVersion: base.version })
-        accept(next, scene)
+        try {
+          // Claim the old version before sending changed intent. A delayed write can no longer win afterward.
+          const changes = needsFence ? { changes: [] } : delta
+          const next = await layerRequest<LayerSceneDto>(path, 'PATCH', { ...changes, expectedVersion: base.version })
+          if (!live.current || currentPath.current !== path) return
+          interruptedSave.current = null
+          activeSave.current = undefined
+          accept(next, needsFence ? base.document : scene)
+        } catch (cause) {
+          if (!live.current || currentPath.current !== path) throw cause
+          const failure = cause instanceof LayerRequestError ? cause : new LayerRequestError('Changes could not be saved.')
+          if (unresolved && failure.code === 'LAYER_CONFLICT' && await refresh() && remoteRef.current &&
+            remoteRef.current.version > base.version) continue
+          if (remoteRef.current?.version === attempt.version &&
+            (failure.status === 0 || failure.status === 408 || failure.status === 429 || failure.status >= 500)) {
+            interruptedSave.current = { ...attempt, error: failure }
+          }
+          throw cause
+        }
         if (!live.current || currentPath.current !== path) return
         setError(null)
       }
@@ -263,9 +297,6 @@ export function useLayerEditor(projectId: string, revisionId: string, ownerId?: 
       if (currentPath.current !== path) throw cause
       const failure = cause instanceof LayerRequestError ? cause : new LayerRequestError('Changes could not be saved.')
       if (failure.code === 'LAYER_CONFLICT') conflict.current = true
-      else if (attempt && (failure.status === 0 || failure.status === 408 || failure.status === 429 || failure.status >= 500)) {
-        interruptedSave.current = { ...attempt, error: failure }
-      }
       if (live.current) setError(failure)
       throw cause
     }).finally(() => {
@@ -294,17 +325,18 @@ export function useLayerEditor(projectId: string, revisionId: string, ownerId?: 
   }, [flush, refresh])
 
   const dirty = !!document && !!remote && hasLayerDelta(layerDelta(remote.document, document))
+  const hasUnconfirmedSave = Boolean(interruptedSave.current)
   useEffect(() => {
     if (!dirty || saving || error?.code === 'LAYER_CONFLICT' || error) return
     const timer = window.setTimeout(() => { void flush().catch(() => undefined) }, 500)
     return () => window.clearTimeout(timer)
   }, [dirty, document, error, flush, saving])
   useEffect(() => {
-    if (!dirty || deviceDraft === 'saved') return
+    if ((!dirty && !saving && !hasUnconfirmedSave) || deviceDraft === 'saved') return
     const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
     window.addEventListener('beforeunload', beforeUnload)
     return () => window.removeEventListener('beforeunload', beforeUnload)
-  }, [deviceDraft, dirty])
+  }, [deviceDraft, dirty, hasUnconfirmedSave, saving])
 
   const restoreDraft = useCallback(async (record: LayerDraftRecord, selected?: ReadonlySet<string>, reviewedSequence?: number) => {
     const storage = journal.current
@@ -331,9 +363,12 @@ export function useLayerEditor(projectId: string, revisionId: string, ownerId?: 
       redo.current = []
       updateHistory(value => value + 1)
     }
-    await remember(base, result.document)
+    const unconfirmed = record.submitted && base.version <= record.submitted.version ? record.submitted : undefined
+    if (unconfirmed) interruptedSave.current = { ...unconfirmed, error: new LayerRequestError('Confirming an interrupted save.') }
+    await remember(base, result.document, unconfirmed)
+    if (unconfirmed) await flush().catch(() => {})
     return true
-  }, [remember, write])
+  }, [flush, remember, write])
 
   const readyForRecovery = Boolean(remote)
   useEffect(() => {
@@ -360,6 +395,25 @@ export function useLayerEditor(projectId: string, revisionId: string, ownerId?: 
       await storage?.save(null)
       setDeviceDraft(null)
     }
+  }
+
+  const overlappingDraft = conflictBase.current && document && ownerId ? {
+    id: 'current-conflict', ownerId, projectId, revisionId, sequence: 0, updatedAt: 0,
+    base: conflictBase.current.document, baseVersion: conflictBase.current.version,
+    delta: layerDelta(conflictBase.current.document, document),
+  } satisfies LayerDraftRecord : null
+
+  function resolveOverlappingDraft(selected: ReadonlySet<string>, reviewedSequence: number) {
+    const base = remoteRef.current
+    if (!overlappingDraft || !base || base.sequence !== reviewedSequence || documentRef.current !== document) return false
+    const result = rebaseLayerDraft(overlappingDraft, base.document, base.version, selected)
+    if (!result.valid) return false
+    conflict.current = false
+    conflictBase.current = null
+    setError(null)
+    write(result.document)
+    void remember(base, result.document)
+    return true
   }
 
   function edit(next: Composition, session?: string) {
@@ -393,8 +447,9 @@ export function useLayerEditor(projectId: string, revisionId: string, ownerId?: 
   }
 
   return {
-    path, remote, document, error, setError, saving, dirty, reconnecting, refresh, flush, edit,
+    path, remote, document, error, setError, saving, dirty, hasUnconfirmedSave, reconnecting, refresh, flush, edit,
     deviceDraft, recoverable, reviewDraft, restoreDraft, discardDraft,
+    overlappingDraft, resolveOverlappingDraft,
     endEditSession(session: string) { if (editSession.current === session) editSession.current = undefined },
     current: () => documentRef.current,
     canUndo: undo.current.length > 0, canRedo: redo.current.length > 0,

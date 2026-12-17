@@ -6,7 +6,7 @@ import { freshDb, makeUser } from '../../../packages/db/test/helpers'
 import { makeLayer } from '../../../packages/hyperframes/src/layers'
 import { insertLayerModule } from '../../../packages/hyperframes/src/layer-modules'
 import { renderLayerSnapshot, listSavedVideos, retryLayerExport } from '../lib/hyperframes/exports'
-import { createBlankLayerScene, forkLayerScene, getLayerScene, promptLayer, retryLayerRun, saveLayerEdit } from '../lib/hyperframes/layers'
+import { applyPromptResult, createBlankLayerScene, forkLayerScene, getLayerScene, promptLayer, retryLayerRun, saveLayerEdit } from '../lib/hyperframes/layers'
 import { layerDelta } from '../components/hyperframes/layerEditorClient'
 import { createHyperframeProject, getHyperframeProject } from '../lib/hyperframes/projects'
 import { submitHyperframeRevision } from '../lib/hyperframes/revisions'
@@ -61,6 +61,26 @@ test('generation with starters freezes the catalog and clones the authored base 
   const [row] = await sql`select request from hyperframe_layer_runs where revision_id=${result.revisionId}`
   expect(row?.request.moduleCatalog.version).toBe(1)
   expect(row?.request.moduleCatalog.entries.map((entry: { id: string }) => entry.id)).toContain('comparison')
+})
+
+test('a newer starter prompt supersedes an unresolved single-member suggestion', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await createBlankLayerScene(sql, owner, projectId, DEFAULT_DRAFT, randomUUID())
+  const initial = await getLayerScene(sql, owner, projectId, revisionId)
+  const starter = insertLayerModule(initial.document, 'takeaway', 'close', 12, 'grouped')
+  const before = starter.layers.find(layer => layer.kind === 'text')!
+  await saveLayerEdit(sql, owner, projectId, revisionId, { expectedVersion: 0, ...layerDelta(initial.document, starter) })
+  await promptLayer(sql, owner, projectId, revisionId, { targetId: before.id, prompt: 'Older request', requestKey: randomUUID() })
+  const [run] = await sql`select id from hyperframe_layer_runs where revision_id=${revisionId} and target_id=${before.id}`
+  const proposed = { ...before, text: 'Older result' }
+  await sql`update hyperframe_layer_scenes set suggestions=${sql.json(JSON.parse(JSON.stringify([{ id: run!.id, targetId: before.id, before, layer: proposed, applied: false }])))}
+    where revision_id=${revisionId}`
+  await promptLayer(sql, owner, projectId, revisionId, { groupId: 'close-style', prompt: 'Newer request', requestKey: randomUUID() })
+  expect((await getLayerScene(sql, owner, projectId, revisionId)).suggestions).toEqual([])
+  await expect(applyPromptResult(sql, owner, projectId, revisionId, {
+    runId: run!.id, requestKey: randomUUID(),
+    choices: [{ id: before.id, fields: ['text'], current: { text: 'The takeaway' } }],
+  })).rejects.toMatchObject({ code: 'STALE_PROMPT' })
 })
 
 test('saving a trim preserves layer content published after the edit was started', async () => {

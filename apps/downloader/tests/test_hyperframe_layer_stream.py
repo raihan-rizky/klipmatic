@@ -197,13 +197,15 @@ def test_group_prompt_publishes_one_scoped_result_and_respects_a_newer_member_pr
         ]}
 
     layer_generation.generate_layers(conn, job, None, call=stream)
-    saved, suggestions = conn.execute("select document,suggestions from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
+    saved, suggestions, version = conn.execute("select document,suggestions,edit_version from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
     assert len(suggestions) == 1
     assert saved["layers"][2] == layers[2]
     if newer:
+        assert version == 0
         assert saved["layers"] == layers
         assert [change["layer"]["id"] for change in suggestions[0]["changes"]] == ["base"]
     else:
+        assert version == 1
         assert saved["layers"][0]["color"] == "#000099"
         assert saved["layers"][1]["text"] == "Ice floats"
         assert suggestions[0]["applied"] is True

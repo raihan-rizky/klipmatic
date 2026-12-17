@@ -320,8 +320,9 @@ def checkpoint_group_prompt(conn, job, run, ordinal, changes):
     if eligible:
         suggestions = (suggestions + [{"id": job.payload["run_id"], "targetId": target,
                         "applied": apply, "changes": eligible}])[-MAX_LAYERS:]
-    conn.execute("""update hyperframe_layer_scenes set document=%s,suggestions=%s,sequence=sequence+1,updated_at=now()
-        where revision_id=%s""", (Jsonb(document), Jsonb(suggestions), revision_id))
+    conn.execute("""update hyperframe_layer_scenes set document=%s,suggestions=%s,sequence=sequence+1,
+        edit_version=edit_version+%s,updated_at=now()
+        where revision_id=%s""", (Jsonb(document), Jsonb(suggestions), int(apply), revision_id))
     record_stage(conn, job, "first_content")
     record_stream_milestone(conn, job, "first_layer_at")
     conn.execute("update hyperframe_layer_runs set status='done' where id=%s", (job.payload["run_id"],))
@@ -379,6 +380,7 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
     waiting = [item for item in pending if item["id"] == layer_id and item.get("runId") == job.payload["run_id"]]
     pending = [item for item in pending if item not in waiting]
     suggested = None
+    applied = False
     if run["mode"] == "change":
         newer = newer_prompt_targets(conn, revision_id, ordinal, [layer_id])
         if not newer and current:
@@ -389,6 +391,7 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
             suggestions = (suggestions + [suggestion])[-MAX_LAYERS:]
             suggested = layer_id
             if suggestion["applied"]:
+                applied = current != layer
                 layers = [layer if item["id"] == layer_id else item for item in layers]
         else:
             conn.execute("select record_layer_generation_slots(%s,%s,null,%s)",
@@ -410,8 +413,9 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
         # The draft layer exceeded the current composition budget. No checkpoint was written.
         conn.rollback()
         return False
-    conn.execute("""update hyperframe_layer_scenes set document=%s,pending=%s,suggestions=%s,sequence=sequence+1,updated_at=now()
-        where revision_id=%s""", (Jsonb(document), Jsonb(pending), Jsonb(suggestions), revision_id))
+    conn.execute("""update hyperframe_layer_scenes set document=%s,pending=%s,suggestions=%s,sequence=sequence+1,
+        edit_version=edit_version+%s,updated_at=now()
+        where revision_id=%s""", (Jsonb(document), Jsonb(pending), Jsonb(suggestions), int(applied), revision_id))
     record_stage(conn, job, "first_content")
     record_stream_milestone(conn, job, "first_layer_at")
     record_checkpoint_slots(conn, job, prior_pending, pending, layers, suggested=suggested)

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
-import { createComposition, FRAME_ID, LAYER_KINDS, makeLayer, MAX_LAYERS, mergeComposition, parseComposition, parseLayer, type Composition, type CompositionChanges, type Layer, type LayerKind, type PendingLayer } from '../../../../packages/hyperframes/src/layers'
+import { changedLayerFields, createComposition, FRAME_ID, LAYER_KINDS, makeLayer, MAX_LAYERS, mergeComposition, parseComposition, parseLayer, type Composition, type CompositionChanges, type Layer, type LayerKind, type PendingLayer } from '../../../../packages/hyperframes/src/layers'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { compileModuleCatalog, type LayerModuleOptions } from '../../../../packages/hyperframes/src/layer-modules'
 import { HyperframeError, notFound, requireId } from './errors'
@@ -15,6 +15,7 @@ import { ownedWorkerProgress, recoverOwnedWorkerJob, type WorkerAvailabilitySnap
 export interface LayerSuggestion { id: string; targetId: string; before: Layer; layer: Layer; applied: boolean }
 export interface LayerGroupChange { before: Layer; layer: Layer; fields: string[] }
 export interface LayerGroupSuggestion { id: string; targetId: string; changes: LayerGroupChange[]; applied: boolean }
+export interface PromptReviewChoice { id: string; fields: string[]; current: Record<string, unknown> }
 type SavedSuggestion = LayerSuggestion | LayerGroupSuggestion
 export interface LayerSceneDto {
   revisionId: string
@@ -108,10 +109,17 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
     const current = generation?.byLayer[item.targetId]
     return !current || current.runId === item.id
   })
+  const singles = suggestions.filter((item): item is LayerSuggestion => !('changes' in item))
+  const check = singles.filter(item => !item.applied && item.layer.groupId).map(item => item.id)
+  const superseded = check.length ? await sql`select distinct older.id from hyperframe_layer_runs older
+    join hyperframe_layer_runs newer on newer.revision_id=older.revision_id and newer.ordinal>older.ordinal
+    where older.id=any(${check}::uuid[]) and older.revision_id=${revisionId} and newer.request->>'groupId' is not null
+      and exists (select 1 from jsonb_array_elements(newer.request->'slots') slot where slot->>'id'=older.target_id)` : []
+  const stale = new Set(superseded.map(item => String(item.id)))
   return {
     revisionId, version: Number(row.edit_version), sequence: Number(row.sequence), state: row.state,
     error: row.error_message ?? null, document,
-    suggestions: suggestions.filter((item): item is LayerSuggestion => !('changes' in item)).map(item => ({
+    suggestions: singles.filter(item => !stale.has(item.id)).map(item => ({
       ...item, before: parseLayer(item.before, frames), layer: parseLayer(item.layer, frames),
     })),
     groupSuggestions: suggestions.filter((item): item is LayerGroupSuggestion => 'changes' in item &&
@@ -426,21 +434,21 @@ async function newerMemberPrompts(tx: TransactionSql, revisionId: string, ordina
   return new Set(rows.map(row => String(row.id)))
 }
 
-export async function applyGroupPrompt(sql: Sql, userId: string, projectId: string, revisionId: string, input: Record<string, unknown>) {
+export async function applyPromptResult(sql: Sql, userId: string, projectId: string, revisionId: string, input: Record<string, unknown>) {
   requireId(revisionId)
   requireId(input.runId)
   requireId(input.requestKey)
   const runId = input.runId
   const requestKey = input.requestKey
-  const choices = input.choices as Array<{ id: string; fields: string[]; current: Record<string, unknown> }> | undefined
+  const choices = input.choices as PromptReviewChoice[] | undefined
   if (!Array.isArray(choices) || choices.length < 1 || choices.length > MAX_LAYERS ||
     choices.some(choice => !choice || typeof choice.id !== 'string' || !Array.isArray(choice.fields) || !choice.fields.length ||
       choice.fields.some(field => typeof field !== 'string') || !choice.current || typeof choice.current !== 'object') ||
     new Set(choices.map(choice => choice.id)).size !== choices.length) {
-    throw new HyperframeError('INVALID_LAYERS', 'Select starter changes to apply.')
+    throw new HyperframeError('INVALID_LAYERS', 'Select the prompt changes to apply.')
   }
   return sql.begin(async tx => {
-    const receipt = await reserveRequest(tx, userId, requestKey, 'apply-starter-prompt', { projectId, revisionId, runId, choices })
+    const receipt = await reserveRequest(tx, userId, requestKey, 'apply-prompt-result', { projectId, revisionId, runId, choices })
     await lockProject(tx, userId, projectId)
     if (receipt.result) return { applied: true }
     const [row] = await tx`select s.*,r.ordinal from hyperframe_layer_scenes s join hyperframe_layer_runs r on r.revision_id=s.revision_id
@@ -448,22 +456,25 @@ export async function applyGroupPrompt(sql: Sql, userId: string, projectId: stri
     if (!row) notFound()
     const doc = validComposition(row.document)
     const suggestions = row.suggestions as SavedSuggestion[]
-    const suggestion = suggestions.find((item): item is LayerGroupSuggestion => item.id === runId && 'changes' in item && !item.applied)
-    const group = suggestion && doc.groups.find(item => item.id === suggestion.targetId)
-    if (!suggestion || !group) notFound()
+    const suggestion = suggestions.find(item => item.id === runId && !item.applied)
+    if (!suggestion) notFound()
+    const proposals = 'changes' in suggestion ? suggestion.changes
+      : [{ before: suggestion.before, layer: suggestion.layer, fields: changedLayerFields(suggestion.before, suggestion.layer) }]
+    const starter = 'changes' in suggestion ? doc.groups.find(item => item.id === suggestion.targetId) : null
+    if ('changes' in suggestion && !starter) notFound()
     const newer = await newerMemberPrompts(tx, revisionId, Number(row.ordinal), choices.map(choice => choice.id))
     const applied = choices.map(choice => {
-      const proposed = suggestion.changes.find(change => change.layer.id === choice.id)
-      const current = doc.layers.find(layer => layer.id === choice.id && layer.groupId === group.id)
+      const proposed = proposals.find(change => change.layer.id === choice.id)
+      const current = doc.layers.find(layer => layer.id === choice.id && layer.groupId === proposed?.before.groupId)
       const fields = [...new Set(choice.fields)]
       if (fields.includes('start') !== fields.includes('end')) throw new HyperframeError('INVALID_LAYERS', 'Review both timing fields together.')
       if (!proposed || !current || newer.has(choice.id) || current.kind !== proposed.layer.kind ||
         fields.some(field => !proposed.fields.includes(field) || (current as unknown as Record<string, unknown>)[field] !== choice.current[field])) {
-        throw new HyperframeError('LAYER_CONFLICT', 'This starter changed. Reopen the result to review the latest values.', 409)
+        throw new HyperframeError('STALE_PROMPT', 'The layer changed after this result. Review the latest prompt before applying changes.', 409)
       }
       const updates = Object.entries(proposed.layer).filter(([field]) => fields.includes(field))
       const layer = { ...current, ...Object.fromEntries(updates) }
-      if (fields.includes('start') && (layer.start < group.start || layer.end > group.end)) {
+      if (starter && fields.includes('start') && (layer.start < starter.start || layer.end > starter.end)) {
         throw new HyperframeError('INVALID_LAYERS', 'The proposed timing is outside the current starter.')
       }
       return { before: current, layer, fields }
@@ -471,9 +482,11 @@ export async function applyGroupPrompt(sql: Sql, userId: string, projectId: stri
     const next = validComposition(mergeComposition(doc, { changes: applied.map(({ layer }) => ({ id: layer.id, value: layer })) }))
     await authorizeLayerImages(tx as unknown as Sql, userId, projectId, revisionId, next)
     const sequences = { ...row.layer_edit_sequences, ...Object.fromEntries(applied.map(item => [item.layer.id, Number(row.sequence) + 1])) }
+    const resolved: SavedSuggestion = 'changes' in suggestion ? { ...suggestion, applied: true, changes: applied }
+      : { ...suggestion, applied: true, before: applied[0]!.before, layer: applied[0]!.layer }
     await tx`update hyperframe_layer_scenes set document=${tx.json(json(next))},edit_version=edit_version+1,sequence=sequence+1,
       layer_edit_sequences=${tx.json(sequences)},updated_at=now(),
-      suggestions=${tx.json(json(suggestions.map(item => item.id === runId ? { ...item, applied: true, changes: applied } : item)))}
+      suggestions=${tx.json(json(suggestions.map(item => item.id === runId ? resolved : item)))}
       where revision_id=${revisionId}`
     const result = { applied: true }
     await finishRequest(tx, receipt.id, projectId, result)

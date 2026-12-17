@@ -192,6 +192,16 @@ export interface CompositionChanges {
   order?: string[]
 }
 
+export function changedLayerFields(before: Layer, after: Layer): string[] {
+  const previous = new Map(Object.entries(before))
+  const fields = new Set(Object.entries(after).flatMap(([field, value]) => previous.get(field) === value ? [] : [field]))
+  if (fields.has('start') || fields.has('end')) {
+    fields.add('start')
+    fields.add('end')
+  }
+  return [...fields]
+}
+
 export function mergeComposition(scene: Composition, edits: CompositionChanges): Composition {
   const layers = new Map(scene.layers.map(layer => [layer.id, layer]))
   for (const { id, value, fields } of edits.changes) {

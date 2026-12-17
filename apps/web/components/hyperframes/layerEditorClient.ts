@@ -1,4 +1,5 @@
-import { mergeComposition, parseComposition, type Composition, type CompositionChanges, type Layer } from '../../../../packages/hyperframes/src/layers'
+import { changedLayerFields, mergeComposition, parseComposition, type Composition, type CompositionChanges } from '../../../../packages/hyperframes/src/layers'
+export { changedLayerFields }
 
 export class LayerRequestError extends Error {
   constructor(message: string, readonly code = 'NETWORK_ERROR', readonly status = 0) { super(message) }
@@ -33,17 +34,6 @@ export async function layerCommand<T>(path: string, body: Record<string, unknown
 export type LayerDelta = CompositionChanges
 
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
-
-export function changedLayerFields(before: Layer, after: Layer): string[] {
-  const previous = new Map(Object.entries(before))
-  const fields = new Set(Object.entries(after).flatMap(([field, value]) => previous.get(field) === value ? [] : [field]))
-  // Keep the authored interval together when a generation also changes timing.
-  if (fields.has('start') || fields.has('end')) {
-    fields.add('start')
-    fields.add('end')
-  }
-  return [...fields]
-}
 
 export function layerDelta(before: Composition, after: Composition): LayerDelta {
   const old = new Map(before.layers.map(layer => [layer.id, layer]))

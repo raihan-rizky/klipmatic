@@ -10,7 +10,7 @@ import type { HyperframeDraft } from '@/lib/hyperframes/types'
 import type { SavedVideo } from '@/lib/hyperframes/exports'
 import type { HyperframeExportMode } from '@/lib/hyperframes/exportMode'
 import type { BrowserLayerStatus } from '@/lib/hyperframes/browserExportTypes'
-import type { LayerGroupSuggestion, LayerSuggestion } from '@/lib/hyperframes/layers'
+import type { LayerGroupSuggestion, LayerSuggestion, PromptReviewChoice } from '@/lib/hyperframes/layers'
 import { WorkerAvailability } from '@/components/WorkerAvailability'
 import { uploadMediaAsset } from '../editor/assetUpload'
 import { AddLayerForm, type LayerPrompt } from './AddLayerForm'
@@ -19,8 +19,8 @@ import { DraftRecoveryPanel } from './DraftRecoveryPanel'
 import type { StarterChoices } from './LayerStyleBrowser'
 import { LayerTimeline } from './LayerTimeline'
 import { LayerGenerationStrip, generationLabels } from './LayerGenerationStrip'
-import { layerCommand, LayerRequestError, layerRequest } from './layerEditorClient'
-import { applyLayerSuggestion, applyTimelineTiming, makePendingLayerEditable, timelineRows, toggleLayerVisibility, trimLayer,
+import { changedLayerFields, layerCommand, LayerRequestError, layerRequest } from './layerEditorClient'
+import { applyTimelineTiming, makePendingLayerEditable, timelineRows, toggleLayerVisibility, trimLayer,
   type LayerTimingChange, type LayerTrim, type TimelineTimingPreview } from './layerTimelineState'
 import { useLayerEditor } from './useLayerEditor'
 import { useBrowserLayerExport } from './useBrowserLayerExport'
@@ -275,16 +275,10 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
       if (sent) setPromptDrafts(drafts => drafts[id] === value ? { ...drafts, [id]: '' } : drafts)
     })
   }
-  const applyStarterPrompt = (result: LayerGroupSuggestion, selectedFields: Array<{ id: string; fields: string[] }>) =>
+  const applyPrompt = (result: LayerGroupSuggestion | LayerSuggestion, choices: PromptReviewChoice[]) =>
     void perform(async () => {
-      // Capture the values the user just reviewed before awaiting autosave.
-      const reviewedScene = editor.current()
-      const choices = selectedFields.map(({ id, fields }) => {
-        const item = reviewedScene?.layers.find(layer => layer.id === id)
-        return { id, fields, current: Object.fromEntries(Object.entries(item ?? {}).filter(([field]) => fields.includes(field))) }
-      })
       await editor.flush()
-      await layerCommand(editor.path + '/apply-starter-prompt', { runId: result.id, choices })
+      await layerCommand(editor.path + '/apply-prompt-result', { runId: result.id, choices })
       await editor.refresh()
     })
   useEffect(() => {
@@ -386,7 +380,10 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
     }
   }
   const accepting = (result: LayerSuggestion) => {
-    if (change(current => ({ ...current, layers: current.layers.map(item => item.id === result.targetId ? applyLayerSuggestion(item, result) : item) }))) markReviewed(result.id)
+    if (!layer || layer.id !== result.targetId) return
+    const fields = changedLayerFields(result.before, result.layer)
+    if (!fields.length) { markReviewed(result.id); return }
+    applyPrompt(result, [{ id: layer.id, fields, current: Object.fromEntries(Object.entries(layer).filter(([field]) => fields.includes(field))) }])
   }
   const generating = pending.filter(item => item.status === 'pending').length
 
@@ -455,11 +452,24 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
         })}>Save as a new version</button></div>
         : <button type="button" className={styles.button} onClick={() => {
           editor.setError(null)
-          if (editor.dirty) void editor.flush().catch(() => undefined)
+          if (editor.dirty || editor.hasUnconfirmedSave) void editor.flush().catch(() => undefined)
           else void editor.refresh()
         }}>Retry</button>}
     </div>}
-    {remote && editor.recoverable.length > 0 && <DraftRecoveryPanel drafts={editor.recoverable} review={editor.reviewDraft}
+    {remote && editor.overlappingDraft && <DraftRecoveryPanel key={'overlap:' + remote.sequence}
+      drafts={[editor.overlappingDraft]} review={editor.overlappingDraft} document={remote.document} version={remote.version}
+      busy={busy || editor.saving}
+      onRestore={(_record, fields) => {
+        if (fields && !editor.resolveOverlappingDraft(fields, remote.sequence)) setError(new Error('Review the latest saved values or save your edits as a new version.'))
+      }}
+      onDiscard={editor.reload}
+      onFork={(_record, document) => void perform(async () => {
+        const result = await layerCommand<{ revisionId: string }>(editor.path + '/fork', { document })
+        await editor.discardDraft().catch(() => {})
+        onFork(result.revisionId)
+      })} />}
+    {remote && editor.recoverable.length > 0 && <DraftRecoveryPanel key={remote.sequence + ':' + editor.reviewDraft?.id}
+      drafts={editor.recoverable} review={editor.reviewDraft}
       document={remote.document} version={remote.version} busy={busy || editor.saving || editor.dirty}
       onRestore={(record, fields) => void perform(async () => {
         const restored = await editor.restoreDraft(record, fields, fields ? remote.sequence : undefined)
@@ -518,8 +528,9 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
             setPlaying(!playing)
           }}>{playing ? <Pause aria-hidden size={17} /> : <Play aria-hidden size={17} />}</button>
           <span className={styles.timecode}>{(previewFrame / fps).toFixed(2)} / {duration}s</span>
-          <span className={styles.saveStatus} role="status">{editor.saving ? 'Saving' : editor.dirty
-            ? editor.deviceDraft === 'saved' ? 'Saved on this device' : 'Unsaved changes' : remote ? 'Saved' : ''}
+          <span className={styles.saveStatus} role="status">{editor.deviceDraft === 'saved'
+            ? editor.saving ? 'Saving · Saved on this device' : 'Saved on this device'
+            : editor.saving ? 'Saving' : editor.dirty || editor.hasUnconfirmedSave ? 'Unsaved changes' : remote ? 'Saved' : ''}
             {editor.deviceDraft === 'unavailable' && ' · Reload recovery unavailable'}
           </span>
         </div>
@@ -563,7 +574,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
       {scene && <Inspector key={selected ?? 'empty'} scene={scene} layer={layer} group={group} waiting={waiting} images={images}
         pending={pending} prompt={selected ? promptDrafts[selected] ?? '' : ''} suggestion={suggestion}
         starterSuggestion={group ? remote?.groupSuggestions?.find(item => item.targetId === group.id) : undefined}
-        onApplyStarterPrompt={applyStarterPrompt}
+        onApplyStarterPrompt={applyPrompt}
         generation={selectedRun} generationObservedAt={generation?.observedAt} reconnecting={editor.reconnecting} dependencyName={dependencyName}
         onLayer={updateLayer} onGroup={updateGroup} onGroupShift={shiftGroup} onEndEdit={editor.endEditSession}
         onMove={move} onDetach={() => { if (layer) change(current => detachLayer(current, layer.id)) }}

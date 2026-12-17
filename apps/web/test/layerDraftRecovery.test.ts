@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { createComposition, makeLayer } from '../../../packages/hyperframes/src/layers'
+import { insertLayerModule } from '../../../packages/hyperframes/src/layer-modules'
 import { layerDelta } from '../components/hyperframes/layerEditorClient'
 import { rebaseLayerDraft } from '../components/hyperframes/layerDraftRecovery'
 
@@ -38,4 +39,17 @@ test('overlapping fields stay available for review while disjoint fields survive
   expect(result.document.layers[0]).toMatchObject({ text: 'Other tab', end: 90 })
   const review = rebaseLayerDraft(draft, remote, 1, new Set([result.conflicts[0]!.key]))
   expect(review.document.layers[0]).toMatchObject({ text: 'Mine', end: 90 })
+})
+
+test('rejecting a recovered group removal keeps edited and newly generated group members', () => {
+  const base = insertLayerModule(scene, 'takeaway', 'close', 0, 'grouped')
+  const revised = { ...base, layers: [
+    { ...base.layers[0]!, name: 'Remotely changed' }, ...base.layers.slice(1),
+    { ...makeLayer('shape', 'late-member', 10, 60), groupId: 'close-style' },
+  ] }
+  const draft = { base, baseVersion: 1, delta: layerDelta(base, scene) }
+  const result = rebaseLayerDraft(draft, revised, 2)
+  expect(result.document).toEqual(revised)
+  expect(result.conflicts).toHaveLength(1)
+  expect(rebaseLayerDraft(draft, revised, 2, new Set([result.conflicts[0]!.key])).document).toEqual(scene)
 })

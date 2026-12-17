@@ -40,14 +40,29 @@ export async function exerciseEditorRecovery(browser, origin, cookies, db) {
       const send = globalThis.fetch
       globalThis.fetch = async function (input, init) {
         const mode = window.fixturePatch
-        if (mode && init?.method === 'PATCH' && String(input).endsWith('/layers')) {
+        if (window.fixtureHoldPoll && init?.method === 'GET' && String(input).includes('/layers?after=')) {
+          return Response.json(null)
+        }
+        if (init?.method !== 'PATCH' || !String(input).endsWith('/layers')) return send(input, init)
+        if (mode) {
+          window.fixturePatch = ''
+          if (mode === 'undo') {
+            sessionStorage.setItem('fixture-delayed-patch', init.body)
+            return new Promise(() => {})
+          }
           if (mode === 'after') {
             const response = await send(input, init)
             if (!response.ok) return response
           }
-          window.fixturePatch = ''
           sessionStorage.setItem('fixture-patch-dropped', mode)
           throw new TypeError('Fixture interrupted the autosave response.')
+        }
+        const delayed = sessionStorage.getItem('fixture-delayed-patch')
+        if (delayed && JSON.parse(init.body).changes.length === 0) {
+          sessionStorage.removeItem('fixture-delayed-patch')
+          const response = await send(input, { ...init, body: delayed })
+          if (!response.ok) throw new Error('Could not commit the delayed autosave.')
+          sessionStorage.setItem('fixture-delayed-patch-committed', 'yes')
         }
         return send(input, init)
       }
@@ -121,10 +136,18 @@ export async function exerciseEditorRecovery(browser, origin, cookies, db) {
     first = workerFixture(fixture, 'first')
     await first.first
     await page.waitForSelector(readySelector('beat-00'))
+    const firstEditableAt = await page.evaluate(() => performance.timeOrigin + performance.now())
     await page.waitForSelector('[data-layer-id="beat-47"]')
     if (await page.$(readySelector('beat-47'))) throw new Error('The fixture tail was already settled when the first layer arrived.')
     first.resume()
     await first.done
+    const [checkpoint] = await db`select a.queued_at,a.first_layer_at from hyperframe_layer_run_attempts a
+      join hyperframe_layer_runs r on r.id=a.run_id where r.revision_id=${fixture.revisionId} and a.attempt=1`
+    if (!checkpoint?.first_layer_at || firstEditableAt < checkpoint.first_layer_at.getTime()) {
+      throw new Error('The browser did not observe a recorded first-layer checkpoint.')
+    }
+    const firstEditableMs = Math.round(firstEditableAt - checkpoint.queued_at.getTime())
+    const firstLayerPollMs = Math.round(firstEditableAt - checkpoint.first_layer_at.getTime())
     await page.waitForSelector(readySelector('beat-47'))
     await click('Retry unfinished layers')
     retry = workerFixture(fixture, 'retry')
@@ -133,10 +156,17 @@ export async function exerciseEditorRecovery(browser, origin, cookies, db) {
     await page.waitForSelector(readySelector('beat-24'))
     if ((await scene()).layers.length !== 48) throw new Error('Reload fixture has the wrong layer count.')
 
+    const title = '#layer-properties textarea'
+    const titleRow = '[data-layer-id="beat-00"] [data-select-layer]'
+    const selectTitle = () => page.locator(titleRow).click()
     async function editWithInterruption(mode, text) {
-      await page.evaluate(flag => { window.fixturePatch = flag; sessionStorage.removeItem('fixture-patch-dropped') }, mode)
-      await page.click('[data-layer-id="beat-00"] [data-select-layer]')
-      await page.locator('#layer-properties textarea').fill(text)
+      await page.evaluate(flag => {
+        window.fixturePatch = flag
+        window.fixtureHoldPoll = flag === 'after'
+        sessionStorage.removeItem('fixture-patch-dropped')
+      }, mode)
+      await selectTitle()
+      await page.locator(title).fill(text)
       await page.waitForFunction(flag => sessionStorage.getItem('fixture-patch-dropped') === flag, {}, mode)
       await page.waitForFunction(() => document.body.innerText.includes('Saved on this device'))
       if (mode === 'after' && (await scene()).layers.find(layer => layer.id === 'beat-00').text !== text) {
@@ -167,6 +197,47 @@ export async function exerciseEditorRecovery(browser, origin, cookies, db) {
     }
     await editWithInterruption('before', 'Why does ice float?')
     await editWithInterruption('after', 'Why Ice Floats')
+
+    const savedVersion = await page.evaluate(async path => (await (await fetch(path)).json()).version, api)
+    await page.evaluate(() => { window.fixturePatch = 'undo' })
+    await selectTitle()
+    await page.locator(title).fill('This headline was undone')
+    await page.waitForFunction(() => sessionStorage.getItem('fixture-delayed-patch'))
+    await page.click('button[aria-label="Undo"]')
+    await page.waitForFunction(selector => document.querySelector(selector)?.value === 'Why Ice Floats' &&
+      document.body.innerText.includes('Saved on this device'), {}, title)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(async (path, version) => {
+      if (sessionStorage.getItem('fixture-delayed-patch-committed') !== 'yes') return false
+      const result = await (await fetch(path)).json()
+      return result.version > version + 1 && result.document.layers.find(layer => layer.id === 'beat-00')?.text === 'Why Ice Floats'
+    }, { polling: 500, timeout: 20_000 }, api, savedVersion)
+
+    await page.evaluate(() => { window.fixturePatch = 'before'; sessionStorage.removeItem('fixture-patch-dropped') })
+    await selectTitle()
+    await page.locator(title).fill('Why Does Ice Float?')
+    await page.waitForFunction(() => sessionStorage.getItem('fixture-patch-dropped') === 'before')
+    const secondTab = await context.newPage()
+    try {
+      await secondTab.goto(url.href, { waitUntil: 'domcontentloaded' })
+      await secondTab.waitForSelector(readySelector('beat-00'))
+      await secondTab.locator(titleRow).click()
+      await secondTab.locator(title).fill('The second tab headline')
+      await secondTab.waitForFunction(async path => {
+        const result = await (await fetch(path)).json()
+        return result.document.layers.find(layer => layer.id === 'beat-00')?.text === 'The second tab headline'
+      }, { polling: 500 }, api)
+    } finally {
+      await secondTab.close()
+    }
+    const review = '[aria-label="Draft recovery"]'
+    await page.waitForSelector(review + ' input[type="checkbox"]')
+    await page.click(review + ' input[type="checkbox"]')
+    await click('Apply reviewed edits')
+    await page.waitForFunction(async path => {
+      const result = await (await fetch(path)).json()
+      return result.document.layers.find(layer => layer.id === 'beat-00')?.text === 'Why Does Ice Float?'
+    }, { polling: 500 }, api)
 
     await page.evaluate(() => sessionStorage.setItem('fixture-drop-upload', 'yes'))
     await click('Render MP4')
@@ -219,7 +290,8 @@ export async function exerciseEditorRecovery(browser, origin, cookies, db) {
       await unlink(media).catch(() => {})
       await rmdir(directory)
     }
-    return { layer_count: 48, frame_count: 900, sha256, server_render_jobs: 0, export_id: pending.id }
+    return { layer_count: 48, frame_count: 900, sha256, server_render_jobs: 0, export_id: pending.id,
+      first_editable_ms: firstEditableMs, first_layer_poll_ms: firstLayerPollMs }
   } finally {
     first?.close()
     retry?.close()

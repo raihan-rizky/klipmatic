@@ -3,7 +3,7 @@
 import { Eye, EyeOff, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { EFFECTS, LAYER_FONTS, SHAPES, type Composition, type Layer, type LayerGroup, type Presentation } from '../../../../packages/hyperframes/src/layers'
-import type { LayerGroupSuggestion, LayerSuggestion } from '@/lib/hyperframes/layers'
+import type { LayerGroupSuggestion, LayerSuggestion, PromptReviewChoice } from '@/lib/hyperframes/layers'
 import type { LayerGenerationRun } from '@/lib/hyperframes/generationProgress'
 import { LayerRunStatus } from './LayerGenerationStrip'
 import { layerNames } from './LayerTimeline'
@@ -22,12 +22,17 @@ function StarterPromptReview({ result, members, busy, onApply }: {
     const fields = change.fields.includes('start')
       ? [['start', 'end'], ...change.fields.filter(field => !['start', 'end'].includes(field)).map(field => [field])]
       : change.fields.map(field => [field])
-    return fields.map(group => ({ id: member.id, name: member.name, fields: group, key: member.id + ':' + group[0],
+    return fields.map(group => ({ id: member.id, name: member.name, fields: group,
+      key: JSON.stringify([member.id, group, group.map(field => current.get(field))]),
+      values: Object.fromEntries(group.map(field => [field, current.get(field)])),
       before: group.map(field => String(current.get(field) ?? 'Empty')).join(' – '),
       after: group.map(field => String(proposed.get(field) ?? 'Empty')).join(' – ') }))
   })
-  const selected = new Map<string, string[]>()
-  for (const item of sets) if (checked.includes(item.key)) selected.set(item.id, [...(selected.get(item.id) ?? []), ...item.fields])
+  const selected = new Map<string, PromptReviewChoice>()
+  for (const item of sets) if (checked.includes(item.key)) {
+    const prior = selected.get(item.id)
+    selected.set(item.id, { id: item.id, fields: [...(prior?.fields ?? []), ...item.fields], current: { ...prior?.current, ...item.values } })
+  }
   return <fieldset className={styles.inspectorNote}>
     <legend>Review starter changes</legend>
     {sets.map(item => <label key={item.key} className={styles.visibilityField}>
@@ -35,11 +40,12 @@ function StarterPromptReview({ result, members, busy, onApply }: {
         <small>{item.before} → {item.after}</small>
       </span>
       <input type="checkbox" checked={checked.includes(item.key)} onChange={event => {
-        setChecked(current => event.target.checked ? [...current, item.key] : current.filter(key => key !== item.key))
+        const checked = event.currentTarget.checked
+        setChecked(current => checked ? [...current, item.key] : current.filter(key => key !== item.key))
       }} />
     </label>)}
     {sets.length > 0 && <button type="button" className={styles.inspectorAction} disabled={busy || selected.size === 0}
-      onClick={() => onApply(result, [...selected].map(([id, fields]) => ({ id, fields })))}>Apply selected changes</button>}
+      onClick={() => onApply(result, [...selected.values()])}>Apply selected changes</button>}
     {!sets.length && <p>The proposed layers are no longer available.</p>}
   </fieldset>
 }
@@ -62,7 +68,7 @@ interface InspectorProps {
   scene: Composition; layer?: Layer; group?: LayerGroup; waiting?: WaitingLayer; images: Record<string, string>
   pending: WaitingLayer[]; prompt: string; suggestion?: LayerSuggestion
   starterSuggestion?: LayerGroupSuggestion
-  onApplyStarterPrompt: (suggestion: LayerGroupSuggestion, selection: Array<{ id: string; fields: string[] }>) => void
+  onApplyStarterPrompt: (suggestion: LayerGroupSuggestion, selection: PromptReviewChoice[]) => void
   generation?: LayerGenerationRun; generationObservedAt?: string; reconnecting?: boolean; dependencyName?: string
   onLayer: (id: string, patch: Partial<Layer>, session?: string) => void
   onGroup: (id: string, patch: Partial<LayerGroup>) => void

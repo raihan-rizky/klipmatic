@@ -24,10 +24,28 @@ export function rebaseLayerDraft(draft: DraftContent, remote: Composition, versi
   }
   const baseById = new Map(base.layers.map(layer => [layer.id, layer]))
   const remoteById = new Map(remote.layers.map(layer => [layer.id, layer]))
+  const removedGroups = new Map<string, boolean>()
+  if (delta.groups) for (const group of base.groups) {
+    if (delta.groups.some(item => item.id === group.id)) continue
+    const actual = remote.groups.find(item => item.id === group.id)
+    if (!actual) { removedGroups.set(group.id, false); continue }
+    const beforeMembers = base.layers.filter(layer => layer.groupId === group.id)
+    const actualMembers = remote.layers.filter(layer => layer.groupId === group.id)
+    const key = 'group:' + group.id
+    const concurrentChange = !equivalent(group, actual) || !equivalent(beforeMembers, actualMembers)
+    if (concurrentChange) {
+      const changed = actualMembers.filter(layer => !equivalent(layer, baseById.get(layer.id))).map(layer => layer.name)
+      conflicts.push({ key, label: group.name + ' · Remove group', current: changed.length ? changed : actual.name,
+        proposed: 'Remove the group and its members' })
+    }
+    removedGroups.set(group.id, !concurrentChange || selected.has(key))
+  }
   const changes: LayerDelta['changes'] = []
   for (const change of delta.changes) {
     const original = baseById.get(change.id) ?? null
     const actual = remoteById.get(change.id) ?? null
+    // Removing the parent and its children is one structural choice.
+    if (!change.value && original?.groupId && removedGroups.has(original.groupId)) continue
     const name = change.value?.name ?? original?.name ?? change.id
     if (!change.fields || !original || !actual || original.kind !== actual.kind || !change.value) {
       if (choose('layer:' + change.id, name, original, actual, change.value)) changes.push({ id: change.id, value: change.value })
@@ -51,6 +69,10 @@ export function rebaseLayerDraft(draft: DraftContent, remote: Composition, versi
     for (const id of new Set([...original.keys(), ...localGroups.keys()])) {
       const before = original.get(id) ?? null
       const after = localGroups.get(id) ?? null
+      if (removedGroups.has(id)) {
+        if (removedGroups.get(id)) remoteGroups.delete(id)
+        continue
+      }
       if (equivalent(before, after) || !choose('group:' + id, (after ?? before)!.name + ' · Group', before, remoteGroups.get(id) ?? null, after)) continue
       if (after) remoteGroups.set(id, after)
       else remoteGroups.delete(id)

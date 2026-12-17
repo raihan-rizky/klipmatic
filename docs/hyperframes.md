@@ -2,9 +2,11 @@
 
 Hyperframes creates editable motion graphics from a prompt and optional images. Choose Auto, a pinned FRAME starter, or a preset from the layer style gallery. Available outputs are 1080×1920, 1920×1080 and 1080×1080 at 30 fps, for 10, 15 or 30 seconds.
 
-Each full prompt opens a revision with its output settings and inputs. The timeline displays ready layers as they arrive. Edit them in **Properti**, use **Prompt lapisan** to revise one, or open **Tambah lapisan** to add one manually or with a prompt. A layer generation retry resumes unfinished work. Earlier layers remain editable.
+The editor opens with an **Empty layer**. Add a background, text, shape, image, or effect manually, or use **Add starter** to put an editable preset on the timeline. A starter can be a single layer or a group. Select a layer for **Layer prompt**, or select a group for **Starter prompt**. **Generate with starters** lets Luna reuse the catalog and build around the layers already saved in the current revision.
 
-Select **Render MP4** to encode the current composition on your device. **Render ready layers** captures the visible layers while generation continues. You can keep editing the timeline during an export. The encoder uses the snapshot from the click, including edits awaiting autosave. It uploads the finished MP4 to **Saved Videos** for playback, download and **Open as clip**. **Retry save** reuses the encoded file while the editor is open. **Retry render** starts again from the frozen snapshot. The conventional clip editor can append a saved export and render its own edited MP4 locally.
+Each full prompt opens a revision with its output settings and inputs. Ready layers appear on the timeline while the rest are generating. **Retry unfinished layers** resumes unfinished slots and preserves ready layers and manual edits.
+
+Select **Render MP4** to encode the current composition on your device. **Render ready layers** captures the visible layers while generation continues. You can keep editing the timeline during an export. The encoder uses the snapshot from the click, including edits awaiting autosave. It uploads the finished MP4 to **Saved Videos** for playback, download and **Open as clip**. **Retry save** can reuse the encoded file after a reload if this browser retained it. **Retry render** starts again from the frozen snapshot. The conventional clip editor can append a saved export and render its own edited MP4 locally.
 
 ## Local configuration
 
@@ -21,7 +23,7 @@ HYPERFRAMES_9ROUTER_BASE_URL=http://172.25.0.1:20129/v1
 
 Restrict this file to the account running the worker or Compose. For the native development worker, run `ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:20132:127.0.0.1:20128 pos-vps` and set the base URL to `http://127.0.0.1:20132/v1`. The Docker worker on the VPS uses the bridge address shown above. [Private bridge configuration](../deploy/README.md)
 
-Apply migrations through `packages/db/migrations/0011_client_render_cutover.sql`. The migration services pick up numbered migrations automatically. For a manual upgrade, drain the generation worker and legacy render coordinator before applying `0011` in a transaction. The migration preserves published MP4s and makes unfinished layer exports available for explicit browser retry. [Browser cutover](../deploy/README.md#qualify-the-browser-cutover)
+Apply migrations through `packages/db/migrations/0014_hyperframe_stream_milestones.sql`. The migration services pick up numbered migrations automatically. For a manual browser cutover, drain the generation worker and legacy render coordinator before applying `0011` in a transaction. That migration preserves published MP4s and makes unfinished layer exports available for explicit browser retry. [Browser cutover](../deploy/README.md#qualify-the-browser-cutover)
 
 The production migration runner applies new numbered migrations once and refreshes row-security policies transactionally on each run. Reapplying the policy file is safe; it is required when upgrading an existing installation to include the new Hyperframes tables and generated-media ownership rules.
 
@@ -67,7 +69,7 @@ The SQL migration remains authoritative for immutable-publication triggers, defe
 
 - If the shared provider fails, check the worker's 9Router credential and model access, then retry generation.
 - If a legacy preview is unavailable, open its saved MP4 or use **Create editable copy**.
-- A draft conflict means another tab saved changes. Reload the saved draft before submitting. Polling revision status does not discard local prompt text.
+- **Saved on this device** means this browser has stored the pending edit. If an edit overlaps a newer saved value, review the values and apply your choices, or use **Save as new version** to keep a separate revision.
 - If browser encoding is unavailable, open the project on a compatible device. Saved MP4s remain downloadable.
 
 The editor verification includes provider selection, the original and trimmed MP4s, and the explicit second-version append. [Timeline-first verification](superpowers/verification/2026-12-13-timeline-first-hyperframes.md) · [Original Hyperframes project verification](superpowers/verification/2026-12-12-hyperframes-projects.md)
