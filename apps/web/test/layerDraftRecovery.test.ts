@@ -53,3 +53,21 @@ test('rejecting a recovered group removal keeps edited and newly generated group
   expect(result.conflicts).toHaveLength(1)
   expect(rebaseLayerDraft(draft, revised, 2, new Set([result.conflicts[0]!.key])).document).toEqual(scene)
 })
+
+test('recovers scene transitions by their pair and leaves a concurrent change available for review', () => {
+  const groups = ['first', 'second', 'third'].map((id, index) => ({
+    id, name: id, styleId: 'auto', scene: true as const, presentation: 'grouped' as const,
+    x: 0, y: 0, scale: 1, opacity: 1, hidden: false, start: index * 80, end: (index + 1) * 80,
+  }))
+  const cut = { fromGroupId: 'first', toGroupId: 'second', style: 'wipe' as const, durationFrames: 8 }
+  const other = { ...cut, fromGroupId: 'second', toGroupId: 'third' }
+  const base = { ...scene, groups, sceneTransitions: [cut] }
+  const local = { ...base, sceneTransitions: [{ ...cut, durationFrames: 10 }] }
+  const remote = { ...base, sceneTransitions: [{ ...cut, durationFrames: 12 }, other] }
+  const draft = { base, baseVersion: 1, delta: layerDelta(base, local) }
+  const result = rebaseLayerDraft(draft, remote, 2)
+  expect(result.document).toEqual(remote)
+  expect(result.conflicts.map(conflict => conflict.key)).toEqual(['transition:first:second'])
+  const chosen = rebaseLayerDraft(draft, remote, 2, new Set(['transition:first:second']))
+  expect(chosen.document.sceneTransitions).toEqual([...local.sceneTransitions, other])
+})
