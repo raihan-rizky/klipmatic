@@ -101,7 +101,11 @@ export async function exerciseEditor(browser, origin, cookies, otherCookies, ano
   const exportsUrl = `/api/hyperframes/projects/${fixture.projectId}/exports`
   const idle = await page.evaluate(async url => (await (await fetch(url)).json()).videos?.length === 0, exportsUrl)
   if (!idle) throw new Error('Opening the layer editor created an export before the Render MP4 click.')
-  const clickButton = (label, scope = '') => page.locator(`::-p-xpath(${scope}//button[normalize-space(.)=${JSON.stringify(label)} and not(@disabled)])`).click()
+  const clickButton = async (label, scope = '') => {
+    try {
+      await page.locator(`::-p-xpath(${scope}//button[normalize-space(.)=${JSON.stringify(label)} and not(@disabled)])`).click()
+    } catch (error) { throw new Error('Could not click "' + label + '" in the export check.', { cause: error }) }
+  }
   if (releaseLayer) {
     const [before] = await partialDb`select count(*)::int as count from hyperframe_exports where project_id=${fixture.projectId}`
     if (before.count) throw new Error('Opening the editor started an export before the user clicked.')
@@ -177,9 +181,12 @@ async function runStagingBrowser() {
     browser = await puppeteer.launch({ executablePath: process.env.BROWSER_EXECUTABLE, headless: true, pipe: true,
       args: ['--no-sandbox', '--disable-dev-shm-usage', `--proxy-server=${origin.origin}`, `--proxy-bypass-list=<-loopback>;${origin.host}`],
       defaultViewport: { width: 1440, height: 900 } })
+    console.error('Staging browser: export completed timeline')
     const { report } = await exerciseEditor(browser, origin, owner, other)
     if (partialDb) {
+      console.error('Staging browser: export while generating')
       await exerciseEditor(browser, origin, owner, other, 401, partialDb)
+      console.error('Staging browser: recover editor and interrupted export')
       report.recovery = await exerciseEditorRecovery(browser, origin, owner, partialDb)
     }
     process.stdout.write(JSON.stringify(report) + '\n')

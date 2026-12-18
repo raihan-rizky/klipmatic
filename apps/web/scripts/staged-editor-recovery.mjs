@@ -31,7 +31,11 @@ export async function exerciseEditorRecovery(browser, origin, cookies, db) {
   const context = await browser.createBrowserContext()
   await context.setCookie(...cookies.map(cookie => ({ ...cookie, url: origin.origin })))
   const page = await context.newPage()
-  const click = label => page.locator(`::-p-xpath(//button[normalize-space(.)=${JSON.stringify(label)} and not(@disabled)])`).click()
+  const click = async label => {
+    try {
+      await page.locator(`::-p-xpath(//button[normalize-space(.)=${JSON.stringify(label)} and not(@disabled)])`).click()
+    } catch (error) { throw new Error('Could not click "' + label + '" in the recovery check.', { cause: error }) }
+  }
   let fixture, first, retry, trigger
   const readySelector = id => `[data-layer-id="${id}"] [aria-label^="Hide "]`
   try {
