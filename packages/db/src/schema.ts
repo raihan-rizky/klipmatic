@@ -573,6 +573,9 @@ export const hyperframeLayerRunAttempts = pgTable('hyperframe_layer_run_attempts
   outcome: text('outcome'),
   etaLowerAt: timestamp('eta_lower_at', { withTimezone: true }),
   etaUpperAt: timestamp('eta_upper_at', { withTimezone: true }),
+  lunaEstimateAt: timestamp('luna_estimate_at', { withTimezone: true }),
+  lunaLowerAt: timestamp('luna_lower_at', { withTimezone: true }),
+  lunaUpperAt: timestamp('luna_upper_at', { withTimezone: true }),
 }, t => [
   primaryKey({ columns: [t.runId, t.attempt] }),
   check('hyperframe_layer_run_attempts_attempt_check', sql`${t.attempt} > 0`),

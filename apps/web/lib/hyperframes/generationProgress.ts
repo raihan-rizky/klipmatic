@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 
 export type GenerationStage = 'queued' | 'starting' | 'preparing_media' | 'waiting_for_ai' |
-  'receiving_ai' | 'generating_layers' | 'completed' | 'failed' | 'superseded'
+  'receiving_ai' | 'generating_layers' | 'completed' | 'failed' | 'superseded' | 'timed_out'
 export type LayerGenerationMode = 'scene' | 'new' | 'change'
 
 export interface LayerGenerationSlot {
@@ -24,7 +24,7 @@ export interface LayerGenerationRun {
   slots: LayerGenerationSlot[] | null
   readyCount: number
   retryable: boolean
-  eta: { lowerAt: string; upperAt: string } | null
+  eta: { source: 'luna'; lowerAt: string; upperAt: string } | null
 }
 
 export interface LayerGenerationReport {
@@ -48,8 +48,8 @@ interface AttemptRow {
   outcome: 'completed' | 'failed' | 'superseded' | null
   slots: LayerGenerationSlot[] | null
   ready_count: number
-  eta_lower_at: string | null
-  eta_upper_at: string | null
+  luna_lower_at: string | null
+  luna_upper_at: string | null
 }
 
 export interface GenerationRunRow {
@@ -60,7 +60,8 @@ export interface GenerationRunRow {
   created_at: string
   job_at: string | null
   job_attempt: number | null
-  timed_out: boolean
+  job_running: boolean | null
+  timed_out_at: string | null
   attempt_data: AttemptRow | null
 }
 
@@ -74,9 +75,10 @@ function runProgress(row: GenerationRunRow, unfinishedRuns: ReadonlySet<string>)
   const attempt = row.attempt_data
   const outcome = attempt?.outcome ?? (row.status === 'done' ? 'completed' : row.status === 'failed' ? 'failed' : null)
   const slots = attempt?.slots ?? null
-  const finished = outcome ? attempt?.finished_at ?? row.job_at ?? row.created_at : null
+  const finished = outcome ? attempt?.finished_at ?? row.job_at ?? row.created_at : row.timed_out_at
   let stage: GenerationStage = 'queued'
   if (outcome) stage = outcome
+  else if (row.timed_out_at) stage = 'timed_out'
   else if (attempt?.first_content_at || attempt?.first_ready_at) stage = 'generating_layers'
   else if (attempt?.first_text_at) stage = 'receiving_ai'
   else if (attempt?.dispatched_at) stage = 'waiting_for_ai'
@@ -91,10 +93,10 @@ function runProgress(row: GenerationRunRow, unfinishedRuns: ReadonlySet<string>)
     runId: row.run_id, attempt: attempt?.attempt ?? Math.max(1, row.job_attempt ?? 0), mode: row.mode,
     stage, queuedAt, stageAt, lastProgressAt, finishedAt: finished ? iso(finished) : null,
     slots, readyCount: attempt?.ready_count ?? 0,
-    retryable: (stage === 'failed' || (!finished && row.timed_out)) &&
+    retryable: (stage === 'failed' || stage === 'timed_out') &&
       hasGenerationWork(slots !== null, unfinishedRuns.has(row.run_id)),
-    eta: !finished && attempt?.eta_lower_at && attempt.eta_upper_at
-      ? { lowerAt: iso(attempt.eta_lower_at), upperAt: iso(attempt.eta_upper_at) } : null,
+    eta: !finished && row.job_running && attempt?.attempt === row.job_attempt && attempt.luna_lower_at && attempt.luna_upper_at
+      ? { source: 'luna', lowerAt: iso(attempt.luna_lower_at), upperAt: iso(attempt.luna_upper_at) } : null,
   }
 }
 
@@ -104,8 +106,8 @@ export function layerGenerationReport(rows: GenerationRunRow[], observedAt: Date
   return {
     observedAt: iso(observedAt),
     cursor: createHash('sha256').update(JSON.stringify(rows.map(row => [
-      row.run_id, row.status, row.attempt_data?.attempt, row.attempt_data?.updated_at,
-      row.attempt_data?.eta_lower_at, row.attempt_data?.eta_upper_at, row.timed_out,
+      row.run_id, row.status, row.job_attempt, row.job_running, row.attempt_data?.attempt, row.attempt_data?.updated_at,
+      row.attempt_data?.luna_lower_at, row.attempt_data?.luna_upper_at, row.timed_out_at,
     ]))).digest('base64url'),
     scene: scene ? runProgress(scene, unfinishedRuns) : null,
     byLayer: Object.fromEntries(rows.filter(row => row.mode !== 'scene').map(row => [row.target_id, runProgress(row, unfinishedRuns)])),

@@ -74,8 +74,8 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
     left join lateral (
       select coalesce(jsonb_agg(jsonb_build_object(
         'run_id',r.id,'target_id',r.target_id,'mode',r.mode,'status',r.status,'created_at',r.created_at,
-        'job_at',j.updated_at,'job_attempt',j.attempts,'attempt_data',to_jsonb(a),
-        'timed_out',coalesce(j.status='running' and j.worker_deadline_at <= statement_timestamp(),false)
+        'job_at',j.updated_at,'job_attempt',j.attempts,'job_running',j.status='running','attempt_data',to_jsonb(a),
+        'timed_out_at',case when j.status='running' and j.worker_deadline_at <= statement_timestamp() then j.worker_deadline_at end
       ) order by r.target_id),'[]') as runs
       from (
         select distinct on (scope.target_id) r.id,scope.target_id,scope.mode,r.status,r.created_at
@@ -89,7 +89,8 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
         order by scope.target_id,r.ordinal desc
       ) r
       left join lateral (select * from hyperframe_layer_run_attempts where run_id=r.id order by attempt desc limit 1) a on true
-      left join jobs j on j.type='hyperframes_layers' and j.project_id=p.id and j.user_id=p.user_id and j.payload->>'run_id'=r.id::text
+      left join jobs j on j.type='hyperframes_layers' and j.project_id=p.id and j.user_id=p.user_id
+        and j.payload->>'run_id'=r.id::text and j.payload->>'revision_id'=s.revision_id::text
     ) generation on true
     where s.project_id=${projectId} and s.revision_id=${revisionId} and p.user_id=${userId}`
   if (!row) notFound()

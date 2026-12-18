@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -73,6 +74,40 @@ def enqueue_stream_scene(conn, monkeypatch):
     assert job is not None
     monkeypatch.setattr(layer_generation, "hyperframe_provider", lambda: object())
     return job, revision, run
+
+
+def test_estimate_is_visible_before_layers_and_keeps_the_first_valid_range(conn, monkeypatch):
+    job, revision, run = enqueue_stream_scene(conn, monkeypatch)
+    conn.execute("update jobs set worker_deadline_at=clock_timestamp()+interval '45 seconds' where id=%s", (job.id,))
+    conn.commit()
+
+    def stream(_key, prompt):
+        assert prompt.startswith('Begin the NDJSON response with {"type":"estimate"')
+        for lower, upper in [(True, 8), (4.5, 8), (8, 4), (2, 120), (3, 8), (4, 9)]:
+            yield {"type": "estimate", "lowerSeconds": lower, "upperSeconds": upper}
+        with new_conn() as observer:
+            interval = observer.execute("""select extract(epoch from luna_lower_at-luna_estimate_at),
+                extract(epoch from luna_upper_at-luna_estimate_at), slots
+                from hyperframe_layer_run_attempts where run_id=%s and attempt=%s""", (run, job.attempts)).fetchone()
+            assert interval == (3, 8, None)
+        yield {"type": "plan", "slots": [{"id": "card", "name": "Card", "kind": "shape", "start": 0, "end": 90}]}
+        yield {"type": "layer", "layer": {"id": "card", "kind": "shape"}}
+
+    layer_generation.generate_layers(conn, job, None, call=stream)
+    state, document = conn.execute("select state,document from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
+    assert state == "ready"
+    assert [layer["id"] for layer in document["layers"]] == ["card"]
+
+
+def test_a_worker_that_lost_its_claim_cannot_publish_an_estimate(conn, monkeypatch):
+    job, _, run = enqueue_stream_scene(conn, monkeypatch)
+    with pytest.raises(JobError) as failure:
+        layer_generation.record_luna_estimate(conn, replace(job, attempts=job.attempts + 1), {
+            "lowerSeconds": 3, "upperSeconds": 8,
+        })
+    assert failure.value.code == "WORKER_LOST"
+    assert conn.execute("select luna_estimate_at from hyperframe_layer_run_attempts where run_id=%s",
+                        (run,)).fetchone()[0] is None
 
 
 def test_layer_checkpoints_publish_live_and_keep_manual_edits_after_interruption(conn, monkeypatch):

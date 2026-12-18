@@ -14,11 +14,10 @@ import styles from './hyperframes.module.css'
 
 type Controller = ReturnType<typeof useHyperframeProject>
 
-export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', target, collapsible, initiallyOpen = false, onSelectRevision, onGenerate, onGenerateWithStarters }: {
+export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', target, collapsible, initiallyOpen = false, onSelectRevision, onGenerate }: {
   state: Controller; enabled: boolean; target?: HyperframeRevisionDto | null; collapsible?: boolean; initiallyOpen?: boolean
   onSelectRevision?: (revision: HyperframeRevisionDto) => void
   onGenerate?: () => void
-  onGenerateWithStarters?: () => void
   exportMode?: HyperframeExportMode
 }) {
   const active = state.project?.revisions.find(item => item.id === state.project?.activeRevisionId)
@@ -47,8 +46,9 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
       <p>{state.error.message}</p>
       {conflict && <button type="button" className={styles.secondary} onClick={() => void state.reloadDraft()}>Muat draft tersimpan</button>}
     </div>}
-    {(state.busy || active) && <p className={styles.notice} role="status">{state.busy ?? (active && `v${active.number} · ${revisionStatus(active)}`)}</p>}
-    {active?.workerProgress && <WorkerAvailability snapshot={active.workerProgress.availability} />}
+    {state.busy && <p className={styles.notice} role="status">{state.busy}</p>}
+    {!state.busy && active && !(target?.layered && target.id === active.id) && <p className={styles.notice} role="status">v{active.number} · {revisionStatus(active)}</p>}
+    {active?.workerProgress && !(target?.layered && target.id === active.id) && <WorkerAvailability snapshot={active.workerProgress.availability} />}
     {revision?.error && !revision.layered && exportMode === 'legacy' && <div className={styles.error} role="alert">
       <p>{revision.error.message}</p>
       <button type="button" className={styles.secondary} disabled={(!enabled && revision.sourceStatus !== 'ready') ||
@@ -66,7 +66,7 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
       {copyError && <p role="alert">{copyError}</p>}
     </div>}
     <PromptComposer compact draft={state.draft} files={state.files} onFiles={state.setFiles}
-      onChange={state.edit} onSubmit={onGenerate ?? (() => void state.generate())} onGenerateWithStarters={onGenerateWithStarters}
+      onChange={state.edit} onSubmit={onGenerate ?? (() => void state.generate())}
       disabled={!!state.busy || state.loading} canGenerate={enabled && !active && !conflict}
       busy={state.busy} hasRevisions={!!state.project?.revisions.length} />
     <div className="flex flex-wrap items-center gap-2">

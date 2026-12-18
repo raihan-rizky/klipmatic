@@ -121,7 +121,7 @@ export default function LayerStyleBrowser({ output, onClose, onChoose, onInsert,
           </section>
         </div>
         <footer className={styles.actions}>
-          {style && <button type="button" className={styles.button} onClick={() => { onChoose(selected, presentation); onClose() }}>Use for next generation</button>}
+          {style && <button type="button" className={styles.button} onClick={() => { onChoose(selected, presentation); onClose() }}>Use as project style</button>}
           <button type="button" className={styles.primary} disabled={targeted && !choices.some(item => item.id === targetId)}
             onClick={() => { onInsert(selected, presentation, { assetId: assetId || undefined, targetId: targetId || undefined }); onClose() }}>Add to timeline</button>
         </footer>

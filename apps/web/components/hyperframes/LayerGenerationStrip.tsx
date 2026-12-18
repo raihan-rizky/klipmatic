@@ -6,8 +6,8 @@ import styles from './layerEditor.module.css'
 
 export const generationLabels: Record<GenerationStage, string> = {
   queued: 'Queued', starting: 'Starting worker', preparing_media: 'Preparing media',
-  waiting_for_ai: 'Waiting for AI', receiving_ai: 'Receiving AI response', generating_layers: 'Generating layers',
-  completed: 'Generation complete', failed: 'Generation needs attention', superseded: 'Superseded',
+  waiting_for_ai: 'Waiting for Luna', receiving_ai: 'Receiving Luna’s response', generating_layers: 'Generating layers',
+  completed: 'Generation complete', failed: 'Generation needs attention', superseded: 'Superseded', timed_out: 'Generation timed out',
 }
 
 const slotLabels: Record<LayerGenerationSlot['state'], string> = {
@@ -38,16 +38,20 @@ function runTime(run: LayerGenerationRun, now: number, reconnecting: boolean) {
   const seconds = Math.max(0, Math.floor((end - Date.parse(run.queuedAt)) / 1000))
   const minutes = Math.floor(seconds / 60)
   const elapsed = (minutes ? minutes + 'm ' + seconds % 60 : seconds) + (run.finishedAt ? ' s total' : ' s elapsed')
-  const remaining = reconnecting || !run.eta || run.finishedAt ? null : Date.parse(run.eta.upperAt) - now
+  const eta = run.eta?.source === 'luna' ? run.eta : null
+  const remaining = reconnecting || !eta || run.finishedAt ? null : Date.parse(eta.upperAt) - now
   const slow = remaining !== null && remaining <= 0
-  const lower = run.eta ? Math.max(0, Math.floor((Date.parse(run.eta.lowerAt) - now) / 5000) * 5) : 0
+  const lower = eta ? Math.max(0, Math.floor((Date.parse(eta.lowerAt) - now) / 5000) * 5) : 0
   const upper = remaining !== null && remaining > 0 ? Math.ceil(remaining / 5000) * 5 : 0
   const since = Math.max(0, Math.floor((end - Date.parse(run.lastProgressAt ?? run.stageAt)) / 1000))
+  const stage = run.stage === 'generating_layers' && run.mode === 'change' ? 'Generating changes' : generationLabels[run.stage]
   return {
     elapsed,
     since: !run.finishedAt && since >= 10 ? 'Last update ' + since + ' s ago' : null,
-    estimate: upper ? 'About ' + (lower && lower < upper ? lower + '–' : '') + upper + ' s left' : null,
-    title: reconnecting ? 'Reconnecting' : slow ? 'Taking longer than usual' : generationLabels[run.stage],
+    estimate: upper ? 'Luna estimates ' + (lower && lower < upper ? lower + '–' : '') + upper + ' s left' : null,
+    lastStage: reconnecting && !run.finishedAt ? stage : null,
+    title: reconnecting && !run.finishedAt ? 'Reconnecting' : slow ? 'Still generating' : stage,
+    hasEstimate: Boolean(eta && !run.finishedAt),
     slow,
   }
 }
@@ -93,8 +97,10 @@ export function LayerGenerationStrip({ run, reconnecting, observedAt, layerNames
       {location?.reason && <p className={styles.generationDetail}>{skipNotes[location.reason]}</p>}
     </div>}
     <div className={styles.generationTime}><strong>{time.elapsed}</strong>{time.estimate && <span>{time.estimate}</span>}
+      {time.lastStage && <span>{time.lastStage}</span>}
       {time.since && <span>{time.since}</span>}</div>
     <p role="status" className={styles.generationAnnouncement}>{[time.title, summary].filter(Boolean).join('. ')}</p>
+    <span role="status" className={styles.generationAnnouncement}>{time.hasEstimate ? 'Luna’s estimate is available.' : ''}</span>
   </section>
 }
 
@@ -105,7 +111,17 @@ export function LayerRunStatus({ run, reconnecting, observedAt, ready, onRetry }
   const time = runTime(run, now, reconnecting)
   return <div className={styles.layerRunStatus}>
     <span role="status">{time.title}{ready && !run.finishedAt ? ' · You can keep editing' : ''}</span>
-    <small>{[time.elapsed, time.estimate, time.since].filter(Boolean).join(' · ')}</small>
+    <small>{[time.lastStage, time.estimate, time.elapsed, time.since].filter(Boolean).join(' · ')}</small>
+    <span role="status" className={styles.generationAnnouncement}>{time.hasEstimate ? 'Luna’s estimate is available.' : ''}</span>
     {run.retryable && <button type="button" className={styles.inlineAction} onClick={() => onRetry(run.runId)}>Retry</button>}
   </div>
+}
+
+export function LayerRowProgress({ run, observedAt, reconnecting }: {
+  run: LayerGenerationRun; observedAt?: string; reconnecting: boolean
+}) {
+  const now = useRunClock(observedAt, !run.finishedAt)
+  const time = runTime(run, now, reconnecting)
+  if (run.finishedAt) return time.title
+  return <>{time.estimate ?? [time.title, time.lastStage, time.elapsed].filter(Boolean).join(' · ')}</>
 }

@@ -19,8 +19,10 @@ let visitor: string
 
 beforeAll(async () => {
   sql = await freshDb('0011')
-  await sql.unsafe(readFileSync(new URL('../../../packages/db/migrations/0012_hyperframe_generation_progress.sql', import.meta.url), 'utf8'))
-  await sql.unsafe(readFileSync(new URL('../../../packages/db/migrations/0013_hyperframe_generation_estimates.sql', import.meta.url), 'utf8'))
+  for (const migration of ['0012_hyperframe_generation_progress', '0013_hyperframe_generation_estimates',
+    '0014_hyperframe_stream_milestones', '0015_luna_generation_estimate']) {
+    await sql.unsafe(readFileSync(new URL(`../../../packages/db/migrations/${migration}.sql`, import.meta.url), 'utf8'))
+  }
   owner = await makeUser(sql, 'layers-owner@example.test')
   visitor = await makeUser(sql, 'layers-visitor@example.test')
 }, 120_000)
@@ -223,6 +225,19 @@ test('the editor reads prompt milestones without a scene sequence change', async
   const updated = await getLayerScene(sql, owner, projectId, revisionId, first.sequence, true, first.generation?.cursor)
   expect(updated?.sequence).toBe(first.sequence)
   expect(updated?.generation?.byLayer[queued.layerId]).toMatchObject({ stage: 'waiting_for_ai', runId: run!.runId })
+  await sql`update jobs set status='running',attempts=1,locked_by='fixture',locked_at=now(),
+    worker_deadline_at=now()+interval '60 seconds' where id=${queued.jobId}`
+  await sql`update hyperframe_layer_run_attempts set eta_lower_at=now()+interval '3 seconds',eta_upper_at=now()+interval '30 seconds'
+    where run_id=${run!.runId} and attempt=1`
+  expect((await getLayerScene(sql, owner, projectId, revisionId)).generation?.byLayer[queued.layerId]?.eta).toBeNull()
+  await sql`update hyperframe_layer_run_attempts set luna_estimate_at=now(),
+    luna_lower_at=now()+interval '5 seconds',luna_upper_at=now()+interval '10 seconds' where run_id=${run!.runId} and attempt=1`
+  const live = await getLayerScene(sql, owner, projectId, revisionId, first.sequence, true, updated?.generation?.cursor)
+  expect(live?.sequence).toBe(first.sequence)
+  expect(live?.generation?.byLayer[queued.layerId]?.eta?.source).toBe('luna')
+  await sql`update jobs set worker_deadline_at=now()-interval '1 second' where id=${queued.jobId}`
+  const expired = await getLayerScene(sql, owner, projectId, revisionId)
+  expect(expired.generation?.byLayer[queued.layerId]).toMatchObject({ stage: 'timed_out', eta: null, retryable: true })
   await expect(getLayerScene(sql, visitor, projectId, revisionId)).rejects.toMatchObject({ code: 'NOT_FOUND' })
   await sql`update hyperframe_layer_runs set status='done' where id=${run!.runId}`
   await sql`update hyperframe_layer_scenes set pending='[]' where revision_id=${revisionId}`

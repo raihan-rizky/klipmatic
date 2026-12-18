@@ -30,6 +30,7 @@
 .composer { padding: 22px; border: 1px solid #343228; border-radius: 8px; background: #11110f; }
 .composer fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .compactComposer textarea { min-height: 6rem; }
+.composerOptions { display: flex; flex-wrap: wrap; gap: .45rem; }
 .emptyFrame { height: min(29vh, 15rem); }
 @media (max-width: 639px) {
   .emptyFrame { height: 5rem; }
@@ -139,6 +140,7 @@
 .galleryHeader .secondary { align-self: start; }
 .galleryBody { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 280px; overflow: hidden; }
 .galleryBrowser { padding: 20px 24px; overflow-y: auto; overscroll-behavior: contain; }
+.galleryBrowser .composerOptions { margin-bottom: .8rem; }
 .filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
 .filters button { padding-inline: 12px; background: #24231d; border: 1px solid transparent; font-size: 12px; }
 .filters button:hover { background: #343228; }
