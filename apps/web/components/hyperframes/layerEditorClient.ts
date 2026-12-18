@@ -1,4 +1,6 @@
 import { changedLayerFields, mergeComposition, parseComposition, type Composition, type CompositionChanges } from '../../../../packages/hyperframes/src/layers'
+import { sceneTransitionKey, type SceneTransitionChange } from '../../../../packages/hyperframes/src/scene-transitions'
+
 export { changedLayerFields }
 
 export class LayerRequestError extends Error {
@@ -43,16 +45,31 @@ export function layerDelta(before: Composition, after: Composition): LayerDelta 
     const value = next.get(id) ?? null
     if (prior && value && prior.kind === value.kind) {
       const fields = changedLayerFields(prior, value)
-      return fields.length ? [{ id, value, fields }] : []
+      const edited = value.kind === 'text' && fields.includes('textFit') && value.textFit === undefined ? { ...value, textFit: null } : value
+      return fields.length ? [{ id, value: edited, fields }] : []
     }
     return [{ id, value }]
   })
   const order = [...next.keys()]
-  return { changes, ...(!same(before.groups, after.groups) ? { groups: after.groups } : {}), ...(!same([...old.keys()], order) ? { order } : {}) }
+  const oldGroups = new Map(before.groups.map(group => [group.id, group]))
+  const newGroups = new Map(after.groups.map(group => [group.id, group]))
+  const groupChanges = [...new Set([...oldGroups.keys(), ...newGroups.keys()])].flatMap(id => {
+    const value = newGroups.get(id) ?? null
+    return same(oldGroups.get(id) ?? null, value) ? [] : [{ id, value }]
+  })
+  const oldCuts = new Map(before.sceneTransitions?.map(cut => [sceneTransitionKey(cut), cut]))
+  const newCuts = new Map(after.sceneTransitions?.map(cut => [sceneTransitionKey(cut), cut]))
+  const transitionChanges = [...new Set([...oldCuts.keys(), ...newCuts.keys()])].flatMap<SceneTransitionChange>(key => {
+    const prior = oldCuts.get(key), value = newCuts.get(key) ?? null
+    const pair = value ?? prior!
+    return same(prior ?? null, value) ? [] : [{ fromGroupId: pair.fromGroupId, toGroupId: pair.toGroupId, value }]
+  })
+  return { changes, ...(groupChanges.length ? { groupChanges } : {}),
+    ...(!same([...old.keys()], order) ? { order } : {}), ...(transitionChanges.length ? { transitionChanges } : {}) }
 }
 
 export function hasLayerDelta(delta: LayerDelta): boolean {
-  return !!(delta.changes.length || delta.groups || delta.order)
+  return !!(delta.changes.length || delta.groups || delta.groupChanges?.length || delta.order || delta.transitionChanges?.length)
 }
 
 export function applyLayerDelta(scene: Composition, delta: LayerDelta): Composition {

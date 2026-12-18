@@ -110,6 +110,28 @@
 .timelineTools .addBox { position: static; }
 .timelineTools .addForm { inset: 100% .7rem auto auto; }
 .timeline { --track-label: clamp(9.2rem, 35%, 15rem); --handle: 44px; min-width: 0; padding-bottom: .3rem; border-top: 1px solid var(--line); }
+.timelineScroll { overflow-x: auto; min-width: 0; }
+.sceneRow { display: grid; grid-template-columns: var(--track-label) minmax(0, 1fr); color: var(--text); background: #22271d; border-bottom: 1px solid var(--line); }
+.sceneLabel { align-self: center; padding-inline: .72rem; font-size: .76rem; font-weight: 650; }
+.sceneWell { position: relative; min-height: 72px; border-inline-start: 1px solid var(--line); }
+.sceneSegment { position: absolute; inset-block: 7px 25px; display: grid; align-content: center; padding-inline: .4rem; border: 1px solid #535e49; border-radius: 4px; background: #303829; color: var(--text); text-align: start; font-size: .74rem; overflow: hidden; }
+.sceneSegment[aria-current] { border-color: var(--accent); background: #435334; }
+.sceneSegment span, .sceneSegment small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sceneSegment small { color: #ffe1a2; }
+.transport .textReview { color: #ffe1a2; }
+.cutMarker { position: absolute; inset-block-end: 0; z-index: 2; display: grid; place-items: end center; padding-block-end: 5px; width: 44px; height: 44px; border: 0; border-radius: 4px; transform: translateX(-50%); background: transparent; color: var(--accent); }
+.cutMarker[aria-expanded='true'], .cutMarker:hover { background: #333c2b; }
+.cutControls { position: fixed; top: var(--cut-top); left: var(--cut-left); z-index: 25; width: min(304px, calc(100vw - 24px)); display: grid; gap: .75rem; padding: .85rem; border: 1px solid var(--line); border-radius: 10px; background: #22271d; box-shadow: 0 12px 28px #12140ec0; color: var(--text); }
+.cutControls .button, .cutControls .inspectorAction { min-height: 44px; }
+.cutHeading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .86rem; }
+.cutHeading button { min-width: 44px; }
+.cutChoices { display: grid; grid-template-columns: auto 1fr auto; gap: .35rem; }
+.cutChoices button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+.cutDuration { width: 100%; min-height: 38px; accent-color: var(--accent); }
+@media (max-width: 760px) {
+  .cutControls { inset: auto .75rem max(.75rem, env(safe-area-inset-bottom)); width: auto; max-height: 50dvh; overflow-y: auto; }
+  .cutControls + .inspector { display: none; }
+}
 .trackRow, .ruler { display: grid; grid-template-columns: var(--track-label) minmax(0, 1fr); min-width: 0; border-bottom: 1px solid var(--line); }
 .ruler { color: var(--muted); background: #22271d; font-size: .76rem; }
 .ruler label { display: grid; align-items: center; padding: .45rem .72rem; }
@@ -143,6 +165,7 @@
 }
 .layerBlock span, .pendingBlock span, .failedBlock span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .layerBlock[data-kind="image"] { background: #353c39; }
+.layerBlock[data-kind="action"] { background: #2a413b; }
 .layerBlock[data-kind="effect"] { background: #3b3427; }
 .layerBlock[data-kind="background"] { background: #2f382d; }
 .layerBlock[data-kind="group"] { background: #37392a; }

@@ -3,6 +3,7 @@
 import { Eye, EyeOff, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { EFFECTS, LAYER_FONTS, SHAPES, type Composition, type Layer, type LayerGroup, type Presentation } from '../../../../packages/hyperframes/src/layers'
+import { actionPoses, actionShots, actionStages, type ActionActor, type ActionKey, type ActionScene } from '../../../../packages/hyperframes/src/action-scene/data'
 import type { LayerGroupSuggestion, LayerSuggestion, PromptReviewChoice } from '@/lib/hyperframes/layers'
 import type { LayerGenerationRun } from '@/lib/hyperframes/generationProgress'
 import { LayerRunStatus } from './LayerGenerationStrip'
@@ -50,18 +51,78 @@ function StarterPromptReview({ result, members, busy, onApply }: {
   </fieldset>
 }
 
-function Numeric({ label, value, min, max, disabled, onChange }: {
-  label: string; value: number; min: number; max: number; disabled?: boolean; onChange: (value: number) => void
+function Numeric({ label, value, min, max, step = 1, disabled, onChange, onBlur }: {
+  label: string; value: number; min: number; max: number; step?: number | 'any'; disabled?: boolean
+  onChange: (value: number) => void; onBlur?: () => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
   return <label className={styles.label}>{label}
-    <input className={styles.field} type="number" min={min} max={max} step={1} disabled={disabled}
+    <input className={styles.field} type="number" min={min} max={max} step={step} disabled={disabled}
       value={draft ?? value} onChange={event => {
         const input = event.currentTarget
         setDraft(input.value)
         if (input.value && input.validity.valid) onChange(input.valueAsNumber)
-      }} onBlur={() => setDraft(null)} />
+      }} onBlur={() => { setDraft(null); onBlur?.() }} />
   </label>
+}
+
+function ActionControls({ visual, onChange, onEndEdit }: {
+  visual: ActionScene; onChange: (visual: ActionScene, session?: string) => void; onEndEdit: (session: string) => void
+}) {
+  const [actorId, setActorId] = useState(visual.subject)
+  const [keyIndex, setKeyIndex] = useState(0)
+  const actor = visual.actors.find(item => item.id === actorId) ?? visual.actors[0]!
+  const index = Math.min(keyIndex, actor.keys.length - 1)
+  const [percent, x, z, yaw, pose] = actor.keys[index]!
+  const session = (field: string) => `${actor.id}:${index}:${field}`
+  function changeActor(patch: Partial<ActionActor>, field?: string) {
+    onChange({ ...visual, actors: visual.actors.map(item => item.id === actor.id ? { ...item, ...patch } : item) }, field && session(field))
+  }
+  function changeKey(next: ActionKey, field?: string) {
+    changeActor({ keys: actor.keys.map((entry, position) => position === index ? next : entry) }, field)
+  }
+  return <details className={styles.inspectorDetails}>
+    <summary>2D choreography</summary>
+    <p className={styles.inspectorNote}>{visual.action}</p>
+    <div className={styles.fields}>
+      <label className={styles.label}>Setting<select className={styles.field} value={visual.stage}
+        onChange={event => onChange({ ...visual, stage: event.target.value as ActionScene['stage'] })}>
+        {actionStages.map(stage => <option key={stage} value={stage}>{stage}</option>)}
+      </select></label>
+      <label className={styles.label}>Framing<select className={styles.field} value={visual.shot}
+        onChange={event => onChange({ ...visual, shot: event.target.value as ActionScene['shot'] })}>
+        {actionShots.map(shot => <option key={shot} value={shot}>{shot}</option>)}
+      </select></label>
+      <label className={styles.label}>Actor<select className={styles.field} value={actor.id}
+        onChange={event => { setActorId(event.target.value); setKeyIndex(0) }}>
+        {visual.actors.map(item => <option key={item.id} value={item.id}>{item.id} ({item.model})</option>)}
+      </select></label>
+      <label className={styles.label}>Keyframe<select className={styles.field} value={index}
+        onChange={event => setKeyIndex(Number(event.target.value))}>
+        {actor.keys.map(([at], position) => <option key={position} value={position}>{at}% of layer</option>)}
+      </select></label>
+      <label className={styles.label}>Pose<select className={styles.field} value={pose}
+        onChange={event => changeKey([percent, x, z, yaw, event.target.value as ActionKey[4]])}>
+        {actionPoses[actor.model].map(value => <option key={value} value={value}>{value}</option>)}
+      </select></label>
+      <label className={styles.label}>Interaction target<select className={styles.field} value={actor.target ?? ''}
+        onChange={event => changeActor({ target: event.target.value || undefined })}>
+        <option value="">None</option>
+        {visual.actors.filter(item => item.id !== actor.id).map(item => <option key={item.id} value={item.id}>{item.id}</option>)}
+      </select></label>
+    </div>
+    <div className={styles.fields} key={actor.id + ':' + index}>
+      {index > 0 && index < actor.keys.length - 1 && <Numeric label="Time (%)" value={percent}
+        min={actor.keys[index - 1]![0] + 1} max={actor.keys[index + 1]![0] - 1}
+        onChange={value => changeKey([value, x, z, yaw, pose], 'time')} onBlur={() => onEndEdit(session('time'))} />}
+      <Numeric label="Horizontal position" value={x} min={-2.6} max={2.6} step="any"
+        onChange={value => changeKey([percent, value, z, yaw, pose], 'x')} onBlur={() => onEndEdit(session('x'))} />
+      <Numeric label="Depth" value={z} min={-1.6} max={1.6} step="any"
+        onChange={value => changeKey([percent, x, value, yaw, pose], 'depth')} onBlur={() => onEndEdit(session('depth'))} />
+      <Numeric label="Facing (°)" value={yaw} min={-180} max={180} step="any"
+        onChange={value => changeKey([percent, x, z, value, pose], 'facing')} onBlur={() => onEndEdit(session('facing'))} />
+    </div>
+  </details>
 }
 
 interface InspectorProps {
@@ -123,7 +184,7 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
   const showingPrompt = canPrompt && mode === 'prompt'
 
   return <aside id="layer-properties" tabIndex={-1} className={styles.inspector} aria-label="Layer properties">
-    <div className={styles.panelTop}><h2>Properties</h2><span>{layer ? layerNames[layer.kind] : 'Style group'}</span></div>
+    <div className={styles.panelTop}><h2>Properties</h2><span>{layer ? layerNames[layer.kind] : group?.scene ? 'Scene' : 'Style group'}</span></div>
     <div className={styles.inspectorBody}>
       <h3 className={styles.selectionName}>{item.name}</h3>
       {generationStatus}
@@ -153,6 +214,7 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
             <strong>Prompt result ready</strong>
             <p>Review the result before applying it to your edited layer.</p>
             {'text' in suggestion.layer && <p className={styles.suggestedText}>{suggestion.layer.text}</p>}
+            {suggestion.layer.kind === 'action' && <p className={styles.suggestedText}>{suggestion.layer.visual.action}</p>}
             <div className={styles.actions}>
               <button type="button" className={styles.inspectorAction} onClick={() => onAcceptSuggestion(suggestion)}>Apply result</button>
               <button type="button" className={styles.button} onClick={() => onCopySuggestion(suggestion)}>Add as a new layer</button>
@@ -177,6 +239,9 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
           </div>
         </fieldset>
 
+        {layer?.kind === 'action' && <ActionControls key={layer.id} visual={layer.visual}
+          onChange={(visual, session) => edit({ visual }, session && item.id + ':' + session)}
+          onEndEdit={session => onEndEdit(item.id + ':' + session)} />}
         <details className={styles.inspectorDetails}>
           <summary>Appearance and layout</summary>
           <label className={styles.label}>Name

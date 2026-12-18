@@ -43,6 +43,49 @@ def record(line: str) -> dict:
     return value if isinstance(value, dict) else {"type": "invalid_record"}
 
 
+class LayerRecordError(JobError):
+    def __init__(self, message="Satu catatan lapisan belum lengkap atau tidak valid."):
+        super().__init__("COMPOSITION_INVALID", message, terminal=True)
+
+
+def storyboard_records(chunks: Iterable[str]) -> Iterator[dict]:
+    parts: list[str] = []
+    count = 0
+    depth = 0
+    quoted = escaped = False
+    for chunk in chunks:
+        count += len(chunk.encode("utf-8"))
+        if count > MAX_RESPONSE_BYTES:
+            raise JobError("COMPOSITION_INVALID", "Respons lapisan terlalu panjang.", terminal=True)
+        start = 0
+        for index, char in enumerate(chunk):
+            if depth == 0:
+                if char.isspace():
+                    continue
+                if char != "{":
+                    raise LayerRecordError("Catatan lapisan harus berupa objek JSON.")
+                depth = 1
+                start = index
+            elif quoted:
+                if char == '"' and not escaped:
+                    quoted = False
+                escaped = char == "\\" and not escaped
+            elif char == '"':
+                quoted = True
+            elif char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    parts.append(chunk[start:index + 1])
+                    yield record("".join(parts))
+                    parts.clear()
+        if depth:
+            parts.append(chunk[start:])
+    if depth:
+        raise LayerRecordError()
+
+
 def output_chunks(response: httpx.Response, on_text: Callable[[], None] | None = None) -> Iterator[str]:
     if "text/event-stream" not in response.headers.get("content-type", ""):
         raise JobError("LAYER_STREAM_UNAVAILABLE", "Layanan generasi tidak mengirim hasil lapisan secara bertahap.", terminal=True)
@@ -77,11 +120,11 @@ def output_chunks(response: httpx.Response, on_text: Callable[[], None] | None =
                 raise JobError("LAYER_STREAM_INCOMPLETE", "Hasil generasi mencapai batas keluaran.", terminal=True)
 
 
-def provider_records(key: ApiKeyRecord, prompt: str, *, effort: str = "max",
+def provider_records(key: ApiKeyRecord, prompt: str, *, effort: str = "max", multiline_objects: bool = False,
                      on_text: Callable[[], None] | None = None, http: httpx.Client | None = None) -> Iterator[dict]:
     if http is None:
         with httpx.Client(timeout=httpx.Timeout(240, connect=12)) as client:
-            yield from provider_records(key, prompt, effort=effort, on_text=on_text, http=client)
+            yield from provider_records(key, prompt, effort=effort, multiline_objects=multiline_objects, on_text=on_text, http=client)
         return
     url, headers, body = _request(key, prompt, GenerationSettings(reasoning_effort=effort))
     body.pop("response_format", None)
@@ -90,6 +133,7 @@ def provider_records(key: ApiKeyRecord, prompt: str, *, effort: str = "max",
         with http.stream("POST", url, headers=headers, json=body) as response:
             if response.status_code != 200:
                 raise JobError("LAYER_PROVIDER_FAILED", "Layanan generasi gagal membuka aliran hasil.", terminal=True)
-            yield from records(output_chunks(response, on_text))
+            decode = storyboard_records if multiline_objects else records
+            yield from decode(output_chunks(response, on_text))
     except (httpx.HTTPError, ValueError) as error:
         raise JobError("LAYER_STREAM_INCOMPLETE", "Aliran generasi terputus. Lapisan yang sudah siap tetap tersedia.", terminal=True) from error

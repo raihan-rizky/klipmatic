@@ -1,7 +1,7 @@
 'use client'
 
 import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
-import { LAYER_KINDS, type LayerKind } from '../../../../packages/hyperframes/src/layers'
+import { ADDABLE_LAYER_KINDS, type LayerKind } from '../../../../packages/hyperframes/src/layers'
 import { layerNames } from './LayerTimeline'
 import styles from './layerEditor.module.css'
 
@@ -57,7 +57,7 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, enabled, busy, 
     <summary>Add layer</summary>
     <form onSubmit={event => void submit(event)} className={styles.addForm}>
       <label className={styles.label} htmlFor={formId}>Layer type<select className={styles.field} id={formId} value={kind} onChange={event => setKind(event.target.value as LayerKind)}>
-        {LAYER_KINDS.map(name => <option key={name} value={name}>{layerNames[name]}</option>)}
+        {ADDABLE_LAYER_KINDS.map(name => <option key={name} value={name}>{layerNames[name]}</option>)}
       </select></label>
       {enabled && <>
         {kind === 'image' && <>

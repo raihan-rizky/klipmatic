@@ -1,14 +1,68 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { createComposition, makeLayer, mergeComposition, mergeLayerOrder, parseComposition } from '../src/layers'
+import { createComposition, makeLayer, mergeComposition, mergeLayerOrder, parseComposition, type Composition, type LayerGroup } from '../src/layers'
 import { mountComposition } from '../src/layer-runtime'
 import { insertLayerStyle, LAYER_STYLES } from '../src/layer-styles'
 import { compileLayerBundle } from '../src/layer-bundle'
 import { DEFAULT_OUTPUT } from '../src/contracts'
 import { sha256 } from '../src/server'
+import { findSceneCuts, sampleSceneTransition } from '../src/scene-transitions'
 import smokeFixture from '../../../apps/downloader/scripts/fixtures/release-smoke-scene.json'
 
+function sceneWithCut(): Composition {
+  const groups: LayerGroup[] = [
+    { id: 'intro', name: 'Intro', scene: true, start: 0, end: 90, styleId: 'auto', presentation: 'grouped', x: 0, y: 0, scale: 1, opacity: 1, hidden: false },
+    { id: 'step', name: 'Step', scene: true, start: 90, end: 150, styleId: 'auto', presentation: 'grouped', x: 0, y: 0, scale: 1, opacity: 1, hidden: false },
+  ]
+  return {
+    ...createComposition(DEFAULT_OUTPUT), groups,
+    layers: groups.map(group => ({ ...makeLayer('background', group.id + '-bg', group.start, group.end), groupId: group.id, color: '#f6e8dd' })),
+    sceneTransitions: [{ fromGroupId: 'intro', toGroupId: 'step', style: 'fade-through-color', durationFrames: 9 }],
+  }
+}
+
 describe('editable Hyperframes layers', () => {
+  it('clears an alternate phrase when the author replaces its generated copy', () => {
+    const layer = { ...makeLayer('text', 'title', 0, 90), textFit: { minSize: .04, maxReadingUnits: 3, alternate: 'Original' } }
+    const scene = parseComposition({ ...createComposition(DEFAULT_OUTPUT), layers: [layer] })
+    const edited = mergeComposition(scene, { changes: [{ id: layer.id, value: { ...layer, text: 'New copy' }, fields: ['text'] }] })
+    expect(edited.layers[0]).toMatchObject({ text: 'New copy', textFit: null })
+    expect(mergeComposition(edited, { changes: [{ id: layer.id, value: layer, fields: ['text', 'textFit'] }] }).layers[0]).toEqual(layer)
+  })
+  it('keeps a saved transition with its scene pair through trims', () => {
+    const scene = parseComposition(sceneWithCut())
+    const [cut] = findSceneCuts(scene)
+    expect(cut?.frame).toBe(90)
+    expect(cut?.transition?.durationFrames).toBe(9)
+    expect(sampleSceneTransition([cut!], 90)).toMatchObject({ coverage: 1, color: '#f6e8dd' })
+    expect(sampleSceneTransition([cut!], 100)).toBeNull()
+    expect(findSceneCuts(scene, { id: 'intro-bg', start: 0, end: 89 })[0]?.frame).toBe(90)
+    expect(findSceneCuts(scene, { id: 'intro', start: 0, end: 89 })).toEqual([])
+    expect(findSceneCuts(scene, { id: 'step', start: 90, end: 98 })[0]?.transition?.durationFrames).toBe(4)
+    const overlapping = { ...scene.groups[1]!, id: 'extra', end: 155 }
+    expect(findSceneCuts({ ...scene, groups: [...scene.groups, overlapping] })).toEqual([])
+    const removed = mergeComposition(scene, { changes: [], groups: scene.groups.slice(0, 1) })
+    expect(removed.sceneTransitions).toEqual([])
+    expect(findSceneCuts(removed)).toEqual([])
+  })
+
+  it('seeks across a scene transition in the legacy export bundle', () => {
+    const bundle = compileLayerBundle(sceneWithCut(), [], {})
+    const page = document.implementation.createHTMLDocument()
+    page.body.innerHTML = '<main id="scene"></main>'
+    let seek: (frame: number) => void = () => {}
+    const gsap = { timeline: () => ({ to: (clock: { frame: number }, options: { onUpdate: () => void }) => {
+      seek = frame => { clock.frame = frame; options.onUpdate() }
+    } }) }
+    new Function('document', 'window', 'gsap', bundle.files['scripts/scene.js']!)(page, {}, gsap)
+    seek(90)
+    const overlay = page.querySelector<HTMLElement>('[data-scene-transition]')!
+    expect(overlay.style.opacity).toBe('1')
+    seek(100)
+    expect(overlay.style.display).toBe('none')
+    seek(90)
+    expect(overlay.style.opacity).toBe('1')
+  })
   it('checksums the offline release smoke snapshot exactly as the export worker does', () => {
     const scene = parseComposition(smokeFixture.snapshot)
     expect(sha256(JSON.stringify(scene))).toBe(smokeFixture.sha256)

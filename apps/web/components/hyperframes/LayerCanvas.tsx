@@ -8,9 +8,10 @@ import type { LayerPosition, LayerTimingOverride } from '../../../../packages/hy
 import type { Composition } from '../../../../packages/hyperframes/src/layers'
 import LayerCanvasSelection from './LayerCanvasSelection'
 
-export default function LayerCanvas({ scene, images, frame, timing, selected, expanded, onSelect, onPause, onPosition }: {
+export default function LayerCanvas({ scene, images, frame, timing, selected, expanded, onSelect, onPause, onPosition, onTextReview }: {
   scene: Composition; images: Record<string, string>; frame: number; timing?: LayerTimingOverride
   selected?: string | null; expanded?: ReadonlySet<string>; onSelect?: (id: string) => void
+  onTextReview?: (ids: string[]) => void
   onPause?: () => void; onPosition?: (position: LayerPosition) => void
 }) {
   const root = useRef<HTMLCanvasElement>(null)
@@ -57,10 +58,11 @@ export default function LayerCanvas({ scene, images, frame, timing, selected, ex
       media = prepared
       mediaRef.current = prepared
       renderer = createLayerCanvasRenderer(context, scene, media)
+      onTextReview?.(renderer.textReviewIds())
       void paint()
     }).catch(report)
     return () => { abort.abort(); media?.dispose(); renderer?.dispose(); mediaRef.current = null; refresh.current = null }
-  }, [scene, images])
+  }, [scene, images, onTextReview])
 
   useEffect(() => { refresh.current?.() }, [frame, timing, positionPreview])
   const geometry = useMemo(() => canvasLayerGeometry(scene, frame, {
