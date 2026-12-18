@@ -239,7 +239,7 @@ textarea.field { min-height: 76px; resize: vertical; }
   gap: .4rem 1rem; padding: .65rem .8rem; background: #242d22;
   border-block-end: 1px solid var(--line); border-inline-start: 3px solid var(--accent);
 }
-.generationStrip[data-stage="slow"], .generationStrip[data-stage="failed"] {
+.generationStrip[data-stage="slow"], .generationStrip[data-stage="failed"], .generationStrip[data-stage="timed_out"] {
   background: #2d251d; border-inline-start-color: #f5bd76;
 }
 .generationLabel { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .6rem; min-width: 0; }
@@ -265,8 +265,11 @@ textarea.field { min-height: 76px; resize: vertical; }
 .generationAnnouncement {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
-.generationReconnect, .layerRunStatus { padding: .5rem .7rem; background: #242d22; color: var(--text); }
-.layerRunStatus { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .45rem; margin: .45rem 0; font-size: .77rem; }
+.generationReconnect { padding: .5rem .7rem; background: #242d22; color: var(--text); }
+.layerRunStatus {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .45rem; margin: .45rem 0;
+  padding: .5rem .7rem; background: #e5dfcb; border-inline-start: 2px solid var(--accent); font-size: .77rem;
+}
 @keyframes layerArrived { from { opacity: .55; transform: skewX(-12deg) scaleY(1.5); } to { opacity: 1; transform: skewX(-12deg); } }
 @media (max-width: 640px) {
   .generationStrip { grid-template-columns: minmax(0, 1fr) auto; }

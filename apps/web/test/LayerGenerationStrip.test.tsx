@@ -15,7 +15,7 @@ const run: LayerGenerationRun = {
     { id: 'detail', state: 'skipped', reason: 'group_removed' },
     { id: 'caption', state: 'pending' }, { id: 'rise', state: 'pending', dependencyId: 'caption' },
   ],
-  eta: { source: 'luna', lowerAt: '2026-12-16T10:00:20.000Z', upperAt: '2026-12-16T10:00:45.000Z' },
+  eta: { source: 'luna', receivedAt: observedAt, lowerAt: '2026-12-16T10:00:20.000Z', upperAt: '2026-12-16T10:00:45.000Z' },
 }
 
 test('the progress strip shows the observed count and stops guessing after the ETA', () => {
@@ -60,4 +60,9 @@ test('timeline estimates follow their own layer run and end at timeout', () => {
     observedAt={observedAt} reconnecting={false} /></p>)
   expect(screen.getByText('Generation timed out')).toBeTruthy()
   expect(screen.queryByText(/Luna estimates .* left/)).toBeNull()
+})
+
+test('the displayed range starts at receipt when a read began before the estimate was saved', () => {
+  render(<p><LayerRowProgress run={run} observedAt="2026-12-16T09:59:59.900Z" reconnecting={false} /></p>)
+  expect(screen.getByText('Luna estimates 20–45 s left')).toBeTruthy()
 })

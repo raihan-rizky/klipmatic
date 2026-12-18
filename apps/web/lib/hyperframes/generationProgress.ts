@@ -24,7 +24,7 @@ export interface LayerGenerationRun {
   slots: LayerGenerationSlot[] | null
   readyCount: number
   retryable: boolean
-  eta: { source: 'luna'; lowerAt: string; upperAt: string } | null
+  eta: { source: 'luna'; receivedAt: string; lowerAt: string; upperAt: string } | null
 }
 
 export interface LayerGenerationReport {
@@ -48,6 +48,7 @@ interface AttemptRow {
   outcome: 'completed' | 'failed' | 'superseded' | null
   slots: LayerGenerationSlot[] | null
   ready_count: number
+  luna_estimate_at: string | null
   luna_lower_at: string | null
   luna_upper_at: string | null
 }
@@ -95,8 +96,9 @@ function runProgress(row: GenerationRunRow, unfinishedRuns: ReadonlySet<string>)
     slots, readyCount: attempt?.ready_count ?? 0,
     retryable: (stage === 'failed' || stage === 'timed_out') &&
       hasGenerationWork(slots !== null, unfinishedRuns.has(row.run_id)),
-    eta: !finished && row.job_running && attempt?.attempt === row.job_attempt && attempt.luna_lower_at && attempt.luna_upper_at
-      ? { source: 'luna', lowerAt: iso(attempt.luna_lower_at), upperAt: iso(attempt.luna_upper_at) } : null,
+    eta: !finished && row.job_running && attempt?.attempt === row.job_attempt &&
+      attempt.luna_estimate_at && attempt.luna_lower_at && attempt.luna_upper_at
+      ? { source: 'luna', receivedAt: iso(attempt.luna_estimate_at), lowerAt: iso(attempt.luna_lower_at), upperAt: iso(attempt.luna_upper_at) } : null,
   }
 }
 

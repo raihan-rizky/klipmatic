@@ -39,9 +39,10 @@ function runTime(run: LayerGenerationRun, now: number, reconnecting: boolean) {
   const minutes = Math.floor(seconds / 60)
   const elapsed = (minutes ? minutes + 'm ' + seconds % 60 : seconds) + (run.finishedAt ? ' s total' : ' s elapsed')
   const eta = run.eta?.source === 'luna' ? run.eta : null
-  const remaining = reconnecting || !eta || run.finishedAt ? null : Date.parse(eta.upperAt) - now
+  const estimateClock = eta ? Math.max(now, Date.parse(eta.receivedAt)) : now
+  const remaining = reconnecting || !eta || run.finishedAt ? null : Date.parse(eta.upperAt) - estimateClock
   const slow = remaining !== null && remaining <= 0
-  const lower = eta ? Math.max(0, Math.floor((Date.parse(eta.lowerAt) - now) / 5000) * 5) : 0
+  const lower = eta ? Math.max(0, Math.floor((Date.parse(eta.lowerAt) - estimateClock) / 5000) * 5) : 0
   const upper = remaining !== null && remaining > 0 ? Math.ceil(remaining / 5000) * 5 : 0
   const since = Math.max(0, Math.floor((end - Date.parse(run.lastProgressAt ?? run.stageAt)) / 1000))
   const stage = run.stage === 'generating_layers' && run.mode === 'change' ? 'Generating changes' : generationLabels[run.stage]
