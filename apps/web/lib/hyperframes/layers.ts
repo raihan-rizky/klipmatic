@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
-import { changedLayerFields, createComposition, FRAME_ID, LAYER_KINDS, makeLayer, MAX_LAYERS, mergeComposition, parseComposition, parseLayer, type Composition, type CompositionChanges, type Layer, type LayerKind, type PendingLayer } from '../../../../packages/hyperframes/src/layers'
+import { ADDABLE_LAYER_KINDS, changedLayerFields, createComposition, FRAME_ID, makeLayer, MAX_LAYERS, mergeComposition, parseComposition, parseLayer, parseLayerGroup, parseSceneTransition, type Composition, type CompositionChanges, type Layer, type LayerKind, type PendingLayer } from '../../../../packages/hyperframes/src/layers'
+import { sceneTransitionKey, type SceneTransitionChange } from '../../../../packages/hyperframes/src/scene-transitions'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { compileModuleCatalog, type LayerModuleOptions } from '../../../../packages/hyperframes/src/layer-modules'
 import { HyperframeError, notFound, requireId } from './errors'
@@ -43,6 +44,10 @@ interface LayerRun {
   moduleCatalog?: ReturnType<typeof compileModuleCatalog>
   modulePlan?: unknown
   styleEffect?: Extract<Layer, { kind: 'effect' }>
+  guided?: true
+  actionDirection?: true
+  storyboardPlan?: { scenes: Array<{ id: string; group: Pick<Composition['groups'][number], 'id'> }> }
+  resumeSceneIds?: string[]
 }
 
 type Pending = PendingLayer & { runId: string; prepared?: Layer }
@@ -50,6 +55,42 @@ type Pending = PendingLayer & { runId: string; prepared?: Layer }
 export function validComposition(input: unknown): Composition {
   try { return parseComposition(input) }
   catch (error) { throw new HyperframeError('INVALID_LAYERS', error instanceof Error ? error.message : 'Lapisan tidak valid.') }
+}
+
+function validateTransitionChanges(input: unknown): SceneTransitionChange[] | undefined {
+  if (input === undefined) return undefined
+  const invalid = () => new HyperframeError('INVALID_LAYERS', 'The transition edit is invalid.')
+  if (!Array.isArray(input) || input.length > MAX_LAYERS * 2) throw invalid()
+  const used = new Set<string>()
+  return input.map(change => {
+    if (!change || typeof change.fromGroupId !== 'string' || typeof change.toGroupId !== 'string' ||
+      !FRAME_ID.test(change.fromGroupId) || !FRAME_ID.test(change.toGroupId) || change.fromGroupId === change.toGroupId) throw invalid()
+    const fromGroupId = change.fromGroupId, toGroupId = change.toGroupId
+    const key = sceneTransitionKey({ fromGroupId, toGroupId })
+    if (used.has(key)) throw invalid()
+    used.add(key)
+    try {
+      const value = change.value === null ? null : parseSceneTransition(change.value)
+      if (value && sceneTransitionKey(value) !== key) throw invalid()
+      return { fromGroupId, toGroupId, value }
+    } catch { throw invalid() }
+  })
+}
+
+function validateGroupChanges(input: unknown, frames: number): CompositionChanges['groupChanges'] {
+  if (input === undefined) return undefined
+  const invalid = () => new HyperframeError('INVALID_LAYERS', 'The group edit is invalid.')
+  if (!Array.isArray(input) || input.length > MAX_LAYERS * 2) throw invalid()
+  const used = new Set<string>()
+  return input.map(change => {
+    if (!change || typeof change.id !== 'string' || !FRAME_ID.test(change.id) || used.has(change.id)) throw invalid()
+    used.add(change.id)
+    try {
+      const value = change.value === null ? null : parseLayerGroup(change.value, frames)
+      if (value && value.id !== change.id) throw invalid()
+      return { id: change.id, value }
+    } catch { throw invalid() }
+  })
 }
 
 export async function authorizeLayerImages(sql: Sql, userId: string, projectId: string, revisionId: string, scene: Composition) {
@@ -205,7 +246,7 @@ export async function startLayerGeneration(tx: TransactionSql, userId: string, p
           : []
       })
       scene.layers = scene.layers.filter(layer => !plan.some(item => item.layer.id === layer.id))
-    } else if (style.effect !== 'grain') {
+    } else {
       const layer = scene.layers.pop()
       if (layer?.kind === 'effect') styleEffect = layer
     }
@@ -215,6 +256,7 @@ export async function startLayerGeneration(tx: TransactionSql, userId: string, p
   return enqueueLayerRun(tx, userId, projectId, revisionId, {
     mode: 'scene', prompt: draft.prompt, slots, fixedPreset: !modular && !!style && !style.effect, styleEffect,
     ...(modular ? { moduleCatalog: compileModuleCatalog(scene.output, draft.layerPresentation ?? 'grouped', modulePalette(draft)) } : {}),
+    ...(!modular && !slots.length ? { guided: true, actionDirection: true } : {}),
   }, plan)
 }
 
@@ -240,6 +282,7 @@ export async function saveLayerEdit(sql: Sql, userId: string, projectId: string,
   if (!Array.isArray(input.changes) || input.changes.length > MAX_LAYERS * 2) throw new HyperframeError('INVALID_LAYERS', 'Perubahan lapisan tidak valid.')
   const expectedVersion = input.expectedVersion
   const changes = input.changes as CompositionChanges['changes']
+  const transitionChanges = validateTransitionChanges(input.transitionChanges)
   return sql.begin(async tx => {
     await lockProject(tx, userId, projectId)
     const [row] = await tx`select * from hyperframe_layer_scenes where revision_id=${revisionId} and project_id=${projectId} for update`
@@ -256,9 +299,10 @@ export async function saveLayerEdit(sql: Sql, userId: string, projectId: string,
         throw new HyperframeError('INVALID_LAYERS', 'The layer edit contains invalid fields.')
       }
     }
-    const groups = input.groups === undefined ? undefined : validComposition({ ...doc, layers: [], groups: input.groups }).groups
+    const groups = input.groups === undefined ? undefined : validComposition({ ...doc, layers: [], groups: input.groups, sceneTransitions: undefined }).groups
+    const groupChanges = validateGroupChanges(input.groupChanges, doc.output.duration * doc.output.fps)
     const order = Array.isArray(input.order) ? input.order.filter((id): id is string => typeof id === 'string') : undefined
-    const next = validComposition(mergeComposition(doc, { changes, order, groups }))
+    const next = validComposition(mergeComposition(doc, { changes, order, groups, groupChanges, transitionChanges }))
     await authorizeLayerImages(tx as unknown as Sql, userId, projectId, revisionId, next)
     const groupIds = new Set(next.groups.map(group => group.id))
     const previousIds = new Set(doc.layers.map(layer => layer.id))
@@ -324,7 +368,7 @@ export async function promptLayer(sql: Sql, userId: string, projectId: string, r
     const start = typeof input.frame === 'number' && Number.isFinite(input.frame) ? Math.max(0, Math.min(frames - 1, Math.round(input.frame))) : 0
     const existing = typeof input.targetId === 'string' ? doc.layers.find(layer => layer.id === input.targetId) : null
     if (input.targetId && !existing) notFound()
-    if (!existing && !LAYER_KINDS.includes(input.kind as LayerKind)) throw new HyperframeError('INVALID_LAYERS', 'Pilih jenis lapisan.')
+    if (!existing && !ADDABLE_LAYER_KINDS.includes(input.kind as typeof ADDABLE_LAYER_KINDS[number])) throw new HyperframeError('INVALID_LAYERS', 'Pilih jenis lapisan.')
     let slot = existing ?? makeLayer(input.kind as LayerKind, randomUUID(), start, frames)
     if (slot.kind === 'image' && typeof input.assetId === 'string') slot = { ...slot, assetId: input.assetId }
     if (slot.kind === 'image' && slot.assetId) {
@@ -402,6 +446,9 @@ export async function retryLayerRun(sql: Sql, userId: string, projectId: string,
       ...old, slots: slots.length ? plan.filter(item => !item.prepared).map(item => item.layer) : old.slots,
       ...(old.modulePlan ? { fixedPreset: true } : {}),
       ...(slots.length ? { styleEffect: undefined } : {}),
+      ...(old.guided && old.storyboardPlan ? {
+        resumeSceneIds: old.storyboardPlan.scenes.filter(beat => slots.some(slot => slot.groupId === beat.group.id)).map(beat => beat.id),
+      } : {}),
     }
     if (old.groupId) {
       const [scene] = await tx`select document from hyperframe_layer_scenes where revision_id=${revisionId} and project_id=${projectId}`

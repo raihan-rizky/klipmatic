@@ -13,7 +13,7 @@ import timelineStyles from './layerTimeline.module.css'
 import { EmptyLayerRow } from './EmptyLayerRow'
 
 export const layerNames: Record<LayerKind, string> = {
-  text: 'Text', image: 'Image', shape: 'Shape', background: 'Background', effect: 'Effect',
+  text: 'Text', image: 'Image', shape: 'Shape', background: 'Background', effect: 'Effect', action: '2D action',
 }
 
 type TimedItem = { id: string; name: string; start: number; end: number }
@@ -36,9 +36,10 @@ type ActiveDrag = {
   parentRange: { id: string; start: number; end: number } | null
 }
 
-export function LayerTimeline({ scene, pending, loading, frame, selected, expanded, trim, timingPreview, rowStatuses, onSeek, onSelect, onExpand, onVisibility, onTimingPreview, onTimingCommit, onTrimPreview, onTrim, onRetry, onActivateEmpty }: {
+export function LayerTimeline({ scene, pending, loading, frame, selected, expanded, trim, timingPreview, rowStatuses, sceneStrip, onSeek, onSelect, onExpand, onVisibility, onTimingPreview, onTimingCommit, onTrimPreview, onTrim, onRetry, onActivateEmpty }: {
   scene: Composition; pending: WaitingLayer[]; loading: boolean; frame: number; selected: string | null; expanded: ReadonlySet<string>; trim: LayerTrim | null
   timingPreview?: LayerTimingPreview | null
+  sceneStrip?: React.ReactNode
   rowStatuses?: Readonly<Record<string, React.ReactNode>>
   onSeek: (frame: number) => void; onSelect: (id: string) => void; onExpand: (id: string) => void; onRetry: (run: string) => void
   onVisibility: (id: string) => void; onTrimPreview: (trim: LayerTrim | null) => void; onTrim: (trim: LayerTrim) => void
@@ -338,6 +339,7 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
               aria-valuetext={seconds(frame)} onChange={event => onSeek(Number(event.target.value))} />
           </div>
         </div>
+        {sceneStrip}
         {!rows.length && (loading
           ? <div className={styles.shelfSkeleton} role="status" aria-label="Preparing layers" />
           : <EmptyLayerRow onOpen={onActivateEmpty} style={rowStyle} />)}

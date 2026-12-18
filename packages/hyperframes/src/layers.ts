@@ -1,8 +1,12 @@
 import fonts from '../assets/fonts.json'
 import { validateOutput } from './bundle'
 import type { OutputSettings } from './contracts'
+import { parseActionScene, type ActionScene } from './action-scene/data'
+import { MAX_SCENE_TRANSITION_FRAMES, MIN_SCENE_TRANSITION_FRAMES, SCENE_TRANSITION_STYLES, sceneTransitionKey,
+  type SceneTransition, type SceneTransitionChange } from './scene-transitions'
 
-export const LAYER_KINDS = ['background', 'shape', 'image', 'text', 'effect'] as const
+export const ADDABLE_LAYER_KINDS = ['background', 'shape', 'image', 'text', 'effect'] as const
+export const LAYER_KINDS = [...ADDABLE_LAYER_KINDS, 'action'] as const
 export const EFFECTS = ['rise', 'focus', 'grain', 'snap', 'wipe', 'bounce', 'heartbeat'] as const
 export const SHAPES = ['rectangle', 'ellipse', 'triangle', 'grid', 'shade'] as const
 export const LAYER_FONTS = [...new Set(fonts.map(font => font.family))]
@@ -25,8 +29,29 @@ export interface LayerBase extends Timing {
   groupId: string | null
 }
 
+export interface GeneratedTextFit {
+  minSize: number
+  maxReadingUnits: number
+  alternate?: string
+  verbatim?: boolean
+  backingColor?: string
+  verticalAlign?: 'center' | 'bottom'
+}
+
+export interface TextLayer extends LayerBase {
+  kind: 'text'
+  text: string
+  font: string
+  weight: number
+  size: number
+  color: string
+  align: 'left' | 'center' | 'right'
+  textFit?: GeneratedTextFit | null
+}
+
 export type Layer =
-  | (LayerBase & { kind: 'text'; text: string; font: string; weight: number; size: number; color: string; align: 'left' | 'center' | 'right' })
+  | TextLayer
+  | (LayerBase & { kind: 'action'; visual: ActionScene })
   | (LayerBase & { kind: 'image'; assetId: string | null; fit: 'cover' | 'contain' })
   | (LayerBase & { kind: 'shape'; shape: typeof SHAPES[number]; color: string })
   | (LayerBase & { kind: 'background'; color: string })
@@ -34,6 +59,7 @@ export type Layer =
 
 export interface LayerGroup extends Timing {
   id: string
+  scene?: true
   name: string
   styleId: string
   presentation: Presentation
@@ -49,6 +75,7 @@ export interface Composition {
   output: OutputSettings
   layers: Layer[]
   groups: LayerGroup[]
+  sceneTransitions?: SceneTransition[]
 }
 
 export interface PendingLayer extends Timing {
@@ -101,6 +128,19 @@ function color(input: unknown): string {
   return input.toLowerCase()
 }
 
+function parseTextFit(input: unknown): GeneratedTextFit | null {
+  if (input === null) return null
+  const fit = object(input)
+  return {
+    minSize: number(fit.minSize, .008, .45),
+    maxReadingUnits: number(fit.maxReadingUnits, 1, 1200, true),
+    ...(fit.alternate === undefined ? {} : { alternate: text(fit.alternate, 1200) }),
+    ...(fit.verbatim === undefined ? {} : { verbatim: flag(fit.verbatim) }),
+    ...(fit.backingColor === undefined ? {} : { backingColor: color(fit.backingColor) }),
+    ...(fit.verticalAlign === undefined ? {} : { verticalAlign: option(fit.verticalAlign, ['center', 'bottom'] as const) }),
+  }
+}
+
 function timing(input: Record<string, unknown>, frames: number): Timing {
   const start = number(input.start, 0, frames - 1, true)
   return { start, end: number(input.end, start + 1, frames, true) }
@@ -122,12 +162,15 @@ export function parseLayer(input: unknown, frames: number): Layer {
         ...base, kind, text: text(value.text, 1200, true), font: option(value.font, LAYER_FONTS),
         weight: number(value.weight, 100, 900, true), size: number(value.size, .008, .45),
         color: color(value.color), align: option(value.align, ['left', 'center', 'right']),
+        ...(value.textFit === undefined ? {} : { textFit: parseTextFit(value.textFit) }),
       }
     case 'image': {
       const assetId = value.assetId == null ? null : text(value.assetId, 36)
       if (assetId !== null && !OBJECT_ID.test(assetId)) throw new Error('Aset gambar tidak valid.')
       return { ...base, kind, assetId, fit: option(value.fit, ['cover', 'contain']) }
     }
+    case 'action':
+      return { ...base, kind, visual: parseActionScene(value.visual) }
     case 'shape':
       return { ...base, kind, color: color(value.color), shape: option(value.shape, SHAPES) }
     case 'background':
@@ -144,9 +187,20 @@ export function parseLayerGroup(input: unknown, frames: number): LayerGroup {
   const value = object(input)
   return {
     id: id(value.id), name: text(value.name, 80), styleId: id(value.styleId),
+    ...(value.scene === true ? { scene: true as const } : {}),
     presentation: option(value.presentation, ['separate', 'grouped']),
     ...timing(value, frames), x: number(value.x, -2, 2), y: number(value.y, -2, 2),
     scale: number(value.scale, .05, 4), opacity: number(value.opacity, 0, 1), hidden: flag(value.hidden),
+  }
+}
+
+export function parseSceneTransition(input: unknown): SceneTransition {
+  const value = object(input)
+  const fromGroupId = id(value.fromGroupId), toGroupId = id(value.toGroupId)
+  if (fromGroupId === toGroupId) throw new Error('A transition needs two different scenes.')
+  return {
+    fromGroupId, toGroupId, style: option(value.style, SCENE_TRANSITION_STYLES),
+    durationFrames: number(value.durationFrames, MIN_SCENE_TRANSITION_FRAMES, MAX_SCENE_TRANSITION_FRAMES, true),
   }
 }
 
@@ -164,7 +218,15 @@ export function parseComposition(input: unknown): Composition {
       layers.some(layer => layer.groupId && !groupIds.has(layer.groupId))) throw new Error('Susunan lapisan tidak valid.')
   const assets = new Set(layers.flatMap(layer => layer.kind === 'image' && layer.assetId ? [layer.assetId] : []))
   if (assets.size > 5) throw new Error('Gunakan hingga 5 gambar per komposisi.')
-  return { version: 1, output, layers, groups }
+  if (value.sceneTransitions === undefined) return { version: 1, output, layers, groups }
+  if (!Array.isArray(value.sceneTransitions) || value.sceneTransitions.length > MAX_LAYERS) throw new Error('Invalid scene transitions.')
+  const sceneIds = new Set(groups.filter(group => group.scene).map(group => group.id))
+  const sceneTransitions = value.sceneTransitions.map(parseSceneTransition)
+  if (new Set(sceneTransitions.map(sceneTransitionKey)).size !== sceneTransitions.length ||
+      sceneTransitions.some(cut => !sceneIds.has(cut.fromGroupId) || !sceneIds.has(cut.toGroupId))) {
+    throw new Error('A transition refers to unavailable scenes.')
+  }
+  return { version: 1, output, layers, groups, sceneTransitions }
 }
 
 export function createComposition(output: OutputSettings): Composition {
@@ -189,12 +251,21 @@ export function mergeLayerOrder(layers: Iterable<Layer>, order: string[]): Layer
 export interface CompositionChanges {
   changes: Array<{ id: string; value: Layer | null; fields?: string[] }>
   groups?: LayerGroup[]
+  groupChanges?: Array<{ id: string; value: LayerGroup | null }>
   order?: string[]
+  transitionChanges?: SceneTransitionChange[]
 }
 
 export function changedLayerFields(before: Layer, after: Layer): string[] {
   const previous = new Map(Object.entries(before))
-  const fields = new Set(Object.entries(after).flatMap(([field, value]) => previous.get(field) === value ? [] : [field]))
+  const fields = new Set(Object.entries(after).flatMap(([field, value]) => {
+    const prior = previous.get(field)
+    if (field === 'textFit' || (field === 'visual' ? JSON.stringify(prior) === JSON.stringify(value) : prior === value)) return []
+    return [field]
+  }))
+  if (before.kind === 'text' && after.kind === 'text' && JSON.stringify(before.textFit ?? null) !== JSON.stringify(after.textFit ?? null)) {
+    fields.add('textFit')
+  }
   if (fields.has('start') || fields.has('end')) {
     fields.add('start')
     fields.add('end')
@@ -217,15 +288,32 @@ export function mergeComposition(scene: Composition, edits: CompositionChanges):
     if (current?.kind !== value.kind) continue
     const edited = new Set(fields)
     const updates = Object.entries(value).filter(([field]) =>
-      field !== 'id' && field !== 'kind' && edited.has(field) && Object.hasOwn(current, field),
+      field !== 'id' && field !== 'kind' && edited.has(field) && (Object.hasOwn(current, field) || (current.kind === 'text' && field === 'textFit')),
     )
-    layers.set(id, { ...current, ...Object.fromEntries(updates) })
+    const clearFit = current.kind === 'text' && current.textFit && value.kind === 'text' &&
+      edited.has('text') && current.text !== value.text && !edited.has('textFit')
+    layers.set(id, { ...current, ...(clearFit ? { textFit: null } : {}), ...Object.fromEntries(updates) })
   }
-  const groups = edits.groups ?? scene.groups
+  const groupMap = new Map((edits.groups ?? scene.groups).map(group => [group.id, group]))
+  for (const change of edits.groupChanges ?? []) {
+    if (change.value) groupMap.set(change.id, change.value)
+    else groupMap.delete(change.id)
+  }
+  const groups = [...groupMap.values()]
   const retained = new Set(groups.map(group => group.id))
   const removed = new Set(scene.groups.filter(group => !retained.has(group.id)).map(group => group.id))
   const remaining = [...layers.values()].filter(layer => !layer.groupId || !removed.has(layer.groupId))
-  return { ...scene, groups, layers: mergeLayerOrder(remaining, edits.order ?? []) }
+  const next = { ...scene, groups, layers: mergeLayerOrder(remaining, edits.order ?? []) }
+  if (scene.sceneTransitions || edits.transitionChanges?.length) {
+    const transitions = new Map(scene.sceneTransitions?.map(cut => [sceneTransitionKey(cut), cut]))
+    for (const change of edits.transitionChanges ?? []) {
+      const key = sceneTransitionKey(change)
+      if (change.value) transitions.set(key, change.value)
+      else transitions.delete(key)
+    }
+    next.sceneTransitions = [...transitions.values()].filter(cut => !removed.has(cut.fromGroupId) && !removed.has(cut.toGroupId))
+  }
+  return next
 }
 
 export function makeLayer<K extends LayerKind>(kind: K, layerId: string, start: number, end: number): Extract<Layer, { kind: K }>
@@ -238,6 +326,15 @@ export function makeLayer(kind: LayerKind, layerId: string, start: number, end: 
       return { ...common, kind, name: 'Image', height: .42, assetId: null, fit: 'cover' }
     case 'shape':
       return { ...common, kind, name: 'Shape', width: .24, height: .16, shape: 'rectangle', color: '#daff69' }
+    case 'action':
+      return {
+        ...common, kind, name: '2D action', x: 0, y: 0, width: 1, height: .74,
+        visual: {
+          stage: 'studio', shot: 'medium', subject: 'ball',
+          before: 'The ball is on the left.', action: 'The ball rolls across the surface.', payoff: 'It comes to rest on the right.',
+          actors: [{ id: 'ball', model: 'ball', keys: [[0, -1, 0, 90, 'still'], [25, -.6, 0, 90, 'roll'], [100, 1, 0, 90, 'still']] }],
+        },
+      }
     case 'background':
       return { ...common, kind, name: 'Background', x: 0, y: 0, width: 1, height: 1, color: '#121310' }
     case 'effect':

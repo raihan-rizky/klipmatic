@@ -298,3 +298,12 @@ test('the timing interface commits integer frame changes with Arrow keys', () =>
   fireEvent.keyDown(startHandle, { key: 'ArrowRight' })
   expect(onTimingCommit).toHaveBeenNthCalledWith(2, [{ id: headline.id, start: 31, end: 180 }])
 })
+
+test('a suggested color edit does not restore a stale generated alternate after a manual text edit', () => {
+  const original = { ...makeLayer('text', 'headline', 0, 90), text: 'A longer generated phrase',
+    textFit: { minSize: .04, maxReadingUnits: 3, alternate: 'The original phrase' } }
+  const current = { ...original, text: 'Author revised the wording', textFit: null }
+  const suggestion = { id: 'color-edit', targetId: original.id, before: original,
+    layer: { ...structuredClone(original), color: '#180a05' }, applied: false }
+  expect(applyLayerSuggestion(current, suggestion)).toEqual({ ...current, color: '#180a05' })
+})

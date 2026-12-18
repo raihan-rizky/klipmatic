@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type postgres from 'postgres'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
-import { makeLayer } from '../../../packages/hyperframes/src/layers'
+import { makeLayer, type LayerGroup } from '../../../packages/hyperframes/src/layers'
 import { insertLayerModule } from '../../../packages/hyperframes/src/layer-modules'
 import { renderLayerSnapshot, listSavedVideos, retryLayerExport } from '../lib/hyperframes/exports'
 import { applyPromptResult, createBlankLayerScene, forkLayerScene, getLayerScene, promptLayer, retryLayerRun, saveLayerEdit } from '../lib/hyperframes/layers'
@@ -85,6 +85,26 @@ test('a newer starter prompt supersedes an unresolved single-member suggestion',
   })).rejects.toMatchObject({ code: 'STALE_PROMPT' })
 })
 
+test('saving a transition preserves other scene cuts and validates its target pair', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await createBlankLayerScene(sql, owner, projectId, DEFAULT_DRAFT, randomUUID())
+  const groups: LayerGroup[] = ['open', 'middle', 'close'].map((id, index) => ({ id, name: id, scene: true, styleId: 'auto',
+    presentation: 'grouped', start: index * 100, end: index * 100 + 100, x: 0, y: 0, scale: 1, opacity: 1, hidden: false }))
+  const saved = await saveLayerEdit(sql, owner, projectId, revisionId, { expectedVersion: 0, changes: [], groups })
+  const first = { fromGroupId: 'open', toGroupId: 'middle', style: 'wipe' as const, durationFrames: 12 }
+  const second = { fromGroupId: 'middle', toGroupId: 'close', style: 'fade-through-color' as const, durationFrames: 9 }
+  const updated = await saveLayerEdit(sql, owner, projectId, revisionId, {
+    expectedVersion: saved.version, changes: [], transitionChanges: [{ ...first, value: first }, { ...second, value: second }],
+  })
+  await expect(saveLayerEdit(sql, owner, projectId, revisionId, {
+    expectedVersion: updated.version, changes: [], transitionChanges: [{ ...first, value: second }],
+  })).rejects.toMatchObject({ code: 'INVALID_LAYERS' })
+  await saveLayerEdit(sql, owner, projectId, revisionId, {
+    expectedVersion: updated.version, changes: [], transitionChanges: [{ ...first, value: null }],
+  })
+  expect((await getLayerScene(sql, owner, projectId, revisionId)).document.sceneTransitions).toEqual([second])
+})
+
 test('saving a trim preserves layer content published after the edit was started', async () => {
   const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
   const { revisionId } = await createBlankLayerScene(sql, owner, projectId, DEFAULT_DRAFT, randomUUID())
@@ -132,6 +152,16 @@ test('generation and scoped prompts reserve editable rows without creating MP4 w
   expect(await sql`select type from jobs where project_id=${projectId}`).toEqual([{ type: 'hyperframes_layers' }, { type: 'hyperframes_layers' }])
   expect(await listSavedVideos(sql, owner, projectId)).toEqual([])
   await expect(getLayerScene(sql, visitor, projectId, revisionId)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+})
+
+test('passes the selected film grain style to guided generation', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
+    draft: { ...DEFAULT_DRAFT, prompt: 'Film grain title', layerStyleId: 'analog-film' }, requestKey: randomUUID(), expectedVersion: 0,
+  })
+  const [run] = await sql`select request from hyperframe_layer_runs where revision_id=${revisionId}`
+  expect(run?.request).toMatchObject({ guided: true, styleEffect: { effect: 'grain' } })
+  expect((await getLayerScene(sql, owner, projectId, revisionId)).document.layers).toEqual([])
 })
 
 test('marks a ready revision as editable before any render and removes late-arriving group children', async () => {

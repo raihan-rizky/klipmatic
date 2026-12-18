@@ -1,17 +1,29 @@
 import type { Composition, Layer } from './layers'
+import type { SceneCut, sampleSceneTransition } from './scene-transitions'
+import type { GeneratedTextLayout, TextMotion, layoutGeneratedText, paintGeneratedText } from './generated-text'
+import type { drawAction } from './action-scene/main'
 
 export type LayerTiming = Pick<Layer, 'id' | 'start' | 'end'>
 export type LayerTimingOverride = LayerTiming | readonly LayerTiming[]
 export type LayerPosition = Pick<Layer, 'id' | 'x' | 'y'>
+interface LayerRuntimeVisuals {
+  cuts: SceneCut[]
+  sampleCut: typeof sampleSceneTransition
+  layoutText: typeof layoutGeneratedText
+  paintText: typeof paintGeneratedText
+  drawAction?: typeof drawAction
+}
 
 // The isolated renderer embeds this function. Keep browser dependencies inside it.
-export function mountComposition(root: HTMLElement, scene: Composition, images: Record<string, string>): { seek(frame: number, preview?: LayerTiming): void } {
+export function mountComposition(root: HTMLElement, scene: Composition, images: Record<string, string>, visuals?: LayerRuntimeVisuals): { seek(frame: number, preview?: LayerTiming): void } {
   const nodes = new Map<string, HTMLElement>()
   const groupNodes = new Map<string, HTMLElement>()
   const effects = scene.layers.filter(layer => layer.kind === 'effect')
   const splitting = new Map<string, Set<'letters' | 'words'>>()
   const textTargets = new Map<string, string[]>()
   const grains = new Map<string, CanvasRenderingContext2D>()
+  const actions = new Map<string, CanvasRenderingContext2D>()
+  const fittedText = new Map<string, { context: CanvasRenderingContext2D; layout?: GeneratedTextLayout }>()
   const stage = root.ownerDocument
   const width = scene.output.width
   const height = scene.output.height
@@ -94,6 +106,17 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
       width: length(layer.width, width), height: length(layer.height, height), opacity: String(layer.opacity),
     })
     switch (layer.kind) {
+      case 'action': {
+        const canvas = stage.createElement('canvas')
+        canvas.width = Math.ceil(layer.width * width)
+        canvas.height = Math.ceil(layer.height * height)
+        canvas.style.width = '100%'
+        canvas.style.height = '100%'
+        const context = canvas.getContext('2d')
+        if (context) actions.set(layer.id, context)
+        node.append(canvas)
+        break
+      }
       case 'background':
         node.style.backgroundColor = layer.color
         break
@@ -118,6 +141,27 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
         }
         break
       case 'text': {
+        if (layer.textFit && visuals) {
+          const canvas = stage.createElement('canvas')
+          canvas.width = Math.ceil(layer.width * width)
+          canvas.height = Math.ceil(layer.height * height)
+          const context = canvas.getContext('2d')
+          if (context) {
+            const item: { context: CanvasRenderingContext2D; layout?: GeneratedTextLayout } = { context }
+            fittedText.set(layer.id, item)
+            node.append(canvas)
+            const font = `${layer.weight} ${layer.size * baseSize}px "${layer.font}"`
+            void stage.fonts.load(font, layer.text).then(() => {
+              item.layout = visuals.layoutText(layer, { width: layer.width * width, height: layer.height * height, unit: baseSize }, (text, size) => {
+                context.font = `${layer.weight} ${size}px "${layer.font}", sans-serif`
+                const metrics = context.measureText(text)
+                return { width: metrics.width, ascent: metrics.actualBoundingBoxAscent || size * .84, descent: metrics.actualBoundingBoxDescent || size * .18 }
+              })
+              seek(lastFrame, lastPreview)
+            }).catch(() => { throw new Error('A generated text font is unavailable.') })
+            break
+          }
+        }
         Object.assign(node.style, {
           fontFamily: '"' + layer.font + '",sans-serif', fontWeight: String(layer.weight),
           fontSize: length(layer.size, baseSize), color: layer.color, textAlign: layer.align,
@@ -153,7 +197,18 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
     nodes.set(layer.id, node)
   }
 
+  const cutOverlay = visuals?.cuts.some(cut => cut.transition) ? stage.createElement('div') : undefined
+  if (cutOverlay) {
+    cutOverlay.dataset.sceneTransition = ''
+    Object.assign(cutOverlay.style, { position: 'absolute', inset: '0', pointerEvents: 'none' })
+    root.append(cutOverlay)
+  }
+
+  let lastFrame = 0
+  let lastPreview: LayerTiming | undefined
   function seek(frame: number, preview?: LayerTiming): void {
+    lastFrame = frame
+    lastPreview = preview
     const timing = (item: LayerTiming) => item.id === preview?.id ? preview : item
     const visible = (item: LayerTiming & { hidden: boolean }) => {
       const { start, end } = timing(item)
@@ -175,6 +230,14 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
       node.style.opacity = String(layer.opacity)
       node.style.filter = ''
       node.style.clipPath = layer.kind === 'shape' && layer.shape === 'triangle' ? 'polygon(50% 0, 100% 100%, 0 100%)' : ''
+      if (layer.kind === 'action' && visible(layer)) {
+        const group = layer.groupId ? scene.groups.find(item => item.id === layer.groupId) : undefined
+        const ctx = actions.get(layer.id)
+        if (ctx && (!group || visible(group))) {
+          const { start, end } = timing(layer)
+          visuals?.drawAction?.(ctx, layer.visual, ctx.canvas.width, ctx.canvas.height, frame, start, end, scene.output.fps)
+        }
+      }
       if (splitting.has(layer.id)) for (const child of Array.from(node.querySelectorAll<HTMLElement>('[data-word],[data-letter]'))) {
         child.style.transform = ''
         child.style.opacity = ''
@@ -244,6 +307,33 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
           node.style.transform += ' scale(' + (1 + (scale - 1) * amount) + ')'
           break
         }
+      }
+    }
+    if (cutOverlay && visuals) {
+      const cut = visuals.sampleCut(visuals.cuts, frame)
+      cutOverlay.style.display = cut ? '' : 'none'
+      if (cut) {
+        cutOverlay.style.backgroundColor = cut.color
+        cutOverlay.style.opacity = String(cut.style === 'wipe' ? 1 : cut.coverage)
+        const inset = `${(1 - cut.coverage) * 100}%`
+        cutOverlay.style.clipPath = cut.style === 'wipe' ? `inset(0 ${cut.afterCut ? 0 : inset} 0 ${cut.afterCut ? inset : 0})` : ''
+      }
+    }
+    if (fittedText.size && visuals) {
+      for (const layer of scene.layers) {
+        if (layer.kind !== 'text' || !visible(layer)) continue
+        const item = fittedText.get(layer.id)
+        if (!item?.layout) continue
+        const motion = (name: 'rise' | 'focus'): TextMotion | undefined => {
+          const effect = effects.filter(candidate => candidate.effect === name && visible(candidate) &&
+            (candidate.targetId === layer.id || (layer.groupId && candidate.targetId === layer.groupId)) &&
+            (!candidate.groupId || scene.groups.some(group => group.id === candidate.groupId && visible(group)))).at(-1)
+          if (!effect) return undefined
+          const { start, end } = timing(effect)
+          return { progress: ease((frame - start) / Math.max(1, end - start - 1)), amount: effect.intensity * effect.opacity }
+        }
+        item.context.clearRect(0, 0, item.context.canvas.width, item.context.canvas.height)
+        visuals.paintText(item.context, layer, item.layout, layer.width * width, layer.height * height, { rise: motion('rise'), focus: motion('focus') })
       }
     }
   }

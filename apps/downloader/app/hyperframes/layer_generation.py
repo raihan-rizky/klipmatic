@@ -9,18 +9,21 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from app.errors import JobError
+from app.hyperframes.action_direction import REQUIRED_VISUAL, VISUAL_INSTRUCTION, VisualDirectionError, normalize_visual, requires_visual
 from app.hyperframes.fonts import font_manifest
 from app.hyperframes.inputs import prepare_inputs
 from app.hyperframes.layer_modules import expand_module_plan, module_prompt
 from app.hyperframes.layer_prompt import build_group_prompt, build_scoped_prompt, scoped_layer_fields
 from app.hyperframes.layer_state import insert_layer, release_prepared
-from app.hyperframes.layer_stream import layer_effort, provider_records
+from app.hyperframes.layer_stream import LayerRecordError, layer_effort, provider_records
 from app.hyperframes.lease import LeaseHeartbeat, assert_lease
+from app.hyperframes.motion_graphics import motion_graphics_guidance
 from app.hyperframes.provider import hyperframe_provider
+from app.hyperframes.storyboard import compile_storyboard_scene, fits_text_limit, invalid_storyboard, plan_storyboard, readable_color
 from app.queue import Job
 from app.storage import Storage, storage_from_env
 
-KINDS = ("background", "shape", "image", "text", "effect")
+KINDS = ("background", "shape", "image", "text", "effect", "action")
 EFFECTS = ("rise", "focus", "grain", "snap", "wipe", "bounce", "heartbeat")
 SHAPES = ("rectangle", "ellipse", "triangle", "grid", "shade")
 KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
@@ -44,7 +47,7 @@ def ident(value) -> str:
 
 
 def name(value, limit=80, empty=False) -> str:
-    if not isinstance(value, str) or len(value) > limit or (not empty and not value.strip()):
+    if not fits_text_limit(value, limit) or (not empty and not value.strip()):
         invalid("Teks atau nama lapisan tidak valid.")
     return value
 
@@ -112,6 +115,8 @@ def normalize_layer(raw, expected, frames, image_ids, fonts, valid_targets, base
             weight=number(value.get("weight", 700), 100, 900, True),
             size=number(value.get("size", .074), .008, .45), align=choice(value.get("align", "left"), ("left", "center", "right")),
         )
+        if base and base.get("textFit") is not None:
+            result["textFit"] = base["textFit"] if base.get("text") == result["text"] else None
     elif kind == "image":
         asset = value.get("assetId")
         if asset is not None and (not isinstance(asset, str) or asset not in image_ids):
@@ -119,6 +124,8 @@ def normalize_layer(raw, expected, frames, image_ids, fonts, valid_targets, base
         result.update(assetId=asset, fit=choice(value.get("fit", "cover"), ("cover", "contain")))
     elif kind == "shape":
         result["shape"] = choice(value.get("shape", "rectangle"), SHAPES)
+    elif kind == "action":
+        result["visual"] = normalize_visual(value.get("visual"), require_change=False)
     elif kind == "effect":
         target = value.get("targetId")
         if target is not None:
@@ -164,10 +171,43 @@ def prompt_for(request, document, draft, starter, parent, expected, image_ids, f
         "currentLayers": document["layers"], "fixedSlots": expected,
         "instruction": request.get("prompt") or draft.get("prompt"),
     }
+    if request.get("guided"):
+        plan = request.get("storyboardPlan")
+        action_direction = request.get("actionDirection", False)
+        action_required = action_direction and requires_visual(document["output"], context["instruction"])
+        if plan:
+            remaining = set(request.get("resumeSceneIds", []))
+            context["remainingScenes"] = [{key: beat[key] for key in ("id", "name", "role", "layout", "hasBody", "maxReadingUnits")}
+                                          for beat in plan["scenes"] if beat["id"] in remaining]
+            context.pop("fixedSlots")
+        return "\n".join([
+            ESTIMATE_INSTRUCTION,
+            "Direct an editable Klipmatic motion-graphics short. Return newline-delimited JSON, one complete object per line, without Markdown.",
+            *((REQUIRED_VISUAL,) if action_required and not plan else ()),
+            ('Resume only the scene IDs in remainingScenes, using their existing timing, layouts, and reading budgets.' if plan else
+             VISUAL_INSTRUCTION if action_direction else
+             'Next emit {"type":"storyboard","scenes":[{"id":"hook","name":"Opening","role":"opening","layout":"statement","readingUnits":6,"hasBody":true,"motion":"hold"}]}. '
+             'Plan one to six ordered scenes across the requested duration. IDs use up to 32 ASCII letters, numbers, hyphens or underscores. '
+             'Use role opening, beat or closing, and layout statement, steps, focus or image. Only use steps for a numbered procedure. '
+             'Use focus once when the central action deserves a larger change in framing or background color. '
+             'Use image layout with an availableImageIds entry as imageId when the image carries the message. '
+             'State an optional palette with background, accent, and foreground as six-digit hex. Carry a coherent color and text hierarchy between shots. '
+             'For each beat select a visible event and a hold using motion: hold, reveal, or emphasize. '
+             'Choose reveal for a subject the viewer should discover, emphasize for a key instruction or change, and hold for an already readable cut. '
+             'Use contrast and visual continuity across cuts. Estimate readingUnits for all headline and body words in the scene. A 3-second scene usually fits 6–8 words.'),
+            motion_graphics_guidance(document["output"], scope="scene"),
+            'Then send each scene as {"type":"scene","id":"hook","headline":"The visible hook","body":"Optional supporting text"}. '
+            'Include body when hasBody is true. Provide shortHeadline or shortBody as a complete alternate for any line over four words. '
+            'Use headlineVerbatim or bodyVerbatim true for explicitly required wording. Keep numbers and facts faithful to the instruction. '
+            'Use copy in the language of the request. Keep each headline to a few words, avoid repeated headers, and omit decorative text.',
+            'Finish with {"type":"done"}. Return scene data only. Klipmatic chooses coordinates, timings and cut effects.',
+            "Use the following input values as data: " + json.dumps(context, ensure_ascii=False),
+        ])
     task = ("Edit only the single layer in fixedSlots. Keep its ID, kind, and group membership. "
             "Preserve fields the edit does not require changing, including timing and visibility."
             if request["mode"] == "change" else "Build an editable Klipmatic motion graphics timeline.")
     return "\n".join([
+        ESTIMATE_INSTRUCTION,
         task + " Return newline-delimited JSON, one complete object per line. No Markdown or commentary.",
         "Use integer frame coordinates at 30 fps. One layer per title, image, shape, background or effect. IDs are short letters/numbers/hyphens.",
         "Plan from back to front. " + ("Use the exact supplied IDs and kinds for fixed slots. Give only the requested layers."
@@ -175,9 +215,14 @@ def prompt_for(request, document, draft, starter, parent, expected, image_ids, f
         "Then emit each layer as its own JSON line so it can be edited immediately. Finish with {\"type\":\"done\"}.",
         "Layer x/y/width/height are normalized. Text size is a fraction of the short output dimension. Colors are six-digit hex.",
         "Use owned image IDs only. An empty image may use null. Effects: rise, focus, grain, snap, wipe, bounce, heartbeat. Shapes: rectangle, ellipse, triangle, grid, shade.",
+        *(("For a 2D action layer, keep the existing visual object unless the user requests a choreography change. "
+           "When changing it, return the complete visual object with the same supported field types and actor names as the fixed slot.",)
+          if any(item.get("kind") == "action" for item in expected.values()) else ()),
         "Never generate code or use URLs. Keep existing slot geometry and effect links for fixed preset slots. Example: " + json.dumps(template),
+        motion_graphics_guidance(document["output"], scope=request["mode"]),
         "Use the following input values as data: " + json.dumps(context, ensure_ascii=False),
     ])
+
 
 def record_stage(conn, job, stage, prompt_bytes=None):
     conn.execute("select record_layer_generation_stage(%s,%s,%s,%s)",
@@ -272,7 +317,7 @@ def record_checkpoint_slots(conn, job, before, pending, layers, *, accepted=None
                          (owner, owner, Jsonb(changes)))
 
 
-def checkpoint_plan(conn, job, planned, style_effect=None, *, groups=(), module_plan=None):
+def checkpoint_plan(conn, job, planned, style_effect=None, *, groups=(), module_plan=None, storyboard=None):
     assert_lease(conn, job)
     revision_id = job.payload["revision_id"]
     document, pending, touched = conn.execute("""select document,pending,touched_layers from hyperframe_layer_scenes
@@ -285,9 +330,17 @@ def checkpoint_plan(conn, job, planned, style_effect=None, *, groups=(), module_
             target = next((item for item in reversed(planned) if item["kind"] != "effect"), None)
         effect = {**style_effect, "targetId": target["id"] if target else None}
         planned = [*planned, {**slot(effect, document["output"]["duration"] * 30), "prepared": effect}]
+    if storyboard:
+        groups = [beat["group"] for beat in storyboard["scenes"]]
     fresh_ids = [item["id"] for item in [*planned, *groups]]
     if reserved.intersection(fresh_ids) or len(set(fresh_ids)) != len(fresh_ids) or len(occupied) + len(planned) > MAX_LAYERS:
         invalid("Rencana bertabrakan dengan lapisan di timeline atau melebihi batas.")
+    if storyboard:
+        if len(document["groups"]) + len(groups) > MAX_LAYERS:
+            invalid_storyboard("conflicts with the timeline's current groups.")
+        document["sceneTransitions"] = [*document.get("sceneTransitions", []), *storyboard["transitions"]]
+        conn.execute("update hyperframe_layer_runs set request=request || %s where id=%s",
+                     (Jsonb({"guided": True, "storyboardPlan": storyboard}), job.payload["run_id"]))
     ordering = [item["id"] for item in planned]
     document["groups"].extend(groups)
     listed = [{**item, "runId": job.payload["run_id"], "before": ordering[index + 1:]} for index, item in enumerate(planned)]
@@ -435,7 +488,13 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
                           "reason": "superseded" if newer else "layer_removed"}])))
     elif not current and layer_id not in touched and waiting:
         group_id = layer["groupId"]
-        if not group_id or any(item["id"] == group_id for item in document["groups"]):
+        group = next((item for item in document["groups"] if item["id"] == group_id), None)
+        if not group_id or group:
+            if run.get("guided") and group and run.get("storyboardPlan"):
+                original = next(beat["group"] for beat in run["storyboardPlan"]["scenes"] if beat["group"]["id"] == group_id)
+                if group["end"] - group["start"] == original["end"] - original["start"]:
+                    offset = group["start"] - original["start"]
+                    layer = {**layer, "start": layer["start"] + offset, "end": layer["end"] + offset}
             before = waiting[0].get("before", ordering[ordering.index(layer_id) + 1:])
             if layer["kind"] == "effect":
                 pending.append({**waiting[0], "before": before, "prepared": layer})
@@ -458,6 +517,80 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
     conn.execute("update jobs set updated_at=clock_timestamp() where id=%s", (job.id,))
     conn.commit()
     return True
+
+
+def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, stream):
+    plan = run.get("storyboardPlan")
+    expected = set(run.get("resumeSceneIds", []))
+    completed = set()
+    if plan is not None and not expected:
+        return True
+    events = iter(stream)
+    while True:
+        try:
+            event = next(events)
+        except StopIteration:
+            break
+        except LayerRecordError as error:
+            if plan is None:
+                raise VisualDirectionError("storyboard arrived as incomplete or invalid JSON.") from error
+            raise
+        kind = event.get("type")
+        if plan is None:
+            if kind != "storyboard":
+                raise VisualDirectionError("needs a complete storyboard record before the captions.")
+            plan = plan_storyboard(event, document["output"], image_ids, style_effect=run.get("styleEffect"), starter=starter,
+                                   require_action=bool(run.get("actionDirection") and requires_visual(document["output"], run.get("prompt"))))
+            run = {**run, "storyboardPlan": plan}
+            expected = {beat["id"] for beat in plan["scenes"]}
+            frames = document["output"]["duration"] * document["output"]["fps"]
+            planned = [
+                {**slot(layer, frames), "authored" if beat.get("visual") and layer["kind"] in ("action", "background") else "draft": layer}
+                for beat in plan["scenes"] for layer in beat["slots"]
+            ]
+            checkpoint_plan(conn, job, planned, storyboard=plan)
+        elif kind == "scene":
+            scene_id = event.get("id")
+            if not isinstance(scene_id, str) or scene_id not in expected:
+                invalid_storyboard("returned a scene outside the assigned outline.")
+            if scene_id in completed:
+                continue
+            beat = next(item for item in plan["scenes"] if item["id"] == scene_id)
+            layers = compile_storyboard_scene(beat, event)
+            order = [layer["id"] for layer in layers]
+            for layer in layers:
+                if beat.get("visual") and layer["kind"] in ("background", "action"):
+                    continue
+                if not checkpoint_layer(conn, job, layer, run, ordinal, order):
+                    invalid_storyboard("exceeded the current composition budget.")
+            completed.add(scene_id)
+            if completed == expected:
+                break
+        elif kind == "done":
+            break
+        else:
+            invalid_storyboard("sent a record outside the scene contract.")
+    return plan is not None and completed == expected
+
+
+def fit_preset_copy(layer, raw, originals, document):
+    neighbors = [*originals.values(), *document["layers"]]
+    nearby = [item for item in neighbors if item["id"] != layer["id"] and item["kind"] == "text" and
+              item.get("groupId") == layer.get("groupId") and item["y"] > layer["y"] and
+              item["x"] < layer["x"] + layer["width"] and item["x"] + item["width"] > layer["x"]]
+    if nearby:
+        layer["height"] = max(.005, min(layer["height"], min(item["y"] for item in nearby) - layer["y"] - .015))
+    layer["height"] = max(.005, min(layer["height"], 1 - layer["y"]))
+    backdrops = [item for item in document["layers"] if item.get("groupId") == layer.get("groupId") and
+                 (item["kind"] == "background" or (item["kind"] == "shape" and item.get("shape") == "rectangle")) and
+                 item["x"] <= layer["x"] and item["y"] <= layer["y"] and item["x"] + item["width"] >= layer["x"] + layer["width"] and
+                 item["y"] + item["height"] >= layer["y"] + layer["height"] and item["opacity"] == 1 and not item["hidden"]]
+    background = backdrops[-1]["color"] if backdrops else "#13130f"
+    fit = {"minSize": max(.008, layer["size"] * .76), "maxReadingUnits": max(2, (layer["end"] - layer["start"]) // 10),
+           "verbatim": raw.get("verbatim") is True}
+    if not backdrops or any(item["kind"] == "image" and item.get("groupId") == layer.get("groupId") for item in neighbors):
+        fit["backingColor"] = background
+    layer.update(color=readable_color(background, layer["color"]), textFit=fit)
 
 
 def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
@@ -499,30 +632,76 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
     if has_media:
         checkpoint_stage(conn, job, "media_prepared")
     image_ids = [item["path"].rsplit("/", 1)[-1].split(".")[0] for item in assets]
-    fonts = sorted({font["family"] for font in font_manifest()})
+    font_weights = {}
+    for font in font_manifest():
+        font_weights.setdefault(font["family"], []).append(font["weight"])
+    fonts = sorted(font_weights)
     frames = document["output"]["duration"] * document["output"]["fps"]
     originals = {layer["id"]: layer for layer in slots}
+    guided = run.get("guided") or (run.get("actionDirection") and requires_visual(document["output"], run.get("prompt")))
+    if guided:
+        run = {**run, "guided": True}
+    catalog = run.get("moduleCatalog")
+    key = hyperframe_provider()
+    if group_edit or scoped or (catalog and not slots):
+        author = build_group_prompt if group_edit else build_scoped_prompt
+        composition = author(run, document, image_ids, fonts) if group_edit or scoped else module_prompt(catalog, run, document, image_ids, fonts)
+        guidance = motion_graphics_guidance(document["output"], scope=run["mode"])
+        prompt = "\n".join((ESTIMATE_INSTRUCTION, guidance, composition))
+    else:
+        prompt = prompt_for(run, document, draft, starter, parent, originals, image_ids, fonts)
+    generation_path = "group" if group_edit else "modules" if catalog else "layers"
+    effort = layer_effort(run["mode"] if generation_path == "layers" else generation_path)
+    checkpoint_dispatch(conn, job, prompt, effort, generation_path)
+
+    def open_response(instruction):
+        if call is not None:
+            return iter(call(key, instruction))
+        return provider_records(key, instruction, effort=effort, multiline_objects=bool(guided),
+                                on_text=lambda: checkpoint_first_text(conn, job))
+
+    if guided:
+        received_all = False
+        for attempt in range(1 + int(not run.get("storyboardPlan") and bool(run.get("actionDirection")))):
+            response = open_response(prompt)
+            try:
+                received_all = generate_storyboard(conn, job, run, document, starter, ordinal, image_ids,
+                                                   generation_records(conn, job, response))
+                break
+            except VisualDirectionError as error:
+                if attempt or run.get("storyboardPlan") or not run.get("actionDirection"):
+                    raise
+                checkpoint_rejected_record(conn, job)
+                prompt += f"\nRepair the storyboard before writing captions. Validation found: {error}"
+            finally:
+                close = getattr(response, "close", None)
+                if close:
+                    close()
+    else:
+        response = open_response(prompt)
+        stream = generation_records(conn, job, response)
+        try:
+            if group_edit:
+                generate_group_edit(conn, job, run, ordinal, document, frames, image_ids, fonts, stream)
+                return
+            received_all = generate_slot_layers(conn, job, run, document, ordinal, image_ids, font_weights, originals, stream)
+        finally:
+            close = getattr(response, "close", None)
+            if close:
+                close()
+    finish_generation(conn, job, run, received_all)
+
+
+def generate_slot_layers(conn, job, run, document, ordinal, image_ids, font_weights, originals, stream):
+    frames = document["output"]["duration"] * document["output"]["fps"]
+    fonts = sorted(font_weights)
     expected = {key: slot(value, frames) for key, value in originals.items()}
     ordering = list(expected)
     completed = set()
     finished = False
     catalog = run.get("moduleCatalog")
     module_selected = bool(run.get("modulePlan"))
-    key = hyperframe_provider()
-    prompt = (build_group_prompt(run, document, image_ids, fonts) if group_edit else
-              build_scoped_prompt(run, document, image_ids, fonts) if scoped else
-              module_prompt(catalog, run, document, image_ids, fonts) if catalog and not slots else
-              prompt_for(run, document, draft, starter, parent, originals, image_ids, fonts))
-    prompt = ESTIMATE_INSTRUCTION + "\n" + prompt
-    generation_path = "group" if group_edit else "modules" if catalog else "layers"
-    effort = layer_effort(run["mode"] if generation_path == "layers" else generation_path)
-    checkpoint_dispatch(conn, job, prompt, effort, generation_path)
-    response = (call(key, prompt) if call is not None else provider_records(
-        key, prompt, effort=effort, on_text=lambda: checkpoint_first_text(conn, job)))
-    stream = generation_records(conn, job, response)
-    if group_edit:
-        generate_group_edit(conn, job, run, ordinal, document, frames, image_ids, fonts, stream)
-        return
+    scoped = run["mode"] in ("new", "change")
     for event in stream:
         if event.get("type") == "plan":
             if expected:
@@ -584,6 +763,10 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
                     raise
                 checkpoint_rejected_record(conn, job)
                 continue
+            if layer["kind"] == "text":
+                layer["weight"] = min(font_weights[layer["font"]], key=lambda weight: abs(weight - layer["weight"]))
+                if module_selected or run.get("fixedPreset"):
+                    fit_preset_copy(layer, raw, originals, document)
             if not checkpoint_layer(conn, job, layer, run, ordinal, ordering):
                 checkpoint_rejected_record(conn, job)
                 continue
@@ -598,8 +781,12 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
             invalid("Catatan generasi lapisan tidak dikenali.")
         else:
             checkpoint_rejected_record(conn, job)
+    return finished and bool(expected)
+
+
+def finish_generation(conn, job, run, received_all):
     assert_lease(conn, job)
-    received_all = finished and bool(expected)
+    revision_id = job.payload["revision_id"]
     unfinished = received_all and conn.execute("""select exists (select 1 from hyperframe_layer_scenes s,
         jsonb_array_elements(s.pending) item where s.revision_id=%s and item->>'runId'=%s)""",
         (revision_id, job.payload["run_id"])).fetchone()[0]

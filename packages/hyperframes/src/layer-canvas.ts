@@ -1,6 +1,9 @@
 import type { Composition, Layer, LayerGroup } from './layers'
 import type { LayerPosition, LayerTimingOverride } from './layer-runtime'
 import { canvasEffectActive, canvasEffectTransform, canvasItemVisible, canvasPaintUnits, canvasTimingFor } from './layer-canvas-geometry'
+import { findSceneCuts, sampleSceneTransition } from './scene-transitions'
+import { layoutGeneratedText, paintGeneratedText, type GeneratedTextLayout } from './generated-text'
+import { drawAction } from './action-scene/main'
 
 export type LayerCanvasContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export type LayerCanvasSurface = HTMLCanvasElement | OffscreenCanvas
@@ -71,7 +74,10 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
   const { width, height } = scene.output
   const unit = Math.min(width, height)
   const effects = scene.layers.filter((layer): layer is Effect => layer.kind === 'effect')
+  const groups = new Map(scene.groups.map(group => [group.id, group]))
+  const sceneCuts = findSceneCuts(scene)
   const textLayouts = new Map<string, Piece[][]>()
+  const fittedText = new Map<string, GeneratedTextLayout>()
   let groupSurface: LayerCanvasContext | undefined
   let grain: LayerCanvasContext | undefined
   let grainFrame = -1
@@ -97,7 +103,34 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
     if (effect.wipe < 1) { ctx.beginPath(); ctx.rect(0, 0, w * effect.wipe, h); ctx.clip() }
   }
 
-  function drawText(ctx: LayerCanvasContext, layer: Text, w: number, frame: number, timing?: LayerTimingOverride) {
+  function fittedLayout(ctx: LayerCanvasContext, layer: Text, width: number, height: number) {
+    let layout = fittedText.get(layer.id)
+    if (!layout) {
+      ctx.save()
+      layout = layoutGeneratedText(layer, { width, height, unit }, (text, size) => {
+        ctx.font = `${layer.weight} ${size}px "${layer.font}", sans-serif`
+        const metrics = ctx.measureText(text)
+        return {
+          width: metrics.width,
+          ascent: metrics.actualBoundingBoxAscent || size * .84,
+          descent: metrics.actualBoundingBoxDescent || size * .18,
+        }
+      })
+      ctx.restore()
+      fittedText.set(layer.id, layout)
+    }
+    return layout
+  }
+
+  function drawText(ctx: LayerCanvasContext, layer: Text, w: number, h: number, frame: number, timing?: LayerTimingOverride) {
+    const target = (name: Effect['effect']) => effects.filter(effect => effect.effect === name &&
+      (effect.targetId === layer.id || (layer.groupId && effect.targetId === layer.groupId)) && canvasEffectActive(scene, effect, frame, timing)).at(-1)
+    const rise = target('rise'), focus = target('focus')
+    if (layer.textFit) {
+      const motion = (effect?: Effect) => effect && { progress: ease(progress(effect, frame, timing)), amount: effect.intensity * effect.opacity }
+      paintGeneratedText(ctx, layer, fittedLayout(ctx, layer, w, h), w, h, { rise: motion(rise), focus: motion(focus) })
+      return
+    }
     const fontSize = layer.size * unit
     ctx.font = `${layer.weight} ${fontSize}px "${layer.font}", sans-serif`
     ctx.textAlign = 'left'
@@ -108,9 +141,6 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
       lines = wrap(layer.text, w, value => ctx.measureText(value).width)
       textLayouts.set(layer.id, lines)
     }
-    const target = (name: Effect['effect']) => effects.filter(effect => effect.effect === name &&
-      (effect.targetId === layer.id || (layer.groupId && effect.targetId === layer.groupId)) && canvasEffectActive(scene, effect, frame, timing)).at(-1)
-    const rise = target('rise'), focus = target('focus')
     const wordCount = lines.flat().reduce((max, piece) => Math.max(max, piece.word + 1), 1)
     const letterCount = lines.flat().reduce((max, piece) => Math.max(max, piece.firstLetter + graphemes(piece.text).length), 1)
     const phase = (effect: Effect, i: number, total: number) => ease((progress(effect, frame, timing) - .48 * i / total) / .52)
@@ -176,8 +206,11 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
     ctx.translate(x * width, y * height)
     ctx.globalAlpha *= layer.opacity
     transform(ctx, layer.id, w, h, frame, timing)
-    if (layer.kind === 'text') drawText(ctx, layer, w, frame, timing)
-    else if (layer.kind === 'image') {
+    if (layer.kind === 'text') drawText(ctx, layer, w, h, frame, timing)
+    else if (layer.kind === 'action') {
+      const { start, end } = canvasTimingFor(layer, timing)
+      drawAction(ctx, layer.visual, w, h, frame, start, end, scene.output.fps)
+    } else if (layer.kind === 'image') {
       const image = layer.assetId && media.image(layer.assetId)
       if (image) fitImage(ctx, image, w, h, layer.fit)
     } else {
@@ -217,6 +250,11 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
   }
 
   return {
+    textReviewIds() {
+      return scene.layers.flatMap(layer => layer.kind === 'text' && layer.textFit && !layer.hidden && layer.opacity > 0 &&
+        (!layer.groupId || !groups.get(layer.groupId)?.hidden) &&
+        fittedLayout(context, layer, layer.width * width, layer.height * height).needsReview ? [layer.id] : [])
+    },
     draw(frame: number, timing?: LayerTimingOverride, position?: LayerPosition) {
       context.save()
       context.setTransform(1, 0, 0, 1, 0, 0)
@@ -228,10 +266,22 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
         if (unit.kind === 'layer') drawLayer(context, unit.layer, frame, timing, position)
         else drawGroup(unit.group, unit.layers, frame, timing, position)
       }
+      const cut = sampleSceneTransition(timing ? findSceneCuts(scene, timing) : sceneCuts, frame)
+      if (cut) {
+        context.fillStyle = cut.color
+        if (cut.style === 'wipe') {
+          const covered = width * cut.coverage
+          context.fillRect(cut.afterCut ? width - covered : 0, 0, covered, height)
+        } else {
+          context.globalAlpha = cut.coverage
+          context.fillRect(0, 0, width, height)
+        }
+      }
       context.restore()
     },
     dispose() {
       textLayouts.clear()
+      fittedText.clear()
       if (groupSurface) groupSurface.canvas.width = 0
       if (grain) grain.canvas.width = 0
       groupSurface = undefined

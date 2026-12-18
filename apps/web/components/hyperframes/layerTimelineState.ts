@@ -230,6 +230,11 @@ export function applyLayerSuggestion(current: Layer, suggestion: LayerSuggestion
     if (field === 'id' || field === 'groupId' || field === 'kind') return false
     if (manualTiming && (field === 'start' || field === 'end')) return false
     if (field === 'hidden' && current.hidden !== before.hidden) return false
+    if (field === 'textFit' && before.kind === 'text') return JSON.stringify(before.textFit ?? null) !== JSON.stringify(value ?? null)
+    if (field === 'visual' && before.kind === 'action' && current.kind === 'action') {
+      const prior = JSON.stringify(before.visual)
+      return JSON.stringify(current.visual) === prior && JSON.stringify(value) !== prior
+    }
     return before[field as keyof Layer] !== value
   })
   return { ...current, ...Object.fromEntries(changes) }

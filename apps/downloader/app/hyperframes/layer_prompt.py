@@ -15,6 +15,7 @@ _KIND_FIELDS = {
     "image": frozenset({"assetId", "fit"}),
     "text": frozenset({"text", "font", "weight", "size", "color", "align"}),
     "effect": frozenset({"effect", "intensity"}),
+    "action": frozenset({"visual"}),
 }
 _LAYERS_FIELDS = frozenset({"id", "kind", "name", "groupId", *_COMMON_FIELDS})
 _LAYER_CONTEXT_FIELDS = (

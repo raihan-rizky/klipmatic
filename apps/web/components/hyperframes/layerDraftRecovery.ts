@@ -1,4 +1,5 @@
 import type { Composition, Layer } from '../../../../packages/hyperframes/src/layers'
+import { sceneTransitionKey } from '../../../../packages/hyperframes/src/scene-transitions'
 import type { RecoveryRecord } from '@/lib/hyperframes/editorRecoveryStore'
 import { applyLayerDelta, hasLayerDelta, isLayerDeltaApplied, layerDelta, type LayerDelta } from './layerEditorClient'
 
@@ -25,14 +26,19 @@ export function rebaseLayerDraft(draft: DraftContent, remote: Composition, versi
   const baseById = new Map(base.layers.map(layer => [layer.id, layer]))
   const remoteById = new Map(remote.layers.map(layer => [layer.id, layer]))
   const removedGroups = new Map<string, boolean>()
-  if (delta.groups) for (const group of base.groups) {
-    if (delta.groups.some(item => item.id === group.id)) continue
-    const actual = remote.groups.find(item => item.id === group.id)
+  const originalGroups = new Map(base.groups.map(group => [group.id, group]))
+  const remoteGroups = new Map(remote.groups.map(group => [group.id, group]))
+  for (const change of delta.groupChanges ?? []) {
+    const group = originalGroups.get(change.id)
+    if (change.value || !group) continue
+    const actual = remoteGroups.get(group.id)
     if (!actual) { removedGroups.set(group.id, false); continue }
     const beforeMembers = base.layers.filter(layer => layer.groupId === group.id)
     const actualMembers = remote.layers.filter(layer => layer.groupId === group.id)
     const key = 'group:' + group.id
-    const concurrentChange = !equivalent(group, actual) || !equivalent(beforeMembers, actualMembers)
+    const cutsOf = (scene: Composition) => scene.sceneTransitions?.filter(cut => cut.fromGroupId === group.id || cut.toGroupId === group.id) ?? []
+    const concurrentChange = !equivalent(group, actual) || !equivalent(beforeMembers, actualMembers) ||
+      !equivalent(cutsOf(base), cutsOf(remote))
     if (concurrentChange) {
       const changed = actualMembers.filter(layer => !equivalent(layer, baseById.get(layer.id))).map(layer => layer.name)
       conflicts.push({ key, label: group.name + ' · Remove group', current: changed.length ? changed : actual.name,
@@ -61,24 +67,27 @@ export function rebaseLayerDraft(draft: DraftContent, remote: Composition, versi
     if (fields.length) changes.push({ ...change, fields })
   }
 
-  let groups: Composition['groups'] | undefined
-  if (delta.groups) {
-    const original = new Map(base.groups.map(group => [group.id, group]))
-    const localGroups = new Map(delta.groups.map(group => [group.id, group]))
-    const remoteGroups = new Map(remote.groups.map(group => [group.id, group]))
-    for (const id of new Set([...original.keys(), ...localGroups.keys()])) {
-      const before = original.get(id) ?? null
-      const after = localGroups.get(id) ?? null
-      if (removedGroups.has(id)) {
-        if (removedGroups.get(id)) remoteGroups.delete(id)
-        continue
-      }
-      if (equivalent(before, after) || !choose('group:' + id, (after ?? before)!.name + ' · Group', before, remoteGroups.get(id) ?? null, after)) continue
-      if (after) remoteGroups.set(id, after)
+  const groupChanges: NonNullable<LayerDelta['groupChanges']> = []
+  for (const change of delta.groupChanges ?? []) {
+    const { id, value } = change
+    const before = originalGroups.get(id) ?? null
+    const actual = remoteGroups.get(id) ?? null
+    if (removedGroups.has(id) ? removedGroups.get(id) :
+      choose('group:' + id, (value ?? before)!.name + ' · Group', before, actual, value)) {
+      groupChanges.push(change)
+      if (value) remoteGroups.set(id, value)
       else remoteGroups.delete(id)
     }
-    groups = [...remoteGroups.values()]
   }
+  const cutChanges = (delta.transitionChanges ?? []).filter(change => {
+    if (!remoteGroups.get(change.fromGroupId)?.scene || !remoteGroups.get(change.toGroupId)?.scene ||
+        removedGroups.has(change.fromGroupId) || removedGroups.has(change.toGroupId)) return false
+    const key = sceneTransitionKey(change)
+    const matching = (scene: Composition) => scene.sceneTransitions?.find(cut => sceneTransitionKey(cut) === key) ?? null
+    const from = remoteGroups.get(change.fromGroupId)!
+    const to = remoteGroups.get(change.toGroupId)!
+    return choose('transition:' + key, from.name + ' → ' + to.name, matching(base), matching(remote), change.value)
+  })
   let order: string[] | undefined
   if (delta.order) {
     const common = new Set(delta.order.filter(id => baseById.has(id) && remoteById.has(id)))
@@ -95,7 +104,7 @@ export function rebaseLayerDraft(draft: DraftContent, remote: Composition, versi
   }
   let document = remote
   let valid = true
-  try { document = applyLayerDelta(remote, { changes, groups, order }) }
+  try { document = applyLayerDelta(remote, { changes, groupChanges, transitionChanges: cutChanges, order }) }
   catch {
     valid = false
     conflicts.push({ key: 'composition', label: 'Composition structure', current: 'Saved timeline', proposed: 'Recovered timeline' })

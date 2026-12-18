@@ -2,10 +2,11 @@
 
 import { Pause, Play, Redo2, Trash2, Undo2 } from 'lucide-react'
 import dynamic from 'next/dynamic'
-import { useEffect, useRef, useState, type RefObject } from 'react'
-import { detachLayer, FRAME_ID, makeLayer, parseComposition, type Composition, type Layer, type LayerGroup, type LayerKind, type Presentation } from '../../../../packages/hyperframes/src/layers'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { detachLayer, FRAME_ID, makeLayer, mergeComposition, parseComposition, type Composition, type Layer, type LayerGroup, type LayerKind, type Presentation } from '../../../../packages/hyperframes/src/layers'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { insertLayerModule, LAYER_MODULES } from '../../../../packages/hyperframes/src/layer-modules'
+import { findSceneCuts, sceneTransitionKey, type SceneCut, type SceneTransition } from '../../../../packages/hyperframes/src/scene-transitions'
 import type { HyperframeDraft } from '@/lib/hyperframes/types'
 import type { SavedVideo } from '@/lib/hyperframes/exports'
 import type { HyperframeExportMode } from '@/lib/hyperframes/exportMode'
@@ -22,11 +23,17 @@ import { LayerGenerationStrip, LayerRowProgress } from './LayerGenerationStrip'
 import { changedLayerFields, layerCommand, LayerRequestError, layerRequest } from './layerEditorClient'
 import { applyTimelineTiming, makePendingLayerEditable, timelineRows, toggleLayerVisibility, trimLayer,
   type LayerTimingChange, type LayerTrim, type TimelineTimingPreview } from './layerTimelineState'
+import { SceneCutControls } from './SceneCutControls'
+import { SceneStrip } from './SceneStrip'
 import { useLayerEditor } from './useLayerEditor'
 import { useBrowserLayerExport } from './useBrowserLayerExport'
 import styles from './layerEditor.module.css'
 
 const emptyImages: Record<string, string> = {}
+const keyForCut = (cut: SceneCut) => sceneTransitionKey({ fromGroupId: cut.from.id, toGroupId: cut.to.id })
+const setSceneTransition = (scene: Composition, cut: SceneCut, value: SceneTransition | null) => mergeComposition(scene, {
+  changes: [], transitionChanges: [{ fromGroupId: cut.from.id, toGroupId: cut.to.id, value }],
+})
 const Canvas = dynamic(() => import('./LayerCanvas'), { ssr: false, loading: () => <div className={styles.canvasSkeleton} role="status" aria-label="Loading preview" /> })
 const Inspector = dynamic(() => import('./LayerInspector'), { ssr: false, loading: () => <div className={styles.inspectorSkeleton} role="status" aria-label="Loading layer properties" /> })
 const StyleBrowser = dynamic(() => import('./LayerStyleBrowser'), { ssr: false })
@@ -54,6 +61,9 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   const frameRef = useRef(0)
   frameRef.current = frame
   const [playing, setPlaying] = useState(false)
+  const [selectedCut, setSelectedCut] = useState<{ key: string; anchor: HTMLButtonElement } | null>(null)
+  const [cutPlayback, setCutPlayback] = useState<{ end: number; cut: SceneCut; value: SceneTransition | null } | null>(null)
+  const [textReview, setTextReview] = useState<string[]>([])
   const [stylesOpen, setStylesOpen] = useState(false)
   const styleOpener = useRef<HTMLButtonElement>(null)
   const layerDisclosure = useRef<HTMLDetailsElement>(null)
@@ -87,6 +97,11 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   const output = scene?.output ?? draft.output
   const { duration, fps } = output
   const limit = duration * fps
+  const cuts = useMemo(() => scene ? findSceneCuts(scene) : [], [scene])
+  const activeCut = selectedCut ? cuts.find(cut => keyForCut(cut) === selectedCut.key) : undefined
+  const previewScene = useMemo(() => scene && cutPlayback ? setSceneTransition(scene, cutPlayback.cut, cutPlayback.value) : scene,
+    [scene, cutPlayback])
+  const cutPositions = [0, ...cuts.map(cut => cut.frame), limit]
 
   useEffect(() => {
     const flush = editor.flush
@@ -100,13 +115,19 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
     let animation = 0
     const tick = (now: number) => {
       const next = Math.floor((now - start) * fps / 1000)
-      if (next >= limit) { setFrame(limit - 1); setPlaying(false); return }
+      const end = cutPlayback?.end ?? limit
+      if (next >= end) {
+        setFrame(end - 1)
+        setPlaying(false)
+        setCutPlayback(null)
+        return
+      }
       setFrame(Math.max(0, next))
       animation = requestAnimationFrame(tick)
     }
     animation = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(animation)
-  }, [fps, limit, playing])
+  }, [fps, limit, playing, cutPlayback])
 
   const pollingExport = render?.status === 'queued' || render?.status === 'rendering'
   useEffect(() => {
@@ -179,12 +200,16 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
     catch (cause) { setError(cause); return false }
   }
   const updateLayer = (id: string, patch: Partial<Layer>, session?: string) => change(current => ({
-    ...current, layers: current.layers.map(item => item.id === id ? { ...item, ...patch } as Layer : item),
+    ...current, layers: current.layers.map(item => item.id === id ? {
+      ...item, ...(item.kind === 'text' && item.textFit && 'text' in patch && patch.text !== item.text ? { textFit: null } : {}), ...patch,
+    } as Layer : item),
   }), session)
   const updateGroup = (id: string, patch: Partial<LayerGroup>) => change(current => ({
     ...current, groups: current.groups.map(item => item.id === id ? { ...item, ...patch } : item),
   }))
   const selectLayer = (id: string) => {
+    setSelectedCut(null)
+    if (cutPlayback) { setPlaying(false); setCutPlayback(null) }
     setSelected(id)
     const target = scene?.layers.find(item => item.id === id) ?? scene?.groups.find(item => item.id === id)
     if (target && !playing && (frame < target.start || frame >= target.end)) setFrame(target.start)
@@ -197,6 +222,30 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
     selectLayer(id)
     requestAnimationFrame(() => timeline.current?.querySelector(`[data-layer-id="${id}"]`)
       ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }))
+  }
+  const selectScene = (next: LayerGroup) => {
+    selectLayer(next.id)
+    setPlaying(false)
+    setFrame(next.start)
+  }
+  const selectSceneCut = (cut: SceneCut, anchor: HTMLButtonElement) => {
+    setPlaying(false)
+    setCutPlayback(null)
+    setTrim(null)
+    setSelected(null)
+    setSelectedCut({ key: keyForCut(cut), anchor })
+    setFrame(Math.max(cut.from.start, cut.frame - Math.max(1, Math.ceil((cut.transition?.durationFrames ?? 0) / 2))))
+  }
+  const closeSceneCut = () => {
+    if (cutPlayback) { setPlaying(false); setCutPlayback(null) }
+    setSelectedCut(null)
+    selectedCut?.anchor.focus({ preventScroll: true })
+  }
+  const playSceneCut = (cut: SceneCut, value: SceneTransition | null) => {
+    setTrim(null)
+    setFrame(Math.max(cut.from.start, cut.frame - Math.round(fps * .65)))
+    setCutPlayback({ end: Math.min(cut.to.end, cut.frame + Math.round(fps * .65)), cut, value })
+    setPlaying(true)
   }
   const finishTrim = (edit: LayerTrim) => {
     setTrim(null)
@@ -214,8 +263,9 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   const removeSelection = () => {
     if (!scene || (!layer && !group)) return
     const position = timelineRows(scene, pending, expanded).findIndex(row => row.item.id === selected)
-    if (!change(current => ({ ...current, groups: current.groups.filter(item => item.id !== selected),
-      layers: current.layers.filter(item => item.id !== selected && (!group || item.groupId !== selected)),
+    if (!change(current => mergeComposition(current, {
+      changes: layer ? [{ id: layer.id, value: null }] : [],
+      ...(group ? { groups: current.groups.filter(item => item.id !== group.id) } : {}),
     }))) return
     const next = timelineRows(editor.current()!, pending.filter(item => item.id !== selected), expanded)
     const nextId = next[Math.max(0, Math.min(position, next.length - 1))]?.item.id ?? null
@@ -526,7 +576,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
         <div className={styles.monitorBar}><h3>Preview</h3><span>{output.width} × {output.height} · {fps} fps</span></div>
         <div className={styles.monitorWell}>
           <div className={styles.previewFrame} style={{ '--frame-ratio': output.width / output.height } as React.CSSProperties}>
-            {preview ? <Canvas scene={scene} images={images} frame={previewFrame} timing={timing}
+            {preview && previewScene ? <Canvas scene={previewScene} images={images} frame={previewFrame} timing={timing} onTextReview={setTextReview}
               selected={selected} expanded={expanded} onSelect={setSelected} onPause={() => setPlaying(false)}
               onPosition={({ id, x, y }) => {
                 if (editor.current()?.groups.some(candidate => candidate.id === id)) updateGroup(id, { x, y })
@@ -538,10 +588,12 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
         </div>
         <div className={styles.transport}>
           <button type="button" className={styles.iconButton} disabled={!preview} aria-label={playing ? 'Pause preview' : 'Play preview'} onClick={() => {
+            setCutPlayback(null)
             if (!playing && frame >= limit - 1) setFrame(0)
             setPlaying(!playing)
           }}>{playing ? <Pause aria-hidden size={17} /> : <Play aria-hidden size={17} />}</button>
           <span className={styles.timecode}>{(previewFrame / fps).toFixed(2)} / {duration}s</span>
+          {textReview.length > 0 && <span role="status" className={styles.textReview}>Text needs review</span>}
           <span className={styles.saveStatus} role="status">{editor.deviceDraft === 'saved'
             ? editor.saving ? 'Saving · Saved on this device' : 'Saved on this device'
             : editor.saving ? 'Saving' : editor.dirty || editor.hasUnconfirmedSave ? 'Unsaved changes' : remote ? 'Saved' : ''}
@@ -565,10 +617,12 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
               targets={scene ? [...scene.layers.filter(item => item.kind !== 'effect'), ...scene.groups] : []} />
           </div>
         </div>
-        {scene ? <LayerTimeline scene={scene} pending={pending} loading={Boolean(promptsPending)} frame={frame} selected={selected} expanded={expanded} trim={trim}
+        {scene ? <LayerTimeline scene={scene} pending={pending} loading={Boolean(promptsPending)} frame={previewFrame} selected={selected} expanded={expanded} trim={trim}
           timingPreview={timingPreview} onTimingPreview={next => { if (next) setPlaying(false); setTimingPreview(next) }}
           onTimingCommit={finishTiming} rowStatuses={rowStatuses}
-          onSeek={next => { setPlaying(false); setFrame(next) }} onSelect={selectLayer}
+          sceneStrip={<SceneStrip scene={scene} cuts={cuts} frame={previewFrame} selectedCut={activeCut ? keyForCut(activeCut) : null}
+            reviewIds={textReview} onSelectScene={selectScene} onSelectCut={selectSceneCut} />}
+          onSeek={next => { setCutPlayback(null); setPlaying(false); setFrame(next) }} onSelect={selectLayer}
           onExpand={id => setExpanded(old => {
             const next = new Set(old)
             if (next.has(id)) next.delete(id)
@@ -585,6 +639,9 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
         </div>)}
       </div>
 
+      {activeCut && selectedCut && <SceneCutControls key={selectedCut.key} cut={activeCut} anchor={selectedCut.anchor} fps={fps}
+        onPreview={value => playSceneCut(activeCut, value)} onClose={closeSceneCut}
+        onApply={value => { if (change(current => setSceneTransition(current, activeCut, value))) closeSceneCut() }} />}
       {scene && <Inspector key={selected ?? 'empty'} scene={scene} layer={layer} group={group} waiting={waiting} images={images}
         pending={pending} prompt={selected ? promptDrafts[selected] ?? '' : ''} suggestion={suggestion}
         starterSuggestion={group ? remote?.groupSuggestions?.find(item => item.targetId === group.id) : undefined}

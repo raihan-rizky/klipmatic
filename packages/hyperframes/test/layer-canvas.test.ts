@@ -3,8 +3,70 @@ import { activeLayerImageIds, createLayerCanvasRenderer, type LayerCanvasContext
 import { canvasLayerGeometry } from '../src/layer-canvas-geometry'
 import { createComposition, makeLayer, type LayerGroup } from '../src/layers'
 import { DEFAULT_OUTPUT } from '../src/contracts'
+import { layoutGeneratedText } from '../src/generated-text'
 
 describe('canvas layer frames', () => {
+  test('fits a wrapped title inside both dimensions', () => {
+    const layer = { ...makeLayer('text', 'title', 0, 90), size: .10, text: 'A clear title', textFit: { minSize: .04, maxReadingUnits: 6 } }
+    const layout = layoutGeneratedText(layer, { width: 180, height: 96, unit: 1080 }, (text, size) =>
+      ({ width: Array.from(text).length * size * .5, ascent: size * .8, descent: size * .2 }),
+    )
+    expect(layout.lines.map(line => line.text).join(' ')).toBe('A clear title')
+    expect(layout.fontSize).toBeGreaterThanOrEqual(43.2)
+    expect(layout.lines.every(line => line.text.length * layout.fontSize * .5 <= 180)).toBe(true)
+    expect(layout.lines.at(-1)!.baseline + layout.fontSize * .2).toBeLessThanOrEqual(96)
+  })
+
+  test('uses a coherent shorter line when generated copy exceeds its reading budget', () => {
+    const layer = { ...makeLayer('text', 'title', 0, 90), text: 'Wait for the cat to walk over first.',
+      textFit: { minSize: .04, maxReadingUnits: 3, alternate: 'Let it approach' } }
+    const layout = layoutGeneratedText(layer, { width: 770, height: 160, unit: 1080 }, (text, size) =>
+      ({ width: text.length * size * .46, ascent: size * .8, descent: size * .2 }),
+    )
+    expect(layout.lines.map(line => line.text)).toEqual(['Let it approach'])
+  })
+
+  test('keeps hyphenated words together and aligns fitted copy to the bottom', () => {
+    const layer = { ...makeLayer('text', 'title', 0, 90), size: .04, text: 'Jangan buru-buru',
+      textFit: { minSize: .04, maxReadingUnits: 2, verticalAlign: 'bottom' as const } }
+    const layout = layoutGeneratedText(layer, { width: 120, height: 100, unit: 1000 }, (text, size) =>
+      ({ width: text.length * size * .3, ascent: size * .8, descent: size * .2 }),
+    )
+    expect(layout.lines.map(line => line.text)).toEqual(['Jangan', 'buru-buru'])
+    expect(layout.lines.at(-1)?.baseline).toBe(92)
+  })
+
+  test('sizes a long word to keep it whole before breaking the line', () => {
+    const layer = { ...makeLayer('text', 'title', 0, 90), size: .12, text: 'Kepercayaan tumbuh.',
+      textFit: { minSize: .05, maxReadingUnits: 8 } }
+    const layout = layoutGeneratedText(layer, { width: 500, height: 270, unit: 1000 }, (text, size) =>
+      ({ width: text.length * size * .52, ascent: size * .8, descent: size * .2 }),
+    )
+    expect(layout.lines.map(line => line.text)).toEqual(['Kepercayaan', 'tumbuh.'])
+  })
+
+  test('flags short reading time without reducing a generated instruction to a fragment', () => {
+    const layer = { ...makeLayer('text', 'title', 0, 90), text: 'Jangan mengejar kucing.',
+      textFit: { minSize: .04, maxReadingUnits: 1 } }
+    const layout = layoutGeneratedText(layer, { width: 900, height: 200, unit: 1000 }, (text, size) =>
+      ({ width: text.length * size * .46, ascent: size * .8, descent: size * .2 }),
+    )
+    expect(layout.lines.map(line => line.text).join(' ')).toBe(layer.text)
+    expect(layout.needsReview).toBe(true)
+  })
+
+  test('previews a legible excerpt while preserving verbatim text and grapheme boundaries', () => {
+    const wording = '👍🏽👍🏽👍🏽👍🏽👍🏽 extra words'
+    const layer = { ...makeLayer('text', 'title', 0, 90), size: .05, text: wording,
+      textFit: { minSize: .05, maxReadingUnits: 12, verbatim: true, alternate: 'Different text' } }
+    const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    const layout = layoutGeneratedText(layer, { width: 85, height: 55, unit: 1080 }, (text, size) =>
+      ({ width: Array.from(graphemes.segment(text)).length * size * .5, ascent: size * .8, descent: size * .2 }),
+    )
+    expect(layout.needsReview).toBe(true)
+    expect(layout.lines.map(line => line.text)).toEqual(['👍🏽👍🏽…'])
+    expect(layer.text).toBe(wording)
+  })
   test('loads only visible images and intersects group timing with a trim preview', () => {
     const group: LayerGroup = { id: 'group', name: 'Group', styleId: 'caption-news', presentation: 'grouped', start: 20, end: 60, x: 0, y: 0, scale: 1, opacity: 1, hidden: false }
     const image = { ...makeLayer('image', 'image', 30, 90), assetId: 'photo', groupId: group.id }
