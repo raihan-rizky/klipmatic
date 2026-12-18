@@ -26,7 +26,13 @@ Chrome runs as root in the existing container and requires `BROWSER_ALLOW_NO_SAN
 
 ## Capacity and lifecycle
 
-The worker supervises one browser at a time. Bootstrap is limited to 120 seconds; heartbeats run every 5 seconds (maximum allowed 15). Per attempt ceilings are 32 MiB profile, 512 MiB staging and 1.5 GiB summed owned-process RSS. At least 950 MiB available memory and `1 GiB reserve + profile/staging budgets` of disk are required before allocation. The runtime continuously checks actual usage and deadlines. Media deadlines remain shorter than the sticky TTL with a 60 second margin. Large batches are rejected before allocating a lease when their staging estimate exceeds the quota.
+Bootstrap has a 120-second deadline. The worker sends a heartbeat every 5 seconds, with a supported maximum of 15 seconds. The per-attempt ceilings are 32 MiB for the profile, 512 MiB for staging, and 1.5 GiB of proportional set size (PSS) across owned processes. PSS uses `/proc/<pid>/smaps_rollup` to apportion shared pages. Docker enforces a hard 2 GiB ceiling for the container.
+
+Before claiming or starting a source job, the worker requires at least 950 MiB of usable memory and 1 GiB of disk reserve plus the profile and staging budgets. A claim that loses capacity before bootstrap returns to the queue with its original readiness time and attempt budget. The project shows actual available slots and offers **Coba lagi** after five minutes of eligible waiting. The scheduler caps each feature at three active jobs, subject to the worker's capacity.
+
+`source.memory.limit` records a confirmed PSS overage. The worker stops the owned session and the job fails with `RESOURCE_LIMIT` and `MEMORY_LIMIT`. `source.memory.sample` records transitions into a partial sample and back to a complete sample. Three consecutive partial samples stop the session with `INTERNAL` and `BROWSER_UNAVAILABLE`, which uses the existing bounded retries. Use the job ID, attempt, and phase to connect these events with the queue decision. The memory fields are `session_pss_bytes`, `session_pss_limit_bytes`, `cgroup_memory_bytes`, and `cgroup_memory_limit_bytes`.
+
+Media deadlines leave a 60-second margin before the sticky lease expires. The worker checks a batch's staging estimate before allocating a lease.
 
 YouTube video format resolution has a 150-second deadline. Socket inactivity still times out within 15 seconds, and the preview dialog keeps its five-minute waiting window.
 
@@ -51,7 +57,7 @@ SOURCE_SESSION_ROOT=/scratch/sessions uv run --no-sync python -m scripts.verify_
 
 The verifier makes one attempt per invocation and stores only private egress fingerprints in its mode-0600 history. Reuse that history for subsequent controlled checks. It verifies Chrome has stopped before extraction and that the relay stops before media transfer. For an existing candidate, use `--video-only --segment-start START --segment-seconds DURATION`. The video canary accepts up to 120 seconds and its sample includes audio. The report includes the requested range, media hashes, decoded durations, HTTP status counts, consumed direct body bytes, and resource peaks. FFmpeg may read more source bytes than the output duration requires. Exit 0 requires decoded media and complete cleanup. Respect the source backoff before repeating a failed check.
 
-For deterministic image verification, run `uv run --no-sync python -m scripts.verify_worker_image --report /scratch/image-report.json` in a disposable, network-disabled container. This report is explicitly marked as a fixture and does not establish YouTube availability.
+For deterministic image verification, run `uv run --no-sync python -m scripts.verify_worker_image --report /scratch/image-report.json` in a disposable, network-disabled container. Confirm `ok`, `memory_sampling.chrome_mcp_pss_complete`, decodable fixture media, and complete cleanup. The report includes the longest check in `memory_sampling.max_check_ms`. For the live source check, start a fresh analysis with empty source and transcript caches in isolated staging, then play a generated candidate in the browser.
 
 ## Rollout and rollback
 

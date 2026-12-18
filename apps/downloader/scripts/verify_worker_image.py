@@ -13,12 +13,37 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from time import monotonic
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
+from app import source_session
 from app.browser_protocol import BrowserRunner
+from app.session_resources import is_alive
 from app.source_runtime import source_limits, validate_source_runtime
 
 from scripts.verify_source_download import verify
+
+
+def _browser_process_roles(owned):
+    roles = set()
+    chrome_path = os.fsencode(os.environ.get('BROWSER_EXECUTABLE', '/opt/chrome/chrome-linux64/chrome'))
+    for identity in owned:
+        if not is_alive(identity):
+            continue
+        try:
+            argv = Path(f'/proc/{identity.pid}/cmdline').read_bytes().split(b'\0')
+        except OSError:
+            continue
+        if not is_alive(identity):
+            continue
+        if argv[0] == chrome_path and not any(arg.startswith(b'--type=') for arg in argv[1:]):
+            roles.add('chrome')
+        if argv[0] == b'chrome-devtools-mcp' or any(
+            arg.endswith(b'/chrome-devtools-mcp/out/Default/gen/src/bin/chrome-devtools-mcp.js') for arg in argv
+        ):
+            roles.add('mcp')
+    return roles
 
 
 def main(argv=None):
@@ -26,8 +51,9 @@ def main(argv=None):
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args(argv)
     os.umask(0o077)
-    source_limits().root.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='image-fixture-', dir=source_limits().root.parent) as directory:
+    limits = source_limits()
+    limits.root.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='image-fixture-', dir=limits.root.parent) as directory:
         root = Path(directory)
         media = root/'fixture.mp4'
         subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:r=24:d=6',
@@ -35,6 +61,19 @@ def main(argv=None):
             '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', str(media)], check=True, timeout=30)
         content = media.read_bytes()
         state = {'proxy_media_requests': 0, 'proxy_resolutions': 0, 'direct_media_bytes': 0, 'identities': {}}
+        browser_pss_sampled = threading.Event()
+        max_check_ms = 0
+        check_resources = source_session.check_resources
+
+        def measure_resources(limits, manifest, *, phase=None):
+            nonlocal max_check_ms
+            started = monotonic()
+            sample = check_resources(limits, manifest, phase=phase)
+            max_check_ms = max(max_check_ms, round((monotonic() - started) * 1000))
+            if (phase == 'bootstrap' and sample.complete and sample.pss_bytes > 0
+                    and _browser_process_roles(manifest.owned) == {'chrome', 'mcp'}):
+                browser_pss_sampled.set()
+            return sample
 
         class Origin(BaseHTTPRequestHandler):
             protocol_version = 'HTTP/1.1'
@@ -50,6 +89,9 @@ def main(argv=None):
 
             def respond(self, head=False):
                 path = urlsplit(self.path).path
+                if path == '/source.html' and not browser_pss_sampled.wait(10):
+                    self.send_error(503)
+                    return
                 if path == '/egress':
                     body, mime = b'{"ip":"203.0.113.250"}', 'application/json'
                 elif path == '/fixture.json':
@@ -174,14 +216,20 @@ class KlipmaticImageFixtureIE(InfoExtractor):
         source_provider.run_command = fixture_command
         try:
             validate_source_runtime()
-            report = verify(source_url, audio_seconds=5, segment_seconds=1, runner=BrowserRunner())
+            with patch.object(source_session, 'check_resources', measure_resources):
+                report = verify(source_url, audio_seconds=5, segment_seconds=1, runner=BrowserRunner(), limits=limits)
             report['fixture'] = True
             report['fixture_extractor'] = True
             report['proxy_media_requests'] = state['proxy_media_requests']
             report['proxy_resolutions'] = state['proxy_resolutions']
             report['origin_direct_body_bytes'] = state['direct_media_bytes']
+            report['memory_sampling'] = {
+                'chrome_mcp_pss_complete': browser_pss_sampled.is_set(),
+                'max_check_ms': max_check_ms,
+            }
             report['ok'] = (report['ok'] and state['proxy_media_requests'] == 0
-                            and state['proxy_resolutions'] >= 2 and state['direct_media_bytes'] > 0)
+                            and state['proxy_resolutions'] >= 2 and state['direct_media_bytes'] > 0
+                            and browser_pss_sampled.is_set() and max_check_ms < limits.heartbeat_sec * 1000)
         finally:
             source_provider.run_command = command
             for server in (origin, proxy):
