@@ -1,4 +1,5 @@
 import itertools
+import logging
 import subprocess
 import sys
 import threading
@@ -9,7 +10,8 @@ from pathlib import Path
 import pytest
 from app.browser_protocol import SessionRequest
 from app.errors import JobError, StaleAttempt
-from app.session_resources import SessionLimits, resource_error
+from app.observability import bind_context, reset_context
+from app.session_resources import SessionLimits, SessionMemorySample, process_identity, resource_error
 from app.source_session import source_session
 
 from tests.browser_fakes import FakeRunner
@@ -88,9 +90,10 @@ def test_bootstrap_capacity_stop_keeps_supervisor_reason(tmp_path, monkeypatch, 
 
     runner = CancelledRunner(delay=10)
 
-    def exhaust_capacity(*_):
+    def exhaust_capacity(*_, **__):
         if runner.requests:
             raise resource_error('MEMORY_LIMIT')
+        return SessionMemorySample(0, True)
 
     monkeypatch.setattr('app.source_session.check_resources', exhaust_capacity)
     with (
@@ -103,6 +106,87 @@ def test_bootstrap_capacity_stop_keeps_supervisor_reason(tmp_path, monkeypatch, 
     assert not error.value.waits_for_capacity
     assert runner.all_closed
     assert not list((tmp_path/'sessions').glob('session-*'))
+
+    monkeypatch.undo()
+    with source_session(request(), runner=FakeRunner(), limits=limits(tmp_path),
+                        heartbeat=lambda: None, observe=lambda *_: None):
+        pass
+
+
+def test_complete_sample_resets_partial_sample_count(tmp_path, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    runner = FakeRunner()
+    complete = SessionMemorySample(1024, True)
+    partial = SessionMemorySample(512, False)
+    readings = iter([partial, partial, complete, partial, partial, complete])
+    recovered = threading.Event()
+
+    def check(*_args, **_kwargs):
+        if not runner.requests:
+            return complete
+        sample = next(readings, None)
+        if sample is None:
+            recovered.set()
+            return complete
+        return sample
+
+    monkeypatch.setattr('app.source_session.check_resources', check)
+    token = bind_context(job_id='test-memory-recovery', job_type='ingest', attempt=2)
+    try:
+        with source_session(request(), runner=runner, limits=limits(tmp_path),
+                            heartbeat=lambda: None, observe=lambda *_: None) as session:
+            assert recovered.wait(2)
+            session.check_active()
+    finally:
+        reset_context(token)
+
+    events = [record.event_fields for record in caplog.records if record.getMessage() == 'source.memory.sample']
+    assert [fields['status'] for fields in events] == ['partial', 'complete', 'partial', 'complete']
+    assert all(fields['job_id'] == 'test-memory-recovery' and fields['attempt'] == 2 for fields in events)
+    assert all(fields['session_pss_limit_bytes'] == 1_610_612_736 for fields in events)
+    assert all(fields['reason'] == 'PSS_SAMPLE_UNAVAILABLE' for fields in events if fields['status'] == 'partial')
+
+
+def test_third_partial_sample_cancels_bootstrap_and_cleans_owned_process(tmp_path, monkeypatch, caplog):
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], start_new_session=True)
+    runner = FakeRunner(delay=10)
+    runner.identity = process_identity(child.pid)
+    assert runner.identity is not None
+    readings = []
+
+    def check(*_args, **_kwargs):
+        if not runner.requests:
+            return SessionMemorySample(0, True)
+        readings.append(False)
+        return SessionMemorySample(0, False)
+
+    monkeypatch.setattr('app.source_session.check_resources', check)
+    token = bind_context(job_id='test-memory-interruption', job_type='ingest', attempt=1)
+    try:
+        with (
+            pytest.raises(JobError) as failure,
+            source_session(request(), runner=runner, limits=limits(tmp_path, bootstrap_sec=.5),
+                           heartbeat=lambda: None, observe=lambda *_: None),
+        ):
+            pytest.fail('Bootstrap yielded a session while PSS stayed unreadable')
+
+        error = failure.value
+        assert (error.code, error.reason, error.phase, error.terminal) == (
+            'INTERNAL', 'BROWSER_UNAVAILABLE', 'bootstrap', False,
+        )
+        assert len(readings) == 3
+        assert child.wait(timeout=2) is not None and runner.all_closed
+        assert not list((tmp_path/'sessions').glob('session-*'))
+        events = [record.event_fields for record in caplog.records if record.getMessage() == 'source.memory.sample']
+        assert len(events) == 1
+        assert (events[0]['job_id'], events[0]['attempt'], events[0]['phase']) == (
+            'test-memory-interruption', 1, 'bootstrap',
+        )
+    finally:
+        reset_context(token)
+        if child.poll() is None:
+            child.terminate()
+            child.wait(timeout=3)
 
 
 def test_one_browser_slot_and_cleanup_on_exception(tmp_path):
