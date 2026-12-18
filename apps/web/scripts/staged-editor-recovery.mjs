@@ -33,7 +33,8 @@ export async function exerciseEditorRecovery(browser, origin, cookies, db) {
   const page = await context.newPage()
   const click = async label => {
     try {
-      await page.locator(`::-p-xpath(//button[normalize-space(.)=${JSON.stringify(label)} and not(@disabled)])`).click()
+      await page.locator(`::-p-xpath(//button[normalize-space(.)=${JSON.stringify(label)} and not(@disabled)])`)
+        .map(button => { button.scrollIntoView({ block: 'center', inline: 'nearest' }); return button }).click()
     } catch (error) { throw new Error('Could not click "' + label + '" in the recovery check.', { cause: error }) }
   }
   let fixture, first, retry, trigger

@@ -103,7 +103,8 @@ export async function exerciseEditor(browser, origin, cookies, otherCookies, ano
   if (!idle) throw new Error('Opening the layer editor created an export before the Render MP4 click.')
   const clickButton = async (label, scope = '') => {
     try {
-      await page.locator(`::-p-xpath(${scope}//button[normalize-space(.)=${JSON.stringify(label)} and not(@disabled)])`).click()
+      await page.locator(`::-p-xpath(${scope}//button[normalize-space(.)=${JSON.stringify(label)} and not(@disabled)])`)
+        .map(button => { button.scrollIntoView({ block: 'center', inline: 'nearest' }); return button }).click()
     } catch (error) { throw new Error('Could not click "' + label + '" in the export check.', { cause: error }) }
   }
   if (releaseLayer) {
@@ -113,9 +114,11 @@ export async function exerciseEditor(browser, origin, cookies, otherCookies, ano
     await page.locator('#layer-properties textarea').fill('Frozen headline')
     await page.locator('::-p-xpath(//*[@id="layer-properties"]//label[normalize-space(text()[1])="Start (frame)"]//input)').fill('22')
     const reserved = page.waitForResponse(response => response.request().method() === 'POST' &&
-      new URL(response.url()).pathname.endsWith('/layers/browser-export') && response.ok())
+      new URL(response.url()).pathname.endsWith('/layers/browser-export'))
     await clickButton(renderLabel)
-    const claim = await (await reserved).json()
+    const reservation = await reserved
+    if (!reservation.ok()) throw new Error('The partial export request failed with HTTP ' + reservation.status() + '.')
+    const claim = await reservation.json()
     await releaseLayer()
     await page.waitForSelector('[data-layer-id="late-color"] button[aria-label="Hide Late color"]')
     const [frozen] = await partialDb`select snapshot,(select count(*)::int from hyperframe_exports where project_id=${fixture.projectId}) attempts,
