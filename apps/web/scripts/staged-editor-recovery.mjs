@@ -94,10 +94,21 @@ export async function exerciseEditorRecovery(browser, origin, cookies, db) {
     await page.waitForSelector('button[aria-pressed="true"]')
     const blank = await page.evaluate(() => document.querySelector('[aria-label="Empty timeline"] button[aria-pressed="true"]')?.textContent?.trim())
     if (blank !== 'Empty layer') throw new Error('New editor did not start with an empty layer.')
-    await click('Add starter')
+    const previewActions = await page.$$eval('#hyperframes-prompt', inputs => {
+      const form = inputs[0]?.closest('form')
+      return [...(form?.querySelectorAll('button[type="submit"]') ?? [])].map(button => button.textContent.trim())
+    })
+    if (previewActions.length !== 1 || previewActions[0] !== 'Generate preview') {
+      throw new Error('New editor did not offer a single preview action.')
+    }
+    await click('Style · Auto')
+    await page.waitForSelector('[role="dialog"]')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('[role="dialog"]', { hidden: true })
+    await click('Layer styles')
     await page.waitForSelector('[role="dialog"]')
     await click('Close')
-    await click('Add starter')
+    await click('Layer styles')
     await click('Add to timeline')
     await page.waitForSelector('[data-layer-id] button[aria-label="Hide Background"]')
     await click('Layer prompt')
