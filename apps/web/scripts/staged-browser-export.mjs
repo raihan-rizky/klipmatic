@@ -101,10 +101,12 @@ export async function exerciseEditor(browser, origin, cookies, otherCookies, ano
   const exportsUrl = `/api/hyperframes/projects/${fixture.projectId}/exports`
   const idle = await page.evaluate(async url => (await (await fetch(url)).json()).videos?.length === 0, exportsUrl)
   if (!idle) throw new Error('Opening the layer editor created an export before the Render MP4 click.')
+  const button = (label, scope = '') =>
+    page.locator(`::-p-xpath(${scope}//button[normalize-space(.)=${JSON.stringify(label)} and not(@disabled)])`)
   const clickButton = async (label, scope = '') => {
     try {
-      await page.locator(`::-p-xpath(${scope}//button[normalize-space(.)=${JSON.stringify(label)} and not(@disabled)])`)
-        .map(button => { button.scrollIntoView({ block: 'center', inline: 'nearest' }); return button }).click()
+      await button(label, scope)
+        .map(element => { element.scrollIntoView({ behavior: 'instant', block: 'center' }); return element }).click()
     } catch (error) { throw new Error('Could not click "' + label + '" in the export check.', { cause: error }) }
   }
   if (releaseLayer) {
@@ -113,10 +115,18 @@ export async function exerciseEditor(browser, origin, cookies, otherCookies, ano
     await page.click('[data-layer-id="title"] [data-select-layer]')
     await page.locator('#layer-properties textarea').fill('Frozen headline')
     await page.locator('::-p-xpath(//*[@id="layer-properties"]//label[normalize-space(text()[1])="Start (frame)"]//input)').fill('22')
+    await page.keyboard.press('Tab')
+    const render = await button(renderLabel).waitHandle()
+    await render.focus()
+    if (!await render.evaluate(element => element === document.activeElement)) {
+      throw new Error('The partial export button could not be focused.')
+    }
     const reserved = page.waitForResponse(response => response.request().method() === 'POST' &&
       new URL(response.url()).pathname.endsWith('/layers/browser-export'))
-    await clickButton(renderLabel)
-    const reservation = await reserved
+    await page.keyboard.press('Enter')
+    const reservation = await reserved.catch(error => {
+      throw new Error('The partial export button sent no export request.', { cause: error })
+    })
     if (!reservation.ok()) throw new Error('The partial export request failed with HTTP ' + reservation.status() + '.')
     const claim = await reservation.json()
     await releaseLayer()
