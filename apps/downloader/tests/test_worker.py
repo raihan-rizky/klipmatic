@@ -1,11 +1,18 @@
 import logging
+from pathlib import Path
+from threading import Event
 
 import pytest
-from app import worker
+from app import session_resources, worker
+from app.browser_protocol import SessionRequest
 from app.errors import JobError
 from app.observability import emit
-from app.queue import enqueue, heartbeat
+from app.queue import claim_job, enqueue, heartbeat
+from app.session_resources import MiB, SessionLimits, SessionMemorySample
+from app.source_session import source_session
 from app.worker import run_once
+from tests.browser_fakes import FakeRunner
+from tests.conftest import new_conn
 
 
 def _events(caplog):
@@ -31,8 +38,58 @@ def test_busy_source_leaves_job_and_checkpoint_in_the_same_queue_period(conn):
         raise JobError('RESOURCE_LIMIT', terminal=True, reason='CAPACITY')
 
     assert run_once(conn, 'worker', {'ingest': handler})
-    assert conn.execute("""select status,attempts,queue_checkpoint,worker_ready_at(j),error_code
-        from jobs j where id=%s""", (job_id,)).fetchone() == ('queued', 0, 3, original, None)
+    assert conn.execute("""select status,attempts,queue_checkpoint,worker_ready_at(j),error_code,locked_by
+        from jobs j where id=%s""", (job_id,)).fetchone() == ('queued', 0, 3, original, None, None)
+    reclaimed = claim_job(conn, 'worker', ('ingest',))
+    assert (reclaimed.id, reclaimed.attempts) == (job_id, 1)
+
+
+def test_claim_loop_reports_ingest_unavailable_before_claiming_when_memory_is_low(conn, monkeypatch):
+    job_id = enqueue(conn, 'ingest', {})
+    stop = Event()
+    selected_types = []
+
+    def observe_claim(connection, owner, eligible):
+        selected_types.extend(eligible)
+        capacity = connection.execute("select available,state from worker_availability('ingest')").fetchone()
+        assert capacity == (0, 'unavailable')
+        stop.set()
+        return claim_job(connection, owner, eligible)
+
+    monkeypatch.setattr(worker, '_connect', new_conn)
+    monkeypatch.setattr(worker, 'claim_job', observe_claim)
+    monkeypatch.setattr(session_resources, 'available_memory', lambda: 128 * MiB)
+    worker._claim_loop('fixture-worker', ('ingest', 'analyze'), stop, .1)
+
+    assert selected_types == ['analyze']
+    assert conn.execute('select status,attempts from jobs where id=%s', (job_id,)).fetchone() == ('queued', 0)
+
+
+def test_persistent_pss_sampling_failure_respects_the_worker_retry_budget(conn, monkeypatch, tmp_path):
+    job_id = enqueue(conn, 'ingest', {})
+    limits = SessionLimits(root=tmp_path / 'sessions', disk_path=Path('/work'), min_memory_bytes=0,
+                           heartbeat_sec=.05, poll_sec=.01, bootstrap_sec=.5)
+    partial = SessionMemorySample(0, False)
+    monkeypatch.setattr('app.source_session.check_resources', lambda *_args, **_kwargs: partial)
+
+    def handle(_conn, job):
+        request = SessionRequest(job.id, job.attempts, job.worker_id, 'https://youtu.be/example', ())
+        with source_session(request, runner=FakeRunner(delay=10), limits=limits,
+                            heartbeat=lambda: None, observe=lambda *_: None):
+            pytest.fail('An unmeasured session ran the ingest handler')
+
+    for attempt, expected_delay in enumerate([60, 300], start=1):
+        assert run_once(conn, 'worker', {'ingest': handle})
+        status, attempts, reason, delay = conn.execute("""select status,attempts,execution_meta->>'reason',
+            extract(epoch from run_after-updated_at) from jobs where id=%s""", (job_id,)).fetchone()
+        assert (status, attempts, reason) == ('queued', attempt, 'BROWSER_UNAVAILABLE')
+        assert float(delay) == pytest.approx(expected_delay, abs=1)
+        conn.execute('update jobs set run_after=now() where id=%s', (job_id,))
+        conn.commit()
+
+    assert run_once(conn, 'worker', {'ingest': handle})
+    assert conn.execute("""select status,attempts,execution_meta->>'reason' from jobs where id=%s""",
+                        (job_id,)).fetchone() == ('dead', 3, 'BROWSER_UNAVAILABLE')
 
 
 def test_stale_handler_never_completes_or_fails_new_owner(conn, caplog):

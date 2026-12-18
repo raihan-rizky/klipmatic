@@ -15,6 +15,8 @@ from app.source_provider import direct_env
 from app.source_urls import source_access_url
 from app.subprocesses import run_command
 
+_SESSION_STOP_REASONS = {'SESSION_EXPIRED', 'SESSION_CANCELLED', 'BROWSER_UNAVAILABLE'}
+
 
 @dataclass(frozen=True)
 class MediaItem:
@@ -73,7 +75,8 @@ def verify_local_media(path, *, kind, expected_duration=None, session=None):
     except StaleAttempt:
         raise
     except JobError as error:
-        if error.reason in {'SESSION_EXPIRED', 'SESSION_CANCELLED', 'STATE_UNAVAILABLE'} or error.code == 'RESOURCE_LIMIT':
+        if (error.reason in _SESSION_STOP_REASONS or error.reason == 'STATE_UNAVAILABLE'
+                or error.code == 'RESOURCE_LIMIT'):
             raise
         raise JobError('INTERNAL', 'The downloaded media is invalid.', reason='MEDIA_INVALID') from None
     except (ValueError, OSError):
@@ -90,7 +93,10 @@ def safe_media_error(error):
 
 def batch_error(errors):
     terminal = next((error for error in errors if error.terminal), None)
-    return terminal or max(errors, key=lambda error: error.retry_after.timestamp() if error.retry_after else 0)
+    return terminal or max(errors, key=lambda error: (
+        error.retry_after.timestamp() if error.retry_after else 0,
+        error.reason == 'BROWSER_UNAVAILABLE',
+    ))
 
 
 def run_media_batch(conn, job, url, items, *, limits, session_factory, resolve_media, download,
@@ -98,7 +104,7 @@ def run_media_batch(conn, job, url, items, *, limits, session_factory, resolve_m
     if not items:
         return
     # Reserve all raw ranges plus the largest rendered output and per-item
-    # codec workspace. Actual staging/RSS/disk usage remains supervised.
+    # codec workspace. The session supervisor enforces the actual quotas.
     durations = [item.end-item.start for item in items]
     estimated = math.ceil((sum(durations)+max(durations))*512*1024)+len(items)*1024*1024
     recorded, errors = set(), []
@@ -136,7 +142,7 @@ def run_media_batch(conn, job, url, items, *, limits, session_factory, resolve_m
                 except Exception as error:  # noqa: BLE001 - retain valid items and report aggregate failure
                     failure(item, error)
                     if isinstance(error, JobError) and (error.blocks_source_fallback
-                            or error.reason in {'SESSION_EXPIRED', 'SESSION_CANCELLED'}):
+                            or error.reason in _SESSION_STOP_REASONS):
                         stop_error = error
                     shutil.rmtree(directory)
                 pipeline_progress(conn, job, 10+(index+1)*40//len(items))

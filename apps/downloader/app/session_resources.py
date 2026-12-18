@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import signal
@@ -11,13 +12,15 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from app.errors import JobError
+from app.observability import emit
 
 MiB = 1024 ** 2
 GiB = 1024 ** 3
+log = logging.getLogger(__name__)
 
 
-def resource_error(reason='CAPACITY'):
-    return JobError('RESOURCE_LIMIT', 'Source processing capacity is unavailable.', True, reason=reason)
+def resource_error(reason='CAPACITY', *, phase: str | None = None):
+    return JobError('RESOURCE_LIMIT', 'Source processing capacity is unavailable.', True, reason=reason, phase=phase)
 
 
 @dataclass(frozen=True)
@@ -27,7 +30,7 @@ class SessionLimits:
     reserve_bytes: int = GiB
     profile_bytes: int = 32 * MiB
     staging_bytes: int = 512 * MiB
-    rss_bytes: int = 1536 * MiB
+    pss_bytes: int = 1536 * MiB
     min_memory_bytes: int = 950 * MiB
     bootstrap_sec: float = 120
     heartbeat_sec: float = 10
@@ -36,7 +39,7 @@ class SessionLimits:
     def __post_init__(self):
         if (not 0 < self.bootstrap_sec <= 120 or not 0 < self.heartbeat_sec <= 15
                 or not 0 < self.poll_sec <= self.heartbeat_sec or self.reserve_bytes < GiB
-                or min(self.profile_bytes, self.staging_bytes, self.rss_bytes) <= 0):
+                or min(self.profile_bytes, self.staging_bytes, self.pss_bytes) <= 0):
             raise ValueError('Invalid source supervision limits')
 
 
@@ -91,7 +94,8 @@ def is_alive(identity: ProcessIdentity | None) -> bool:
 def discover_owned(profile: Path | None, seeds: list[ProcessIdentity], *, session: int | None = None) -> list[ProcessIdentity]:
     """Find descendants and exact-profile Chrome/MCP groups, never a PID by name alone."""
     records = {}
-    matched = {item.pid for item in seeds if is_alive(item)}
+    seed_identities = set(seeds)
+    matched: set[int] = set()
     chrome = '/opt/chrome/chrome-linux64/chrome'
     for entry in Path('/proc').iterdir():
         if not entry.name.isdigit():
@@ -108,7 +112,7 @@ def discover_owned(profile: Path | None, seeds: list[ProcessIdentity], *, sessio
         if process_identity(ident.pid) != ident:
             continue
         records[ident.pid] = (ident, parent)
-        if ident.session == session:
+        if ident in seed_identities or ident.session == session:
             matched.add(ident.pid)
         if profile is None:
             continue
@@ -196,24 +200,67 @@ def tree_bytes(path: Path) -> int:
     return total
 
 
-def check_resources(limits: SessionLimits, manifest: SessionManifest):
+@dataclass(frozen=True)
+class SessionMemorySample:
+    pss_bytes: int
+    complete: bool
+
+
+def _read_pss_bytes(pid: int) -> int:
+    for line in Path(f'/proc/{pid}/smaps_rollup').read_text(encoding='ascii').splitlines():
+        if line.startswith('Pss:'):
+            fields = line.removeprefix('Pss:').split()
+            if len(fields) == 2 and fields[0].isdecimal() and fields[1] == 'kB':
+                return int(fields[0]) * 1024
+            break
+    raise ValueError('Invalid PSS reading')
+
+
+def sample_session_memory(identities: list[ProcessIdentity]) -> SessionMemorySample:
+    total = 0
+    complete = True
+    for identity in set(identities):
+        if not is_alive(identity):
+            continue
+        try:
+            pss_bytes = _read_pss_bytes(identity.pid)
+        except (OSError, ValueError):
+            if is_alive(identity):
+                complete = False
+            continue
+        if is_alive(identity):
+            total += pss_bytes
+    return SessionMemorySample(total, complete)
+
+
+def memory_log_fields(limits: SessionLimits, sample: SessionMemorySample) -> dict[str, int]:
+    fields = {'session_pss_bytes': sample.pss_bytes, 'session_pss_limit_bytes': limits.pss_bytes}
+    for name, filename in (
+        ('cgroup_memory_bytes', 'memory.current'),
+        ('cgroup_memory_limit_bytes', 'memory.max'),
+    ):
+        try:
+            fields[name] = int(Path('/sys/fs/cgroup', filename).read_text())
+        except (OSError, ValueError):
+            continue
+    return fields
+
+
+def check_resources(limits: SessionLimits, manifest: SessionManifest, *,
+                    phase: str | None = None) -> SessionMemorySample:
     manifest.refresh()
-    rss = 0
-    for item in manifest.owned:
-        if is_alive(item):
-            try:
-                fields = Path(f'/proc/{item.pid}/statm').read_text().split()
-                rss += int(fields[1]) * os.sysconf('SC_PAGE_SIZE')
-            except (FileNotFoundError, ProcessLookupError):
-                pass
     if available_disk(limits.disk_path or limits.root) < limits.reserve_bytes:
         raise resource_error('DISK_LIMIT')
     if tree_bytes(manifest.directory/'profile') > limits.profile_bytes:
         raise resource_error('PROFILE_LIMIT')
     if tree_bytes(manifest.directory/'staging') > limits.staging_bytes:
         raise resource_error('STAGING_LIMIT')
-    if rss > limits.rss_bytes:
-        raise resource_error('MEMORY_LIMIT')
+    sample = sample_session_memory(manifest.owned)
+    if sample.complete and sample.pss_bytes > limits.pss_bytes:
+        emit(log, 'source.memory.limit', level=logging.WARNING, phase=phase, reason='MEMORY_LIMIT',
+             **memory_log_fields(limits, sample))
+        raise resource_error('MEMORY_LIMIT', phase=phase)
+    return sample
 
 
 def cleanup_owned_session(root: Path, manifest: SessionManifest) -> None:

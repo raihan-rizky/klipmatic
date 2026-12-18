@@ -22,7 +22,14 @@ _milestones: contextvars.ContextVar[frozenset[int]] = contextvars.ContextVar(
     "log_milestones", default=frozenset()
 )
 
+_MEMORY_BYTE_FIELDS = {
+    'session_pss_bytes',
+    'session_pss_limit_bytes',
+    'cgroup_memory_bytes',
+    'cgroup_memory_limit_bytes',
+}
 _SAFE_FIELD_KEYS = {
+    *_MEMORY_BYTE_FIELDS,
     'phase',
     'reason',
     'http_status',
@@ -88,6 +95,10 @@ def sanitize_fields(fields: Mapping[str, object]) -> dict[str, LogValue]:
     safe: dict[str, LogValue] = {}
     for key, value in fields.items():
         if key not in _SAFE_FIELD_KEYS:
+            continue
+        if key in _MEMORY_BYTE_FIELDS:
+            if type(value) is int and value >= 0:
+                safe[key] = value
             continue
         if isinstance(value, str):
             if _safe_string(key, value):

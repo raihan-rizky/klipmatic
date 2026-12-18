@@ -319,7 +319,7 @@ def main() -> None:
     worker_id = os.environ.get("WORKER_ID", "worker-1") + "-" + uuid4().hex[:12]
     poll = float(os.environ.get("WORKER_POLL_INTERVAL_SEC", "2"))
     lanes = max(1, min(3, int(os.environ.get("WORKER_CONCURRENCY", "3"))))
-    media_lanes = max(1, min(lanes, available_memory() // source_limits().rss_bytes))
+    media_lanes = max(1, min(lanes, available_memory() // source_limits().pss_bytes))
     light_jobs = tuple(kind for kind in PYTHON_JOB_TYPES if kind not in SOURCE_JOBS)
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):

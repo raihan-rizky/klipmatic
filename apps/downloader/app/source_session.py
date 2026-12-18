@@ -9,6 +9,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from contextvars import copy_context
 from pathlib import Path
 
 import psycopg
@@ -23,6 +24,7 @@ from app.session_resources import (
     check_resources,
     cleanup_owned_session,
     ensure_capacity,
+    memory_log_fields,
     process_identity,
     reap_abandoned_sessions,
     stop_owned,
@@ -126,7 +128,12 @@ class DownloadContext:
         self.check_source()
         if url != self._request.url:
             raise session_error('BROWSER_CONFIG')
-        result = self._handle.metadata(url)
+        try:
+            result = self._handle.metadata(url)
+        except JobError as error:
+            if self._failure is not None and error.reason in {'SESSION_CANCELLED', 'BROWSER_UNAVAILABLE'}:
+                raise self._failure from None
+            raise
         self.check_active()
         return result
 
@@ -200,13 +207,32 @@ def source_session(request: SessionRequest, *, runner: BrowserRunner, limits: Se
 
         def supervise():
             last = time.monotonic()
+            partial_samples = 0
             try:
                 while not stop.wait(limits.poll_sec):
                     context.check_active()
                     if context._ready is None and time.monotonic() - started >= limits.bootstrap_sec:
                         raise session_error('BROWSER_TIMEOUT')
                     manifest.register(getattr(runner, 'identity', None))
-                    check_resources(limits, manifest)
+                    phase = 'bootstrap'
+                    if context._ready is not None:
+                        phase = 'direct_media' if context.source_closed else 'source'
+                    sample = check_resources(limits, manifest, phase=phase)
+                    if sample.complete:
+                        if partial_samples:
+                            emit(log, 'source.memory.sample', status='complete', phase=phase,
+                                 **memory_log_fields(limits, sample))
+                        partial_samples = 0
+                    else:
+                        partial_samples += 1
+                        if partial_samples == 1:
+                            emit(log, 'source.memory.sample', level=logging.WARNING, status='partial',
+                                 reason='PSS_SAMPLE_UNAVAILABLE', phase=phase,
+                                 **memory_log_fields(limits, sample))
+                        if partial_samples >= 3:
+                            failure = session_error('BROWSER_UNAVAILABLE')
+                            failure.phase = phase
+                            raise failure
                     if time.monotonic()-last >= limits.heartbeat_sec:
                         last = time.monotonic()
                         heartbeat()
@@ -216,7 +242,8 @@ def source_session(request: SessionRequest, *, runner: BrowserRunner, limits: Se
                 except BaseException:  # noqa: BLE001 - preserve the original supervised failure
                     emit(log, 'source.cleanup.failed', reason='BROWSER_CLEANUP')
 
-        monitor = threading.Thread(target=supervise, name='source-session-supervisor', daemon=True)
+        monitor = threading.Thread(target=copy_context().run, args=(supervise,),
+                                   name='source-session-supervisor', daemon=True)
         monitor.start()
         reap_abandoned_sessions(limits.root)
         observe('phase', {'phase': 'preparing'})
@@ -247,10 +274,10 @@ def source_session(request: SessionRequest, *, runner: BrowserRunner, limits: Se
         raise
     finally:
         stop.set()
+        cleanup_error = None
         try:
             if context is not None:
                 context.close_source()
-                context._closed = True
             else:
                 runner.cancel()
             if monitor is not None:
@@ -262,14 +289,20 @@ def source_session(request: SessionRequest, *, runner: BrowserRunner, limits: Se
             if context is not None:
                 for process in context._children:
                     process.wait(timeout=2)
-        except BaseException:
+        except BaseException as error:
+            cleanup_error = error
             if manifest is not None and manifest.directory.exists() and manifest not in _pending_cleanup:
                 _pending_cleanup.append(manifest)
             emit(log, 'source.cleanup.failed', reason='BROWSER_CLEANUP')
-            if raised is None:
-                raise
         finally:
+            if context is not None:
+                context._closed = True
             _slot.release()
+        if raised is None:
+            if context is not None and context._failure is not None:
+                raise context._failure
+            if cleanup_error is not None:
+                raise cleanup_error
 
 
 @contextmanager
