@@ -1,10 +1,10 @@
 # Hyperframes projects
 
-Hyperframes creates editable motion graphics from a prompt and optional images. Choose Auto, a pinned FRAME starter, or a preset from the layer style gallery. Available outputs are 1080×1920, 1920×1080 and 1080×1080 at 30 fps, for 10, 15 or 30 seconds.
+Hyperframes creates editable motion graphics from a prompt and optional images. Choose Auto, a pinned FRAME style, or Editable starters in the Style picker, then select **Generate preview**. Editable starters lets Luna build around layers already saved in the current revision. Settings holds the images, duration, and format. Available outputs are 1080×1920, 1920×1080 and 1080×1080 at 30 fps, for 10, 15 or 30 seconds.
 
-The editor opens with an **Empty layer**. Add a background, text, shape, image, or effect manually, or use **Add starter** to put an editable preset on the timeline. A starter can be a single layer or a group. Select a layer for **Layer prompt**, or select a group for **Starter prompt**. **Generate with starters** lets Luna reuse the catalog and build around the layers already saved in the current revision.
+The editor opens with an **Empty layer**. Add a background, text, shape, image, or effect manually. The timeline’s style gallery can insert an editable preset or apply its look to the project prompt. A starter can be a single layer or a group. Select a layer for **Layer prompt**, or select a group for **Starter prompt**.
 
-Each full prompt opens a revision with its output settings and inputs. Ready layers appear on the timeline while the rest are generating. **Retry unfinished layers** resumes unfinished slots and preserves ready layers and manual edits.
+Each full prompt opens a revision with its output settings and inputs. Ready layers appear on the timeline while the rest are generating. The editor shows Luna’s time estimate when its response provides a valid range. While it waits, the editor shows the current stage and elapsed time. **Retry unfinished layers** resumes unfinished slots and preserves ready layers and manual edits.
 
 Select **Render MP4** to encode the current composition on your device. **Render ready layers** captures the visible layers while generation continues. You can keep editing the timeline during an export. The encoder uses the snapshot from the click, including edits awaiting autosave. It uploads the finished MP4 to **Saved Videos** for playback, download and **Open as clip**. **Retry save** can reuse the encoded file after a reload if this browser retained it. **Retry render** starts again from the frozen snapshot. The conventional clip editor can append a saved export and render its own edited MP4 locally.
 

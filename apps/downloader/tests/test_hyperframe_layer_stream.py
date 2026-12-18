@@ -222,17 +222,21 @@ def test_group_prompt_publishes_one_scoped_result_and_respects_a_newer_member_pr
                  (Jsonb({"mode": "change", "targetId": "starter", "groupId": "starter", "slots": layers[:2]}), run))
     conn.commit()
 
-    def stream(_key, _prompt):
+    def stream(_key, prompt):
+        assert 'After the estimate, return one NDJSON record: {"type":"group"' in prompt
         if newer:
             with new_conn() as writer:
                 writer.execute("""insert into hyperframe_layer_runs (id,revision_id,project_id,ordinal,target_id,request)
                     values (gen_random_uuid(),%s,%s,2,'title','{"mode":"change"}')""", (revision, job.project_id))
+        yield {"type": "estimate", "lowerSeconds": 4, "upperSeconds": 12}
         yield {"type": "group", "patches": [
             {"id": "base", "patch": {"color": "#000099"}}, {"id": "title", "patch": {"text": "Ice floats"}},
         ]}
 
     layer_generation.generate_layers(conn, job, None, call=stream)
     saved, suggestions, version = conn.execute("select document,suggestions,edit_version from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
+    assert conn.execute("select luna_estimate_at is not null from hyperframe_layer_run_attempts where run_id=%s",
+                        (run,)).fetchone() == (True,)
     assert len(suggestions) == 1
     assert saved["layers"][2] == layers[2]
     if newer:
@@ -262,6 +266,7 @@ def test_module_plan_instantiates_authored_layout_then_streams_content(conn, mon
 
     def stream(_key, prompt):
         assert "kinetic-title" in prompt
+        yield {"type": "estimate", "lowerSeconds": 5, "upperSeconds": 14}
         yield {"type": "plan", "modules": [{"id": "opener", "module": "kinetic-title", "start": 30, "end": 150}]}
         with new_conn() as observer:
             before, pending = observer.execute("select document,pending from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
@@ -311,6 +316,7 @@ def test_scoped_text_edit_publishes_a_patch_without_reading_unrelated_assets(con
 
     def stream(_key, prompt):
         assert "Unrelated long caption" not in prompt
+        yield {"type": "estimate", "lowerSeconds": 2, "upperSeconds": 6}
         yield {"type": "layer", "layer": {"id": "title", "patch": {"text": "Updated headline"}}}
 
     layer_generation.generate_layers(conn, job, None, call=stream)
@@ -319,5 +325,5 @@ def test_scoped_text_edit_publishes_a_patch_without_reading_unrelated_assets(con
                                               (revision,)).fetchone()
         assert saved["layers"] == [{**title, "text": "Updated headline"}, other]
         assert suggestions[0]["applied"] is True
-        assert observer.execute("select outcome,ready_count from hyperframe_layer_run_attempts where run_id=%s",
-                                (run,)).fetchone() == ("completed", 1)
+        assert observer.execute("""select outcome,ready_count,luna_estimate_at is not null
+            from hyperframe_layer_run_attempts where run_id=%s""", (run,)).fetchone() == ("completed", 1, True)
