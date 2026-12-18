@@ -101,6 +101,8 @@ export async function exerciseEditorRecovery(browser, origin, cookies, db) {
     if (previewActions.length !== 1 || previewActions[0] !== 'Generate preview') {
       throw new Error('New editor did not offer a single preview action.')
     }
+    await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="Empty timeline"] button')].some(button =>
+      button.textContent.trim() === 'Layer styles' && !button.disabled))
     await click('Style · Auto')
     await page.waitForSelector('[role="dialog"]')
     await page.keyboard.press('Escape')
