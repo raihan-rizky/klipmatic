@@ -26,6 +26,11 @@ SHAPES = ("rectangle", "ellipse", "triangle", "grid", "shade")
 KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 COLOR = re.compile(r"#[a-fA-F0-9]{6}\Z")
 MAX_LAYERS = 48
+ESTIMATE_INSTRUCTION = (
+    'Begin the NDJSON response with {"type":"estimate","lowerSeconds":<integer>,"upperSeconds":<integer>}. '
+    'Replace the placeholders with your own best estimate of the time to send the remaining result after this record, '
+    'based on the planned layers and their complexity. Use positive whole seconds in ascending order.'
+)
 
 
 def invalid(message: str):
@@ -166,7 +171,7 @@ def prompt_for(request, document, draft, starter, parent, expected, image_ids, f
         task + " Return newline-delimited JSON, one complete object per line. No Markdown or commentary.",
         "Use integer frame coordinates at 30 fps. One layer per title, image, shape, background or effect. IDs are short letters/numbers/hyphens.",
         "Plan from back to front. " + ("Use the exact supplied IDs and kinds for fixed slots. Give only the requested layers."
-                                       if fixed else 'Start with {"type":"plan","version":1,"slots":[{"id":"headline","name":"Judul","kind":"text","start":0,"end":150}]}.'),
+                                       if fixed else 'After the estimate, send {"type":"plan","version":1,"slots":[{"id":"headline","name":"Judul","kind":"text","start":0,"end":150}]}.'),
         "Then emit each layer as its own JSON line so it can be edited immediately. Finish with {\"type\":\"done\"}.",
         "Layer x/y/width/height are normalized. Text size is a fraction of the short output dimension. Colors are six-digit hex.",
         "Use owned image IDs only. An empty image may use null. Effects: rise, focus, grain, snap, wipe, bounce, heartbeat. Shapes: rectangle, ellipse, triangle, grid, shade.",
@@ -212,6 +217,37 @@ def checkpoint_rejected_record(conn, job):
     conn.execute("""update hyperframe_layer_run_attempts set rejected_records=rejected_records+1
         where run_id=%s and attempt=%s and finished_at is null""", (job.payload["run_id"], job.attempts))
     conn.commit()
+
+
+def record_luna_estimate(conn: psycopg.Connection, job: Job, event: dict) -> bool:
+    lower = event.get("lowerSeconds")
+    upper = event.get("upperSeconds")
+    if type(lower) is not int or type(upper) is not int or not 0 < lower <= upper <= job.timeout_seconds:
+        return False
+
+    assert_lease(conn, job)
+    saved = conn.execute("""with received as (select clock_timestamp() as at)
+        update hyperframe_layer_run_attempts a set luna_estimate_at=received.at,
+          luna_lower_at=received.at + make_interval(secs => %s),
+          luna_upper_at=received.at + make_interval(secs => %s), updated_at=received.at
+        from jobs j, received
+        where j.id=%s and j.worker_deadline_at >= received.at + make_interval(secs => %s)
+          and a.run_id=%s and a.attempt=%s and a.finished_at is null and a.luna_estimate_at is null
+        returning a.run_id""", (lower, upper, job.id, upper, job.payload["run_id"], job.attempts)).fetchone()
+    if saved:
+        conn.execute("update jobs set updated_at=clock_timestamp() where id=%s", (job.id,))
+    conn.commit()
+    return saved is not None
+
+
+def generation_records(conn, job, stream):
+    estimated = False
+    for event in stream:
+        if event.get("type") == "estimate":
+            if not estimated:
+                estimated = record_luna_estimate(conn, job, event)
+        else:
+            yield event
 
 
 def record_checkpoint_slots(conn, job, before, pending, layers, *, accepted=None, suggested=None):
@@ -477,11 +513,13 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
               build_scoped_prompt(run, document, image_ids, fonts) if scoped else
               module_prompt(catalog, run, document, image_ids, fonts) if catalog and not slots else
               prompt_for(run, document, draft, starter, parent, originals, image_ids, fonts))
+    prompt = ESTIMATE_INSTRUCTION + "\n" + prompt
     generation_path = "group" if group_edit else "modules" if catalog else "layers"
     effort = layer_effort(run["mode"] if generation_path == "layers" else generation_path)
     checkpoint_dispatch(conn, job, prompt, effort, generation_path)
-    stream = (call(key, prompt) if call is not None else provider_records(
+    response = (call(key, prompt) if call is not None else provider_records(
         key, prompt, effort=effort, on_text=lambda: checkpoint_first_text(conn, job)))
+    stream = generation_records(conn, job, response)
     if group_edit:
         generate_group_edit(conn, job, run, ordinal, document, frames, image_ids, fonts, stream)
         return

@@ -39,7 +39,7 @@ type ActiveDrag = {
 export function LayerTimeline({ scene, pending, loading, frame, selected, expanded, trim, timingPreview, rowStatuses, onSeek, onSelect, onExpand, onVisibility, onTimingPreview, onTimingCommit, onTrimPreview, onTrim, onRetry, onActivateEmpty }: {
   scene: Composition; pending: WaitingLayer[]; loading: boolean; frame: number; selected: string | null; expanded: ReadonlySet<string>; trim: LayerTrim | null
   timingPreview?: LayerTimingPreview | null
-  rowStatuses?: Readonly<Record<string, string>>
+  rowStatuses?: Readonly<Record<string, React.ReactNode>>
   onSeek: (frame: number) => void; onSelect: (id: string) => void; onExpand: (id: string) => void; onRetry: (run: string) => void
   onVisibility: (id: string) => void; onTrimPreview: (trim: LayerTrim | null) => void; onTrim: (trim: LayerTrim) => void
   onTimingPreview?: (preview: LayerTimingPreview | null) => void
@@ -393,7 +393,7 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
                 }}>
                 <span className={type === 'pending' ? item.status === 'failed' ? styles.failedBlock : styles.pendingBlock : styles.layerBlock}
                   data-kind={kind} aria-hidden="true">
-                  <span>{type === 'pending' ? rowStatus ?? (item.status === 'failed' ? 'Failed' : 'Generating') : hidden ? 'Hidden' : 'text' in item ? item.text : label}</span>
+                  <span>{type === 'pending' ? (typeof rowStatus === 'string' ? rowStatus : item.status === 'failed' ? 'Failed' : 'Generating') : hidden ? 'Hidden' : 'text' in item ? item.text : label}</span>
                 </span>
               </button>
               {snappedFrame !== null && <div className={timelineStyles.snapMarker} style={{ left: pct(snappedFrame) }} aria-hidden="true" />}

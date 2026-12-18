@@ -195,7 +195,7 @@ def build_scoped_prompt(request: dict, document: dict, image_ids: list[str], fon
         "layer": {"id": target_context.get("id"), "patch": {}},
     }
     rules = [
-        "Return exactly one newline-delimited JSON object and no commentary.",
+        "After the estimate, return exactly one JSON object for the layer on its own line. No commentary.",
         "The object must match this response shape: " + json.dumps(contract, ensure_ascii=False, separators=(",", ":")),
         "Only these patch fields are editable: " + json.dumps(editable, ensure_ascii=False, separators=(",", ":")) + ".",
         "Keep the supplied layer id, kind, and group membership fixed.",
@@ -226,7 +226,7 @@ def build_scoped_prompt(request: dict, document: dict, image_ids: list[str], fon
 def build_group_prompt(request: dict, document: dict, image_ids: list[str], fonts: list[str]) -> str:
     layers = request["slots"]
     return "\n".join((
-        'Edit only the supplied starter members. Return one NDJSON record: {"type":"group","patches":[{"id":"member-id","patch":{"text":"..."}}]}.',
+        'Edit only the supplied starter members. After the estimate, return one NDJSON record: {"type":"group","patches":[{"id":"member-id","patch":{"text":"..."}}]}.',
         "Return only members and fields that need changing. Keep ID, kind, group membership and effect targets.",
         "Use integer frame timing. Geometry uses fractions of output width and height. Keep all members in the group's time range.",
         "Use only the supplied images and fonts. Return data only.",

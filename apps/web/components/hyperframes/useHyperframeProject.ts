@@ -16,7 +16,8 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
 }
 
 export function sameDraft(a: HyperframeDraft, b: HyperframeDraft): boolean {
-  return a.prompt === b.prompt && a.starterId === b.starterId && (a.layerStyleId ?? null) === (b.layerStyleId ?? null) &&
+  return a.prompt === b.prompt && a.starterId === b.starterId && a.generationMode === b.generationMode &&
+    (a.layerStyleId ?? null) === (b.layerStyleId ?? null) &&
     (a.layerPresentation ?? 'separate') === (b.layerPresentation ?? 'separate') && a.output.width === b.output.width &&
     a.output.height === b.output.height && a.output.duration === b.output.duration && a.assetIds.join(',') === b.assetIds.join(',')
 }
@@ -274,7 +275,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     setFiles([])
   })
 
-  const generate = (baseRevisionId?: string, generationMode?: HyperframeDraft['generationMode']) => perform(async () => {
+  const generate = (baseRevisionId?: string) => perform(async () => {
     const existingId = projectRef.current?.id
     const outstanding = existingId && recover(existingId)
     if (existingId && outstanding) {
@@ -294,8 +295,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     const id = await ensureProject()
     if (!pending.current) await save(draftRef.current)
     const uploadedDraft = await draftWithUploads(id)
-    const snapshot = { ...uploadedDraft, baseRevisionId: baseRevisionId ?? (generationMode ? null : uploadedDraft.baseRevisionId), generationMode }
-    if (!generationMode) delete snapshot.generationMode
+    const snapshot = { ...uploadedDraft, baseRevisionId: baseRevisionId ?? (uploadedDraft.generationMode ? null : uploadedDraft.baseRevisionId) }
     const signature = JSON.stringify(snapshot)
     await save(snapshot)
     remember(id, { originRevisionId: selectedId, url: `/api/hyperframes/projects/${id}/revisions`, body: { draft: snapshot, expectedVersion: draftVersion.current, requestKey: crypto.randomUUID() } })

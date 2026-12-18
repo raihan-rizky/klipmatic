@@ -95,13 +95,15 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ta
     } catch (cause) { setBlankError(cause instanceof Error ? cause.message : 'Timeline gagal dibuat.'); return false }
     finally { starting.current = false; setBlankBusy(false) }
   }
-  const chooseStyle = (id: string, presentation: Presentation) => state.edit({ layerStyleId: id, layerPresentation: presentation, starterId: null })
+  const chooseStyle = (id: string, presentation: Presentation) => state.edit({
+    layerStyleId: id, layerPresentation: presentation, starterId: null, generationMode: undefined,
+  })
   const panel = <EditorPromptPanel state={state} enabled={generationEnabled} exportMode={exportMode} target={clipId ? undefined : target} collapsible={!!clipId} initiallyOpen
     onGenerate={() => void (async () => {
-      if (await saveWorkingLayers()) await state.generate(target?.layered && target.sourceStatus === 'ready' ? target.id : undefined)
-    })()}
-    onGenerateWithStarters={() => void (async () => {
-      if (await saveWorkingLayers()) await state.generate(target?.layered ? target.id : undefined, 'modules')
+      if (!await saveWorkingLayers()) return
+      const base = target?.layered && (target.sourceStatus === 'ready' || state.draft.generationMode === 'modules')
+        ? target.id : undefined
+      await state.generate(base)
     })()}
     onSelectRevision={revision => void (async () => {
       if (!await saveWorkingLayers()) return
@@ -142,7 +144,7 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ta
     </div>
     {!target?.layered && <section aria-label="Empty timeline" className="border-t border-border p-4">
       <div className={layerStyles.actions}><h2 className="mr-auto text-sm font-bold">Timeline</h2>
-        <button ref={styleOpener} type="button" className={layerStyles.button} disabled={!interactive || blankBusy} onClick={() => setStylesOpen(true)}>Add starter</button>
+        <button ref={styleOpener} type="button" className={layerStyles.button} disabled={!interactive || blankBusy} onClick={() => setStylesOpen(true)}>Layer styles</button>
         <AddLayerForm images={{}} targets={[]} enabled={generationEnabled} busy={blankBusy || !interactive} onAdd={layer => startBlank({ kind: 'manual', layer })}
           disclosureRef={layerDisclosure} onPrompt={input => startBlank({ kind: 'prompt', input })} />
       </div>

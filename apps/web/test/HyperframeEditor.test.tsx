@@ -33,8 +33,42 @@ test('direct entry displays the prompt and an empty timeline without creating a 
   expect(screen.getByLabelText('Project prompt')).toBeTruthy()
   expect(screen.getByRole('region', { name: 'Empty timeline' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Empty layer', pressed: true })).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Add starter' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Layer styles' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Style · Auto' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Settings · 9:16 · 15s' })).toBeTruthy()
+  expect((screen.getByRole('button', { name: 'Generate preview' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.queryByRole('button', { name: 'Generate with starters' })).toBeNull()
   expect(fetcher).not.toHaveBeenCalled()
+})
+
+test.each(['Auto', 'BlockFrame', 'Editable starters'])('submits %s from the same preview button', async style => {
+  const saved = { ...project, draft: { ...draft, starterId: 'blockframe' }, activeRevisionId: null, selectedRevisionId: null, revisions: [] }
+  const submitted = vi.fn()
+  const fetcher = vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (init.method === 'PATCH') return Response.json({ ...saved, draft: JSON.parse(String(init.body)).draft, draftVersion: 2 })
+    if (url.endsWith('/revisions') && init.method === 'POST') {
+      submitted(JSON.parse(String(init.body)).draft)
+      return Response.json({ revisionId: 'v2', jobId: 'job', layered: true })
+    }
+    return Response.json(saved)
+  })
+  vi.stubGlobal('fetch', fetcher)
+  render(<HyperframeEditor ownerId="owner" initialProject={saved} generationEnabled />)
+  const opener = screen.getByRole('button', { name: 'Style · BlockFrame' })
+  if (style !== 'BlockFrame') {
+    fireEvent.click(opener)
+    const choice = await screen.findByRole('button', { name: style })
+    fireEvent.click(choice)
+    fireEvent.click(screen.getByRole('button', { name: 'Apply ' + style }))
+    await waitFor(() => expect(document.activeElement).toBe(opener))
+  }
+  expect(submitted).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Generate preview' }))
+  await waitFor(() => expect(submitted).toHaveBeenCalledTimes(1))
+  expect(submitted.mock.calls[0]![0]).toMatchObject({
+    prompt: draft.prompt, output: draft.output, starterId: style === 'Auto' ? null : 'blockframe',
+  })
+  expect(submitted.mock.calls[0]![0].generationMode).toBe(style === 'Editable starters' ? 'modules' : undefined)
 })
 
 test('opens the first ready clip once and carries the next prompt and file into the editor', async () => {

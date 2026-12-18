@@ -18,7 +18,7 @@ import { openLayerForm } from './EmptyLayerRow'
 import { DraftRecoveryPanel } from './DraftRecoveryPanel'
 import type { StarterChoices } from './LayerStyleBrowser'
 import { LayerTimeline } from './LayerTimeline'
-import { LayerGenerationStrip, generationLabels } from './LayerGenerationStrip'
+import { LayerGenerationStrip, LayerRowProgress } from './LayerGenerationStrip'
 import { changedLayerFields, layerCommand, LayerRequestError, layerRequest } from './layerEditorClient'
 import { applyTimelineTiming, makePendingLayerEditable, timelineRows, toggleLayerVisibility, trimLayer,
   type LayerTimingChange, type LayerTrim, type TimelineTimingPreview } from './layerTimelineState'
@@ -132,16 +132,30 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   const waiting = pending.find(item => item.id === selected && !workingLayers.has(item.id))
   const generation = remote?.generation
   const sceneRun = generation?.scene ?? null
+  const layerRuns = generation?.byLayer ?? {}
   const names = Object.fromEntries([...(scene?.layers ?? []), ...pending].map(item => [item.id, item.name]))
   const selectedSlot = sceneRun?.slots?.find(slot => slot.id === selected)
-  const selectedRun = selected ? generation?.byLayer[selected] ?? (waiting && selectedSlot ? sceneRun ?? undefined : undefined) : undefined
+  const selectedRun = selected ? layerRuns[selected] ?? (waiting && selectedSlot ? sceneRun ?? undefined : undefined) : undefined
   const dependencyName = selectedSlot?.dependencyId ? names[selectedSlot.dependencyId] ?? selectedSlot.dependencyId : undefined
-  const rowStatuses = Object.fromEntries([
+  const rowStatuses: Record<string, React.ReactNode> = Object.fromEntries([
     ...(sceneRun?.slots ?? []).filter(slot => slot.state === 'pending' && slot.dependencyId).map(slot => [
       slot.id, 'Waiting for ' + (names[slot.dependencyId!] ?? slot.dependencyId),
     ]),
-    ...Object.entries(generation?.byLayer ?? {}).map(([id, run]) => [id, generationLabels[run.stage]]),
+    ...Object.entries(layerRuns).map(([id, run]) => [id, <LayerRowProgress key={run.runId + ':' + run.attempt}
+      run={run} observedAt={generation?.observedAt} reconnecting={editor.reconnecting} />]),
   ])
+  for (const item of scene?.groups ?? []) {
+    if (expanded.has(item.id)) continue
+    const generating = new Set(pending.filter(slot => slot.groupId === item.id && slot.status === 'pending').map(slot => slot.id))
+    for (const member of scene!.layers) {
+      const run = layerRuns[member.id]
+      if (member.groupId === item.id && run && !run.finishedAt) generating.add(member.id)
+    }
+    if (generating.size) {
+      const status = rowStatuses[item.id]
+      rowStatuses[item.id] = <>{status}{status ? ' · ' : ''}{generating.size} {generating.size === 1 ? 'layer' : 'layers'} generating</>
+    }
+  }
   const trimItem = trim && (scene?.layers.find(item => item.id === trim.id) ?? scene?.groups.find(item => item.id === trim.id))
   const legacyTiming = trim && trimItem ? { id: trim.id, start: trimItem.start, end: trimItem.end, [trim.edge]: trim.frame } : undefined
   const timing = timingPreview?.ranges ?? legacyTiming
@@ -396,6 +410,9 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
       else editor.undo()
     }
   }}>
+    <LayerGenerationStrip run={sceneRun} observedAt={generation?.observedAt} reconnecting={editor.reconnecting}
+      layerNames={names} selectedId={selected} onSelectSlot={showGenerationSlot} onRetry={retryPrompt}
+      availability={workerProgress && <WorkerAvailability snapshot={workerProgress.availability} />} />
     <div className={styles.panelTop}>
       <h2>Composition</h2>
       <div className={styles.actions}>
@@ -408,9 +425,6 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
         </button>
       </div>
     </div>
-    <LayerGenerationStrip run={sceneRun} observedAt={generation?.observedAt} reconnecting={editor.reconnecting}
-      layerNames={names} selectedId={selected} onSelectSlot={showGenerationSlot} onRetry={retryPrompt}
-      availability={workerProgress && <WorkerAvailability snapshot={workerProgress.availability} />} />
     {exportMode === 'paused' && <p role="status">Rendering is temporarily paused. Saved videos are available.</p>}
     {exportMode === 'browser' && (phase !== 'idle' || remoteAttempt || local.downloadable || local.recoveryFiles.length > 0) && <div className={styles.status} role="status">
       {local.state.phase === 'preparing' && 'Preparing media'}

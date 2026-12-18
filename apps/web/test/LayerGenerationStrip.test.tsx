@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { LayerGenerationStrip } from '../components/hyperframes/LayerGenerationStrip'
+import { LayerGenerationStrip, LayerRowProgress } from '../components/hyperframes/LayerGenerationStrip'
 import type { LayerGenerationRun } from '../lib/hyperframes/generationProgress'
 
 afterEach(() => { cleanup(); vi.useRealTimers() })
@@ -15,7 +15,7 @@ const run: LayerGenerationRun = {
     { id: 'detail', state: 'skipped', reason: 'group_removed' },
     { id: 'caption', state: 'pending' }, { id: 'rise', state: 'pending', dependencyId: 'caption' },
   ],
-  eta: { lowerAt: '2026-12-16T10:00:20.000Z', upperAt: '2026-12-16T10:00:45.000Z' },
+  eta: { source: 'luna', receivedAt: observedAt, lowerAt: '2026-12-16T10:00:20.000Z', upperAt: '2026-12-16T10:00:45.000Z' },
 }
 
 test('the progress strip shows the observed count and stops guessing after the ETA', () => {
@@ -24,14 +24,18 @@ test('the progress strip shows the observed count and stops guessing after the E
   render(<LayerGenerationStrip run={run} observedAt={observedAt} reconnecting={false}
     layerNames={{ headline: 'Headline', detail: 'Detail' }} selectedId={null} onSelectSlot={select} onRetry={() => {}} />)
   expect(screen.getByText('3 of 6 layers ready')).toBeTruthy()
-  expect(screen.getByText('About 20–45 s left')).toBeTruthy()
+  expect(screen.getByText('Luna estimates 20–45 s left')).toBeTruthy()
+  const announcement = screen.getByText('Luna’s estimate is available.')
   fireEvent.click(screen.getByRole('button', { name: 'Headline, Ready' }))
   expect(select).toHaveBeenCalledWith('headline')
   fireEvent.click(screen.getByRole('button', { name: 'Detail, Skipped' }))
   expect(screen.getByText('The style group was removed.')).toBeTruthy()
-  act(() => vi.advanceTimersByTime(46_000))
-  expect(screen.getByText('Taking longer than usual')).toBeTruthy()
-  expect(screen.queryByText(/About .* left/)).toBeNull()
+  act(() => vi.advanceTimersByTime(10_000))
+  expect(screen.getByText('Luna estimates 10–35 s left')).toBeTruthy()
+  expect(screen.getByText('Luna’s estimate is available.')).toBe(announcement)
+  act(() => vi.advanceTimersByTime(36_000))
+  expect(screen.getByText('Still generating')).toBeTruthy()
+  expect(screen.queryByText(/Luna estimates .* left/)).toBeNull()
 })
 
 test('reconnecting leaves readiness visible and hides the old estimate', () => {
@@ -39,5 +43,26 @@ test('reconnecting leaves readiness visible and hides the old estimate', () => {
     layerNames={{}} selectedId={null} onSelectSlot={() => {}} onRetry={() => {}} />)
   expect(screen.getByText('Reconnecting')).toBeTruthy()
   expect(screen.getByText('3 of 6 layers ready')).toBeTruthy()
-  expect(screen.queryByText(/About .* left/)).toBeNull()
+  expect(screen.getByText('Generating layers')).toBeTruthy()
+  expect(screen.queryByText(/Luna estimates .* left/)).toBeNull()
+})
+
+test('timeline estimates follow their own layer run and end at timeout', () => {
+  const headline = { ...run, mode: 'change' as const }
+  const logo = { ...run, runId: 'logo', mode: 'new' as const, stage: 'queued' as const, eta: null }
+  const { rerender } = render(<>
+    <p><LayerRowProgress run={headline} observedAt={observedAt} reconnecting={false} /></p>
+    <p><LayerRowProgress run={logo} observedAt={observedAt} reconnecting={false} /></p>
+  </>)
+  expect(screen.getByText('Luna estimates 20–45 s left')).toBeTruthy()
+  expect(screen.getByText('Queued · 36 s elapsed')).toBeTruthy()
+  rerender(<p><LayerRowProgress run={{ ...headline, stage: 'timed_out', finishedAt: observedAt }}
+    observedAt={observedAt} reconnecting={false} /></p>)
+  expect(screen.getByText('Generation timed out')).toBeTruthy()
+  expect(screen.queryByText(/Luna estimates .* left/)).toBeNull()
+})
+
+test('the displayed range starts at receipt when a read began before the estimate was saved', () => {
+  render(<p><LayerRowProgress run={run} observedAt="2026-12-16T09:59:59.900Z" reconnecting={false} /></p>)
+  expect(screen.getByText('Luna estimates 20–45 s left')).toBeTruthy()
 })
