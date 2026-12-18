@@ -94,7 +94,8 @@ def is_alive(identity: ProcessIdentity | None) -> bool:
 def discover_owned(profile: Path | None, seeds: list[ProcessIdentity], *, session: int | None = None) -> list[ProcessIdentity]:
     """Find descendants and exact-profile Chrome/MCP groups, never a PID by name alone."""
     records = {}
-    matched = {item.pid for item in seeds if is_alive(item)}
+    seed_identities = set(seeds)
+    matched: set[int] = set()
     chrome = '/opt/chrome/chrome-linux64/chrome'
     for entry in Path('/proc').iterdir():
         if not entry.name.isdigit():
@@ -111,7 +112,7 @@ def discover_owned(profile: Path | None, seeds: list[ProcessIdentity], *, sessio
         if process_identity(ident.pid) != ident:
             continue
         records[ident.pid] = (ident, parent)
-        if ident.session == session:
+        if ident in seed_identities or ident.session == session:
             matched.add(ident.pid)
         if profile is None:
             continue

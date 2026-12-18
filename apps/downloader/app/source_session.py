@@ -128,7 +128,12 @@ class DownloadContext:
         self.check_source()
         if url != self._request.url:
             raise session_error('BROWSER_CONFIG')
-        result = self._handle.metadata(url)
+        try:
+            result = self._handle.metadata(url)
+        except JobError as error:
+            if self._failure is not None and error.reason in {'SESSION_CANCELLED', 'BROWSER_UNAVAILABLE'}:
+                raise self._failure from None
+            raise
         self.check_active()
         return result
 
@@ -269,10 +274,10 @@ def source_session(request: SessionRequest, *, runner: BrowserRunner, limits: Se
         raise
     finally:
         stop.set()
+        cleanup_error = None
         try:
             if context is not None:
                 context.close_source()
-                context._closed = True
             else:
                 runner.cancel()
             if monitor is not None:
@@ -284,14 +289,20 @@ def source_session(request: SessionRequest, *, runner: BrowserRunner, limits: Se
             if context is not None:
                 for process in context._children:
                     process.wait(timeout=2)
-        except BaseException:
+        except BaseException as error:
+            cleanup_error = error
             if manifest is not None and manifest.directory.exists() and manifest not in _pending_cleanup:
                 _pending_cleanup.append(manifest)
             emit(log, 'source.cleanup.failed', reason='BROWSER_CLEANUP')
-            if raised is None:
-                raise
         finally:
+            if context is not None:
+                context._closed = True
             _slot.release()
+        if raised is None:
+            if context is not None and context._failure is not None:
+                raise context._failure
+            if cleanup_error is not None:
+                raise cleanup_error
 
 
 @contextmanager

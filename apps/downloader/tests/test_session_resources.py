@@ -47,6 +47,25 @@ def test_cleanup_rejects_symlink_escape_and_reused_pid(tmp_path):
         child.wait(timeout=3)
 
 
+@pytest.mark.parametrize('reused', [False, True])
+def test_discovery_requires_the_original_seed_identity(monkeypatch, reused):
+    seed = ProcessIdentity(42, '1', 42, 42)
+    current = seed
+
+    def proc_entries(path):
+        nonlocal current
+        assert path == Path('/proc')
+        if reused:
+            current = replace(seed, started='2')
+        return iter([Path('/proc/42')])
+
+    monkeypatch.setattr(Path, 'iterdir', proc_entries)
+    monkeypatch.setattr(Path, 'read_text', lambda *_: '42 (child) S 1')
+    monkeypatch.setattr(session_resources, 'process_identity', lambda _: current)
+    monkeypatch.setattr(session_resources.os, 'getpgrp', lambda: 99, raising=False)
+    assert session_resources.discover_owned(None, [seed]) == ([] if reused else [seed])
+
+
 def test_startup_removes_only_dead_owned_manifests(tmp_path):
     live = tmp_path/'session-live'
     dead = tmp_path/'session-dead'

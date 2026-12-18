@@ -6,13 +6,14 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from app.browser_protocol import SessionRequest
 from app.errors import JobError, StaleAttempt
 from app.observability import bind_context, reset_context
 from app.session_resources import SessionLimits, SessionMemorySample, process_identity, resource_error
-from app.source_session import source_session
+from app.source_session import DownloadContext, source_session
 
 from tests.browser_fakes import FakeRunner
 
@@ -111,6 +112,55 @@ def test_bootstrap_capacity_stop_keeps_supervisor_reason(tmp_path, monkeypatch, 
     with source_session(request(), runner=FakeRunner(), limits=limits(tmp_path),
                         heartbeat=lambda: None, observe=lambda *_: None):
         pass
+
+
+@pytest.mark.parametrize('helper_reason', ['BROWSER_UNAVAILABLE', 'SESSION_CANCELLED', 'SOURCE_HTTP'])
+def test_metadata_request_preserves_supervisor_failure_over_helper_shutdown(monkeypatch, helper_reason):
+    monkeypatch.setattr('app.source_session.stop_owned', lambda _: None)
+    req = request()
+    session = DownloadContext(req, FakeRunner(), SimpleNamespace(owned=[]))
+    exhausted = resource_error('MEMORY_LIMIT', phase='source')
+    helper_error = JobError('INTERNAL', reason=helper_reason, phase='metadata')
+
+    def finish_metadata(_url):
+        session._cancel(exhausted)
+        raise helper_error
+
+    session._handle = SimpleNamespace(metadata=finish_metadata)
+    with pytest.raises(JobError) as failure:
+        session.metadata_fetch(req.url)
+
+    assert failure.value is (helper_error if helper_reason == 'SOURCE_HTTP' else exhausted)
+
+
+def test_successful_exit_waits_for_the_in_flight_memory_guard(tmp_path, monkeypatch):
+    guard_started = threading.Event()
+    closing_source = threading.Event()
+
+    class ClosingRunner(FakeRunner):
+        def cancel(self):
+            closing_source.set()
+            super().cancel()
+
+    def check(*_, phase=None):
+        if phase != 'source':
+            return SessionMemorySample(0, True)
+        guard_started.set()
+        assert closing_source.wait(3)
+        raise resource_error('MEMORY_LIMIT', phase=phase)
+
+    monkeypatch.setattr('app.source_session.check_resources', check)
+    runner = ClosingRunner()
+    with (
+        pytest.raises(JobError) as failure,
+        source_session(request(), runner=runner, limits=limits(tmp_path),
+                       heartbeat=lambda: None, observe=lambda *_: None),
+    ):
+        assert guard_started.wait(3)
+
+    assert (failure.value.reason, failure.value.phase, failure.value.terminal) == ('MEMORY_LIMIT', 'source', True)
+    assert runner.all_closed
+    assert not list((tmp_path/'sessions').glob('session-*'))
 
 
 def test_complete_sample_resets_partial_sample_count(tmp_path, monkeypatch, caplog):
