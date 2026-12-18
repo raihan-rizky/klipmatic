@@ -9,16 +9,33 @@ import subprocess
 
 from deploy.trigger import IMAGE_PREFIX, REVISION_LABEL, SERVICES
 
-BASE_REVISION = '504ffa3db63d5176381d017a26c9aa1f13f2bf63'
-BASE_DIGESTS = {
-    'worker': 'sha256:475b21f3549029fcf25ec4a39d726f98110640179273358c5b36ac87e812b792',
-    'hyperframes-renderer': 'sha256:f275d98d5f14fbd487f94b50323ba873fcef6e3ef524829d567b68a776535949',
+PATCH_BASES = {
+    'worker': (
+        'a1d02769621408bf66a3fea24b045219fa32a5f7',
+        'sha256:626b804638574d974f10fc3ab799806bc36610a2400657c37f6a17ef4575d6ea',
+    ),
+    'hyperframes-renderer': (
+        '504ffa3db63d5176381d017a26c9aa1f13f2bf63',
+        'sha256:f275d98d5f14fbd487f94b50323ba873fcef6e3ef524829d567b68a776535949',
+    ),
 }
 WORKER_FILES = {
-    'apps/downloader/app/source_runtime.py': '/work/apps/downloader/app/source_runtime.py',
-    'apps/downloader/browser-runtime/preflight.mjs': '/work/apps/downloader/browser-runtime/preflight.mjs',
-    'apps/downloader/scripts/release_smoke.py': '/work/apps/downloader/scripts/release_smoke.py',
-    'apps/downloader/scripts/fixtures/browser-smoke.mp4': '/work/apps/downloader/scripts/fixtures/browser-smoke.mp4',
+    f'apps/downloader/{path}': f'/work/apps/downloader/{path}'
+    for path in (
+        'app/hyperframes/layer_generation.py',
+        'app/hyperframes/layer_modules.py',
+        'app/hyperframes/layer_prompt.py',
+        'app/media_batch.py',
+        'app/observability.py',
+        'app/session_resources.py',
+        'app/source_runtime.py',
+        'app/source_session.py',
+        'app/worker.py',
+        'browser-runtime/preflight.mjs',
+        'scripts/fixtures/browser-smoke.mp4',
+        'scripts/release_smoke.py',
+        'scripts/verify_worker_image.py',
+    )
 }
 RELEASE_FILES = {
     '.github/tests/test_coolify_deployment.py',
@@ -55,9 +72,10 @@ def uses_worker_recipe(revision):
 def compact_dockerfile(service, changes):
     if service == 'worker':
         changes = worker_changes(changes)
-    if service not in BASE_DIGESTS or changes - (RELEASE_FILES | WORKER_FILES.keys()):
+    if service not in PATCH_BASES or changes - (RELEASE_FILES | WORKER_FILES.keys()):
         return None
-    lines = [f'FROM {IMAGE_PREFIX}{service}@{BASE_DIGESTS[service]}']
+    _, base_digest = PATCH_BASES[service]
+    lines = [f'FROM {IMAGE_PREFIX}{service}@{base_digest}']
     if service == 'worker':
         for source, target in WORKER_FILES.items():
             if source in changes:
@@ -90,11 +108,12 @@ def main():
         raise SystemExit('The image tag must match the checked-out release commit')
 
     dockerfile = None
-    if service in BASE_DIGESTS and subprocess.run(
-        ['git', 'merge-base', '--is-ancestor', BASE_REVISION, revision], check=False,
+    base_revision, base_digest = PATCH_BASES.get(service, ('', ''))
+    if base_revision and subprocess.run(
+        ['git', 'merge-base', '--is-ancestor', base_revision, revision], check=False,
     ).returncode == 0:
         changed_paths = subprocess.check_output([
-            'git', 'diff', '--no-renames', '--name-only', '-z', BASE_REVISION, revision,
+            'git', 'diff', '--no-renames', '--name-only', '-z', base_revision, revision,
         ], encoding='utf-8')
         changes = set(changed_paths.split('\0')) - {''}
         dockerfile = compact_dockerfile(service, changes)
@@ -118,10 +137,10 @@ def main():
     ]
     if service == 'worker':
         command.extend(('--build-arg', f'SOURCE_REVISION={revision}'))
-    print(f'Building {service} on the pinned layers from {BASE_REVISION}', flush=True)
+    print(f'Building {service} on the pinned layers from {base_revision}', flush=True)
     subprocess.run([*command, '.'], input=dockerfile, text=True, check=True)
 
-    base_layers = image_layers(repository, f'{repository}@{BASE_DIGESTS[service]}')
+    base_layers = image_layers(repository, f'{repository}@{base_digest}')
     release_layers = image_layers(repository, reference)
     patched_layers = len(changes & WORKER_FILES.keys()) if service == 'worker' else 0
     if release_layers[:len(base_layers)] != base_layers or len(release_layers) != len(base_layers) + patched_layers:

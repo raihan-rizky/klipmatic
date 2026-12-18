@@ -71,8 +71,34 @@ class CoolifyDeploymentTests(unittest.TestCase):
         for source in sorted(changes & build_release_image.WORKER_FILES.keys()):
             self.assertIn(f'COPY {source} {build_release_image.WORKER_FILES[source]}', worker)
         self.assertEqual(worker.count('\nCOPY '), 2)
-        for source in ('apps/downloader/Dockerfile', 'apps/downloader/app/worker.py', 'packages/hyperframes/assets/fonts.json'):
+        for source in ('apps/downloader/Dockerfile', 'apps/downloader/app/subprocesses.py', 'packages/hyperframes/assets/fonts.json'):
             self.assertIsNone(build_release_image.compact_dockerfile('worker', changes | {source}))
+
+    def test_source_memory_and_luna_worker_updates_reuse_the_production_layers(self):
+        changes = {
+            'apps/downloader/app/hyperframes/layer_generation.py',
+            'apps/downloader/app/hyperframes/layer_modules.py',
+            'apps/downloader/app/hyperframes/layer_prompt.py',
+            'apps/downloader/app/media_batch.py',
+            'apps/downloader/app/observability.py',
+            'apps/downloader/app/session_resources.py',
+            'apps/downloader/app/source_session.py',
+            'apps/downloader/app/worker.py',
+            'apps/downloader/scripts/verify_worker_image.py',
+        }
+        worker = build_release_image.compact_dockerfile('worker', changes)
+
+        self.assertIsNotNone(worker)
+        self.assertEqual(build_release_image.PATCH_BASES['worker'][0], 'a1d02769621408bf66a3fea24b045219fa32a5f7')
+        self.assertEqual(worker.splitlines()[0], (
+            'FROM ghcr.io/raihan-rizky/klipmatic/worker'
+            '@sha256:626b804638574d974f10fc3ab799806bc36610a2400657c37f6a17ef4575d6ea'
+        ))
+        self.assertCountEqual(
+            [line for line in worker.splitlines() if line.startswith('COPY ')],
+            [f'COPY {source} /work/{source}'
+             for source in changes],
+        )
 
     def test_worker_layer_reuse_requires_the_expected_bake_recipe(self):
         worker = {'context': '.', 'dockerfile': 'apps/downloader/Dockerfile', 'args': {'SOURCE_REVISION': TESTED_COMMIT},
