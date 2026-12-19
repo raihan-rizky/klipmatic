@@ -186,7 +186,8 @@ export function useBrowserLayerExport(projectId: string, revisionId: string, own
       await run(async () => {
         if (!claim) {
           const latest = await layerRequest<BrowserLayerStatus>(path(entry.id))
-          return latest.state === 'ready' ? latest : resume()
+          if (latest.state === 'ready' || (latest.state === 'active' && !entry.leaseId)) return latest
+          return resume()
         }
         try {
           const latest = await layerRequest<BrowserLayerStatus>(path(claim.exportId) + '/renew', 'POST', { leaseId: claim.leaseId })
