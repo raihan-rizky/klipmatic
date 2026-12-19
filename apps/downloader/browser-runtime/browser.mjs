@@ -172,8 +172,10 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     }
     const retryAfter = retryAfterEpoch(retry);
     const denied = [401, 403].includes(status);
-    if (denied || (browserState.restricted && !documentFailed)) {
-      throw new SessionError('SOURCE_RESTRICTED', denied ? status : null, retryAfter, 'source');
+    if (denied || (browserState.playbackReason && !documentFailed)) {
+      const refusal = new SessionError('SOURCE_RESTRICTED', denied ? status : null, retryAfter, 'source');
+      if (!denied) refusal.playbackReason = browserState.playbackReason;
+      throw refusal;
     }
     if (documentFailed || [404, 410, 429].includes(status) || (status >= 400 && retryAfter !== null)) {
       throw new SessionError('SOURCE_HTTP', status, retryAfter, 'source');

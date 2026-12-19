@@ -204,10 +204,40 @@ test('Watch page login refusal ends the session before another source request', 
       { config: fixture.config, mcpFactory: browserFactory(state) });
     await session.close();
   },
-  { category: 'SOURCE_RESTRICTED', responseFrom: 'source', phase: 'source_context' });
+  { category: 'SOURCE_RESTRICTED', responseFrom: 'source', phase: 'source_context', playbackReason: 'LOGIN_REQUIRED' });
   assert.equal(state.watchHeadCount ?? 0, 0);
   assert.equal(state.closed, 1);
 });
+
+for (const [playabilityStatus, expected] of [
+  [{ status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm you’re not a bot' }, 'BOT_CHECK'],
+  [{ status: 'LOGIN_REQUIRED', reason: 'Sign in to confirm your age' }, 'AGE_CHECK_REQUIRED'],
+  [{ status: 'LOGIN_REQUIRED', messages: ['This video is private'] }, 'PRIVATE'],
+  [{ status: 'UNPLAYABLE', errorScreen: { playerCaptchaViewModel: {} } }, 'CAPTCHA'],
+  [{ status: 'UNPLAYABLE', errorScreen: { playerErrorMessageRenderer: {
+    subreason: { runs: [{ text: 'The uploader has not made this video available in your country' }] },
+  } } }, 'GEO_RESTRICTED'],
+  [{ status: 'ERROR', reason: 'Video unavailable' }, 'VIDEO_UNAVAILABLE'],
+  [{ status: 'ERROR', reason: 'sensitive-provider-text' }, 'ERROR'],
+]) {
+  test(`Watch refusal reports only ${expected} and stops before HEAD`, async t => {
+    const { startSession } = await import('../browser.mjs');
+    const { sessionDiagnostic } = await import('../proxy.mjs');
+    const fixture = await setup(t);
+    const state = { starts: [], media: [], closed: 0, watchUrl, watchPlayer: { playabilityStatus } };
+    await assert.rejects(startSession({ ...fixture.request(1), url: watchUrl },
+      { config: fixture.config, mcpFactory: browserFactory(state) }), error => {
+      const frame = sessionDiagnostic(error);
+      assert.equal(frame.category, 'SOURCE_RESTRICTED');
+      assert.equal(frame.playbackReason, expected);
+      assert.doesNotMatch(JSON.stringify(frame), /sensitive-provider-text|Sign in|uploader/);
+      return true;
+    });
+    assert.equal(state.watchHeadCount ?? 0, 0);
+    assert.equal(state.starts.length, 1);
+    assert.equal(state.closed, 1);
+  });
+}
 
 for (const [response, watchHeadCount] of [[{ watchStatus: 429 }, 0], [{ watchHeadStatus: 429 }, 1]]) {
   test(`Watch ${watchHeadCount ? 'HEAD' : 'document'} rate limit keeps Retry-After`, async t => {

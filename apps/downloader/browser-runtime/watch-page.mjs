@@ -7,6 +7,9 @@ export function watchVideoId(url) {
 export const refusedPlaybackStatuses = ['LOGIN_REQUIRED', 'AGE_CHECK_REQUIRED', 'AGE_VERIFICATION_REQUIRED',
   'CONTENT_CHECK_REQUIRED', 'UNPLAYABLE', 'ERROR'];
 
+export const playbackReasons = new Set([...refusedPlaybackStatuses, 'ACCOUNT_REDIRECT', 'BOT_CHECK',
+  'CAPTCHA', 'GEO_RESTRICTED', 'PRIVATE', 'VIDEO_UNAVAILABLE']);
+
 // Chrome evaluates this function in the page's main world.
 export async function readSourceContext(expectedId, refusedStatuses) {
   const url = new URL(location.href);
@@ -15,22 +18,44 @@ export async function readSourceContext(expectedId, refusedStatuses) {
   const documentStatus = expectedId ? globalThis.performance?.getEntriesByType('navigation')[0]?.responseStatus : 0;
   const player = sameWatch ? window.ytInitialPlayerResponse : undefined;
   const details = player?.videoDetails;
-  const status = player?.playabilityStatus?.status;
-  const restricted = (sameWatch && (!details?.videoId || details.videoId === expectedId)
-    && refusedStatuses.includes(status))
-    || Boolean(expectedId && url.origin === 'https://accounts.google.com');
+  const playback = player?.playabilityStatus;
+  const status = playback?.status;
+  // Keep localized messages inside the page. An unfamiliar message retains the player's status.
+  function refusalReason() {
+    if (expectedId && url.origin === 'https://accounts.google.com') return 'ACCOUNT_REDIRECT';
+    if (!sameWatch || (details?.videoId && details.videoId !== expectedId) || !refusedStatuses.includes(status)) {
+      return null;
+    }
+    const screen = playback.errorScreen;
+    if (screen?.playerCaptchaViewModel) return 'CAPTCHA';
+    const renderer = screen?.playerErrorMessageRenderer;
+    const messages = Array.isArray(playback.messages) ? playback.messages : [];
+    const runs = renderer?.subreason?.runs;
+    const text = [playback.reason, renderer?.reason?.simpleText, renderer?.subreason?.simpleText,
+      ...messages, ...(Array.isArray(runs) ? runs.map(run => run?.text) : [])]
+      .filter(value => typeof value === 'string').join(' ');
+    if (/not made this video available in your country/i.test(text)) return 'GEO_RESTRICTED';
+    if (status === 'LOGIN_REQUIRED') {
+      if (/not a bot|bukan robot/i.test(text)) return 'BOT_CHECK';
+      if (/confirm your age|inappropriate for some users/i.test(text)) return 'AGE_CHECK_REQUIRED';
+      if (/private video|video is private/i.test(text)) return 'PRIVATE';
+    }
+    if (status === 'ERROR' && /^video unavailable\b/i.test(text)) return 'VIDEO_UNAVAILABLE';
+    return status;
+  }
+  const playbackReason = refusalReason();
 
   for (const media of document.querySelectorAll('video,audio')) {
     media.autoplay = false;
     media.pause();
   }
   // Inspect the existing cookie-capture HEAD only after checking the document.
-  const head = restricted || documentStatus >= 400 || (expectedId && !sameWatch) ? null
+  const head = playbackReason || documentStatus >= 400 || (expectedId && !sameWatch) ? null
     : await fetch(url.href, { method: 'HEAD', cache: 'no-store', redirect: 'error',
       signal: AbortSignal.timeout(3000) }).catch(() => null);
   const headStatus = expectedId ? head?.status : undefined;
   const context = { url: location.href, userAgent: navigator.userAgent, cookie: document.cookie,
-    documentStatus, restricted, headStatus,
+    documentStatus, playbackReason, headStatus,
     retryAfter: headStatus >= 400 ? head.headers?.get('retry-after')?.slice(0, 128) : null };
 
   const durationSec = /^\d+$/.test(details?.lengthSeconds ?? '') ? Number(details.lengthSeconds) : 0;

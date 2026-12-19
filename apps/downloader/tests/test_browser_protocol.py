@@ -5,10 +5,33 @@ import time
 from pathlib import Path
 
 import pytest
-from app.browser_protocol import BrowserRunner, SessionRequest
+from app.browser_protocol import BrowserRunner, SessionRequest, _decode_failure
 from app.errors import JobError, StaleAttempt
 
 FIXTURE = Path(__file__).parent/'fixtures/browser_helper.py'
+
+
+@pytest.mark.parametrize('playback,code', [
+    ('BOT_CHECK', 'SOURCE_BLOCKED'), ('LOGIN_REQUIRED', 'SOURCE_BLOCKED'), ('CAPTCHA', 'SOURCE_BLOCKED'),
+    ('AGE_CHECK_REQUIRED', 'SOURCE_AGE_RESTRICTED'), ('AGE_VERIFICATION_REQUIRED', 'SOURCE_AGE_RESTRICTED'),
+    ('GEO_RESTRICTED', 'SOURCE_GEOBLOCKED'), ('PRIVATE', 'SOURCE_UNAVAILABLE'),
+    ('VIDEO_UNAVAILABLE', 'SOURCE_UNAVAILABLE'), ('ERROR', 'SOURCE_BLOCKED'),
+])
+def test_watch_refusal_preserves_only_known_reasons(playback, code):
+    frame = {'category': 'SOURCE_RESTRICTED', 'phase': 'source_context', 'responseFrom': 'source',
+             'playbackReason': playback}
+    error = _decode_failure(frame)
+    assert error.code == code and error.playback_reason == playback
+    assert error.terminal and error.blocks_source_fallback
+    assert _decode_failure({**frame, 'httpStatus': 403}).playback_reason is None
+
+
+@pytest.mark.parametrize('value', [None, 'sensitive-provider-text', ['PRIVATE']])
+def test_unknown_or_legacy_playback_reason_keeps_generic_refusal(value):
+    error = _decode_failure({'category': 'SOURCE_RESTRICTED', 'phase': 'source_context',
+                             'responseFrom': 'source', 'playbackReason': value})
+    assert error.code == 'SOURCE_BLOCKED' and error.reason == 'SOURCE_RESTRICTED' and error.terminal
+    assert error.playback_reason is None and 'sensitive-provider-text' not in str(error)
 
 
 def request():

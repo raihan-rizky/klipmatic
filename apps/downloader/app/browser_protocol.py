@@ -26,6 +26,20 @@ _CATEGORIES = frozenset({'PROTOCOL', 'BROWSER_CONFIG', 'PROXY_CONFIG', 'PROXY_AU
 _PHASES = ('profile', 'allocate_proxy', 'persist_egress', 'launch_browser', 'browser_egress',
            'source_navigation', 'source_context', 'read_cookies', 'stop_browser', 'verify_egress', 'metadata')
 _RESPONSE_ORIGINS = ('proxy', 'egress_probe', 'source')
+_PLAYBACK_CODES = {
+    'LOGIN_REQUIRED': 'SOURCE_BLOCKED',
+    'ACCOUNT_REDIRECT': 'SOURCE_BLOCKED',
+    'BOT_CHECK': 'SOURCE_BLOCKED',
+    'CAPTCHA': 'SOURCE_BLOCKED',
+    'CONTENT_CHECK_REQUIRED': 'SOURCE_BLOCKED',
+    'UNPLAYABLE': 'SOURCE_BLOCKED',
+    'ERROR': 'SOURCE_BLOCKED',
+    'AGE_CHECK_REQUIRED': 'SOURCE_AGE_RESTRICTED',
+    'AGE_VERIFICATION_REQUIRED': 'SOURCE_AGE_RESTRICTED',
+    'GEO_RESTRICTED': 'SOURCE_GEOBLOCKED',
+    'PRIVATE': 'SOURCE_UNAVAILABLE',
+    'VIDEO_UNAVAILABLE': 'SOURCE_UNAVAILABLE',
+}
 log = logging.getLogger(__name__)
 
 
@@ -58,11 +72,19 @@ def _decode_retry_after(after):
 def _decode_failure(data):
     if not isinstance(data, dict):
         raise session_error('PROTOCOL')
-    failure = session_error(data.get('category'), data.get('httpStatus'))
     phase = data.get('phase')
+    response_from = data.get('responseFrom')
+    playback = data.get('playbackReason')
+    if (data.get('category') == 'SOURCE_RESTRICTED' and phase == 'source_context'
+            and response_from == 'source' and data.get('httpStatus') is None
+            and isinstance(playback, str) and playback in _PLAYBACK_CODES):
+        code = _PLAYBACK_CODES[playback]
+        failure = JobError(code, 'Source access was refused.', True, playback_reason=playback,
+                           reason='SOURCE_UNAVAILABLE' if code == 'SOURCE_UNAVAILABLE' else 'SOURCE_RESTRICTED')
+    else:
+        failure = session_error(data.get('category'), data.get('httpStatus'))
     if phase in _PHASES:
         failure.phase = phase
-    response_from = data.get('responseFrom')
     if response_from in _RESPONSE_ORIGINS:
         failure.response_from = response_from
     failure.retry_after = _decode_retry_after(data.get('retryAfterEpochMs'))

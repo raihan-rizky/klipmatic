@@ -34,6 +34,7 @@ _SAFE_FIELD_KEYS = {
     'reason',
     'http_status',
     'response_from',
+    'playback_reason',
     'service',
     'status',
     'queue_wait_ms',

@@ -3,6 +3,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { BlockList, isIP, isIPv4 } from 'node:net';
 import { Server, RequestError } from 'proxy-chain';
+import { playbackReasons } from './watch-page.mjs';
 
 // Only stable, secret-free categories cross the runtime boundary.
 export class SessionError extends Error {
@@ -35,6 +36,7 @@ export function sessionDiagnostic(error) {
     retryAfterEpochMs: error.retryAfterEpochMs,
     phase: sourcePhases.has(error.phase) ? error.phase : null,
     responseFrom: responseOrigins.has(error.responseFrom) ? error.responseFrom : null,
+    ...(playbackReasons.has(error.playbackReason) ? { playbackReason: error.playbackReason } : {}),
   };
 }
 
