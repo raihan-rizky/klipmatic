@@ -529,7 +529,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
         .map(item => <div key={item.id} className={styles.actions}>
           <span>MP4 ready to save · {new Date(item.updatedAt).toLocaleTimeString()}</span>
           <button type="button" className={styles.button} disabled={remoteAttempt?.exportId === item.id && remoteAttempt.state === 'active'}
-            onClick={() => void local.retrySave(item.id)}>Retry save</button>
+            onClick={() => void local.retrySave(item.id)}>Resume save</button>
           <button type="button" className={styles.button} onClick={() => local.download(item.id)}>Download MP4</button>
           <button type="button" className={styles.button} onClick={() => void local.discardRecovery(item.id)}>Discard local copy</button>
         </div>)}

@@ -44,7 +44,7 @@ export async function readAnalysisProgress(sql: Sql, userId: string, projectIds:
   const rows = await sql<Array<{
     project_id: string; stage: AnalysisProgress['stage']; status: AnalysisProgress['status'];
     progress: number | null; timeout: AnalysisProgress['timeout']; retry_at: Date | null;
-    candidate_count: number; ready_count: number; failed_count: number;
+    candidate_count: number; ready_count: number; failed_count: number; active_count: number;
   }>>`
     select p.id as project_id, j.type as stage, j.status, j.progress,
       case when j.status = 'queued' and j.ready_at + ${MAX_QUEUE_WAIT_MS} * interval '1 millisecond' <= statement_timestamp() then 'queue_wait'
@@ -52,7 +52,7 @@ export async function readAnalysisProgress(sql: Sql, userId: string, projectIds:
       end as timeout,
       case when j.status = 'queued' and j.attempts > 0 and j.run_after > statement_timestamp()
            then j.run_after end as retry_at,
-      candidates.candidate_count, candidates.ready_count, candidates.failed_count
+      candidates.candidate_count, candidates.ready_count, candidates.failed_count, candidates.active_count
     from projects p
     join sources s on s.id = p.source_id
     left join lateral (
@@ -64,9 +64,23 @@ export async function readAnalysisProgress(sql: Sql, userId: string, projectIds:
     cross join lateral (
       select count(*)::int as candidate_count,
         count(*) filter (where ranked.preview_status = 'ready' and ranked.preview_r2_key is not null)::int as ready_count,
-        count(*) filter (where ranked.preview_status = 'failed')::int as failed_count
+        count(*) filter (where ranked.preview_status = 'failed')::int as failed_count,
+        count(*) filter (where ranked.preview_active)::int as active_count
       from (
-        select c.preview_status, c.preview_r2_key from clip_candidates c
+        select case
+            when c.preview_status = 'ready' then 'ready'
+            when preview.status in ('queued','running') then 'pending'
+            when preview.status in ('failed','dead') then 'failed'
+            else c.preview_status
+          end as preview_status, c.preview_r2_key,
+          preview.status in ('queued','running') and c.preview_status <> 'ready' as preview_active
+        from clip_candidates c
+        left join lateral (
+          select j.status from jobs j
+          where j.project_id = p.id and j.user_id = p.user_id and j.type = 'render_candidate_preview'
+            and j.payload->>'candidate_id' = c.id::text
+          order by (j.status in ('queued','running')) desc, j.created_at desc, j.id desc limit 1
+        ) preview on true
         where c.project_id = p.id
         order by c.score desc, c.start_sec, c.id limit 10
       ) ranked
@@ -84,6 +98,7 @@ export async function readAnalysisProgress(sql: Sql, userId: string, projectIds:
     candidateCount: row.candidate_count,
     readyPreviewCount: row.ready_count,
     failedPreviewCount: row.failed_count,
+    activePreviewCount: row.active_count,
   }))
 }
 

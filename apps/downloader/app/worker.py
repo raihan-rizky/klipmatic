@@ -41,7 +41,7 @@ from app.source_runtime import source_limits, validate_source_runtime
 log = logging.getLogger(__name__)
 
 Handler = Callable[[psycopg.Connection, Job], None]
-SOURCE_JOBS = {"ingest", "prepare_thumbnails", "fetch_segments", "render_previews"}
+SOURCE_JOBS = {"ingest", "prepare_thumbnails", "fetch_segments", "render_previews", "render_candidate_preview"}
 
 
 def _retry_delay(attempt: int) -> int:
@@ -192,6 +192,7 @@ def default_handlers() -> dict[str, Handler]:
         "fetch_segments": handle_fetch_segments,
         "probe_asset": handle_probe_asset,
         "render_previews": handle_render_previews,
+        "render_candidate_preview": handle_render_previews,
         "hyperframes_generate": handle_generate_hyperframes,
         "hyperframes_layers": handle_layer_generation,
     }

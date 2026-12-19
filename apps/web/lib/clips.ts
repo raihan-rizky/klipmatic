@@ -3,11 +3,11 @@ import {
   DEFAULT_EDIT_SPEC,
   normalizeEditSpecV3,
   recommendClipStyle,
-  type EditSpecV3,
   type TimelineContext,
   type TranscriptWord,
 } from '@klipmatic/engine'
 import type { ClipEditorPayload, ClipPreviewStatus, ResolvedMediaAsset } from './clipTypes'
+import { ClipNotFoundError, requireClipEditVersion, writeClipEdit, type ClipUpdateInput, type ClipUpdateResult } from './clipEditWrites'
 import {
   referencedAssetIds,
   resolveProjectAssets,
@@ -24,7 +24,7 @@ function jsonValue(value: unknown): JsonValue {
   return JSON.parse(JSON.stringify(value)) as JsonValue
 }
 
-export class ClipNotFoundError extends Error {}
+export { ClipNotFoundError } from './clipEditWrites'
 
 function timelineContext(
   id: unknown,
@@ -285,7 +285,7 @@ export async function createClipFromCandidate(
     if (activeJob) return { clipId, jobId: activeJob.id as string }
 
     const [job] = await tx`
-      insert into jobs (type, payload, user_id, project_id)
+      insert into jobs (type, payload, user_id, project_id, priority)
       values (
         'fetch_segments',
         ${tx.json({
@@ -300,7 +300,8 @@ export async function createClipFromCandidate(
           ],
         })},
         ${userId},
-        ${candidate.project_id}
+        ${candidate.project_id},
+        10
       )
       returning id`
     return { clipId, jobId: job!.id as string }
@@ -321,7 +322,7 @@ export async function loadClipEditor(
   const generated = await loadGeneratedClipEditor(sql, userId, clipId)
   if (generated) return generated
   const [row] = await sql`
-    select cl.id, cl.project_id, cl.candidate_id, cl.edit_spec, cl.render_status, cl.precision_transcript_key,
+    select cl.id, cl.project_id, cl.candidate_id, cl.edit_spec, cl.edit_version, cl.render_status, cl.precision_transcript_key,
            c.title, c.hook_text, c.start_sec, c.end_sec, p.source_id,
            (
              select ms.r2_key from media_segments ms
@@ -457,6 +458,7 @@ export async function loadClipEditor(
       renderStatus: RENDER_STATUSES.includes(row.render_status)
         ? row.render_status
         : 'draft',
+      editVersion: row.edit_version,
       editSpec: normalizeEditSpecV3(
         row.edit_spec,
         timelineContext(
@@ -489,10 +491,21 @@ export async function updateClip(
   sql: Sql,
   userId: string,
   clipId: string,
-  input: { editSpec?: unknown; renderStatus?: unknown },
-): Promise<{ editSpec: EditSpecV3; renderStatus: string }> {
+  input: ClipUpdateInput,
+): Promise<ClipUpdateResult> {
   if (!UUID_RE.test(clipId)) throw new ClipNotFoundError()
-  const generated = await updateGeneratedClip(sql, userId, clipId, input)
+  const expectedVersion = input.editSpec === undefined ? null : requireClipEditVersion(input.expectedVersion)
+  return sql.begin(tx => persistClipUpdate(tx as unknown as Sql, userId, clipId, input, expectedVersion)) as Promise<ClipUpdateResult>
+}
+
+async function persistClipUpdate(
+  sql: Sql,
+  userId: string,
+  clipId: string,
+  input: ClipUpdateInput,
+  expectedVersion: number | null,
+): Promise<ClipUpdateResult> {
+  const generated = await updateGeneratedClip(sql, userId, clipId, input, expectedVersion)
   if (generated) return generated
   const [owned] = await sql`
     select cl.id, cl.project_id, cl.edit_spec, c.title, c.start_sec, c.end_sec,
@@ -507,7 +520,8 @@ export async function updateClip(
       join clip_candidates c on c.id = cl.candidate_id
       join projects p on p.id = cl.project_id
      where cl.id = ${clipId}
-       and p.user_id = ${userId}`
+       and p.user_id = ${userId}
+     for no key update of cl`
   if (!owned) throw new ClipNotFoundError()
   const candidateDuration = Number(owned.end_sec) - Number(owned.start_sec)
   const candidateAsset = await upsertCandidateAsset(sql, {
@@ -540,22 +554,12 @@ export async function updateClip(
       [candidateAsset, ...uploads],
     ),
   )
-  await touchProjectAssets(sql, userId, String(owned.project_id), uploadIds)
   const renderStatus =
     typeof input.renderStatus === 'string' &&
     RENDER_STATUSES.includes(input.renderStatus as (typeof RENDER_STATUSES)[number])
       ? input.renderStatus
       : 'draft'
-  const rows = await sql`
-    update clips cl
-       set edit_spec = case when ${input.editSpec !== undefined} then ${sql.json(jsonValue(editSpec))}::jsonb else cl.edit_spec end,
-           render_status = ${renderStatus},
-           updated_at = now()
-      from projects p
-     where cl.id = ${clipId}
-       and p.id = cl.project_id
-       and p.user_id = ${userId}
-    returning cl.id`
-  if (rows.length === 0) throw new ClipNotFoundError()
-  return { editSpec, renderStatus }
+  const result = await writeClipEdit(sql, { userId, clipId, expectedVersion, editSpec, renderStatus })
+  await touchProjectAssets(sql, userId, String(owned.project_id), uploadIds)
+  return result
 }

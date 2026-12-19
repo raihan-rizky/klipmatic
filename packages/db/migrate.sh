@@ -16,3 +16,14 @@ apply_if_missing "select 1 where to_regclass('public.hyperframe_projects') is no
 apply_if_missing "select 1 where to_regclass('public.download_session_state') is not null" 0007_browser_retry
 apply_if_missing "select 1 where to_regclass('public.hyperframe_layer_scenes') is not null" 0008_hyperframe_layers
 apply_if_missing "select 1 where to_regclass('public.worker_capacity') is not null" 0009_worker_job_control
+apply_if_missing "select 1 from information_schema.columns where table_schema='public' and table_name='hyperframe_exports' and column_name='browser_lease_id'" 0010_browser_layer_exports
+apply_if_missing "select 1 from pg_constraint where conname='jobs_no_server_final_render' and conrelid='public.jobs'::regclass" 0011_client_render_cutover
+apply_if_missing "select 1 where to_regclass('public.hyperframe_layer_run_attempts') is not null" 0012_hyperframe_generation_progress
+apply_if_missing "select 1 from information_schema.columns where table_schema='public' and table_name='hyperframe_layer_run_attempts' and column_name='eta_lower_at'" 0013_hyperframe_generation_estimates
+apply_if_missing "select 1 from information_schema.columns where table_schema='public' and table_name='hyperframe_layer_run_attempts' and column_name='first_text_at'" 0014_hyperframe_stream_milestones
+apply_if_missing "select 1 from information_schema.columns where table_schema='public' and table_name='jobs' and column_name='luna_estimate'" 0015_luna_generation_estimate
+apply_if_missing "select 1 where to_regclass('public.clip_submission_receipts') is not null" 0016_clip_submission_receipts
+apply_if_missing "select 1 from information_schema.columns where table_schema='public' and table_name='clips' and column_name='edit_version'" 0017_clip_edit_version
+apply_if_missing "select 1 where to_regclass('public.worker_job_limits') is not null" 0018_worker_job_limits
+apply_if_missing "select 1 where to_regclass('public.jobs_candidate_preview_active_idx') is not null" 0019_candidate_preview_jobs
+apply_if_missing "select 1 from information_schema.columns where table_schema='public' and table_name='hyperframe_artifact_gc' and column_name='multipart_upload_id'" 0020_resumable_export_uploads

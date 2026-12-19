@@ -18,6 +18,8 @@ const STATUS_LABEL: Record<AutosaveStatus, string> = {
   unsaved: 'Belum tersimpan',
   saving: 'Menyimpan…',
   error: 'Gagal menyimpan',
+  recovery: 'Draf lokal',
+  conflict: 'Konflik versi',
 }
 
 const STATUS_CLASS: Record<AutosaveStatus, string> = {
@@ -25,6 +27,8 @@ const STATUS_CLASS: Record<AutosaveStatus, string> = {
   unsaved: 'text-warning',
   saving: 'text-warning',
   error: 'text-danger',
+  recovery: 'text-warning',
+  conflict: 'text-warning',
 }
 
 export function EditorHeader({

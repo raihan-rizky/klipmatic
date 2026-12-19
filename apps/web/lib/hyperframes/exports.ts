@@ -1,12 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
 import { deliverMedia } from '../mediaDelivery'
-import { inspectR2Upload, publishR2Video, signedR2Get, signedR2Put } from '../r2'
+import { inspectR2Upload, publishR2Video, R2UploadIntegrityError, signedR2Get } from '../r2'
 import { HyperframeError, notFound, requireId } from './errors'
 import { authorizeLayerImages, validComposition } from './layers'
 import { lockProject } from './projects'
 import { finishRequest, reserveRequest } from './requests'
 import { ownedWorkerProgress, recoverOwnedWorkerJob, type WorkerAvailabilitySnapshot } from '../workerJobs'
+import type { BrowserLayerUploadPlan } from './browserExportTypes'
+import { completeMp4Parts, createMp4Staging, incompleteMp4Upload, planMp4Upload,
+  planNewMp4Upload, refreshMp4Staging, signMp4Part } from './mp4Staging'
 
 export interface SavedVideo {
   id: string
@@ -134,7 +137,17 @@ export async function deliverSavedVideo(sql: Sql, userId: string, projectId: str
     download ? 'klipmatic-' + exportId.slice(0, 8) + '.mp4' : undefined)
 }
 
-export async function reserveTimelineUpload(sql: Sql, userId: string, projectId: string, input: Record<string, unknown>) {
+async function ownedTimelineUpload(tx: TransactionSql, userId: string, projectId: string, exportId: string) {
+  const [row] = await tx`select e.* from hyperframe_exports e join projects p on p.id=e.project_id
+    where e.id=${exportId} and e.project_id=${projectId} and e.user_id=${userId} and p.user_id=${userId} and e.kind='timeline'
+    for update of e`
+  if (!row) notFound()
+  return row
+}
+
+export async function reserveTimelineUpload(
+  sql: Sql, userId: string, projectId: string, input: Record<string, unknown>,
+): Promise<BrowserLayerUploadPlan> {
   requireId(input.requestKey)
   requireId(input.clipId)
   const { requestKey, clipId, sha256, bytes, snapshot } = input
@@ -142,40 +155,75 @@ export async function reserveTimelineUpload(sql: Sql, userId: string, projectId:
       typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256) || !snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
     throw new HyperframeError('INVALID_EXPORT', 'File atau data ekspor tidak valid.')
   }
-  const result = await sql.begin(async tx => {
+  return sql.begin(async tx => {
     const receipt = await reserveRequest(tx, userId, requestKey, 'upload-timeline-export', { projectId, clipId, sha256, bytes, snapshot })
     await lockProject(tx, userId, projectId)
-    if (receipt.result) return receipt.result as { exportId: string; stagingKey: string }
-    const [clip] = await tx`select coalesce(c.origin_revision_id,e.revision_id) revision_id
-      from clips c left join hyperframe_exports e on e.id=c.origin_export_id and e.project_id=c.project_id
-      where c.project_id=${projectId} and c.id=${clipId}`
-    if (!clip?.revision_id) notFound()
-    const exportId = randomUUID()
-    const stagingKey = ['hyperframes', userId, projectId, 'staging', exportId + '.mp4'].join('/')
-    await tx`insert into hyperframe_exports (id,project_id,user_id,revision_id,clip_id,kind,label,snapshot,content_hash,status,staging_key,bytes,sha256)
-      values (${exportId},${projectId},${userId},${clip.revision_id},${clipId},'timeline','Edit timeline',${tx.json(JSON.parse(JSON.stringify(snapshot)))},
-        ${sha256},'uploading',${stagingKey},${Number(bytes)},${sha256})`
-    await tx`insert into hyperframe_artifact_gc (object_key,project_id,delete_after) values (${stagingKey},${projectId},now()+interval '24 hours')`
-    await finishRequest(tx, receipt.id, projectId, { exportId, stagingKey })
-    return { exportId, stagingKey }
+    const exportId = receipt.result ? String(receipt.result.exportId) : randomUUID()
+    if (receipt.result) {
+      const row = await ownedTimelineUpload(tx, userId, projectId, exportId)
+      if (row.status === 'ready') return { exportId, uploadUrl: null }
+      if (row.staging_key) {
+        const staging = await refreshMp4Staging(tx, String(row.staging_key))
+        const plan = staging && await planMp4Upload(staging, exportId, Number(bytes))
+        if (plan) return plan
+      }
+    } else {
+      const [clip] = await tx`select coalesce(c.origin_revision_id,e.revision_id) revision_id
+        from clips c left join hyperframe_exports e on e.id=c.origin_export_id and e.project_id=c.project_id
+        where c.project_id=${projectId} and c.id=${clipId}`
+      if (!clip?.revision_id) notFound()
+      await tx`insert into hyperframe_exports (id,project_id,user_id,revision_id,clip_id,kind,label,snapshot,content_hash,status,bytes,sha256)
+        values (${exportId},${projectId},${userId},${clip.revision_id},${clipId},'timeline','Edit timeline',${tx.json(JSON.parse(JSON.stringify(snapshot)))},
+          ${sha256},'uploading',${Number(bytes)},${sha256})`
+      await finishRequest(tx, receipt.id, projectId, { exportId })
+    }
+    const staging = await createMp4Staging(tx, userId, projectId, exportId, Number(bytes), input.multipart === true)
+    await tx`update hyperframe_exports set staging_key=${staging.key} where id=${exportId}`
+    return planNewMp4Upload(staging, exportId, Number(bytes))
   })
-  const [status] = await sql`select status from hyperframe_exports where id=${result.exportId} and project_id=${projectId} and user_id=${userId}`
-  if (!status) notFound()
-  return { exportId: result.exportId, uploadUrl: status.status === 'ready' ? null : await signedR2Put(result.stagingKey, 'video/mp4') }
+}
+
+export async function signTimelineUploadPart(sql: Sql, userId: string, projectId: string, exportId: string, partNumber: unknown) {
+  requireId(projectId)
+  requireId(exportId)
+  const pending = await sql.begin(async tx => {
+    const row = await ownedTimelineUpload(tx, userId, projectId, exportId)
+    if (row.status === 'ready') return null
+    if (row.status !== 'uploading' || !row.staging_key) throw incompleteMp4Upload()
+    return { staging: await refreshMp4Staging(tx, String(row.staging_key)), bytes: Number(row.bytes) }
+  })
+  return pending ? signMp4Part(pending.staging, pending.bytes, partNumber) : { uploadUrl: null }
 }
 
 export async function completeTimelineUpload(sql: Sql, userId: string, projectId: string, exportId: string) {
   requireId(projectId)
   requireId(exportId)
-  const [row] = await sql`select e.* from hyperframe_exports e join projects p on p.id=e.project_id
-    where e.id=${exportId} and e.project_id=${projectId} and e.user_id=${userId} and p.user_id=${userId} and e.kind='timeline'`
-  if (!row) notFound()
-  if (row.status === 'ready') return { exportId }
-  const { etag, digest } = await inspectR2Upload(String(row.staging_key), Number(row.bytes))
-  if (digest !== row.sha256) throw new HyperframeError('EXPORT_INTEGRITY', 'File yang diunggah berubah. Unggah kembali.')
+  const pending = await sql.begin(async tx => {
+    const row = await ownedTimelineUpload(tx, userId, projectId, exportId)
+    if (row.status === 'ready') return null
+    if (row.status !== 'uploading' || !row.staging_key) throw incompleteMp4Upload()
+    const staging = await refreshMp4Staging(tx, String(row.staging_key))
+    if (!staging) throw incompleteMp4Upload()
+    return { row, staging }
+  })
+  if (!pending) return { exportId }
+  const { row, staging } = pending
+  await completeMp4Parts(staging, Number(row.bytes))
+  let inspected: Awaited<ReturnType<typeof inspectR2Upload>>
+  try {
+    inspected = await inspectR2Upload(staging.key, Number(row.bytes))
+    if (inspected.digest !== row.sha256) throw new R2UploadIntegrityError('The MP4 checksum is invalid.')
+  } catch (error) {
+    if (staging.uploadId && error instanceof R2UploadIntegrityError) {
+      await sql`update hyperframe_exports set staging_key=null where id=${exportId}
+        and status='uploading' and staging_key=${staging.key}`
+    }
+    throw new HyperframeError('EXPORT_INTEGRITY', 'File yang diunggah berubah. Unggah kembali.', 409)
+  }
+  const { etag, digest } = inspected
   const key = ['hyperframes', userId, projectId, 'exports', exportId, digest + '.mp4'].join('/')
   await sql`insert into hyperframe_artifact_gc (object_key,project_id,delete_after) values (${key},${projectId},now()+interval '24 hours') on conflict do nothing`
-  await publishR2Video(String(row.staging_key), key, etag)
+  await publishR2Video(staging.key, key, etag)
   const { ALL_FORMATS, Input, UrlSource } = await import('mediabunny')
   const input = new Input({ source: new UrlSource(await signedR2Get(key)), formats: ALL_FORMATS })
   let probe
@@ -189,9 +237,11 @@ export async function completeTimelineUpload(sql: Sql, userId: string, projectId
   } finally { input.dispose() }
   await sql.begin(async tx => {
     await lockProject(tx, userId, projectId)
+    const current = await ownedTimelineUpload(tx, userId, projectId, exportId)
+    if (current.status === 'ready') return
     const [published] = await tx`update hyperframe_exports set status='ready',video_key=${key},probe=${tx.json(probe)},completed_at=now()
-      where id=${exportId} and status='uploading' returning label`
-    if (!published) return
+      where id=${exportId} and status='uploading' and staging_key=${staging.key} returning label`
+    if (!published) throw incompleteMp4Upload()
     await tx`insert into media_assets (user_id,project_id,export_id,source,media_type,status,name,storage_key,mime_type,bytes,width,height,duration_sec,has_audio,sha256)
       values (${userId},${projectId},${exportId},'hyperframes','video','ready',${published.label},${key},'video/mp4',${Number(row.bytes)},${probe.width},${probe.height},${probe.duration},${probe.hasAudio},${digest})`
     await tx`update hyperframe_artifact_gc set delete_after=null where object_key=${key}`

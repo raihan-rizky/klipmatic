@@ -4,16 +4,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Composition } from '../../../../packages/hyperframes/src/layers'
 import { hasLayerAudio } from '../../../../packages/hyperframes/src/layer-audio'
 import { canEncodeBrowserMp4 } from '@/lib/browserMp4'
-import { BROWSER_LAYER_MAX_BYTES, type BrowserLayerClaim, type BrowserLayerStatus } from '@/lib/hyperframes/browserExportTypes'
+import { BROWSER_LAYER_MAX_BYTES, type BrowserLayerClaim, type BrowserLayerLease, type BrowserLayerStatus } from '@/lib/hyperframes/browserExportTypes'
 import { downloadMp4, mp4Digest, saveBrowserLayerMp4 } from '@/lib/hyperframes/browserSave'
 import { deleteRecovery, listRecovery, putRecovery, type RecoveryRecord } from '@/lib/hyperframes/editorRecoveryStore'
 import { encodeLayerMp4 } from '@/lib/hyperframes/encodeLayers'
 import { layerCommand, layerRequest } from './layerEditorClient'
 
-type Claimed = Extract<BrowserLayerClaim, { state: 'claimed' }>
-type ActiveExport = { abort: AbortController; claim?: Claimed }
-interface RecoveryFile extends RecoveryRecord { file: Blob; bytes: number; sha256: string }
-type Held = { entry: RecoveryFile; claim?: Claimed }
+type ActiveExport = { abort: AbortController; claim?: BrowserLayerLease }
+interface RecoveryFile extends RecoveryRecord { file: Blob; bytes: number; sha256: string; leaseId?: string }
+type Held = { entry: RecoveryFile; claim?: BrowserLayerLease }
 type State = { phase: 'idle' | 'preparing' } | { phase: 'rendering'; frame: number; total: number } |
   { phase: 'saving'; progress: number } | { phase: 'saved' | 'active-elsewhere'; exportId: string } |
   { phase: 'failed'; failedAt: 'preparing' | 'rendering' | 'saving'; reason: string; file?: Blob; exportId?: string }
@@ -80,7 +79,7 @@ export function useBrowserLayerExport(projectId: string, revisionId: string, own
     if (alive.current) setRecoveryFiles(files => files.filter(entry => entry.id !== exportId))
   }
 
-  async function run(claim: () => Promise<BrowserLayerClaim>, snapshot?: Composition, held?: Held) {
+  async function run(claim: () => Promise<BrowserLayerClaim | BrowserLayerLease>, snapshot?: Composition, held?: Held) {
     if (current.current) return
     const action: ActiveExport = { abort: new AbortController() }
     current.current = action
@@ -108,7 +107,6 @@ export function useBrowserLayerExport(projectId: string, revisionId: string, own
       if (acquired.state !== 'claimed') { show({ phase: 'active-elsewhere', exportId: acquired.exportId }); return }
       action.claim = acquired
       signal.throwIfAborted()
-      if (!file && !snapshot) await probe(acquired.document)
       const renew = async () => {
         try {
           await layerRequest(path(acquired.exportId) + '/renew', 'POST', { leaseId: acquired.leaseId })
@@ -121,16 +119,18 @@ export function useBrowserLayerExport(projectId: string, revisionId: string, own
       }
       leaseTimer = setInterval(() => void renew(), 30_000)
       if (!file) {
+        if (!('document' in acquired)) throw new Error('The export needs to be rendered again.')
+        if (!snapshot) await probe(acquired.document)
         failedAt = 'rendering'
         file = await encodeLayerMp4({ document: acquired.document, images: acquired.images, signal,
           onProgress: (frame,total) => show({ phase: 'rendering', frame, total }) })
       }
       failedAt = 'saving'
-      const entry: RecoveryFile = held?.entry ?? { ...scope, id: acquired.exportId, file, bytes: file.size,
-        sha256: await mp4Digest(file), updatedAt: Date.now() }
+      const entry: RecoveryFile = { ...scope, id: acquired.exportId, leaseId: acquired.leaseId, file, bytes: file.size,
+        sha256: held?.entry.sha256 ?? await mp4Digest(file), updatedAt: Date.now() }
       retained.current = { claim: acquired, entry }
       show({ phase: 'saving', progress: 0 })
-      if (scope.ownerId && !held) {
+      if (scope.ownerId && held?.entry.leaseId !== entry.leaseId) {
         try {
           await putRecovery('exports', entry)
           if (alive.current) {
@@ -180,18 +180,20 @@ export function useBrowserLayerExport(projectId: string, revisionId: string, own
       const held = !exportId || retained.current?.entry.id === exportId ? retained.current : saved ? { entry: saved } : null
       if (!held || current.current) return
       const { claim, entry } = held
-      const retry = () => layerCommand<BrowserLayerClaim>(path(entry.id) + '/retry', {})
+      const resume = () => layerCommand<BrowserLayerLease | BrowserLayerStatus>(path(entry.id) + '/resume', {
+        bytes: entry.bytes, sha256: entry.sha256, ...(entry.leaseId ? { leaseId: entry.leaseId } : {}),
+      })
       await run(async () => {
         if (!claim) {
           const latest = await layerRequest<BrowserLayerStatus>(path(entry.id))
-          return latest.state === 'retryable' ? retry() : latest
+          return latest.state === 'ready' ? latest : resume()
         }
         try {
           const latest = await layerRequest<BrowserLayerStatus>(path(claim.exportId) + '/renew', 'POST', { leaseId: claim.leaseId })
           return latest.state === 'ready' ? latest : claim
         } catch (error) {
           if (!leaseConflict(error)) throw error
-          return retry()
+          return resume()
         }
       }, undefined, held)
     },

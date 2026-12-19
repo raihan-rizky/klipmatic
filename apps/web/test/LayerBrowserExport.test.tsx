@@ -5,7 +5,13 @@ import { createComposition, makeLayer, makeSoundLayer } from '../../../packages/
 import { DEFAULT_OUTPUT } from '../../../packages/hyperframes/src/contracts'
 import { useBrowserLayerExport } from '../components/hyperframes/useBrowserLayerExport'
 
-const mocks = vi.hoisted(() => ({ command: vi.fn(), request: vi.fn(), encode: vi.fn(), support: vi.fn(), save: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  command: vi.fn(), request: vi.fn(), encode: vi.fn(), support: vi.fn(), save: vi.fn(),
+  listRecovery: vi.fn(), putRecovery: vi.fn(), deleteRecovery: vi.fn(),
+}))
+vi.mock('../lib/hyperframes/editorRecoveryStore', () => ({
+  listRecovery: mocks.listRecovery, putRecovery: mocks.putRecovery, deleteRecovery: mocks.deleteRecovery,
+}))
 vi.mock('../components/hyperframes/layerEditorClient', () => ({ layerCommand: mocks.command, layerRequest: mocks.request }))
 vi.mock('../lib/browserMp4', () => ({ canEncodeBrowserMp4: mocks.support }))
 vi.mock('../lib/hyperframes/encodeLayers', () => ({ encodeLayerMp4: mocks.encode }))
@@ -43,6 +49,26 @@ test('explicit export freezes the unsaved edit and retries saving the same file'
   expect(mocks.save.mock.calls[1]?.[3]).toBe(file)
   expect(result.current.state).toMatchObject({ phase: 'saved', exportId: 'export' })
   unmount()
+})
+
+test('resumes a previously stored MP4 and keeps its existing multipart upload', async () => {
+  const file = new Blob(['encoded movie bytes'], { type: 'video/mp4' })
+  const sha256 = 'a'.repeat(64)
+  mocks.listRecovery.mockResolvedValue([{ id: 'export', ownerId: 'owner', projectId: 'project',
+    revisionId: 'revision', updatedAt: Date.now(), file, bytes: file.size, sha256 }])
+  mocks.request.mockResolvedValue({ state: 'retryable', exportId: 'export', revisionId: 'revision' })
+  mocks.command.mockResolvedValue({ state: 'claimed', exportId: 'export', revisionId: 'revision', leaseId: 'renewed-lease' })
+  mocks.putRecovery.mockResolvedValue(undefined)
+  mocks.deleteRecovery.mockResolvedValue(undefined)
+  mocks.save.mockResolvedValue({ exportId: 'export' })
+
+  const { result } = renderHook(() => useBrowserLayerExport('project', 'revision', 'owner'))
+  await waitFor(() => expect(result.current.recoveryFiles).toHaveLength(1))
+  await act(async () => { await result.current.retrySave('export') })
+  expect(mocks.command).toHaveBeenCalledWith('/api/hyperframes/projects/project/exports/export/browser/resume', { bytes: file.size, sha256 })
+  expect(mocks.save).toHaveBeenCalledWith('project', 'export', 'renewed-lease', file, expect.any(AbortSignal), expect.any(Function), sha256)
+  expect(mocks.encode).not.toHaveBeenCalled()
+  expect(result.current.state).toMatchObject({ phase: 'saved', exportId: 'export' })
 })
 
 test('recognizes a saved file after the finalize response is lost', async () => {

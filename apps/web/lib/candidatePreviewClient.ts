@@ -1,7 +1,21 @@
 import type { ClipPreviewStatus } from './clipTypes'
+import type { CandidatePreviewJobView } from './candidatePreviewJobs'
 
 interface ErrorBody {
   error?: { message?: unknown }
+}
+
+export async function candidatePreviewJob(candidateId: string, signal: AbortSignal, schedule = false): Promise<CandidatePreviewJobView> {
+  const response = await fetch(`/api/candidates/${candidateId}/preview`, {
+    method: schedule ? 'POST' : 'GET',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+    cache: 'no-store',
+  })
+  const body = await response.json().catch(() => ({})) as ErrorBody & Partial<CandidatePreviewJobView>
+  if (!response.ok || body.candidateId !== candidateId) {
+    throw new Error(typeof body.error?.message === 'string' ? body.error.message : 'Gagal menyiapkan preview.')
+  }
+  return body as CandidatePreviewJobView
 }
 
 export async function createPreviewClip(candidateId: string, signal?: AbortSignal, resumeClipId?: string) {

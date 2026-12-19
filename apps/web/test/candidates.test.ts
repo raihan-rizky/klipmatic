@@ -33,6 +33,7 @@ import ProjectError from '../app/projects/[id]/error'
 import ProjectPage from '../app/projects/[id]/page'
 import { CandidateList } from '../components/CandidateList'
 import * as candidateLib from '../lib/candidates'
+import { loadCandidatePreviewJob, requestCandidatePreview } from '../lib/candidatePreviewJobs'
 import {
   CandidateNotFoundError,
   formatRange,
@@ -47,6 +48,34 @@ let bob: string
 let projectId: string
 let projectKosongId: string
 let projectTopId: string
+
+test('pressing Play concurrently shares one candidate render and preserves the project pipeline', async () => {
+  const [candidate] = await sql`insert into clip_candidates
+    (project_id, start_sec, end_sec, score, title, hook_text, transcript_slice, preview_status)
+    values (${projectId}, 15, 31, 0.1, 'Deferred', 'Hook', 'Transcript', 'deferred') returning id`
+  const candidateId = String(candidate!.id)
+  try {
+    await expect(requestCandidatePreview(sql, bob, candidateId)).rejects.toBeInstanceOf(CandidateNotFoundError)
+    expect(await loadCandidatePreviewJob(sql, alice, candidateId)).toMatchObject({ status: 'deferred', jobId: null })
+    const presses = await Promise.all([requestCandidatePreview(sql, alice, candidateId), requestCandidatePreview(sql, alice, candidateId)])
+    expect(presses[0]).toMatchObject({ candidateId, status: 'pending', jobId: expect.any(String) })
+    expect(presses[1]?.jobId).toBe(presses[0]?.jobId)
+    const jobs = await sql`select type, priority from jobs where project_id = ${projectId} and payload->>'candidate_id' = ${candidateId}`
+    expect(jobs).toEqual([{ type: 'render_candidate_preview', priority: 10 }])
+    await sql`update jobs set status = 'failed' where id = ${presses[0]!.jobId}`
+    expect(await loadCandidatePreviewJob(sql, alice, candidateId)).toMatchObject({ status: 'failed' })
+    const retry = await requestCandidatePreview(sql, alice, candidateId)
+    expect(retry.jobId).not.toBe(presses[0]?.jobId)
+    await sql`update clip_candidates set preview_status = 'ready', preview_r2_key = 'previews/test.mp4' where id = ${candidateId}`
+    expect(await requestCandidatePreview(sql, alice, candidateId)).toMatchObject({
+      status: 'ready',
+      url: '/api/candidates/' + candidateId + '/preview-file',
+    })
+  } finally {
+    await sql`delete from jobs where payload->>'candidate_id' = ${candidateId}`
+    await sql`delete from clip_candidates where id = ${candidateId}`
+  }
+})
 
 async function renderPage(id: string, job?: string): Promise<string> {
   const element = await ProjectPage({
