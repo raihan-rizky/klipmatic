@@ -3,10 +3,11 @@ import { EventEmitter } from 'node:events';
 import { createServer } from 'node:net';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { allocateFromProvider, configuredAllocators } from '../allocator.mjs';
+import { allocateFromProvider, configured711Proxy } from '../allocator.mjs';
 import { ProxyTransportFailure, sessionDiagnostic } from '../proxy.mjs';
 
 const approved = {
+  provider: '711proxy',
   endpoint: 'https://allocator.invalid/lease',
   token: 'allocator-fixture-token',
   proxyOrigin: 'https://relay.invalid:8443',
@@ -36,15 +37,16 @@ test('allocator configuration rejects plaintext or credential-bearing locations 
     { proxyOrigin: 'http://relay.invalid:8443' }, { proxyOrigin: 'https://relay.invalid:8443/other' },
     { ttlSeconds: 90 }, { token: 'unsafe\r\nX-Other: data' },
   ]) {
-    assert.throws(() => configuredAllocators([{ ...approved, ...override }]), { category: 'PROXY_CONFIG' });
+    assert.throws(() => configured711Proxy({ ...approved, ...override }), { category: 'PROXY_CONFIG' });
   }
-  assert.throws(() => configuredAllocators([approved, approved]), { category: 'PROXY_CONFIG' });
-  assert.throws(() => configuredAllocators([{ ...approved, endpoint: 'https://allocator.invalid/' }]),
+  assert.throws(() => configured711Proxy([approved, approved]), { category: 'PROXY_CONFIG' });
+  assert.throws(() => configured711Proxy({ ...approved, provider: 'other' }), { category: 'PROXY_CONFIG' });
+  assert.throws(() => configured711Proxy({ ...approved, endpoint: 'https://allocator.invalid/' }),
     { category: 'PROXY_CONFIG' });
 });
 
 test('allocator sends only header credentials over certificate-verified HTTPS and accepts one approved sticky endpoint', async () => {
-  const [entry] = configuredAllocators([approved]);
+  const entry = configured711Proxy(approved);
   const began = Date.now();
   const request = issuer(200, { 'content-type': 'text/plain; charset=UTF-8' }, reply + '\r\n');
   const allocation = await allocateFromProvider(entry, {
@@ -78,7 +80,7 @@ for (const [description, mime, body] of [
   ['HTML', 'text/html', reply],
 ]) {
   test('allocator refuses ' + description + ' without exposing its body', async () => {
-    const [entry] = configuredAllocators([approved]);
+    const entry = configured711Proxy(approved);
     await assert.rejects(allocateFromProvider(entry, {
       ...plan(), request: issuer(200, { 'content-type': mime }, body),
     }), error => {
@@ -91,7 +93,7 @@ for (const [description, mime, body] of [
 }
 
 test('allocator does not follow redirects or classify permission refusals as network outages', async () => {
-  const [entry] = configuredAllocators([approved]);
+  const entry = configured711Proxy(approved);
   for (const status of [302, 401, 403, 404, 407]) {
     let contacted = 0;
     await assert.rejects(allocateFromProvider(entry, { ...plan(),
@@ -109,7 +111,7 @@ test('allocator does not follow redirects or classify permission refusals as net
 });
 
 test('an allocator HTTP error without documented allocation provenance cannot select another route', async () => {
-  const [entry] = configuredAllocators([approved]);
+  const entry = configured711Proxy(approved);
   await assert.rejects(allocateFromProvider(entry, {
     ...plan(), request: issuer(503, { 'content-type': 'text/html' }, '<html>Challenge</html>'),
   }), error => {
@@ -127,7 +129,7 @@ test('a listener without TLS receives a TLS handshake and no HTTP credentials', 
   }));
   await new Promise(resolve => plain.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => plain.close(resolve)));
-  const [entry] = configuredAllocators([{ ...approved, endpoint: 'https://127.0.0.1:' + plain.address().port + '/lease' }]);
+  const entry = configured711Proxy({ ...approved, endpoint: 'https://127.0.0.1:' + plain.address().port + '/lease' });
   await assert.rejects(allocateFromProvider(entry, plan()), error => {
     assert.equal(error.category, 'PROXY_UNAVAILABLE');
     assert.equal(error instanceof ProxyTransportFailure, false);
@@ -140,7 +142,7 @@ test('a listener without TLS receives a TLS handshake and no HTTP credentials', 
 
 for (const status of [429, 503]) {
   test('allocator preserves Retry-After on HTTP ' + status, async () => {
-    const [entry] = configuredAllocators([approved]);
+    const entry = configured711Proxy(approved);
     const started = Date.now();
     await assert.rejects(allocateFromProvider(entry, {
       ...plan(), request: issuer(status, { 'retry-after': '600' }),
@@ -153,14 +155,14 @@ for (const status of [429, 503]) {
   });
 }
 
-test('a known pre-connect failure is eligible, while TLS verification and ambiguous resets fail closed', async () => {
-  const [entry] = configuredAllocators([approved]);
-  for (const [code, eligible] of [['ENOTFOUND', true], ['ECONNREFUSED', true],
-    ['ERR_TLS_CERT_ALTNAME_INVALID', false], ['ECONNRESET', false], ['ETIMEDOUT', false]]) {
+test('a failed 711Proxy transport produces a redacted error', async () => {
+  const entry = configured711Proxy(approved);
+  for (const code of ['ENOTFOUND', 'ECONNREFUSED', 'ERR_TLS_CERT_ALTNAME_INVALID', 'ECONNRESET', 'ETIMEDOUT']) {
     await assert.rejects(allocateFromProvider(entry, { ...plan(),
       request() { throw Object.assign(new Error('fixture-private diagnostic'), { code }); },
     }), error => {
-      assert.equal(error instanceof ProxyTransportFailure, eligible);
+      assert.equal(error.category, 'PROXY_UNAVAILABLE');
+      assert.equal(error instanceof ProxyTransportFailure, false);
       assert.doesNotMatch(error.message, /fixture-private/);
       return true;
     });
@@ -168,7 +170,7 @@ test('a known pre-connect failure is eligible, while TLS verification and ambigu
 });
 
 test('cancelling a pending allocator request refuses another route', async () => {
-  const [entry] = configuredAllocators([approved]);
+  const entry = configured711Proxy(approved);
   const controller = new AbortController();
   let destroyed = false;
   const awaiting = allocateFromProvider(entry, {

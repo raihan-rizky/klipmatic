@@ -3,7 +3,7 @@ import { isAbsolute, join } from 'node:path';
 import {
   allocateLease, egressFingerprint, ProxyTransportFailure, retryAfterEpoch, sessionDiagnostic, SessionError,
 } from './proxy.mjs';
-import { allocateFromProvider, configuredAllocators } from './allocator.mjs';
+import { allocateFromProvider, configured711Proxy } from './allocator.mjs';
 import { launchMcp } from './mcp.mjs';
 import { readSourceContext, refusedPlaybackStatuses, watchVideoId } from './watch-page.mjs';
 
@@ -39,21 +39,22 @@ export async function startSession(input, options = {}) {
   const deadlineEpochMs = Math.min(input.deadlineEpochMs, Date.now() + 120_000);
   const config = options.config ?? JSON.parse(await readFile(process.env.CLIPROXY_SESSION_CONFIG_FILE, 'utf8'));
   const excludedEgress = [...input.excludedEgress];
-  // Explicit programmatic opt-in for isolated testing. Worker IPC does not enable it.
+  // Worker IPC only uses the primary. The 711Proxy fixture injects its transport.
   const failover = options.enableAllocatorFailover === true;
-  if (failover && new URL(input.url).protocol !== 'https:') throw new SessionError('PROXY_CONFIG');
-  const choices = failover ? [null, ...configuredAllocators(config.fallbackAllocators)] : [null, null];
-  for (const [index, allocator] of choices.entries()) {
-    try {
-      return await startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress, allocator, failover });
-    } catch (error) {
-      const eligible = error instanceof ProxyTransportFailure
-        && (error.phase === 'allocate_proxy' || error.phase === 'browser_egress');
-      if (!error.beforeSource || !eligible || index + 1 === choices.length
-        || options.signal?.aborted || Date.now() + 4000 >= deadlineEpochMs) throw error;
-      await options.onEvent?.('bootstrap_retry', sessionDiagnostic(error));
-    }
+  if (failover && (new URL(input.url).protocol !== 'https:' || typeof options.allocatorRequest !== 'function')) {
+    throw new SessionError('PROXY_CONFIG');
   }
+  const standby = failover ? configured711Proxy(config.fallback711Proxy) : null;
+  const bootstrap = { config, deadlineEpochMs, excludedEgress, failover };
+  try {
+    return await startLeaseSession(input, options, bootstrap);
+  } catch (error) {
+    const eligible = error instanceof ProxyTransportFailure
+      && (error.phase === 'allocate_proxy' || error.phase === 'browser_egress');
+    if (!error.beforeSource || !eligible || options.signal?.aborted || Date.now() + 4000 >= deadlineEpochMs) throw error;
+    await options.onEvent?.('bootstrap_retry', sessionDiagnostic(error));
+  }
+  return startLeaseSession(input, options, { ...bootstrap, allocator: standby });
 }
 
 async function startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress, allocator, failover }) {

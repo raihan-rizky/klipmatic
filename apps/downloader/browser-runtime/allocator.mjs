@@ -1,8 +1,7 @@
 import https from 'node:https';
-import { ProxyTransportFailure, retryAfterEpoch, SessionError } from './proxy.mjs';
+import { retryAfterEpoch, SessionError } from './proxy.mjs';
 
 const maxResponseBytes = 2048;
-const preConnectErrors = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH']);
 
 function httpsLocation(raw) {
   if (typeof raw !== 'string' || raw.length > maxResponseBytes || !/^https:\/\/[a-z0-9.-]/i.test(raw)
@@ -17,22 +16,18 @@ function httpsLocation(raw) {
   return url;
 }
 
-export function configuredAllocators(config) {
-  if (!Array.isArray(config) || config.length === 0 || config.length > 2) {
+export function configured711Proxy(entry) {
+  if (Array.isArray(entry) || entry?.provider !== '711proxy') {
     throw new SessionError('PROXY_CONFIG');
   }
-  const entries = new Set();
-  return config.map(entry => {
-    const endpoint = httpsLocation(entry?.endpoint);
-    const proxy = httpsLocation(entry?.proxyOrigin);
-    if (proxy.pathname !== '/' || endpoint.pathname === '/' || entries.has(endpoint.href)
-        || typeof entry.token !== 'string' || !/^[\w.~+/-]{1,256}={0,2}$/.test(entry.token)
-        || !Number.isInteger(entry.ttlSeconds) || entry.ttlSeconds < 120 || entry.ttlSeconds > 7200) {
-      throw new SessionError('PROXY_CONFIG');
-    }
-    entries.add(endpoint.href);
-    return { endpoint, token: entry.token, proxyOrigin: proxy.origin, ttlSeconds: entry.ttlSeconds };
-  });
+  const endpoint = httpsLocation(entry.endpoint);
+  const proxy = httpsLocation(entry.proxyOrigin);
+  if (proxy.pathname !== '/' || endpoint.pathname === '/'
+    || typeof entry.token !== 'string' || !/^[\w.~+/-]{1,256}={0,2}$/.test(entry.token)
+    || !Number.isInteger(entry.ttlSeconds) || entry.ttlSeconds < 120 || entry.ttlSeconds > 7200) {
+    throw new SessionError('PROXY_CONFIG');
+  }
+  return { endpoint, token: entry.token, proxyOrigin: proxy.origin, ttlSeconds: entry.ttlSeconds };
 }
 
 function invalidAllocation() {
@@ -64,7 +59,6 @@ export async function allocateFromProvider(allocator, { deadlineEpochMs, signal,
   if (remaining <= 0) throw invalidAllocation();
   const timeout = AbortSignal.timeout(remaining);
   const life = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  let secureConnected = false;
   let req;
   try {
     const proxy = await new Promise((resolve, reject) => {
@@ -101,9 +95,6 @@ export async function allocateFromProvider(allocator, { deadlineEpochMs, signal,
           catch { reject(invalidAllocation()); }
         });
       });
-      req.on('socket', socket => {
-        socket.once('secureConnect', () => { secureConnected = true; });
-      });
       req.on('error', reject);
       req.end();
     });
@@ -111,7 +102,6 @@ export async function allocateFromProvider(allocator, { deadlineEpochMs, signal,
   } catch (error) {
     if (signal?.aborted) throw new SessionError('SESSION_CANCELLED');
     if (error instanceof SessionError) throw error;
-    if (!secureConnected && !life.aborted && preConnectErrors.has(error?.code)) throw new ProxyTransportFailure();
     throw invalidAllocation();
   } finally {
     req?.destroy();

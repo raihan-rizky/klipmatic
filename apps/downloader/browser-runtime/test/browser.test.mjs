@@ -103,10 +103,10 @@ const watchPlayer = {
   streamingData: { signedUrl: 'https://example.invalid/private-stream' },
 };
 
-const mockAllocators = ['spare-one', 'spare-two'].map(name => ({
-  endpoint: `https://${name}.invalid/lease`, token: 'fixture-token',
-  proxyOrigin: `https://${name}.invalid:8443`, ttlSeconds: 600,
-}));
+const mock711Proxy = {
+  provider: '711proxy', endpoint: 'https://allocator.invalid/lease', token: 'fixture-token',
+  proxyOrigin: 'https://standby.invalid:8443', ttlSeconds: 600,
+};
 
 function issuerResponse(receive, statusCode, headers, body = '') {
   const request = new EventEmitter();
@@ -117,6 +117,32 @@ function issuerResponse(receive, statusCode, headers, body = '') {
   });
   return request;
 }
+
+test('isolated failover refuses the old list of fallback providers', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const fixture = await setup(t);
+  const state = { starts: [], media: [], closed: 0, watchUrl, watchPlayer };
+  const starting = startSession({ ...fixture.request(1), url: watchUrl }, {
+    config: { ...fixture.config, fallbackAllocators: [mock711Proxy, { ...mock711Proxy, provider: 'other' }] },
+    enableAllocatorFailover: true,
+    allocatorRequest: () => assert.fail('A provider list cannot be used'),
+    mcpFactory: browserFactory(state),
+  });
+  await assert.rejects(starting.then(async session => { await session.close(); }), { category: 'PROXY_CONFIG' });
+  assert.equal(fixture.usernames.size, 0);
+});
+
+test('an explicit 711Proxy test opt-in requires an injected transport', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const fixture = await setup(t);
+  const state = { starts: [], media: [], closed: 0, watchUrl, watchPlayer };
+  const starting = startSession({ ...fixture.request(1), url: watchUrl }, {
+    config: { ...fixture.config, fallback711Proxy: mock711Proxy },
+    enableAllocatorFailover: true, mcpFactory: browserFactory(state),
+  });
+  await assert.rejects(starting.then(async session => { await session.close(); }), { category: 'PROXY_CONFIG' });
+  assert.equal(fixture.usernames.size, 0);
+});
 
 test('Watch page metadata carries the current playable video without stream data', async t => {
   const { startSession } = await import('../browser.mjs');
@@ -316,10 +342,7 @@ test('configured allocator receives only the pre-origin failure before any brows
   const { startSession } = await import('../browser.mjs');
   const fixture = await setup(t, { connectStatus: 503 });
   const input = { ...fixture.request(1), url: 'https://source.invalid/watch' };
-  const config = { ...fixture.config, egressUrl: 'https://neutral.invalid/ip', fallbackAllocators: [
-    { endpoint: 'https://allocator.invalid/lease', token: 'fixture-token', proxyOrigin: 'https://relay.invalid:8443',
-      ttlSeconds: 600 },
-  ] };
+  const config = { ...fixture.config, egressUrl: 'https://neutral.invalid/ip', fallback711Proxy: mock711Proxy };
   let contacted = 0;
   const events = [];
   await assert.rejects(startSession(input, {
@@ -345,7 +368,7 @@ for (const enableAllocatorFailover of [undefined, true]) {
     const fixture = await setup(t);
     const state = { starts: [], media: [], closed: 0, watchUrl, watchPlayer };
     const session = await startSession({ ...fixture.request(1), url: watchUrl }, {
-      config: { ...fixture.config, fallbackAllocators: mockAllocators }, enableAllocatorFailover,
+      config: { ...fixture.config, fallback711Proxy: mock711Proxy }, enableAllocatorFailover,
       allocatorRequest: () => assert.fail('Unexpected allocator request'),
       mcpFactory: browserFactory(state),
     });
@@ -355,7 +378,7 @@ for (const enableAllocatorFailover of [undefined, true]) {
   });
 }
 
-test('pre-origin transport failures visit the configured allocators in order and select one sticky route', async t => {
+test('a confirmed pre-origin transport failure can select the single 711Proxy fixture route', async t => {
   const { startSession } = await import('../browser.mjs');
   const { allocateLease, ProxyTransportFailure } = await import('../proxy.mjs');
   const fixture = await setup(t);
@@ -365,7 +388,7 @@ test('pre-origin transport failures visit the configured allocators in order and
   const state = { starts: [], media: [], closed: 0, watchUrl, watchPlayer };
   const input = { ...fixture.request(1), url: watchUrl };
   const session = await startSession(input, {
-    config: { ...fixture.config, fallbackAllocators: mockAllocators }, enableAllocatorFailover: true,
+    config: { ...fixture.config, fallback711Proxy: mock711Proxy }, enableAllocatorFailover: true,
     onEvent: (name, data) => events.push({ name, data }),
     async leaseFactory(config, options) {
       if (!options.allocatedRoute) throw new ProxyTransportFailure(594);
@@ -375,9 +398,8 @@ test('pre-origin transport failures visit the configured allocators in order and
     },
     allocatorRequest(endpoint, _opts, receive) {
       attempted.push(endpoint.hostname);
-      if (attempted.length === 1) throw Object.assign(new Error('fixture DNS failure'), { code: 'ENOTFOUND' });
       return issuerResponse(receive, 200, { 'content-type': 'text/plain' },
-        'https://sticky:fixture-only@spare-two.invalid:8443');
+        'https://sticky:fixture-only@standby.invalid:8443');
     },
     async mcpFactory(options) {
       assert.equal((await through(options.proxyUrl, fixture.mediaUrl)).status, 403);
@@ -386,24 +408,24 @@ test('pre-origin transport failures visit the configured allocators in order and
     },
   });
   t.after(() => session.close());
-  assert.deepEqual(attempted, ['spare-one.invalid', 'spare-two.invalid']);
-  assert.deepEqual(leases, ['https://spare-two.invalid:8443']);
+  assert.deepEqual(attempted, ['allocator.invalid']);
+  assert.deepEqual(leases, ['https://standby.invalid:8443']);
   assert.equal(state.starts.length, 1);
   assert.equal(fixture.usernames.size, 1);
-  assert.deepEqual(events.map(event => event.name), ['bootstrap_retry', 'bootstrap_retry', 'lease_verified']);
-  assert.doesNotMatch(JSON.stringify(events), /fixture-token|spare-one|spare-two|fixture-only/);
+  assert.deepEqual(events.map(event => event.name), ['bootstrap_retry', 'lease_verified']);
+  assert.doesNotMatch(JSON.stringify(events), /fixture-token|allocator\.invalid|standby\.invalid|fixture-only/);
   assert.equal(session.ready.proxyUrl, state.starts[0].proxyUrl);
   assert.equal((await through(session.ready.proxyUrl, fixture.mediaUrl)).status, 403);
   assert.equal(fixture.originHeaders.length, 0);
 });
 
-test('an allocator cooldown prevents allocating the next configured fallback', async t => {
+test('a 711Proxy allocator cooldown ends the single fallback attempt', async t => {
   const { startSession } = await import('../browser.mjs');
   const fixture = await setup(t, { connectStatus: 503 });
   const received = [];
   const began = Date.now();
   await assert.rejects(startSession({ ...fixture.request(1), url: 'https://source.invalid/watch' }, {
-    config: { ...fixture.config, egressUrl: 'https://neutral.invalid/ip', fallbackAllocators: mockAllocators },
+    config: { ...fixture.config, egressUrl: 'https://neutral.invalid/ip', fallback711Proxy: mock711Proxy },
     enableAllocatorFailover: true,
     allocatorRequest(endpoint, _opts, receive) {
       received.push(endpoint.hostname);
@@ -414,14 +436,14 @@ test('an allocator cooldown prevents allocating the next configured fallback', a
     assert.ok(error.retryAfterEpochMs >= began + 600_000);
     return true;
   });
-  assert.deepEqual(received, ['spare-one.invalid']);
+  assert.deepEqual(received, ['allocator.invalid']);
 });
 
 test('an unexplained proxy CONNECT 404 cannot allocate another provider', async t => {
   const { startSession } = await import('../browser.mjs');
   const fixture = await setup(t, { connectStatus: 404 });
   await assert.rejects(startSession({ ...fixture.request(1), url: watchUrl }, {
-    config: { ...fixture.config, egressUrl: 'https://neutral.invalid/ip', fallbackAllocators: mockAllocators },
+    config: { ...fixture.config, egressUrl: 'https://neutral.invalid/ip', fallback711Proxy: mock711Proxy },
     enableAllocatorFailover: true,
     allocatorRequest: () => assert.fail('A proxy CONNECT 404 has ambiguous provenance'),
   }), { httpStatus: 404, responseFrom: 'proxy', phase: 'allocate_proxy' });
@@ -434,7 +456,7 @@ test('a source login challenge cannot trigger allocator failover', async t => {
   const state = { starts: [], media: [], closed: 0, watchUrl,
     watchPlayer: { playabilityStatus: { status: 'LOGIN_REQUIRED' } } };
   await assert.rejects(startSession({ ...fixture.request(1), url: watchUrl }, {
-    config: { ...fixture.config, fallbackAllocators: mockAllocators }, enableAllocatorFailover: true,
+    config: { ...fixture.config, fallback711Proxy: mock711Proxy }, enableAllocatorFailover: true,
     allocatorRequest: () => assert.fail('A login challenge cannot allocate another provider'),
     mcpFactory: browserFactory(state),
   }), { category: 'SOURCE_RESTRICTED', responseFrom: 'source' });
@@ -449,7 +471,7 @@ for (const status of [401, 403, 404, 429]) {
     const state = { starts: [], media: [], closed: 0, watchUrl, watchPlayer, watchStatus: status };
     const began = Date.now();
     await assert.rejects(startSession({ ...fixture.request(1), url: watchUrl }, {
-      config: { ...fixture.config, fallbackAllocators: mockAllocators }, enableAllocatorFailover: true,
+      config: { ...fixture.config, fallback711Proxy: mock711Proxy }, enableAllocatorFailover: true,
       allocatorRequest: () => assert.fail('A source reply cannot allocate another route'),
       mcpFactory: browserFactory(state),
     }), error => {
@@ -468,7 +490,7 @@ test('an ambiguous egress identity mismatch fails closed without trying a config
   const fixture = await setup(t);
   const state = { starts: [], media: [], closed: 0, egressUrl: fixture.config.egressUrl, badEgressBrowsers: 1 };
   await assert.rejects(startSession({ ...fixture.request(1), url: watchUrl }, {
-    config: { ...fixture.config, fallbackAllocators: mockAllocators }, enableAllocatorFailover: true,
+    config: { ...fixture.config, fallback711Proxy: mock711Proxy }, enableAllocatorFailover: true,
     allocatorRequest: () => assert.fail('An ambiguous egress mismatch cannot allocate another provider'),
     mcpFactory: browserFactory(state),
   }), { category: 'PROXY_UNAVAILABLE', phase: 'browser_egress' });
@@ -480,7 +502,7 @@ test('an HTTP failure from the neutral verifier is separate from a proxy CONNECT
   const { startSession } = await import('../browser.mjs');
   const fixture = await setup(t, { unavailableLeases: 1 });
   await assert.rejects(startSession({ ...fixture.request(1), url: watchUrl }, {
-    config: { ...fixture.config, fallbackAllocators: mockAllocators }, enableAllocatorFailover: true,
+    config: { ...fixture.config, fallback711Proxy: mock711Proxy }, enableAllocatorFailover: true,
     allocatorRequest: () => assert.fail('The proxy connected and the verifier response is ambiguous'),
   }), { category: 'PROXY_UNAVAILABLE', httpStatus: 503, responseFrom: 'egress_probe' });
   assert.equal(fixture.usernames.size, 1);
