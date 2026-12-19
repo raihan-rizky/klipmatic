@@ -1,0 +1,1456 @@
+{
+  "creator": "Kenney",
+  "license": "CC0-1.0",
+  "sources": {
+    "interface-sounds": {
+      "name": "Interface Sounds",
+      "url": "https://kenney.nl/assets/interface-sounds",
+      "licenseFile": "licenses/interface-sounds.txt",
+      "archiveSha256": "f2193d072726d6758a5f7871b2dcc54dcce0d5c35c6f0a62f92549b327c81232"
+    },
+    "impact-sounds": {
+      "name": "Impact Sounds",
+      "url": "https://kenney.nl/assets/impact-sounds",
+      "licenseFile": "licenses/impact-sounds.txt",
+      "archiveSha256": "029d734af1582474edf3a694d1b0cebc97c1c152f2f39fa34d4c2bafc5de77f8"
+    },
+    "rpg-audio": {
+      "name": "RPG Audio",
+      "url": "https://kenney.nl/assets/rpg-audio",
+      "licenseFile": "licenses/rpg-audio.txt",
+      "archiveSha256": "6dbeaf8544da958d8f2adcb4a4a4b76c1ade34a05f8ab9edccd327da7375f38b"
+    }
+  },
+  "sounds": [
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-back-001",
+      "name": "Back navigation 1",
+      "group": "Back navigation",
+      "category": "Interface",
+      "duration": 0.060979,
+      "file": "interface-sounds/back-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/back_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-back-002",
+      "name": "Back navigation 2",
+      "group": "Back navigation",
+      "category": "Interface",
+      "duration": 0.091438,
+      "file": "interface-sounds/back-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/back_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-back-003",
+      "name": "Back navigation 3",
+      "group": "Back navigation",
+      "category": "Interface",
+      "duration": 0.089979,
+      "file": "interface-sounds/back-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/back_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-bong-001",
+      "name": "Low electronic bong",
+      "group": "Low electronic bong",
+      "category": "Tones",
+      "duration": 0.119938,
+      "file": "interface-sounds/bong-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/bong_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-click-001",
+      "name": "Interface click 1",
+      "group": "Interface click",
+      "category": "Interface",
+      "duration": 0.097125,
+      "file": "interface-sounds/click-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/click_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-click-002",
+      "name": "Interface click 2",
+      "group": "Interface click",
+      "category": "Interface",
+      "duration": 0.011625,
+      "file": "interface-sounds/click-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/click_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-click-003",
+      "name": "Interface click 3",
+      "group": "Interface click",
+      "category": "Interface",
+      "duration": 0.007125,
+      "file": "interface-sounds/click-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/click_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-close-001",
+      "name": "Panel close 1",
+      "group": "Panel close",
+      "category": "Transitions",
+      "duration": 0.147792,
+      "file": "interface-sounds/close-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/close_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-close-002",
+      "name": "Panel close 2",
+      "group": "Panel close",
+      "category": "Transitions",
+      "duration": 0.313792,
+      "file": "interface-sounds/close-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/close_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-close-003",
+      "name": "Panel close 3",
+      "group": "Panel close",
+      "category": "Transitions",
+      "duration": 0.313792,
+      "file": "interface-sounds/close-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/close_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-confirmation-001",
+      "name": "Confirmation chime 1",
+      "group": "Confirmation chime",
+      "category": "Tones",
+      "duration": 0.289854,
+      "file": "interface-sounds/confirmation-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/confirmation_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-confirmation-002",
+      "name": "Confirmation chime 2",
+      "group": "Confirmation chime",
+      "category": "Tones",
+      "duration": 0.539021,
+      "file": "interface-sounds/confirmation-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/confirmation_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-confirmation-003",
+      "name": "Confirmation chime 3",
+      "group": "Confirmation chime",
+      "category": "Tones",
+      "duration": 0.322021,
+      "file": "interface-sounds/confirmation-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/confirmation_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-drop-001",
+      "name": "Interface drop 1",
+      "group": "Interface drop",
+      "category": "Interface",
+      "duration": 0.132083,
+      "file": "interface-sounds/drop-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/drop_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-drop-002",
+      "name": "Interface drop 2",
+      "group": "Interface drop",
+      "category": "Interface",
+      "duration": 0.188188,
+      "file": "interface-sounds/drop-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/drop_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-drop-003",
+      "name": "Interface drop 3",
+      "group": "Interface drop",
+      "category": "Interface",
+      "duration": 0.188188,
+      "file": "interface-sounds/drop-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/drop_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-error-001",
+      "name": "Error tone 1",
+      "group": "Error tone",
+      "category": "Tones",
+      "duration": 0.161667,
+      "file": "interface-sounds/error-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/error_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-error-002",
+      "name": "Error tone 2",
+      "group": "Error tone",
+      "category": "Tones",
+      "duration": 0.165458,
+      "file": "interface-sounds/error-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/error_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-error-003",
+      "name": "Error tone 3",
+      "group": "Error tone",
+      "category": "Tones",
+      "duration": 0.533479,
+      "file": "interface-sounds/error-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/error_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-glass-001",
+      "name": "Glass-like chime 1",
+      "group": "Glass-like chime",
+      "category": "Tones",
+      "duration": 0.275542,
+      "file": "interface-sounds/glass-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/glass_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-glass-002",
+      "name": "Glass-like chime 2",
+      "group": "Glass-like chime",
+      "category": "Tones",
+      "duration": 0.122417,
+      "file": "interface-sounds/glass-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/glass_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-glass-003",
+      "name": "Glass-like chime 3",
+      "group": "Glass-like chime",
+      "category": "Tones",
+      "duration": 0.120792,
+      "file": "interface-sounds/glass-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/glass_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-glitch-001",
+      "name": "Digital glitch 1",
+      "group": "Digital glitch",
+      "category": "Transitions",
+      "duration": 0.017125,
+      "file": "interface-sounds/glitch-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/glitch_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-glitch-002",
+      "name": "Digital glitch 2",
+      "group": "Digital glitch",
+      "category": "Transitions",
+      "duration": 0.027125,
+      "file": "interface-sounds/glitch-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/glitch_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-glitch-003",
+      "name": "Digital glitch 3",
+      "group": "Digital glitch",
+      "category": "Transitions",
+      "duration": 0.011625,
+      "file": "interface-sounds/glitch-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/glitch_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-maximize-001",
+      "name": "Panel expand 1",
+      "group": "Panel expand",
+      "category": "Transitions",
+      "duration": 0.258396,
+      "file": "interface-sounds/maximize-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/maximize_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-maximize-002",
+      "name": "Panel expand 2",
+      "group": "Panel expand",
+      "category": "Transitions",
+      "duration": 0.258292,
+      "file": "interface-sounds/maximize-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/maximize_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-maximize-003",
+      "name": "Panel expand 3",
+      "group": "Panel expand",
+      "category": "Transitions",
+      "duration": 0.211875,
+      "file": "interface-sounds/maximize-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/maximize_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-minimize-001",
+      "name": "Panel shrink 1",
+      "group": "Panel shrink",
+      "category": "Transitions",
+      "duration": 0.258396,
+      "file": "interface-sounds/minimize-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/minimize_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-minimize-002",
+      "name": "Panel shrink 2",
+      "group": "Panel shrink",
+      "category": "Transitions",
+      "duration": 0.258292,
+      "file": "interface-sounds/minimize-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/minimize_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-minimize-003",
+      "name": "Panel shrink 3",
+      "group": "Panel shrink",
+      "category": "Transitions",
+      "duration": 0.211875,
+      "file": "interface-sounds/minimize-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/minimize_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-open-001",
+      "name": "Panel open 1",
+      "group": "Panel open",
+      "category": "Transitions",
+      "duration": 0.147792,
+      "file": "interface-sounds/open-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/open_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-open-002",
+      "name": "Panel open 2",
+      "group": "Panel open",
+      "category": "Transitions",
+      "duration": 0.313792,
+      "file": "interface-sounds/open-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/open_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-open-003",
+      "name": "Panel open 3",
+      "group": "Panel open",
+      "category": "Transitions",
+      "duration": 0.313792,
+      "file": "interface-sounds/open-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/open_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-pluck-001",
+      "name": "Electronic pluck 1",
+      "group": "Electronic pluck",
+      "category": "Tones",
+      "duration": 0.099542,
+      "file": "interface-sounds/pluck-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/pluck_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-pluck-002",
+      "name": "Electronic pluck 2",
+      "group": "Electronic pluck",
+      "category": "Tones",
+      "duration": 0.161667,
+      "file": "interface-sounds/pluck-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/pluck_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-question-001",
+      "name": "Question tone 1",
+      "group": "Question tone",
+      "category": "Tones",
+      "duration": 0.490687,
+      "file": "interface-sounds/question-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/question_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-question-002",
+      "name": "Question tone 2",
+      "group": "Question tone",
+      "category": "Tones",
+      "duration": 0.332521,
+      "file": "interface-sounds/question-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/question_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-question-003",
+      "name": "Question tone 3",
+      "group": "Question tone",
+      "category": "Tones",
+      "duration": 0.329604,
+      "file": "interface-sounds/question-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/question_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-scratch-001",
+      "name": "Digital scratch 1",
+      "group": "Digital scratch",
+      "category": "Transitions",
+      "duration": 0.139333,
+      "file": "interface-sounds/scratch-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/scratch_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-scratch-002",
+      "name": "Digital scratch 2",
+      "group": "Digital scratch",
+      "category": "Transitions",
+      "duration": 0.139333,
+      "file": "interface-sounds/scratch-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/scratch_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-scratch-003",
+      "name": "Digital scratch 3",
+      "group": "Digital scratch",
+      "category": "Transitions",
+      "duration": 0.123438,
+      "file": "interface-sounds/scratch-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/scratch_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-scroll-001",
+      "name": "Scroll step 1",
+      "group": "Scroll step",
+      "category": "Interface",
+      "duration": 1.000042,
+      "file": "interface-sounds/scroll-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/scroll_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-scroll-002",
+      "name": "Scroll step 2",
+      "group": "Scroll step",
+      "category": "Interface",
+      "duration": 1.000042,
+      "file": "interface-sounds/scroll-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/scroll_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-scroll-003",
+      "name": "Scroll step 3",
+      "group": "Scroll step",
+      "category": "Interface",
+      "duration": 1.000042,
+      "file": "interface-sounds/scroll-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/scroll_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-select-001",
+      "name": "Item select 1",
+      "group": "Item select",
+      "category": "Interface",
+      "duration": 0.040396,
+      "file": "interface-sounds/select-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/select_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-select-002",
+      "name": "Item select 2",
+      "group": "Item select",
+      "category": "Interface",
+      "duration": 0.040396,
+      "file": "interface-sounds/select-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/select_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-select-003",
+      "name": "Item select 3",
+      "group": "Item select",
+      "category": "Interface",
+      "duration": 0.379875,
+      "file": "interface-sounds/select-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/select_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-switch-001",
+      "name": "Interface switch 1",
+      "group": "Interface switch",
+      "category": "Interface",
+      "duration": 0.614771,
+      "file": "interface-sounds/switch-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/switch_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-switch-002",
+      "name": "Interface switch 2",
+      "group": "Interface switch",
+      "category": "Interface",
+      "duration": 0.608062,
+      "file": "interface-sounds/switch-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/switch_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-switch-003",
+      "name": "Interface switch 3",
+      "group": "Interface switch",
+      "category": "Interface",
+      "duration": 0.5,
+      "file": "interface-sounds/switch-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/switch_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-tick-001",
+      "name": "Interface tick 1",
+      "group": "Interface tick",
+      "category": "Interface",
+      "duration": 0.045,
+      "file": "interface-sounds/tick-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/tick_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-tick-002",
+      "name": "Interface tick 2",
+      "group": "Interface tick",
+      "category": "Interface",
+      "duration": 0.020333,
+      "file": "interface-sounds/tick-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/tick_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-tick-004",
+      "name": "Interface tick 3",
+      "group": "Interface tick",
+      "category": "Interface",
+      "duration": 0.055167,
+      "file": "interface-sounds/tick-004.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/tick_004.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-toggle-001",
+      "name": "Toggle switch 1",
+      "group": "Toggle switch",
+      "category": "Interface",
+      "duration": 0.136437,
+      "file": "interface-sounds/toggle-001.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/toggle_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-toggle-002",
+      "name": "Toggle switch 2",
+      "group": "Toggle switch",
+      "category": "Interface",
+      "duration": 0.136437,
+      "file": "interface-sounds/toggle-002.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/toggle_002.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-interface-sounds-toggle-003",
+      "name": "Toggle switch 3",
+      "group": "Toggle switch",
+      "category": "Interface",
+      "duration": 0.139333,
+      "file": "interface-sounds/toggle-003.wav",
+      "source": "interface-sounds",
+      "originalFile": "Audio/toggle_003.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-footstep-carpet-000",
+      "name": "Carpet footstep 1",
+      "group": "Carpet footstep",
+      "category": "Footsteps",
+      "duration": 0.166896,
+      "file": "impact-sounds/footstep-carpet-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/footstep_carpet_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-footstep-carpet-001",
+      "name": "Carpet footstep 2",
+      "group": "Carpet footstep",
+      "category": "Footsteps",
+      "duration": 0.141896,
+      "file": "impact-sounds/footstep-carpet-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/footstep_carpet_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-footstep-concrete-000",
+      "name": "Concrete footstep 1",
+      "group": "Concrete footstep",
+      "category": "Footsteps",
+      "duration": 0.103021,
+      "file": "impact-sounds/footstep-concrete-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/footstep_concrete_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-footstep-concrete-001",
+      "name": "Concrete footstep 2",
+      "group": "Concrete footstep",
+      "category": "Footsteps",
+      "duration": 0.10475,
+      "file": "impact-sounds/footstep-concrete-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/footstep_concrete_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-footstep-grass-000",
+      "name": "Grass footstep 1",
+      "group": "Grass footstep",
+      "category": "Footsteps",
+      "duration": 0.774687,
+      "file": "impact-sounds/footstep-grass-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/footstep_grass_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-footstep-grass-001",
+      "name": "Grass footstep 2",
+      "group": "Grass footstep",
+      "category": "Footsteps",
+      "duration": 0.670708,
+      "file": "impact-sounds/footstep-grass-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/footstep_grass_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-footstep-snow-000",
+      "name": "Snow footstep 1",
+      "group": "Snow footstep",
+      "category": "Footsteps",
+      "duration": 0.371333,
+      "file": "impact-sounds/footstep-snow-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/footstep_snow_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-footstep-snow-001",
+      "name": "Snow footstep 2",
+      "group": "Snow footstep",
+      "category": "Footsteps",
+      "duration": 0.371333,
+      "file": "impact-sounds/footstep-snow-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/footstep_snow_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-footstep-wood-000",
+      "name": "Wood footstep 1",
+      "group": "Wood footstep",
+      "category": "Footsteps",
+      "duration": 0.271396,
+      "file": "impact-sounds/footstep-wood-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/footstep_wood_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-footstep-wood-001",
+      "name": "Wood footstep 2",
+      "group": "Wood footstep",
+      "category": "Footsteps",
+      "duration": 0.248667,
+      "file": "impact-sounds/footstep-wood-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/footstep_wood_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-bell-heavy-000",
+      "name": "Heavy bell strike 1",
+      "group": "Heavy bell strike",
+      "category": "Impacts",
+      "duration": 1.480187,
+      "file": "impact-sounds/impact-bell-heavy-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactBell_heavy_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-bell-heavy-001",
+      "name": "Heavy bell strike 2",
+      "group": "Heavy bell strike",
+      "category": "Impacts",
+      "duration": 1.740875,
+      "file": "impact-sounds/impact-bell-heavy-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactBell_heavy_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-generic-light-000",
+      "name": "Light impact 1",
+      "group": "Light impact",
+      "category": "Impacts",
+      "duration": 0.161104,
+      "file": "impact-sounds/impact-generic-light-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactGeneric_light_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-generic-light-001",
+      "name": "Light impact 2",
+      "group": "Light impact",
+      "category": "Impacts",
+      "duration": 0.114604,
+      "file": "impact-sounds/impact-generic-light-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactGeneric_light_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-glass-heavy-000",
+      "name": "Heavy glass impact 1",
+      "group": "Heavy glass impact",
+      "category": "Impacts",
+      "duration": 0.238333,
+      "file": "impact-sounds/impact-glass-heavy-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactGlass_heavy_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-glass-heavy-001",
+      "name": "Heavy glass impact 2",
+      "group": "Heavy glass impact",
+      "category": "Impacts",
+      "duration": 0.429021,
+      "file": "impact-sounds/impact-glass-heavy-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactGlass_heavy_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-glass-light-000",
+      "name": "Light glass impact 1",
+      "group": "Light glass impact",
+      "category": "Impacts",
+      "duration": 0.23075,
+      "file": "impact-sounds/impact-glass-light-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactGlass_light_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-glass-light-001",
+      "name": "Light glass impact 2",
+      "group": "Light glass impact",
+      "category": "Impacts",
+      "duration": 0.206708,
+      "file": "impact-sounds/impact-glass-light-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactGlass_light_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-glass-medium-000",
+      "name": "Medium glass impact 1",
+      "group": "Medium glass impact",
+      "category": "Impacts",
+      "duration": 0.540458,
+      "file": "impact-sounds/impact-glass-medium-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactGlass_medium_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-glass-medium-001",
+      "name": "Medium glass impact 2",
+      "group": "Medium glass impact",
+      "category": "Impacts",
+      "duration": 0.540458,
+      "file": "impact-sounds/impact-glass-medium-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactGlass_medium_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-metal-heavy-000",
+      "name": "Heavy metal clank 1",
+      "group": "Heavy metal clank",
+      "category": "Impacts",
+      "duration": 0.164771,
+      "file": "impact-sounds/impact-metal-heavy-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactMetal_heavy_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-metal-heavy-001",
+      "name": "Heavy metal clank 2",
+      "group": "Heavy metal clank",
+      "category": "Impacts",
+      "duration": 0.356375,
+      "file": "impact-sounds/impact-metal-heavy-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactMetal_heavy_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-metal-light-000",
+      "name": "Light metal clank 1",
+      "group": "Light metal clank",
+      "category": "Impacts",
+      "duration": 0.372979,
+      "file": "impact-sounds/impact-metal-light-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactMetal_light_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-metal-light-001",
+      "name": "Light metal clank 2",
+      "group": "Light metal clank",
+      "category": "Impacts",
+      "duration": 0.248938,
+      "file": "impact-sounds/impact-metal-light-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactMetal_light_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-metal-medium-000",
+      "name": "Medium metal clank 1",
+      "group": "Medium metal clank",
+      "category": "Impacts",
+      "duration": 0.268875,
+      "file": "impact-sounds/impact-metal-medium-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactMetal_medium_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-metal-medium-001",
+      "name": "Medium metal clank 2",
+      "group": "Medium metal clank",
+      "category": "Impacts",
+      "duration": 0.140563,
+      "file": "impact-sounds/impact-metal-medium-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactMetal_medium_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-mining-000",
+      "name": "Mining strike 1",
+      "group": "Mining strike",
+      "category": "Impacts",
+      "duration": 0.937458,
+      "file": "impact-sounds/impact-mining-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactMining_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-mining-001",
+      "name": "Mining strike 2",
+      "group": "Mining strike",
+      "category": "Impacts",
+      "duration": 0.869417,
+      "file": "impact-sounds/impact-mining-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactMining_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-plank-medium-000",
+      "name": "Medium plank impact 1",
+      "group": "Medium plank impact",
+      "category": "Impacts",
+      "duration": 0.779021,
+      "file": "impact-sounds/impact-plank-medium-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactPlank_medium_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-plank-medium-001",
+      "name": "Medium plank impact 2",
+      "group": "Medium plank impact",
+      "category": "Impacts",
+      "duration": 0.779021,
+      "file": "impact-sounds/impact-plank-medium-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactPlank_medium_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-plate-heavy-000",
+      "name": "Heavy plate impact 1",
+      "group": "Heavy plate impact",
+      "category": "Impacts",
+      "duration": 0.488667,
+      "file": "impact-sounds/impact-plate-heavy-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactPlate_heavy_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-plate-heavy-001",
+      "name": "Heavy plate impact 2",
+      "group": "Heavy plate impact",
+      "category": "Impacts",
+      "duration": 0.349438,
+      "file": "impact-sounds/impact-plate-heavy-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactPlate_heavy_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-plate-light-000",
+      "name": "Light plate impact 1",
+      "group": "Light plate impact",
+      "category": "Impacts",
+      "duration": 0.542438,
+      "file": "impact-sounds/impact-plate-light-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactPlate_light_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-plate-light-001",
+      "name": "Light plate impact 2",
+      "group": "Light plate impact",
+      "category": "Impacts",
+      "duration": 0.654687,
+      "file": "impact-sounds/impact-plate-light-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactPlate_light_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-plate-medium-000",
+      "name": "Medium plate impact 1",
+      "group": "Medium plate impact",
+      "category": "Impacts",
+      "duration": 0.609292,
+      "file": "impact-sounds/impact-plate-medium-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactPlate_medium_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-plate-medium-001",
+      "name": "Medium plate impact 2",
+      "group": "Medium plate impact",
+      "category": "Impacts",
+      "duration": 0.616229,
+      "file": "impact-sounds/impact-plate-medium-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactPlate_medium_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-punch-heavy-000",
+      "name": "Heavy padded thud 1",
+      "group": "Heavy padded thud",
+      "category": "Impacts",
+      "duration": 0.649042,
+      "file": "impact-sounds/impact-punch-heavy-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactPunch_heavy_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-punch-heavy-001",
+      "name": "Heavy padded thud 2",
+      "group": "Heavy padded thud",
+      "category": "Impacts",
+      "duration": 0.535958,
+      "file": "impact-sounds/impact-punch-heavy-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactPunch_heavy_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-punch-medium-000",
+      "name": "Medium padded thud 1",
+      "group": "Medium padded thud",
+      "category": "Impacts",
+      "duration": 0.430563,
+      "file": "impact-sounds/impact-punch-medium-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactPunch_medium_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-punch-medium-001",
+      "name": "Medium padded thud 2",
+      "group": "Medium padded thud",
+      "category": "Impacts",
+      "duration": 0.401708,
+      "file": "impact-sounds/impact-punch-medium-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactPunch_medium_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-soft-heavy-000",
+      "name": "Heavy soft impact 1",
+      "group": "Heavy soft impact",
+      "category": "Impacts",
+      "duration": 0.526813,
+      "file": "impact-sounds/impact-soft-heavy-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactSoft_heavy_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-soft-heavy-001",
+      "name": "Heavy soft impact 2",
+      "group": "Heavy soft impact",
+      "category": "Impacts",
+      "duration": 0.569146,
+      "file": "impact-sounds/impact-soft-heavy-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactSoft_heavy_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-soft-medium-000",
+      "name": "Medium soft impact 1",
+      "group": "Medium soft impact",
+      "category": "Impacts",
+      "duration": 0.115104,
+      "file": "impact-sounds/impact-soft-medium-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactSoft_medium_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-soft-medium-001",
+      "name": "Medium soft impact 2",
+      "group": "Medium soft impact",
+      "category": "Impacts",
+      "duration": 0.180396,
+      "file": "impact-sounds/impact-soft-medium-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactSoft_medium_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-tin-medium-000",
+      "name": "Medium tin impact 1",
+      "group": "Medium tin impact",
+      "category": "Impacts",
+      "duration": 0.155812,
+      "file": "impact-sounds/impact-tin-medium-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactTin_medium_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-tin-medium-001",
+      "name": "Medium tin impact 2",
+      "group": "Medium tin impact",
+      "category": "Impacts",
+      "duration": 0.171417,
+      "file": "impact-sounds/impact-tin-medium-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactTin_medium_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-wood-heavy-000",
+      "name": "Heavy wood impact 1",
+      "group": "Heavy wood impact",
+      "category": "Impacts",
+      "duration": 0.310146,
+      "file": "impact-sounds/impact-wood-heavy-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactWood_heavy_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-wood-heavy-001",
+      "name": "Heavy wood impact 2",
+      "group": "Heavy wood impact",
+      "category": "Impacts",
+      "duration": 0.310146,
+      "file": "impact-sounds/impact-wood-heavy-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactWood_heavy_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-wood-light-000",
+      "name": "Light wood impact 1",
+      "group": "Light wood impact",
+      "category": "Impacts",
+      "duration": 0.262708,
+      "file": "impact-sounds/impact-wood-light-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactWood_light_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-wood-light-001",
+      "name": "Light wood impact 2",
+      "group": "Light wood impact",
+      "category": "Impacts",
+      "duration": 0.262708,
+      "file": "impact-sounds/impact-wood-light-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactWood_light_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-wood-medium-000",
+      "name": "Medium wood impact 1",
+      "group": "Medium wood impact",
+      "category": "Impacts",
+      "duration": 0.329792,
+      "file": "impact-sounds/impact-wood-medium-000.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactWood_medium_000.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-impact-sounds-impact-wood-medium-001",
+      "name": "Medium wood impact 2",
+      "group": "Medium wood impact",
+      "category": "Impacts",
+      "duration": 0.329792,
+      "file": "impact-sounds/impact-wood-medium-001.wav",
+      "source": "impact-sounds",
+      "originalFile": "Audio/impactWood_medium_001.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-belt-handle-1",
+      "name": "Belt handling 1",
+      "group": "Belt handling",
+      "category": "Foley",
+      "duration": 0.276708,
+      "file": "rpg-audio/belt-handle-1.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/beltHandle1.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-belt-handle-2",
+      "name": "Belt handling 2",
+      "group": "Belt handling",
+      "category": "Foley",
+      "duration": 0.476562,
+      "file": "rpg-audio/belt-handle-2.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/beltHandle2.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-book-close",
+      "name": "Book closing",
+      "group": "Book closing",
+      "category": "Foley",
+      "duration": 0.230604,
+      "file": "rpg-audio/book-close.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/bookClose.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-book-flip-1",
+      "name": "Page flip 1",
+      "group": "Page flip",
+      "category": "Foley",
+      "duration": 0.768646,
+      "file": "rpg-audio/book-flip-1.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/bookFlip1.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-book-flip-2",
+      "name": "Page flip 2",
+      "group": "Page flip",
+      "category": "Foley",
+      "duration": 0.430437,
+      "file": "rpg-audio/book-flip-2.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/bookFlip2.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-book-open",
+      "name": "Book opening",
+      "group": "Book opening",
+      "category": "Foley",
+      "duration": 0.151062,
+      "file": "rpg-audio/book-open.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/bookOpen.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-book-place-1",
+      "name": "Book set down 1",
+      "group": "Book set down",
+      "category": "Foley",
+      "duration": 0.276708,
+      "file": "rpg-audio/book-place-1.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/bookPlace1.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-book-place-2",
+      "name": "Book set down 2",
+      "group": "Book set down",
+      "category": "Foley",
+      "duration": 0.353583,
+      "file": "rpg-audio/book-place-2.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/bookPlace2.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-chop",
+      "name": "Chop",
+      "group": "Chop",
+      "category": "Foley",
+      "duration": 0.24025,
+      "file": "rpg-audio/chop.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/chop.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-cloth-1",
+      "name": "Cloth rustle 1",
+      "group": "Cloth rustle",
+      "category": "Foley",
+      "duration": 0.661042,
+      "file": "rpg-audio/cloth-1.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/cloth1.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-cloth-2",
+      "name": "Cloth rustle 2",
+      "group": "Cloth rustle",
+      "category": "Foley",
+      "duration": 0.415063,
+      "file": "rpg-audio/cloth-2.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/cloth2.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-cloth-belt",
+      "name": "Cloth belt movement 1",
+      "group": "Cloth belt movement",
+      "category": "Foley",
+      "duration": 0.722521,
+      "file": "rpg-audio/cloth-belt.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/clothBelt.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-cloth-belt-2",
+      "name": "Cloth belt movement 2",
+      "group": "Cloth belt movement",
+      "category": "Foley",
+      "duration": 0.753292,
+      "file": "rpg-audio/cloth-belt-2.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/clothBelt2.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-creak-1",
+      "name": "Creak 1",
+      "group": "Creak",
+      "category": "Foley",
+      "duration": 0.661042,
+      "file": "rpg-audio/creak-1.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/creak1.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-creak-2",
+      "name": "Creak 2",
+      "group": "Creak",
+      "category": "Foley",
+      "duration": 0.830146,
+      "file": "rpg-audio/creak-2.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/creak2.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-door-close-1",
+      "name": "Door closing 1",
+      "group": "Door closing",
+      "category": "Foley",
+      "duration": 0.675042,
+      "file": "rpg-audio/door-close-1.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/doorClose_1.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-door-close-2",
+      "name": "Door closing 2",
+      "group": "Door closing",
+      "category": "Foley",
+      "duration": 0.612479,
+      "file": "rpg-audio/door-close-2.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/doorClose_2.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-door-open-1",
+      "name": "Door opening 1",
+      "group": "Door opening",
+      "category": "Foley",
+      "duration": 0.918958,
+      "file": "rpg-audio/door-open-1.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/doorOpen_1.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-door-open-2",
+      "name": "Door opening 2",
+      "group": "Door opening",
+      "category": "Foley",
+      "duration": 1.413312,
+      "file": "rpg-audio/door-open-2.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/doorOpen_2.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-draw-knife-1",
+      "name": "Metal draw 1",
+      "group": "Metal draw",
+      "category": "Foley",
+      "duration": 0.399708,
+      "file": "rpg-audio/draw-knife-1.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/drawKnife1.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-draw-knife-2",
+      "name": "Metal draw 2",
+      "group": "Metal draw",
+      "category": "Foley",
+      "duration": 0.445833,
+      "file": "rpg-audio/draw-knife-2.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/drawKnife2.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-drop-leather",
+      "name": "Leather drop",
+      "group": "Leather drop",
+      "category": "Foley",
+      "duration": 0.415083,
+      "file": "rpg-audio/drop-leather.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/dropLeather.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-footstep-00",
+      "name": "Footstep 1",
+      "group": "Footstep",
+      "category": "Footsteps",
+      "duration": 0.248854,
+      "file": "rpg-audio/footstep-00.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/footstep00.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-footstep-01",
+      "name": "Footstep 2",
+      "group": "Footstep",
+      "category": "Footsteps",
+      "duration": 0.282479,
+      "file": "rpg-audio/footstep-01.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/footstep01.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-handle-coins",
+      "name": "Coins handling 1",
+      "group": "Coins handling",
+      "category": "Foley",
+      "duration": 0.845521,
+      "file": "rpg-audio/handle-coins.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/handleCoins.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-handle-coins-2",
+      "name": "Coins handling 2",
+      "group": "Coins handling",
+      "category": "Foley",
+      "duration": 0.338208,
+      "file": "rpg-audio/handle-coins-2.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/handleCoins2.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-handle-small-leather",
+      "name": "Small leather handling 1",
+      "group": "Small leather handling",
+      "category": "Foley",
+      "duration": 0.338208,
+      "file": "rpg-audio/handle-small-leather.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/handleSmallLeather.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-handle-small-leather-2",
+      "name": "Small leather handling 2",
+      "group": "Small leather handling",
+      "category": "Foley",
+      "duration": 0.307479,
+      "file": "rpg-audio/handle-small-leather-2.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/handleSmallLeather2.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-knife-slice",
+      "name": "Slice 1",
+      "group": "Slice",
+      "category": "Foley",
+      "duration": 0.599542,
+      "file": "rpg-audio/knife-slice.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/knifeSlice.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-knife-slice-2",
+      "name": "Slice 2",
+      "group": "Slice",
+      "category": "Foley",
+      "duration": 0.568792,
+      "file": "rpg-audio/knife-slice-2.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/knifeSlice2.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-metal-click",
+      "name": "Metal click",
+      "group": "Metal click",
+      "category": "Foley",
+      "duration": 0.445833,
+      "file": "rpg-audio/metal-click.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/metalClick.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-metal-latch",
+      "name": "Metal latch",
+      "group": "Metal latch",
+      "category": "Foley",
+      "duration": 0.261333,
+      "file": "rpg-audio/metal-latch.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/metalLatch.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-metal-pot-1",
+      "name": "Metal pot movement 1",
+      "group": "Metal pot movement",
+      "category": "Foley",
+      "duration": 1.460458,
+      "file": "rpg-audio/metal-pot-1.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/metalPot1.ogg"
+    },
+    {
+      "id": "builtin:sfx:kenney-rpg-audio-metal-pot-2",
+      "name": "Metal pot movement 2",
+      "group": "Metal pot movement",
+      "category": "Foley",
+      "duration": 0.937771,
+      "file": "rpg-audio/metal-pot-2.wav",
+      "source": "rpg-audio",
+      "originalFile": "Audio/metalPot2.ogg"
+    }
+  ]
+}
