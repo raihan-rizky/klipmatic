@@ -202,10 +202,11 @@ def crop_vertical(
     # Koma dalam ekspresi harus di-escape dengan backslash agar parser filtergraph
     # tidak menganggapnya sebagai pemisah antar-filter.
     fx = str(float(focus_x))
+    # Crop rounds to a chroma-aligned width. Keep the preview's display ratio at the target size.
     vf = (
         "crop=ih*9/16:ih:"
         f"min(max({fx}*iw-(ih*9/16)/2\\,0)\\,iw-ih*9/16):0,"
-        f"scale={width}:{height}:flags=lanczos"
+        f"scale={width}:{height}:flags=lanczos,setsar=1"
     )
     proc = run_command(
         [
