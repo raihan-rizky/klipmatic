@@ -202,7 +202,7 @@ export async function exerciseEditorRecovery(browser, origin, cookies, db) {
             .map(node => node.textContent?.trim()).filter(Boolean).slice(0, 20),
           locks: (await navigator.locks.query()).held?.length,
           journals: await new Promise(resolve => {
-            const open = indexedDB.open('klipmatic-editor-recovery', 1)
+            const open = indexedDB.open('klipmatic-editor-recovery')
             open.onerror = () => resolve(-1)
             open.onsuccess = () => {
               const request = open.result.transaction('drafts').objectStore('drafts').count()
@@ -269,7 +269,7 @@ export async function exerciseEditorRecovery(browser, origin, cookies, db) {
       const response = await fetch(path)
       return response.ok && (await response.json()).state === 'retryable'
     }, { polling: 900, timeout: 135_000 }, `/api/hyperframes/projects/${fixture.projectId}/exports/${pending.id}/browser`)
-    await page.locator('::-p-xpath(//button[normalize-space(.)="Retry save" and not(@disabled)])').setTimeout(135_000).click()
+    await page.locator('::-p-xpath(//button[normalize-space(.)="Resume save" and not(@disabled)])').setTimeout(135_000).click()
     await page.waitForFunction(() => document.body.innerText.includes('MP4 saved.'), { timeout: 150_000 })
     await page.locator('::-p-xpath(//div[@role="status"]//button[normalize-space(.)="Saved videos"])').click()
     await page.waitForSelector('[role="dialog"] a[href$="/download"]')
