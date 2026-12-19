@@ -1,4 +1,5 @@
 import type { ActionActor, ActionPose } from './data'
+import type { MotionStyleId } from '../motion-styles'
 
 export type Point = [number, number, number]
 export interface ActorState {
@@ -21,12 +22,12 @@ export function actionState() {
   const scale = (v: Point, s: number): Point => [v[0] * s, v[1] * s, v[2] * s]
   const add = (a: Point, b: Point): Point => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 
-  function sample(actor: ActionActor, percent: number, duration = 3): ActorState {
+  function sample(actor: ActionActor, percent: number, duration = 3, style?: MotionStyleId): ActorState {
     const endIndex = actor.keys.findIndex((key, index) => index > 0 && percent <= key[0])
     const index = endIndex < 0 ? actor.keys.length - 1 : endIndex
     const from = actor.keys[index - 1]!, to = actor.keys[index]!
     const u = Math.min(1, Math.max(0, (percent - from[0]) / (to[0] - from[0])))
-    const t = ease(u)
+    const t = style === 'animation-diagram' ? .72 * u + .28 * ease(u) : style === 'editorial-cutout' ? 1 - (1 - u) ** 2.6 : ease(u)
     const turn = (to[3] - from[3] + 540) % 360 - 180
     let traveled = 0
     for (let i = 1; i < index; i++) {

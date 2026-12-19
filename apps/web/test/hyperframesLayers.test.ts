@@ -11,6 +11,7 @@ import { layerDelta } from '../components/hyperframes/layerEditorClient'
 import { createHyperframeProject, getHyperframeProject } from '../lib/hyperframes/projects'
 import { submitHyperframeRevision } from '../lib/hyperframes/revisions'
 import { DEFAULT_DRAFT } from '../lib/hyperframes/types'
+import { validateDraft } from '../lib/hyperframes/validation'
 import { revisionStatus } from '../components/hyperframes/RevisionHistory'
 
 let sql: postgres.Sql
@@ -27,6 +28,29 @@ beforeAll(async () => {
   visitor = await makeUser(sql, 'layers-visitor@example.test')
 }, 120_000)
 afterAll(async () => { await sql?.end() })
+
+test('a motion style is optional and mutually exclusive with starter layouts', () => {
+  expect(validateDraft(DEFAULT_DRAFT)).toEqual(DEFAULT_DRAFT)
+  for (const fields of [
+    { motionStyleId: 'unknown' },
+    { motionStyleId: 'animation-diagram', starterId: 'blockframe' },
+    { motionStyleId: 'animation-diagram', layerStyleId: 'caption-news' },
+    { motionStyleId: 'editorial-cutout', generationMode: 'modules' },
+  ]) expect(() => validateDraft({ ...DEFAULT_DRAFT, ...fields })).toThrow(expect.objectContaining({ code: 'INVALID_STYLE' }))
+})
+
+test.each(['animation-diagram', 'editorial-cutout'] as const)('queues and saves the chosen %s direction', async motionStyleId => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
+    draft: { ...DEFAULT_DRAFT, prompt: 'The cup fills', motionStyleId },
+    expectedVersion: 0, requestKey: randomUUID(),
+  })
+  const [row] = await sql`select request from hyperframe_layer_runs where revision_id=${revisionId}`
+  expect(row?.request).toMatchObject({ motionStyleId, guided: true, actionDirection: true, slots: [] })
+  const project = await getHyperframeProject(sql, owner, projectId)
+  expect(project.draft.motionStyleId).toBe(motionStyleId)
+  expect(project.revisions[0]?.input.motionStyleId).toBe(motionStyleId)
+})
 
 test('a starter prompt captures exactly its current members and leaves the timeline editable', async () => {
   const { projectId } = await createHyperframeProject(sql, owner, randomUUID())

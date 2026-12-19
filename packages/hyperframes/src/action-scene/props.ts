@@ -25,6 +25,14 @@ export function actionProps(world: ReturnType<typeof actionWorld>) {
     ellipse(ctx, -.126, -.241, .043, .128, 'rgba(255,250,210,.29)', -.13)
     ellipse(ctx, 0, -.438, .266, .104, '#f7e3c2')
     ellipse(ctx, 0, -.443, .213, .069, '#4c4741')
+    contents(ctx, 'mug', fill)
+  }
+
+  function contents(ctx: Drawing, vessel: 'mug' | 'bowl', fill: number) {
+    if (vessel === 'bowl') {
+      if (fill > .25) ellipse(ctx, 0, -.176, .28 * fill, .061, '#82b6bd')
+      return
+    }
     if (fill > .001) {
       ctx.save()
       ctx.globalAlpha *= Math.min(1, fill * 3)
@@ -92,9 +100,9 @@ export function actionProps(world: ReturnType<typeof actionWorld>) {
     ctx.restore()
   }
 
-  function draw(ctx: Drawing, actor: ActionActor, s: ActorState, pour?: ReturnType<typeof setPour>, liquid = false) {
+  function draw(ctx: Drawing, actor: ActionActor, s: ActorState, pour?: ReturnType<typeof setPour>, liquid = false, showContents = true) {
     const data = { fill: s.weight('full'), open: s.weight('open') }
-    if (actor.model === 'mug') { mug(ctx, actor.color ?? '#55847e', data.fill); return }
+    if (actor.model === 'mug') { mug(ctx, actor.color ?? '#55847e', showContents ? data.fill : 0); return }
     if (actor.model === 'kettle') {
       kettle(ctx, actor.color ?? '#bd6043', pour?.tilt ?? s.weight('pour') * .56, 0, pour ? 0 : -.23)
       return
@@ -104,8 +112,8 @@ export function actionProps(world: ReturnType<typeof actionWorld>) {
       ellipse(ctx, 0, -.126, .385, .097, actor.color ?? '#ba6a40')
       ellipse(ctx, 0, -.182, .391, .112, '#f1d7ac')
       ellipse(ctx, 0, -.180, .31, .079, '#684b39')
-      if (data.fill > .25) {
-        if (liquid) ellipse(ctx, 0, -.176, .28 * data.fill, .061, '#82b6bd')
+      if (showContents && data.fill > .25) {
+        if (liquid) contents(ctx, 'bowl', data.fill)
         else for (const [x, y] of [[-.20, -.16], [-.11, -.198], [.04, -.155], [.177, -.179], [.103, -.215]]) {
           ellipse(ctx, x!, y!, .057, .033, '#d3a272', .4)
         }
@@ -150,5 +158,5 @@ export function actionProps(world: ReturnType<typeof actionWorld>) {
       line(ctx, [[0, -.38], [sign * .12, -.67], [sign * .18, -.86]], '#40584f', .022)
     }
   }
-  return { draw, setPour, water }
+  return { draw, setPour, water, contents }
 }

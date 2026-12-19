@@ -17,6 +17,7 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
 
 export function sameDraft(a: HyperframeDraft, b: HyperframeDraft): boolean {
   return a.prompt === b.prompt && a.starterId === b.starterId && a.generationMode === b.generationMode &&
+    a.motionStyleId === b.motionStyleId &&
     (a.layerStyleId ?? null) === (b.layerStyleId ?? null) &&
     (a.layerPresentation ?? 'separate') === (b.layerPresentation ?? 'separate') && a.output.width === b.output.width &&
     a.output.height === b.output.height && a.output.duration === b.output.duration && a.assetIds.join(',') === b.assetIds.join(',')

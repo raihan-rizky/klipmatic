@@ -4,7 +4,8 @@ import re
 from collections.abc import Collection
 
 from app.errors import JobError
-from app.hyperframes.action_direction import VisualDirectionError, bring_action_forward, normalize_visual
+from app.hyperframes.action_direction import MOTION_STYLE_DIRECTION, VisualDirectionError, bring_action_forward, normalize_visual
+from app.hyperframes.motion_tracks import motion_parts, motion_shots
 
 
 SCENE_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}\Z")
@@ -80,17 +81,25 @@ def scene_slots(beat: dict, output: dict, style_effect: dict | None, starter: di
 
     add("background", "background", "Background", 0, 0, width, height, color=background)
     if beat.get("visual"):
-        add("visual", "action", "2D action", 0, 0, width, height, visual=beat["visual"])
-        caption_start = start + min(12 if start == 0 else 7, (end - start) // 4)
+        motion_style = beat["visual"].get("motionStyle")
+        caption_ink = "#172d36" if motion_style == "animation-diagram" else "#fff6e5"
+        if motion_style:
+            for suffix, name, part in motion_parts(beat["visual"], group["id"]):
+                add(suffix, "motion", name, 0, 0, width, height, part=part)
+        else:
+            add("visual", "action", "2D action", 0, 0, width, height, visual=beat["visual"])
+        opening_lead, beat_lead = (21, 11) if motion_style else (12, 7)
+        caption_start = start + min(opening_lead if start == 0 else beat_lead, (end - start) // 4)
         caption_top = (.668 if portrait else .808) * height
         caption_height = bottom - caption_top
         headline_height = caption_height * (.54 if beat["hasBody"] else 1)
         add("title", "text", "Caption", left, caption_top, area_width, headline_height, start=caption_start,
-            text="", font="Inter", weight=900, size=.066 if portrait else .051, color="#fff6e5", align="center")
+            text="", font="Inter", weight=700 if motion_style else 900,
+            size=(.056 if motion_style else .066) if portrait else .051, color=caption_ink, align="center")
         if beat["hasBody"]:
             extra_top = caption_top + headline_height + height * .006
             add("body", "text", "Supporting caption", left, extra_top, area_width, bottom - extra_top,
-                start=caption_start, text="", font="Inter", weight=700, size=.038, color="#fff6e5", align="center")
+                start=caption_start, text="", font="Inter", weight=700, size=.038, color=caption_ink, align="center")
         return slots
     if style_effect and style_effect["effect"] == "grain":
         add("grain", "effect", "Film grain", 0, 0, width, height, effect="grain", targetId=None,
@@ -152,7 +161,9 @@ def scene_slots(beat: dict, output: dict, style_effect: dict | None, starter: di
 
 
 def plan_storyboard(event: dict, output: dict, image_ids: Collection[str], *, style_effect: dict | None = None,
-                    starter: dict | None = None, require_action: bool = False) -> dict:
+                    starter: dict | None = None, require_action: bool = False, motion_style: str | None = None) -> dict:
+    if motion_style is not None and motion_style not in MOTION_STYLE_DIRECTION:
+        invalid_storyboard("has an unsupported motion style.")
     source = event.get("scenes")
     total = output["duration"] * output["fps"]
     if not isinstance(source, list) or not 1 <= len(source) <= min(6, total // MIN_SCENE_FRAMES):
@@ -178,8 +189,10 @@ def plan_storyboard(event: dict, output: dict, image_ids: Collection[str], *, st
         image_id = item.get("imageId")
         layout = item.get("layout")
         visual = normalize_visual(item["visual"]) if item.get("visual") is not None else None
-        if require_action and visual is None:
-            raise VisualDirectionError(f"is missing from tutorial scene {scene_id}.")
+        if (require_action or motion_style) and visual is None:
+            raise VisualDirectionError(f"is missing from scene {scene_id}.")
+        if motion_style and visual:
+            visual["motionStyle"] = motion_style
         if layout == "image" and (not isinstance(image_id, str) or image_id not in image_ids):
             layout = "statement"
         if layout not in ("steps", "statement", "image", "focus"):
@@ -209,7 +222,8 @@ def plan_storyboard(event: dict, output: dict, image_ids: Collection[str], *, st
         if middle["role"] == "beat":
             middle.update(layout="focus", background=middle["accent"], foreground=readable_color(middle["accent"]))
 
-    weights = [item["readingUnits"] for item in scenes]
+    # A motion preset times the action beats independently of caption length.
+    weights = [1 if motion_style else item["readingUnits"] for item in scenes]
     durations = distribute_frames(weights, total)
     if scenes[0].get("visual") and len(scenes) > 1 and durations[0] > 3 * output["fps"]:
         opening = 3 * output["fps"]
@@ -222,7 +236,11 @@ def plan_storyboard(event: dict, output: dict, image_ids: Collection[str], *, st
                          "scale": 1, "opacity": 1, "hidden": False}
         if not index and beat.get("visual"):
             bring_action_forward(beat["visual"], duration, output["fps"])
-        if index and beat.get("visual") and beat.get("cutIn") in ("wipe", "fade-through-color"):
+        if motion_style:
+            beat["group"].update(motionShots=motion_shots(beat["visual"], duration, output["fps"], not index),
+                                 presentation="separate")
+        # Styled scenes cut on the action. The boundary remains editable in the timeline.
+        if index and not motion_style and beat.get("visual") and beat.get("cutIn") in ("wipe", "fade-through-color"):
             transitions.append({"fromGroupId": scenes[index - 1]["group"]["id"], "toGroupId": beat["group"]["id"],
                                 "style": beat["cutIn"], "durationFrames": DEFAULT_FADE_FRAMES})
         elif index and not beat.get("visual") and not scenes[index - 1].get("visual") and (scenes[index - 1]["role"] == "opening" or beat["role"] == "closing"):

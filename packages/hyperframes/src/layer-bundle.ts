@@ -6,7 +6,11 @@ import { findSceneCuts, sampleSceneTransition } from './scene-transitions'
 import { layoutGeneratedText, paintGeneratedText } from './generated-text'
 import { actionCameras } from './action-scene/cameras'
 import { actionCreatures } from './action-scene/creatures'
+import { actionCutout } from './action-scene/cutout'
+import { actionDiagram } from './action-scene/diagram'
 import { actionPainter } from './action-scene/main'
+import { motionLayout } from './action-scene/motion-layout'
+import { motionPainter } from './action-scene/motion-painter'
 import { actionProps } from './action-scene/props'
 import { actionState } from './action-scene/state'
 import { actionWorld } from './action-scene/world'
@@ -24,19 +28,28 @@ export function compileLayerBundle(input: Composition, assets: BundleAsset[], im
     '<main id="scene" data-composition-id="layered" data-start="0" data-width="' + width +
     '" data-height="' + height + '" data-duration="' + duration + '"></main>' +
     '<script src="scripts/scene.js"></script></body></html>'
-  const actionScript = scene.layers.some(layer => layer.kind === 'action') ? [
+  const hasMotion = scene.layers.some(layer => layer.kind === 'motion')
+  const actionScript = hasMotion || scene.layers.some(layer => layer.kind === 'action') ? [
     'const world = (' + actionWorld.toString() + ')();',
     'const state = (' + actionState.toString() + ')();',
-    'const drawAction = (' + actionPainter.toString() + ')(world, state, (' + actionCameras.toString() + ')(), (' +
-      actionCreatures.toString() + ')(world, state), (' + actionProps.toString() + ')(world));',
+    'const creatures = (' + actionCreatures.toString() + ')(world, state);',
+    'const props = (' + actionProps.toString() + ')(world);',
+    'const diagram = (' + actionDiagram.toString() + ')(world);',
+    'const cutout = (' + actionCutout.toString() + ')(world);',
+    'const drawAction = (' + actionPainter.toString() + ')(world, state, (' + actionCameras.toString() + ')(), creatures, props, diagram, cutout);',
   ] : ['const drawAction = undefined;']
+  const motionScript = hasMotion ? [
+    'const planMotion = (' + motionLayout.toString() + ')(state, props);',
+    'const drawMotion = (' + motionPainter.toString() + ')(world, creatures, props, diagram, cutout);',
+  ] : ['const planMotion = undefined, drawMotion = undefined;']
   const script = [
     'const mount = (' + mountComposition.toString() + ');',
     'const scene = ' + JSON.stringify(scene) + ';',
     'const images = ' + JSON.stringify(images) + ';',
     ...actionScript,
+    ...motionScript,
     'const visuals = { cuts: ' + JSON.stringify(findSceneCuts(scene)) + ', sampleCut: (' + sampleSceneTransition.toString() +
-      '), layoutText: (' + layoutGeneratedText.toString() + '), paintText: (' + paintGeneratedText.toString() + '), drawAction };',
+      '), layoutText: (' + layoutGeneratedText.toString() + '), paintText: (' + paintGeneratedText.toString() + '), drawAction, planMotion, drawMotion };',
     'const player = mount(document.getElementById("scene"), scene, images, visuals);',
     'const clock = { frame: 0 };',
     'const timeline = gsap.timeline({ paused: true });',

@@ -1,4 +1,5 @@
 import type { Composition, Layer, LayerGroup } from './layers'
+import { planMotion } from './action-scene/motion-painter'
 import type { LayerPosition, LayerTiming, LayerTimingOverride } from './layer-runtime'
 
 export interface CanvasBounds { x: number; y: number; width: number; height: number }
@@ -139,10 +140,19 @@ function clipForEffect(width: number, height: number, effect: CanvasEffectTransf
   return transformEffectBounds({ x: 0, y: 0, width: width * effect.wipe, height }, width, height, effect)
 }
 
-function layerBounds(scene: Composition, layer: Layer, frame: number, options: CanvasLayerGeometryOptions): CanvasBounds | null {
+function layerBounds(scene: Composition, layer: Layer, frame: number, options: CanvasLayerGeometryOptions, motion: ReturnType<typeof planMotion>): CanvasBounds | null {
   if (layer.kind === 'effect' || !canvasItemVisible(layer, frame, options.timing) || layer.opacity <= 0) return null
   if (layer.kind === 'image' && (!layer.assetId || !options.hasImage(layer.assetId))) return null
   const { width, height } = scene.output
+  if (layer.kind === 'motion') {
+    const box = motion.bounds(layer)
+    const effect = canvasEffectTransform(scene, layer.id, frame, options.timing, width, height)
+    if (!box || effect.opacity <= 0) return null
+    const bounds = transformEffectBounds(box, width, height, effect)
+    if (effect.wipe >= 1) return bounds
+    const clip = clipForEffect(width, height, effect)
+    return clip && intersection(bounds, clip)
+  }
   const x = options.position?.id === layer.id ? options.position.x : layer.x
   const y = options.position?.id === layer.id ? options.position.y : layer.y
   const boxWidth = layer.width * width, boxHeight = layer.height * height
@@ -163,9 +173,9 @@ function layerBounds(scene: Composition, layer: Layer, frame: number, options: C
   return bounds
 }
 
-function hitBounds(scene: Composition, layer: Layer, group: LayerGroup | undefined, frame: number, options: CanvasLayerGeometryOptions): { bounds: CanvasBounds; parentScale: number } | null {
+function hitBounds(scene: Composition, layer: Layer, group: LayerGroup | undefined, frame: number, options: CanvasLayerGeometryOptions, motion: ReturnType<typeof planMotion>): { bounds: CanvasBounds; parentScale: number } | null {
   const { width, height } = scene.output
-  let bounds = layerBounds(scene, layer, frame, options)
+  let bounds = layerBounds(scene, layer, frame, options, motion)
   if (!bounds) return null
   if (!group) {
     const clipped = intersection(bounds, { x: 0, y: 0, width, height })
@@ -202,11 +212,12 @@ function hitBounds(scene: Composition, layer: Layer, group: LayerGroup | undefin
  */
 export function canvasLayerGeometry(scene: Composition, frame: number, options: CanvasLayerGeometryOptions): CanvasLayerHit[] {
   const hits: CanvasLayerHit[] = []
+  const motion = planMotion(scene, frame, options.timing, options.position)
   for (const unit of canvasPaintUnits(scene)) {
     const layers = unit.kind === 'layer' ? [unit.layer] : unit.layers
     const group = unit.kind === 'group' ? unit.group : undefined
     for (const layer of layers) {
-      const hit = hitBounds(scene, layer, group, frame, options)
+      const hit = hitBounds(scene, layer, group, frame, options, motion)
       if (!hit) continue
       hits.push({ id: layer.id, groupId: layer.groupId, bounds: hit.bounds, parentScale: hit.parentScale })
     }

@@ -67,6 +67,25 @@ REQUIRED_VISUAL = (
     "Keep the whole storyboard record on one line, then send caption records separately."
 )
 
+MOTION_STYLE_DIRECTION = {
+    "animation-diagram": (
+        "Direct this storyboard as Diagram Animasi. Keep a stable explanatory wide or medium frame when following "
+        "the same relationship across shots. Change distance, position, direction, or a visible object state with "
+        "keys on the objects themselves. For a pair, keep both partners visible to track the gap as it opens or closes. "
+        "For a single moving object, key its origin and destination. For a pour, show the kettle and its vessel from "
+        "the side, link the target, and key the rising fill inside the vessel for the cross-section. Give each beat "
+        "one change the viewer can trace, then hold that relationship across the cut. Skip diagrams made of labels alone."
+    ),
+    "editorial-cutout": (
+        "Direct this storyboard as Editorial Cutout. Compose a short series of graphic cutouts of the actual subjects. "
+        "Alternate an establishing composition with a medium or detail view that makes the next action or reaction "
+        "readable. Lead with movement or a changing expression. Use a match cut on the same object or direction of "
+        "movement when changing scale. For a pour, use detail on the linked kettle and cup so a falling drop and its "
+        "impact read, then return to the wider result. For an animal interaction, pick whose reaction matters in each "
+        "shot. Give the other actor one meaningful gesture or a still hold. Use quick changes of pose with a readable hold."
+    ),
+}
+
 
 def requires_visual(output: dict, instruction: str) -> bool:
     return output["height"] > output["width"] and TUTORIAL.search(instruction or "") is not None
@@ -93,6 +112,31 @@ def bounded(value, low, high, *, integer=False):
     return int(value) if integer else value
 
 
+def normalize_actor(actor) -> dict:
+    if not isinstance(actor, dict) or not isinstance(actor.get("model"), str) or actor["model"] not in POSES:
+        fail("uses an unsupported actor model.")
+    model = actor["model"]
+    keys = actor.get("keys")
+    if not isinstance(keys, list) or not 2 <= len(keys) <= 8:
+        fail("needs two to eight ordered keys per actor.")
+    moves = []
+    for key in keys:
+        if not isinstance(key, list) or len(key) != 5 or key[4] not in POSES[model]:
+            fail("uses an unsupported pose or keyframe.")
+        moves.append([bounded(key[0], 0, 100, integer=True), bounded(key[1], -2.6, 2.6),
+                      bounded(key[2], -1.6, 1.6), bounded(key[3], -180, 180), key[4]])
+    if moves[0][0] != 0 or moves[-1][0] != 100 or any(a[0] >= b[0] for a, b in zip(moves, moves[1:])):
+        fail("needs ascending keys spanning the entire shot.")
+    name = actor_id(actor.get("id"))
+    item = {"id": name, "model": model, "keys": moves}
+    if actor.get("target") is not None:
+        item["target"] = actor_id(actor["target"])
+    tone = actor.get("color")
+    if isinstance(tone, str) and HEX.fullmatch(tone):
+        item["color"] = tone.lower()
+    return item
+
+
 def normalize_visual(data, *, require_change=True) -> dict:
     if not isinstance(data, dict) or data.get("stage") not in STAGES or data.get("shot") not in SHOTS:
         fail("needs a stage and camera shot.")
@@ -103,30 +147,7 @@ def normalize_visual(data, *, require_change=True) -> dict:
     actors = data.get("actors")
     if not isinstance(actors, list) or not 1 <= len(actors) <= 5:
         fail("needs one to five recognizable actors or objects.")
-    parsed = []
-    for actor in actors:
-        if not isinstance(actor, dict) or not isinstance(actor.get("model"), str) or actor["model"] not in POSES:
-            fail("uses an unsupported actor model.")
-        model = actor["model"]
-        keys = actor.get("keys")
-        if not isinstance(keys, list) or not 2 <= len(keys) <= 8:
-            fail("needs two to eight ordered keys per actor.")
-        moves = []
-        for key in keys:
-            if not isinstance(key, list) or len(key) != 5 or key[4] not in POSES[model]:
-                fail("uses an unsupported pose or keyframe.")
-            moves.append([bounded(key[0], 0, 100, integer=True), bounded(key[1], -2.6, 2.6),
-                          bounded(key[2], -1.6, 1.6), bounded(key[3], -180, 180), key[4]])
-        if moves[0][0] != 0 or moves[-1][0] != 100 or any(a[0] >= b[0] for a, b in zip(moves, moves[1:])):
-            fail("needs ascending keys spanning the entire shot.")
-        name = actor_id(actor.get("id"))
-        item = {"id": name, "model": model, "keys": moves}
-        if actor.get("target") is not None:
-            item["target"] = actor_id(actor["target"])
-        tone = actor.get("color")
-        if isinstance(tone, str) and HEX.fullmatch(tone):
-            item["color"] = tone.lower()
-        parsed.append(item)
+    parsed = [normalize_actor(actor) for actor in actors]
     ids = {actor["id"] for actor in parsed}
     subject = actor_id(data.get("subject"))
     if len(ids) != len(parsed) or subject not in ids or any(

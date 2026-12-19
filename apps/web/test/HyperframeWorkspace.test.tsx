@@ -10,7 +10,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); sessionStorage.clear() })
 test('preserves the prompt when applying a starter and gates draft downloads', () => {
   render(<HyperframeWorkspace generationEnabled />)
   fireEvent.change(screen.getByLabelText('Ide video'), { target: { value: 'Buat video Kopi Pagi' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Lihat 13 gaya' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Buka galeri gaya' }))
   fireEvent.change(screen.getByLabelText('Cari gaya'), { target: { value: 'Cobalt' } })
   fireEvent.click(screen.getByRole('button', { name: 'Pilih Cobalt Grid' }))
   fireEvent.click(screen.getByRole('button', { name: 'Gunakan Cobalt Grid' }))

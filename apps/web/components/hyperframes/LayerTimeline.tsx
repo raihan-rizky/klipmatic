@@ -13,7 +13,7 @@ import timelineStyles from './layerTimeline.module.css'
 import { EmptyLayerRow } from './EmptyLayerRow'
 
 export const layerNames: Record<LayerKind, string> = {
-  text: 'Text', image: 'Image', shape: 'Shape', background: 'Background', effect: 'Effect', action: '2D action',
+  text: 'Text', image: 'Image', shape: 'Shape', background: 'Background', effect: 'Effect', action: '2D action', motion: '2D motion',
 }
 
 type TimedItem = { id: string; name: string; start: number; end: number }
