@@ -17,6 +17,12 @@ export class SessionError extends Error {
   }
 }
 
+export class ProxyTransportFailure extends SessionError {
+  constructor(httpStatus = null) {
+    super('PROXY_UNAVAILABLE', httpStatus, null, 'proxy');
+  }
+}
+
 const sourcePhases = new Set(['profile', 'allocate_proxy', 'persist_egress', 'launch_browser', 'browser_egress',
   'source_navigation', 'source_context', 'read_cookies', 'stop_browser', 'verify_egress', 'metadata']);
 const responseOrigins = new Set(['proxy', 'egress_probe', 'source']);
@@ -36,11 +42,6 @@ export function retryAfterEpoch(value, now = Date.now()) {
   const header = typeof value === 'string' ? value.trim() : '';
   const after = /^\d+$/.test(header) ? now + Number(header) * 1000 : Date.parse(header);
   return Number.isFinite(after) ? after : null;
-}
-
-export function proxyCanRetry(error) {
-  return error instanceof SessionError && ['PROXY_UNAVAILABLE', 'BROWSER_UNAVAILABLE', 'BROWSER_TIMEOUT'].includes(error.category)
-    && error.httpStatus !== 429 && !(error.retryAfterEpochMs > Date.now());
 }
 
 export function validateConfig(config) {
@@ -124,7 +125,12 @@ async function readEgress(target, proxyUrl, timeoutMs, signal, connectError) {
       });
       req.on('error', error => {
         if (error.code === 'ERR_PROXY_TUNNEL') {
-          reject(connectError() ?? proxyResponseError(error.statusCode, {}, 'proxy'));
+          // The private relay emits these statuses for upstream DNS or socket
+          // failures. Any real CONNECT response takes precedence.
+          const status = error.statusCode;
+          const transportFailure = [504, 593, 594, 595, 596].includes(status);
+          reject(connectError() ?? (transportFailure ? new ProxyTransportFailure(status)
+            : proxyResponseError(status, {}, 'proxy')));
         } else {
           reject(probeUnavailable());
         }
@@ -140,26 +146,52 @@ async function readEgress(target, proxyUrl, timeoutMs, signal, connectError) {
 
 /** A template is supplied only after validating its syntax in the account UI. */
 export async function allocateLease(config, { excludedEgress = [], maxAllocations = 2,
-  deadlineEpochMs = Date.now() + 120_000, signal, sourceUrl } = {}) {
+  deadlineEpochMs = Date.now() + 120_000, signal, sourceUrl, allocatedRoute,
+  deferSource = false, httpsSourceOnly = false } = {}) {
   validateConfig(config);
   if (![1, 2].includes(maxAllocations) || !Array.isArray(excludedEgress)) throw new SessionError('PROXY_CONFIG');
   const target = new URL(config.egressUrl);
   const probeAuthority = urlAuthority(target);
+  if (deferSource) {
+    let source;
+    try { source = new URL(sourceUrl); } catch { throw new SessionError('PROXY_CONFIG'); }
+    const sameHost = authority(target.hostname, 0) === authority(source.hostname, 0);
+    if ((target.protocol === 'https:' && sameHost) || (httpsSourceOnly && (sameHost || source.protocol !== 'https:'))) {
+      throw new SessionError('PROXY_CONFIG');
+    }
+  }
   const trackedAuthorities = new Set([probeAuthority]);
   if (sourceUrl) trackedAuthorities.add(urlAuthority(sourceUrl));
   let lastError = probeUnavailable();
   for (let allocation = 0; allocation < maxAllocations; allocation++) {
     if (signal?.aborted) throw new SessionError('SESSION_CANCELLED');
     if (deadlineEpochMs <= Date.now()) break;
-    const upstream = new URL(`http://${config.host}:${config.port}`);
-    upstream.username = config.usernameTemplate.replace('{session}', randomBytes(4).toString('hex'));
-    upstream.password = config.password;
+    const upstream = allocatedRoute?.proxy ?? new URL(`http://${config.host}:${config.port}`);
+    let httpsAgent;
+    if (allocatedRoute) {
+      if (!(upstream instanceof URL) || upstream.protocol !== 'https:' || !deferSource || !httpsSourceOnly
+        || !upstream.username || !upstream.password || maxAllocations !== 1
+        || !Number.isFinite(allocatedRoute.expiresAt) || allocatedRoute.expiresAt <= Date.now()) {
+        throw new SessionError('PROXY_CONFIG');
+      }
+      httpsAgent = new https.Agent({ keepAlive: false, minVersion: 'TLSv1.2', rejectUnauthorized: true });
+    } else {
+      upstream.username = config.usernameTemplate.replace('{session}', randomBytes(4).toString('hex'));
+      upstream.password = config.password;
+    }
     const traffic = { upstreamRxBytes: 0, upstreamTxBytes: 0, blockedMediaConnections: 0 };
     const connectErrors = new Map();
     const cooldowns = new Map();
+    let sourceOpen = !deferSource;
     const relay = new Server({ host: '127.0.0.1', port: 0, verbose: false,
-      prepareRequestFunction: ({ hostname, port }) => {
+      prepareRequestFunction: ({ hostname, port, isHttp, request }) => {
         const host = hostname.toLowerCase().replace(/\.$/, '');
+        const connection = authority(host, port);
+        const probe = connection === probeAuthority && (target.protocol === 'https:'
+          ? !isHttp : isHttp && request.url === target.href);
+        if (!probe && (!sourceOpen || (httpsSourceOnly && isHttp))) {
+          throw new RequestError('Source requests require the verified HTTPS route', 403);
+        }
         // Source pages may autoplay even when the player is paused. Keep bulk
         // YouTube media off the paid relay; manifests remain source metadata.
         if ((host === 'googlevideo.com' || host.endsWith('.googlevideo.com'))
@@ -167,12 +199,15 @@ export async function allocateLease(config, { excludedEgress = [], maxAllocation
           traffic.blockedMediaConnections++;
           throw new RequestError('Media transfer requires a direct connection', 403);
         }
-        const connection = authority(host, port);
         const customTag = trackedAuthorities.has(connection) ? connection : undefined;
-        return { upstreamProxyUrl: upstream.href, customTag };
+        return { upstreamProxyUrl: upstream.href, customTag, httpsAgent };
       } });
     relay.on('tunnelConnectFailed', ({ customTag, response }) => {
-      const error = proxyResponseError(response.statusCode, response.headers, 'proxy');
+      const status = response.statusCode;
+      const verifiedTransportFailure = customTag === probeAuthority && [502, 503, 504].includes(status)
+        && !Object.hasOwn(response.headers, 'retry-after');
+      const error = verifiedTransportFailure ? new ProxyTransportFailure(status)
+        : proxyResponseError(status, response.headers, 'proxy');
       if (customTag) connectErrors.set(customTag, error);
       if (error.retryAfterEpochMs) {
         cooldowns.set(error.httpStatus, Math.max(error.retryAfterEpochMs, cooldowns.get(error.httpStatus) ?? 0));
@@ -203,11 +238,12 @@ export async function allocateLease(config, { excludedEgress = [], maxAllocation
       clearTimeout(expiryTimer);
       try { await relay.close(true); }
       catch { throw new SessionError('BROWSER_CLEANUP'); }
+      finally { httpsAgent?.destroy(); }
     })();
     try {
       await relay.listen();
       const proxyUrl = `http://127.0.0.1:${relay.port}`;
-      const expiresAt = Date.now() + config.ttlSeconds * 1000;
+      const expiresAt = allocatedRoute?.expiresAt ?? Date.now() + config.ttlSeconds * 1000;
       const probe = (deadline = expiresAt) => {
         connectErrors.delete(probeAuthority);
         const remaining = Math.min(10_000, deadline - Date.now(), expiresAt - Date.now());
@@ -220,6 +256,7 @@ export async function allocateLease(config, { excludedEgress = [], maxAllocation
       expiryTimer.unref();
       return {
         fingerprint, expiresAt, proxyUrl, close, metrics,
+        openSource() { sourceOpen = true; },
         connectFailure: url => connectErrors.get(urlAuthority(url)),
         clearCooldowns: () => cooldowns.clear(),
         proxyRetryAfter: status => {
@@ -238,7 +275,7 @@ export async function allocateLease(config, { excludedEgress = [], maxAllocation
     } catch (error) {
       await close();
       lastError = error instanceof SessionError ? error : probeUnavailable();
-      if (!proxyCanRetry(lastError)) throw lastError;
+      if (!(lastError instanceof ProxyTransportFailure)) throw lastError;
     }
   }
   throw lastError;

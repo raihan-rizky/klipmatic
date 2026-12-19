@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { createServer } from 'node:net';
+import { Readable } from 'node:stream';
+import { test } from 'node:test';
+import { allocateFromProvider, configuredAllocators } from '../allocator.mjs';
+import { ProxyTransportFailure, sessionDiagnostic } from '../proxy.mjs';
+
+const approved = {
+  endpoint: 'https://allocator.invalid/lease',
+  token: 'allocator-fixture-token',
+  proxyOrigin: 'https://relay.invalid:8443',
+  ttlSeconds: 600,
+};
+const reply = 'https://sticky-user:sticky-fixture-pass@relay.invalid:8443';
+const plan = () => ({ deadlineEpochMs: Date.now() + 20_000 });
+
+function issuer(statusCode, headers, body = '') {
+  return (_endpoint, options, receive) => {
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    req.end = () => queueMicrotask(() => {
+      const response = Readable.from([Buffer.from(body)]);
+      Object.assign(response, { statusCode, headers });
+      receive(response);
+    });
+    assert.ok(options.signal);
+    return req;
+  };
+}
+
+test('allocator configuration rejects plaintext or credential-bearing locations before touching the transport', () => {
+  for (const override of [
+    { endpoint: 'http://allocator.invalid/lease' }, { endpoint: 'https://secret@allocator.invalid/lease' },
+    { endpoint: 'https://allocator.invalid/lease?credential=secret' }, { endpoint: 'https://@allocator.invalid/lease' },
+    { proxyOrigin: 'http://relay.invalid:8443' }, { proxyOrigin: 'https://relay.invalid:8443/other' },
+    { ttlSeconds: 90 }, { token: 'unsafe\r\nX-Other: data' },
+  ]) {
+    assert.throws(() => configuredAllocators([{ ...approved, ...override }]), { category: 'PROXY_CONFIG' });
+  }
+  assert.throws(() => configuredAllocators([approved, approved]), { category: 'PROXY_CONFIG' });
+  assert.throws(() => configuredAllocators([{ ...approved, endpoint: 'https://allocator.invalid/' }]),
+    { category: 'PROXY_CONFIG' });
+});
+
+test('allocator sends only header credentials over certificate-verified HTTPS and accepts one approved sticky endpoint', async () => {
+  const [entry] = configuredAllocators([approved]);
+  const began = Date.now();
+  const request = issuer(200, { 'content-type': 'text/plain; charset=UTF-8' }, reply + '\r\n');
+  const allocation = await allocateFromProvider(entry, {
+    ...plan(),
+    request(endpoint, options, receive) {
+      assert.equal(endpoint.href, approved.endpoint);
+      assert.equal(options.method, 'POST');
+      assert.equal(options.minVersion, 'TLSv1.2');
+      assert.equal(options.rejectUnauthorized, true);
+      assert.equal(options.agent, false);
+      assert.deepEqual(options.headers, {
+        accept: 'text/plain', authorization: 'Bearer allocator-fixture-token', 'content-length': '0',
+      });
+      return request(endpoint, options, receive);
+    },
+  });
+  assert.equal(allocation.proxy.origin, approved.proxyOrigin);
+  assert.equal(allocation.proxy.username, 'sticky-user');
+  assert.ok(allocation.expiresAt >= began + 600_000);
+});
+
+for (const [description, mime, body] of [
+  ['overlong', 'text/plain', 'X'.repeat(2050)],
+  ['two responses', 'text/plain', reply + '\n' + reply],
+  ['plaintext proxy', 'text/plain', reply.replace('https:', 'http:')],
+  ['unapproved host', 'text/plain', reply.replace('relay.invalid', 'other.invalid')],
+  ['unapproved port', 'text/plain', reply.replace('8443', '8444')],
+  ['encoded auth', 'text/plain', reply.replace('sticky-user', 'sticky%3Auser')],
+  ['userinfo missing', 'text/plain', 'https://relay.invalid:8443'],
+  ['trailing URL data', 'text/plain', reply + '?source=fixture'],
+  ['HTML', 'text/html', reply],
+]) {
+  test('allocator refuses ' + description + ' without exposing its body', async () => {
+    const [entry] = configuredAllocators([approved]);
+    await assert.rejects(allocateFromProvider(entry, {
+      ...plan(), request: issuer(200, { 'content-type': mime }, body),
+    }), error => {
+      assert.equal(error.category, 'PROXY_UNAVAILABLE');
+      assert.equal(error instanceof ProxyTransportFailure, false);
+      assert.doesNotMatch(JSON.stringify(sessionDiagnostic(error)), /sticky-fixture-pass|relay\.invalid|allocator-fixture-token/);
+      return true;
+    });
+  });
+}
+
+test('allocator does not follow redirects or classify permission refusals as network outages', async () => {
+  const [entry] = configuredAllocators([approved]);
+  for (const status of [302, 401, 403, 404, 407]) {
+    let contacted = 0;
+    await assert.rejects(allocateFromProvider(entry, { ...plan(),
+      request(...args) {
+        contacted++;
+        return issuer(status, { location: 'https://other.invalid/lease' })(...args);
+      },
+    }), error => {
+      assert.equal(error.httpStatus, status);
+      assert.equal(error instanceof ProxyTransportFailure, false);
+      return true;
+    });
+    assert.equal(contacted, 1);
+  }
+});
+
+test('an allocator HTTP error without documented allocation provenance cannot select another route', async () => {
+  const [entry] = configuredAllocators([approved]);
+  await assert.rejects(allocateFromProvider(entry, {
+    ...plan(), request: issuer(503, { 'content-type': 'text/html' }, '<html>Challenge</html>'),
+  }), error => {
+    assert.equal(error.httpStatus, 503);
+    assert.equal(error instanceof ProxyTransportFailure, false);
+    return true;
+  });
+});
+
+test('a listener without TLS receives a TLS handshake and no HTTP credentials', async t => {
+  let record;
+  const plain = createServer(socket => socket.once('data', data => {
+    record = data;
+    socket.end('HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n');
+  }));
+  await new Promise(resolve => plain.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => plain.close(resolve)));
+  const [entry] = configuredAllocators([{ ...approved, endpoint: 'https://127.0.0.1:' + plain.address().port + '/lease' }]);
+  await assert.rejects(allocateFromProvider(entry, plan()), error => {
+    assert.equal(error.category, 'PROXY_UNAVAILABLE');
+    assert.equal(error instanceof ProxyTransportFailure, false);
+    return true;
+  });
+  assert.equal(record?.[0], 0x16);
+  assert.equal(record.includes(Buffer.from(approved.token)), false);
+  assert.equal(record.includes(Buffer.from('POST /lease')), false);
+});
+
+for (const status of [429, 503]) {
+  test('allocator preserves Retry-After on HTTP ' + status, async () => {
+    const [entry] = configuredAllocators([approved]);
+    const started = Date.now();
+    await assert.rejects(allocateFromProvider(entry, {
+      ...plan(), request: issuer(status, { 'retry-after': '600' }),
+    }), error => {
+      assert.equal(error.httpStatus, status);
+      assert.equal(error instanceof ProxyTransportFailure, false);
+      assert.ok(error.retryAfterEpochMs >= started + 600_000);
+      return true;
+    });
+  });
+}
+
+test('a known pre-connect failure is eligible, while TLS verification and ambiguous resets fail closed', async () => {
+  const [entry] = configuredAllocators([approved]);
+  for (const [code, eligible] of [['ENOTFOUND', true], ['ECONNREFUSED', true],
+    ['ERR_TLS_CERT_ALTNAME_INVALID', false], ['ECONNRESET', false], ['ETIMEDOUT', false]]) {
+    await assert.rejects(allocateFromProvider(entry, { ...plan(),
+      request() { throw Object.assign(new Error('fixture-private diagnostic'), { code }); },
+    }), error => {
+      assert.equal(error instanceof ProxyTransportFailure, eligible);
+      assert.doesNotMatch(error.message, /fixture-private/);
+      return true;
+    });
+  }
+});
+
+test('cancelling a pending allocator request refuses another route', async () => {
+  const [entry] = configuredAllocators([approved]);
+  const controller = new AbortController();
+  let destroyed = false;
+  const awaiting = allocateFromProvider(entry, {
+    ...plan(), signal: controller.signal,
+    request(_endpoint, options) {
+      const req = new EventEmitter();
+      req.destroy = () => { destroyed = true; };
+      req.end = () => options.signal.addEventListener('abort', () =>
+        req.emit('error', new Error('aborted')), { once: true });
+      return req;
+    },
+  });
+  controller.abort();
+  await assert.rejects(awaiting, { category: 'SESSION_CANCELLED' });
+  assert.equal(destroyed, true);
+});

@@ -1,6 +1,9 @@
 import { mkdir, realpath, lstat, rm, writeFile, readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { allocateLease, egressFingerprint, proxyCanRetry, retryAfterEpoch, sessionDiagnostic, SessionError } from './proxy.mjs';
+import {
+  allocateLease, egressFingerprint, ProxyTransportFailure, retryAfterEpoch, sessionDiagnostic, SessionError,
+} from './proxy.mjs';
+import { allocateFromProvider, configuredAllocators } from './allocator.mjs';
 import { launchMcp } from './mcp.mjs';
 import { readSourceContext, refusedPlaybackStatuses, watchVideoId } from './watch-page.mjs';
 
@@ -36,22 +39,29 @@ export async function startSession(input, options = {}) {
   const deadlineEpochMs = Math.min(input.deadlineEpochMs, Date.now() + 120_000);
   const config = options.config ?? JSON.parse(await readFile(process.env.CLIPROXY_SESSION_CONFIG_FILE, 'utf8'));
   const excludedEgress = [...input.excludedEgress];
-  try {
-    return await startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress });
-  } catch (error) {
-    const proxyPhase = error.responseFrom === 'proxy'
-      || ['allocate_proxy', 'browser_egress', 'verify_egress'].includes(error.phase);
-    if (!proxyPhase || !proxyCanRetry(error) || options.signal?.aborted || Date.now() + 4000 >= deadlineEpochMs) throw error;
-    await options.onEvent?.('bootstrap_retry', sessionDiagnostic(error));
-    return startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress });
+  // Explicit programmatic opt-in for isolated testing. Worker IPC does not enable it.
+  const failover = options.enableAllocatorFailover === true;
+  if (failover && new URL(input.url).protocol !== 'https:') throw new SessionError('PROXY_CONFIG');
+  const choices = failover ? [null, ...configuredAllocators(config.fallbackAllocators)] : [null, null];
+  for (const [index, allocator] of choices.entries()) {
+    try {
+      return await startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress, allocator, failover });
+    } catch (error) {
+      const eligible = error instanceof ProxyTransportFailure
+        && (error.phase === 'allocate_proxy' || error.phase === 'browser_egress');
+      if (!error.beforeSource || !eligible || index + 1 === choices.length
+        || options.signal?.aborted || Date.now() + 4000 >= deadlineEpochMs) throw error;
+      await options.onEvent?.('bootstrap_retry', sessionDiagnostic(error));
+    }
   }
 }
 
-async function startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress }) {
+async function startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress, allocator, failover }) {
   const signal = options.signal;
   const checkCancelled = () => { if (signal?.aborted) throw new SessionError('SESSION_CANCELLED'); };
   checkCancelled();
   let lease, mcp, profileOwned = false, profileReal, closed = false, metadataClient, closePromise;
+  let sourceStarted = false;
   let phase = 'profile';
   const close = () => closePromise ??= (async () => {
     closed = true;
@@ -108,7 +118,11 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     profileReal = await realpath(input.profileDir);
     checkCancelled();
     phase = 'allocate_proxy';
-    lease = await allocateLease(config, { excludedEgress, maxAllocations: 1, deadlineEpochMs, signal, sourceUrl: input.url });
+    const allocatedRoute = allocator
+      ? await allocateFromProvider(allocator, { deadlineEpochMs, signal, request: options.allocatorRequest }) : undefined;
+    const acquire = options.leaseFactory ?? allocateLease;
+    lease = await acquire(config, { excludedEgress, maxAllocations: 1, deadlineEpochMs, signal, sourceUrl: input.url,
+      allocatedRoute, deferSource: true, httpsSourceOnly: failover });
     checkCancelled();
     phase = 'persist_egress';
     await options.onEvent?.('lease_verified', { egressFingerprint: lease.fingerprint });
@@ -130,6 +144,8 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     }
     const pauseScript = `(() => { HTMLMediaElement.prototype.play = function () { this.pause(); return Promise.resolve(); }; })();`;
     phase = 'source_navigation';
+    sourceStarted = true;
+    lease.openSource();
     await navigate({ pageId, type: 'url', url: input.url, initScript: pauseScript });
     phase = 'source_context';
     const requested = new URL(input.url);
@@ -210,6 +226,7 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     const safe = signal?.aborted ? new SessionError('SESSION_CANCELLED')
       : failure instanceof SessionError ? failure : new SessionError('BROWSER_UNAVAILABLE');
     safe.phase = phase;
+    safe.beforeSource = !sourceStarted;
     safe.traffic = lease?.metrics();
     throw safe;
   }
