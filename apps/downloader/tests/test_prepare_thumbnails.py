@@ -1,6 +1,7 @@
 import logging
 from pathlib import Path
 from unittest.mock import MagicMock
+from uuid import UUID
 
 import app.handlers.prepare_thumbnails as thumbnails
 import pytest
@@ -59,8 +60,14 @@ def test_thumbnail_time_uses_twenty_percent_capped_at_two_seconds():
     assert thumbnails.thumbnail_time(10, 80) == pytest.approx(12)
 
 
-def test_handler_prepares_only_ranked_top_ten(conn, tmp_path):
-    uid, sid, pid, _ = setup_project_with_candidates(conn, count=12)
+@pytest.mark.parametrize('tied', [False, True], ids=['distinct-scores', 'tied-scores'])
+def test_handler_prepares_only_ranked_top_ten(conn, tmp_path, tied):
+    uid, sid, pid, ids = setup_project_with_candidates(conn, count=12)
+    if tied:
+        for position, candidate_id in enumerate(ids):
+            conn.execute('update clip_candidates set id=%s, score=.5, start_sec=0 where id=%s',
+                         (UUID(int=len(ids)-position), candidate_id))
+        conn.commit()
     downloaded = []
     storage = MagicMock()
 
@@ -80,7 +87,7 @@ def test_handler_prepares_only_ranked_top_ten(conn, tmp_path):
     )
     rows = conn.execute(
         "select thumbnail_status from clip_candidates where project_id=%s "
-        "order by score desc, start_sec asc",
+        "order by score desc, start_sec asc, id",
         (pid,),
     ).fetchall()
     assert [row[0] for row in rows[:10]] == ["ready"] * 10

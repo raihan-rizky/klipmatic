@@ -29,6 +29,16 @@ def test_shared_range_preview_rejects_a_decodable_video_without_audio(tmp_path):
     assert error.value.reason == 'MEDIA_INVALID'
 
 
+def test_shared_range_preview_rejects_audio_ending_early(tmp_path):
+    path = tmp_path / 'short-audio.mp4'
+    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+                    'color=c=blue:s=90x160:r=24:d=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1',
+                    '-c:v', 'libx264', '-c:a', 'aac', '-threads', '1', str(path)], check=True, timeout=60)
+    with pytest.raises(JobError) as error:
+        verify_local_media(path, kind='preview_with_audio', expected_duration=3)
+    assert error.value.reason == 'MEDIA_INVALID'
+
+
 @pytest.fixture(params=list(HANDLERS))
 def batch(request, conn, tmp_path):
     kind = request.param

@@ -24,7 +24,7 @@ def handle_candidate_batch(conn, job, *, kind, storage, workdir, limits, session
         from projects p join sources s on s.id=p.source_id where p.id=%s''', (job.project_id,)).fetchone()
     source_id = str(source_id)
     rows = conn.execute('''select id,start_sec,end_sec,thumbnail_status,thumbnail_r2_key,preview_status,preview_r2_key
-        from clip_candidates where project_id=%s order by score desc,start_sec asc limit 10''',
+        from clip_candidates where project_id=%s order by score desc,start_sec asc,id limit 10''',
         (job.project_id,)).fetchall()
     conn.commit()
     ranges = {str(row[0]): validate_range(row[1], row[2], duration) for row in rows}

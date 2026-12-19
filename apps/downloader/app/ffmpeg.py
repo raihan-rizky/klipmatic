@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +25,19 @@ class MediaProbe:
     width: int | None
     height: int | None
     has_audio: bool
+    video_interval: tuple[float, float] | None = None
+    audio_interval: tuple[float, float] | None = None
+
+
+def _stream_interval(stream: dict | None) -> tuple[float, float] | None:
+    if stream is None:
+        return None
+    try:
+        start, duration = float(stream['start_time']), float(stream['duration'])
+    except (KeyError, TypeError, ValueError):
+        return None
+    end = start + duration
+    return (start, end) if duration > 0 and math.isfinite(start) and math.isfinite(end) else None
 
 
 def _positive_float(value: object) -> float | None:
@@ -101,6 +115,8 @@ def probe_media(path: Path, *, session=None) -> MediaProbe:
         int(visual["width"]) if visual.get("width") else None,
         int(visual["height"]) if visual.get("height") else None,
         audio is not None,
+        _stream_interval(visual),
+        _stream_interval(audio),
     )
 
 
