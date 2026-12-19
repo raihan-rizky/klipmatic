@@ -150,6 +150,7 @@
 .galleryDetail h3 { margin: 18px 0 8px; }
 .galleryDetail > p { font-size: 13px; color: #b7b19e; }
 .galleryDetail .secondary { width: 100%; margin-top: 20px; }
+.motionSample { display: block; width: min(100%, 168px); height: auto; margin: 12px auto 0; border-radius: 5px; }
 .fontDetail { overflow-wrap: anywhere; }
 .galleryDetail .textLink { font-size: 12px; }
 .galleryFooter { display: flex; flex-shrink: 0; justify-content: space-between; align-items: center; gap: 20px; padding: 16px 24px; border-top: 1px solid #343228; }

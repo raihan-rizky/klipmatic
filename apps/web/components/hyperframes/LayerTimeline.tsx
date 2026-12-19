@@ -13,7 +13,7 @@ import timelineStyles from './layerTimeline.module.css'
 import { EmptyLayerRow } from './EmptyLayerRow'
 
 export const layerNames: Record<LayerKind, string> = {
-  text: 'Text', image: 'Image', shape: 'Shape', background: 'Background', effect: 'Effect', action: '2D action',
+  text: 'Text', image: 'Image', shape: 'Shape', background: 'Background', effect: 'Effect', action: '2D action', motion: '2D motion',
 }
 
 type TimedItem = { id: string; name: string; start: number; end: number }
@@ -395,7 +395,7 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
                 }}>
                 <span className={type === 'pending' ? item.status === 'failed' ? styles.failedBlock : styles.pendingBlock : styles.layerBlock}
                   data-kind={kind} aria-hidden="true">
-                  <span>{type === 'pending' ? (typeof rowStatus === 'string' ? rowStatus : item.status === 'failed' ? 'Failed' : 'Generating') : hidden ? 'Hidden' : 'text' in item ? item.text : label}</span>
+                  <span>{type === 'pending' ? (typeof rowStatus === 'string' ? rowStatus : item.status === 'failed' ? 'Failed' : 'Generating') : hidden ? 'Hidden' : 'text' in item ? item.text : kind === 'motion' ? item.name : label}</span>
                 </span>
               </button>
               {snappedFrame !== null && <div className={timelineStyles.snapMarker} style={{ left: pct(snappedFrame) }} aria-hidden="true" />}

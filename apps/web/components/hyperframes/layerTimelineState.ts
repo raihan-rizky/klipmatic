@@ -235,6 +235,10 @@ export function applyLayerSuggestion(current: Layer, suggestion: LayerSuggestion
       const prior = JSON.stringify(before.visual)
       return JSON.stringify(current.visual) === prior && JSON.stringify(value) !== prior
     }
+    if (field === 'part' && before.kind === 'motion' && current.kind === 'motion') {
+      const prior = JSON.stringify(before.part)
+      return JSON.stringify(current.part) === prior && JSON.stringify(value) !== prior
+    }
     return before[field as keyof Layer] !== value
   })
   return { ...current, ...Object.fromEntries(changes) }

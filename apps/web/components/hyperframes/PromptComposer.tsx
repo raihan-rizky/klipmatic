@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { FEATURED_STARTERS, getStarter } from '@klipmatic/hyperframes/catalogue'
 import { findLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
+import { findMotionStyle } from '../../../../packages/hyperframes/src/motion-styles'
 import type { HyperframeDraft } from '@/lib/hyperframes/types'
 import { EDITABLE_STARTERS, StyleGallery } from './StyleGallery'
 import { StyleSample } from './StyleSample'
@@ -19,16 +20,18 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
   useEffect(() => setInteractive(true), [])
   const opener = useRef<HTMLButtonElement>(null)
   const starter = getStarter(draft.starterId)
+  const motionStyle = findMotionStyle(draft.motionStyleId)
   const layerStyle = draft.layerStyleId ? findLayerStyle(draft.layerStyleId) : undefined
   const editableStarters = draft.generationMode === 'modules'
-  const styleName = editableStarters ? ['Editable starters', layerStyle?.name].filter(Boolean).join(' · ') : layerStyle?.name ?? starter?.name
+  const styleName = editableStarters ? ['Editable starters', layerStyle?.name].filter(Boolean).join(' · ') : motionStyle?.name ?? layerStyle?.name ?? starter?.name
   const ratio = draft.output.width === draft.output.height ? 'square' : draft.output.width > draft.output.height ? 'landscape' : 'portrait'
   const format = ratio === 'square' ? '1:1' : ratio === 'landscape' ? '16:9' : '9:16'
   const attachments = files.length + draft.assetIds.length
   const canSubmit = interactive && canGenerate && !disabled && (!compact || Boolean(draft.prompt.trim()))
-  const selectStyle = (starterId: string | null) => {
-    if (starterId === EDITABLE_STARTERS) onChange({ generationMode: 'modules' })
-    else onChange({ starterId, layerStyleId: null, layerPresentation: undefined, generationMode: undefined })
+  const selectStyle = (id: string | null) => {
+    const motion = findMotionStyle(id)
+    if (id === EDITABLE_STARTERS) onChange({ generationMode: 'modules', motionStyleId: undefined })
+    else onChange({ starterId: motion ? null : id, layerStyleId: null, layerPresentation: undefined, generationMode: undefined, motionStyleId: motion?.id })
   }
   return <form aria-label="Buat animasi" className={compact ? `${styles.composer} ${styles.compactComposer}` : styles.composer} onSubmit={event => {
     event.preventDefault()
@@ -67,14 +70,14 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
         </ul>}
       </div>
       {!compact && <>
-        <div className={styles.sectionHeading}><h2>Style starter</h2><button ref={opener} type="button" className={styles.textLink} onClick={() => setGalleryOpen(true)}>Lihat 13 gaya</button></div>
+        <div className={styles.sectionHeading}><h2>Gaya</h2><button ref={opener} type="button" className={styles.textLink} onClick={() => setGalleryOpen(true)}>Buka galeri gaya</button></div>
         <button type="button" className={styles.autoChoice} aria-pressed={!styleName} onClick={() => selectStyle(null)}><span><strong>Auto dari prompt</strong><small>Gaya mengikuti isi prompt.</small></span>{!styleName && <span aria-hidden="true">✓</span>}</button>
         <div className={styles.featured}>{FEATURED_STARTERS.map(id => {
           const item = getStarter(id)!
           const selected = !editableStarters && draft.starterId === id
           return <button key={id} type="button" className={styles.starterCard} aria-label={`Pakai ${item.name}`} aria-pressed={selected} onClick={() => selectStyle(id)}><StyleSample starter={item} ratio={1.7} /><span className={styles.starterName}>{item.name}{selected && <span aria-hidden="true">✓</span>}</span></button>
         })}</div>
-        <p className={styles.starterSummary} aria-live="polite"><strong>{styleName ?? 'Auto dari prompt'}</strong><span>{layerStyle?.description ?? starter?.description ?? 'Palet dan tipografi mengikuti idemu.'}</span></p>
+        <p className={styles.starterSummary} aria-live="polite"><strong>{styleName ?? 'Auto dari prompt'}</strong><span>{motionStyle?.description ?? layerStyle?.description ?? starter?.description ?? 'Palet dan tipografi mengikuti idemu.'}</span></p>
       </>}
       <div className={styles.settings}>
         <label>Format<select value={ratio} onChange={event => { const value = event.target.value; onChange({ output: { ...draft.output, width: value === 'landscape' ? 1920 : 1080, height: value === 'portrait' ? 1920 : 1080 } }) }}><option value="portrait">9:16 · Portrait</option><option value="landscape">16:9 · Landscape</option><option value="square">1:1 · Square</option></select></label>
@@ -84,7 +87,7 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
       </div>
       <button type="submit" className={styles.primary} disabled={!canSubmit}>{busy ?? (compact ? (hasRevisions ? 'Generate new version' : 'Generate preview') : (hasRevisions ? 'Buat pratinjau baru' : 'Buat pratinjau'))}</button>
     </fieldset>
-    <StyleGallery open={galleryOpen} value={editableStarters ? EDITABLE_STARTERS : draft.starterId} allowEditableStarters={compact}
+    <StyleGallery open={galleryOpen} value={editableStarters ? EDITABLE_STARTERS : draft.motionStyleId ?? draft.starterId} allowEditableStarters={compact}
       onApply={selectStyle} onClose={() => setGalleryOpen(false)} returnFocus={opener} />
   </form>
 }

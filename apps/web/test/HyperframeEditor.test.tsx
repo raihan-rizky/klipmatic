@@ -41,7 +41,7 @@ test('direct entry displays the prompt and an empty timeline without creating a 
   expect(fetcher).not.toHaveBeenCalled()
 })
 
-test.each(['Auto', 'BlockFrame', 'Editable starters'])('submits %s from the same preview button', async style => {
+test.each(['Auto', 'BlockFrame', 'Editable starters', 'Diagram Animasi', 'Editorial Cutout'])('submits %s from the same preview button', async style => {
   const saved = { ...project, draft: { ...draft, starterId: 'blockframe' }, activeRevisionId: null, selectedRevisionId: null, revisions: [] }
   const submitted = vi.fn()
   const fetcher = vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -57,7 +57,7 @@ test.each(['Auto', 'BlockFrame', 'Editable starters'])('submits %s from the same
   const opener = screen.getByRole('button', { name: 'Style · BlockFrame' })
   if (style !== 'BlockFrame') {
     fireEvent.click(opener)
-    const choice = await screen.findByRole('button', { name: style })
+    const choice = await screen.findByRole('button', { name: style === 'Diagram Animasi' || style === 'Editorial Cutout' ? 'Pilih ' + style : style })
     fireEvent.click(choice)
     fireEvent.click(screen.getByRole('button', { name: 'Apply ' + style }))
     await waitFor(() => expect(document.activeElement).toBe(opener))
@@ -65,10 +65,22 @@ test.each(['Auto', 'BlockFrame', 'Editable starters'])('submits %s from the same
   expect(submitted).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Generate preview' }))
   await waitFor(() => expect(submitted).toHaveBeenCalledTimes(1))
+  const motionStyle = style === 'Diagram Animasi' ? 'animation-diagram' : style === 'Editorial Cutout' ? 'editorial-cutout' : undefined
   expect(submitted.mock.calls[0]![0]).toMatchObject({
-    prompt: draft.prompt, output: draft.output, starterId: style === 'Auto' ? null : 'blockframe',
+    prompt: draft.prompt, output: draft.output, starterId: style === 'Auto' || motionStyle ? null : 'blockframe',
   })
+  expect(submitted.mock.calls[0]![0].motionStyleId).toBe(motionStyle)
   expect(submitted.mock.calls[0]![0].generationMode).toBe(style === 'Editable starters' ? 'modules' : undefined)
+})
+
+test.each(['Auto', 'BlockFrame', 'Editable starters'])('clears the selected motion style after switching to %s', async style => {
+  const saved: HyperframeProjectDto = { ...project, draft: { ...draft, motionStyleId: 'editorial-cutout' }, activeRevisionId: null, selectedRevisionId: null, revisions: [] }
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(saved)))
+  render(<HyperframeEditor ownerId="owner" initialProject={saved} generationEnabled />)
+  fireEvent.click(screen.getByRole('button', { name: 'Style · Editorial Cutout' }))
+  fireEvent.click(await screen.findByRole('button', { name: style === 'BlockFrame' ? 'Pilih BlockFrame' : style }))
+  fireEvent.click(screen.getByRole('button', { name: 'Apply ' + style }))
+  expect(screen.getByRole('button', { name: 'Style · ' + style })).toBeTruthy()
 })
 
 test('opens the first ready clip once and carries the next prompt and file into the editor', async () => {

@@ -2,11 +2,12 @@ import fonts from '../assets/fonts.json'
 import { validateOutput } from './bundle'
 import type { OutputSettings } from './contracts'
 import { parseActionScene, type ActionScene } from './action-scene/data'
+import { parseMotionPart, parseMotionShots, type MotionPart, type MotionShot } from './action-scene/motion-data'
 import { MAX_SCENE_TRANSITION_FRAMES, MIN_SCENE_TRANSITION_FRAMES, SCENE_TRANSITION_STYLES, sceneTransitionKey,
   type SceneTransition, type SceneTransitionChange } from './scene-transitions'
 
 export const ADDABLE_LAYER_KINDS = ['background', 'shape', 'image', 'text', 'effect'] as const
-export const LAYER_KINDS = [...ADDABLE_LAYER_KINDS, 'action'] as const
+export const LAYER_KINDS = [...ADDABLE_LAYER_KINDS, 'action', 'motion'] as const
 export const EFFECTS = ['rise', 'focus', 'grain', 'snap', 'wipe', 'bounce', 'heartbeat'] as const
 export const SHAPES = ['rectangle', 'ellipse', 'triangle', 'grid', 'shade'] as const
 export const LAYER_FONTS = [...new Set(fonts.map(font => font.family))]
@@ -49,9 +50,12 @@ export interface TextLayer extends LayerBase {
   textFit?: GeneratedTextFit | null
 }
 
+export type MotionLayer = LayerBase & { kind: 'motion'; part: MotionPart }
+
 export type Layer =
   | TextLayer
   | (LayerBase & { kind: 'action'; visual: ActionScene })
+  | MotionLayer
   | (LayerBase & { kind: 'image'; assetId: string | null; fit: 'cover' | 'contain' })
   | (LayerBase & { kind: 'shape'; shape: typeof SHAPES[number]; color: string })
   | (LayerBase & { kind: 'background'; color: string })
@@ -68,6 +72,7 @@ export interface LayerGroup extends Timing {
   scale: number
   opacity: number
   hidden: boolean
+  motionShots?: MotionShot[]
 }
 
 export interface Composition {
@@ -171,6 +176,8 @@ export function parseLayer(input: unknown, frames: number): Layer {
     }
     case 'action':
       return { ...base, kind, visual: parseActionScene(value.visual) }
+    case 'motion':
+      return { ...base, kind, part: parseMotionPart(value.part) }
     case 'shape':
       return { ...base, kind, color: color(value.color), shape: option(value.shape, SHAPES) }
     case 'background':
@@ -188,6 +195,7 @@ export function parseLayerGroup(input: unknown, frames: number): LayerGroup {
   return {
     id: id(value.id), name: text(value.name, 80), styleId: id(value.styleId),
     ...(value.scene === true ? { scene: true as const } : {}),
+    ...(value.motionShots !== undefined ? { motionShots: parseMotionShots(value.motionShots) } : {}),
     presentation: option(value.presentation, ['separate', 'grouped']),
     ...timing(value, frames), x: number(value.x, -2, 2), y: number(value.y, -2, 2),
     scale: number(value.scale, .05, 4), opacity: number(value.opacity, 0, 1), hidden: flag(value.hidden),
@@ -260,7 +268,7 @@ export function changedLayerFields(before: Layer, after: Layer): string[] {
   const previous = new Map(Object.entries(before))
   const fields = new Set(Object.entries(after).flatMap(([field, value]) => {
     const prior = previous.get(field)
-    if (field === 'textFit' || (field === 'visual' ? JSON.stringify(prior) === JSON.stringify(value) : prior === value)) return []
+    if (field === 'textFit' || (field === 'visual' || field === 'part' ? JSON.stringify(prior) === JSON.stringify(value) : prior === value)) return []
     return [field]
   }))
   if (before.kind === 'text' && after.kind === 'text' && JSON.stringify(before.textFit ?? null) !== JSON.stringify(after.textFit ?? null)) {
@@ -326,6 +334,9 @@ export function makeLayer(kind: LayerKind, layerId: string, start: number, end: 
       return { ...common, kind, name: 'Image', height: .42, assetId: null, fit: 'cover' }
     case 'shape':
       return { ...common, kind, name: 'Shape', width: .24, height: .16, shape: 'rectangle', color: '#daff69' }
+    case 'motion':
+      return { ...common, kind, name: 'Stage artwork', x: 0, y: 0, width: 1, height: 1,
+        part: { type: 'stage', style: 'animation-diagram', stage: 'studio' } }
     case 'action':
       return {
         ...common, kind, name: '2D action', x: 0, y: 0, width: 1, height: .74,

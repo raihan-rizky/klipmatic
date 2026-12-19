@@ -9,7 +9,10 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from app.errors import JobError
-from app.hyperframes.action_direction import REQUIRED_VISUAL, VISUAL_INSTRUCTION, VisualDirectionError, normalize_visual, requires_visual
+from app.hyperframes.action_direction import (
+    MOTION_STYLE_DIRECTION, REQUIRED_VISUAL, STAGES, VISUAL_INSTRUCTION, VisualDirectionError, normalize_actor,
+    normalize_visual, requires_visual,
+)
 from app.hyperframes.fonts import font_manifest
 from app.hyperframes.inputs import prepare_inputs
 from app.hyperframes.layer_modules import expand_module_plan, module_prompt
@@ -23,7 +26,7 @@ from app.hyperframes.storyboard import compile_storyboard_scene, fits_text_limit
 from app.queue import Job
 from app.storage import Storage, storage_from_env
 
-KINDS = ("background", "shape", "image", "text", "effect", "action")
+KINDS = ("background", "shape", "image", "text", "effect", "action", "motion")
 EFFECTS = ("rise", "focus", "grain", "snap", "wipe", "bounce", "heartbeat")
 SHAPES = ("rectangle", "ellipse", "triangle", "grid", "shade")
 KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
@@ -126,6 +129,23 @@ def normalize_layer(raw, expected, frames, image_ids, fonts, valid_targets, base
         result["shape"] = choice(value.get("shape", "rectangle"), SHAPES)
     elif kind == "action":
         result["visual"] = normalize_visual(value.get("visual"), require_change=False)
+        motion_style = ((base or {}).get("visual") or {}).get("motionStyle")
+        if motion_style in MOTION_STYLE_DIRECTION:
+            result["visual"]["motionStyle"] = motion_style
+    elif kind == "motion":
+        previous = (base or expected).get("part")
+        incoming = value.get("part")
+        if not isinstance(previous, dict) or not isinstance(incoming, dict):
+            invalid("Lapisan gerak harus memiliki bagian yang sudah terdaftar.")
+        part = dict(previous)
+        if part["type"] == "actor" and "actor" in incoming:
+            selected = incoming["actor"]
+            if not isinstance(selected, dict):
+                invalid("Data aktor tidak valid.")
+            part["actor"] = normalize_actor({**part["actor"], **{field: selected[field] for field in ("keys", "color") if field in selected}})
+        elif part["type"] == "stage" and "stage" in incoming:
+            part["stage"] = choice(incoming["stage"], STAGES)
+        result["part"] = part
     elif kind == "effect":
         target = value.get("targetId")
         if target is not None:
@@ -173,8 +193,9 @@ def prompt_for(request, document, draft, starter, parent, expected, image_ids, f
     }
     if request.get("guided"):
         plan = request.get("storyboardPlan")
-        action_direction = request.get("actionDirection", False)
-        action_required = action_direction and requires_visual(document["output"], context["instruction"])
+        motion_direction = MOTION_STYLE_DIRECTION.get(request.get("motionStyleId"))
+        action_direction = request.get("actionDirection") or motion_direction
+        action_required = motion_direction or (action_direction and requires_visual(document["output"], context["instruction"]))
         if plan:
             remaining = set(request.get("resumeSceneIds", []))
             context["remainingScenes"] = [{key: beat[key] for key in ("id", "name", "role", "layout", "hasBody", "maxReadingUnits")}
@@ -184,6 +205,12 @@ def prompt_for(request, document, draft, starter, parent, expected, image_ids, f
             ESTIMATE_INSTRUCTION,
             "Direct an editable Klipmatic motion-graphics short. Return newline-delimited JSON, one complete object per line, without Markdown.",
             *((REQUIRED_VISUAL,) if action_required and not plan else ()),
+            *((motion_direction,) if motion_direction and not plan else ()),
+            *(("Key a visible state change in every styled scene, including any beat that continues a process. "
+               "For a pour in multiple beats, key the kettle still to pour at the start, the vessel empty to full during the fill, "
+               "and the kettle pour to still to stop. Hold the final state only after the visible change. "
+               "Use only actors and props essential to the visible action. Actors, graphics, and captions each take their own track within a 48-track composition.",)
+              if motion_direction and not plan else ()),
             ('Resume only the scene IDs in remainingScenes, using their existing timing, layouts, and reading budgets.' if plan else
              VISUAL_INSTRUCTION if action_direction else
              'Next emit {"type":"storyboard","scenes":[{"id":"hook","name":"Opening","role":"opening","layout":"statement","readingUnits":6,"hasBody":true,"motion":"hold"}]}. '
@@ -540,14 +567,17 @@ def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, s
             if kind != "storyboard":
                 raise VisualDirectionError("needs a complete storyboard record before the captions.")
             plan = plan_storyboard(event, document["output"], image_ids, style_effect=run.get("styleEffect"), starter=starter,
+                                   motion_style=run.get("motionStyleId"),
                                    require_action=bool(run.get("actionDirection") and requires_visual(document["output"], run.get("prompt"))))
             run = {**run, "storyboardPlan": plan}
             expected = {beat["id"] for beat in plan["scenes"]}
             frames = document["output"]["duration"] * document["output"]["fps"]
             planned = [
-                {**slot(layer, frames), "authored" if beat.get("visual") and layer["kind"] in ("action", "background") else "draft": layer}
+                {**slot(layer, frames), "authored" if beat.get("visual") and layer["kind"] in ("action", "motion", "background") else "draft": layer}
                 for beat in plan["scenes"] for layer in beat["slots"]
             ]
+            if run.get("motionStyleId") and len(planned) > MAX_LAYERS:
+                raise VisualDirectionError("needs fewer scenes or actors so each element fits in 48 separate tracks.")
             checkpoint_plan(conn, job, planned, storyboard=plan)
         elif kind == "scene":
             scene_id = event.get("id")
@@ -559,7 +589,7 @@ def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, s
             layers = compile_storyboard_scene(beat, event)
             order = [layer["id"] for layer in layers]
             for layer in layers:
-                if beat.get("visual") and layer["kind"] in ("background", "action"):
+                if beat.get("visual") and layer["kind"] in ("background", "action", "motion"):
                     continue
                 if not checkpoint_layer(conn, job, layer, run, ordinal, order):
                     invalid_storyboard("exceeded the current composition budget.")

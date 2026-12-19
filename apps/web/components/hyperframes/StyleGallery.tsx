@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { STARTERS, getStarter } from '@klipmatic/hyperframes/catalogue'
+import { findMotionStyle, MOTION_STYLES } from '../../../../packages/hyperframes/src/motion-styles'
+import { MotionStyleSample } from './MotionStyleSample'
 import { Palette, StarterFonts, StyleSample } from './StyleSample'
 import styles from './hyperframes.module.css'
 
@@ -22,8 +24,9 @@ export function StyleGallery({ open, value, onApply, onClose, returnFocus, allow
   }
   useEffect(() => { if (open) { setChoice(value); setQuery(''); setCategory('Semua') } }, [open, value])
   const editable = choice === EDITABLE_STARTERS
-  const selected = editable ? null : getStarter(choice)
-  const name = editable ? 'Editable starters' : selected?.name ?? 'Auto dari prompt'
+  const motion = findMotionStyle(choice)
+  const selected = editable || motion ? null : getStarter(choice)
+  const name = editable ? 'Editable starters' : motion?.name ?? selected?.name ?? 'Auto dari prompt'
   const matches = STARTERS.filter(starter => (category === 'Semua' || starter.category === category) && [starter.name, starter.description, ...starter.fonts].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   return <Dialog.Root open={open} onOpenChange={next => { if (!next) onClose() }}>
     <Dialog.Portal>
@@ -31,8 +34,8 @@ export function StyleGallery({ open, value, onApply, onClose, returnFocus, allow
       <Dialog.Content className={`${styles.scope} ${styles.gallery}`} onCloseAutoFocus={event => { if (returnFocus?.current) { event.preventDefault(); returnFocus.current.focus() } }}>
         <StarterFonts />
         <header className={styles.galleryHeader}>
-          <div><Dialog.Title>Style starters</Dialog.Title><Dialog.Description>{allowEditableStarters
-            ? 'Choose a look for your prompt or let Luna decide.'
+          <div><Dialog.Title>{allowEditableStarters ? 'Styles' : 'Galeri gaya'}</Dialog.Title><Dialog.Description>{allowEditableStarters
+            ? 'Choose how Luna stages the action, pick a starter, or use Auto.'
             : 'Mulai dari palet, tipografi, dan komposisi. Gerakannya dibuat dari prompt kamu.'}</Dialog.Description></div>
           <Dialog.Close className={styles.secondary} aria-label={allowEditableStarters ? 'Close style gallery' : 'Tutup galeri gaya'}>
             {allowEditableStarters ? 'Close' : 'Tutup'}
@@ -45,6 +48,10 @@ export function StyleGallery({ open, value, onApply, onClose, returnFocus, allow
               <button type="button" className={styles.secondary} aria-pressed={editable}
                 onClick={() => setChoice(EDITABLE_STARTERS)}>Editable starters</button>
             </div>}
+            <div className={styles.filters} role="group" aria-label="Gaya gerak 2D">
+              {MOTION_STYLES.map(style => <button key={style.id} type="button" aria-label={`Pilih ${style.name}`}
+                aria-pressed={choice === style.id} onClick={() => choose(style.id)}>{style.name}</button>)}
+            </div>
             <label htmlFor="starter-search">Cari gaya</label>
             <input id="starter-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nama, karakter, atau font" />
             <div className={styles.filters} role="group" aria-label="Kategori gaya">
@@ -59,9 +66,9 @@ export function StyleGallery({ open, value, onApply, onClose, returnFocus, allow
             {matches.length === 0 && <div className={styles.empty}><strong>Gaya tidak ditemukan</strong><p>Coba nama atau kategori lain.</p><button type="button" className={styles.secondary} onClick={() => { setQuery(''); setCategory('Semua') }}>Hapus pencarian</button></div>}
           </div>
           <aside ref={detail} className={styles.galleryDetail} aria-label="Detail gaya yang dipilih">
-            <StyleSample starter={selected} />
             <h3>{name}</h3>
-            <p>{editable ? 'Luna builds the timeline from editable starter layouts.' : selected?.description ?? 'Palet dan tipografi mengikuti ide videomu.'}</p>
+            <p>{editable ? 'Luna builds the timeline from editable starter layouts.' : motion?.description ?? selected?.description ?? 'Palet dan tipografi mengikuti ide videomu.'}</p>
+            {motion ? <MotionStyleSample style={motion.id} /> : <StyleSample starter={selected} />}
             {selected && <><Palette colors={selected.palette} /><p className={styles.fontDetail}>{selected.fonts.join(' · ')}</p><a className={styles.textLink} href={selected.source} target="_blank" rel="noreferrer">Lihat sumber FRAME</a></>}
             {!allowEditableStarters && <button type="button" className={styles.secondary} aria-pressed={choice === null} onClick={() => setChoice(null)}>Auto dari prompt</button>}
           </aside>

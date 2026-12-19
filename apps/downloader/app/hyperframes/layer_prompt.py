@@ -16,6 +16,7 @@ _KIND_FIELDS = {
     "text": frozenset({"text", "font", "weight", "size", "color", "align"}),
     "effect": frozenset({"effect", "intensity"}),
     "action": frozenset({"visual"}),
+    "motion": frozenset({"part"}),
 }
 _LAYERS_FIELDS = frozenset({"id", "kind", "name", "groupId", *_COMMON_FIELDS})
 _LAYER_CONTEXT_FIELDS = (
@@ -210,6 +211,10 @@ def build_scoped_prompt(request: dict, document: dict, image_ids: list[str], fon
     ]
     if kind == "text":
         rules.append("Use only the supplied fonts. The text size is a fraction of the shorter output dimension, between 0.008 and 0.45.")
+    if kind == "motion":
+        rules.append("For a 2D actor, patch part.actor.keys or part.actor.color to change its choreography or appearance. "
+                     "Keep the actor model and the part style, role and links fixed. For stage art, part.stage can be room, table, or studio. "
+                     "For a linked graphic change its layout, opacity, visibility or timing. Its source and target remain attached.")
     if mode == "change":
         rules.append("Edit only targetLayer. Preserve its effect target and group membership.")
     elif kind == "effect":

@@ -46,6 +46,7 @@ interface LayerRun {
   styleEffect?: Extract<Layer, { kind: 'effect' }>
   guided?: true
   actionDirection?: true
+  motionStyleId?: HyperframeDraft['motionStyleId']
   storyboardPlan?: { scenes: Array<{ id: string; group: Pick<Composition['groups'][number], 'id'> }> }
   resumeSceneIds?: string[]
 }
@@ -257,6 +258,7 @@ export async function startLayerGeneration(tx: TransactionSql, userId: string, p
     mode: 'scene', prompt: draft.prompt, slots, fixedPreset: !modular && !!style && !style.effect, styleEffect,
     ...(modular ? { moduleCatalog: compileModuleCatalog(scene.output, draft.layerPresentation ?? 'grouped', modulePalette(draft)) } : {}),
     ...(!modular && !slots.length ? { guided: true, actionDirection: true } : {}),
+    ...(draft.motionStyleId ? { motionStyleId: draft.motionStyleId } : {}),
   }, plan)
 }
 

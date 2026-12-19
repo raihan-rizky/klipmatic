@@ -63,8 +63,9 @@ function positionSignature(scene: Composition, id: string): string {
   })
 }
 
-function resolvedSelection(hit: CanvasLayerHit, expanded: ReadonlySet<string>): string {
-  return hit.groupId && !expanded.has(hit.groupId) ? hit.groupId : hit.id
+function resolvedSelection(scene: Composition, hit: CanvasLayerHit, expanded: ReadonlySet<string>): string {
+  const group = scene.groups.find(item => item.id === hit.groupId)
+  return group?.presentation === 'grouped' && !expanded.has(group.id) ? group.id : hit.id
 }
 
 function inside(hit: CanvasLayerHit, x: number, y: number): boolean {
@@ -155,7 +156,7 @@ export default function LayerCanvasSelection({ scene, geometry, selected = null,
     const y = (event.clientY - rect.top) / rect.height * scene.output.height
     const hit = [...geometry].reverse().find(item => inside(item, x, y))
     if (!hit) return
-    const id = resolvedSelection(hit, expanded)
+    const id = resolvedSelection(scene, hit, expanded)
     if (id !== selected) onSelect?.(id)
     const bounds = selectionBounds(scene, geometry, id)
     const base = positionOf(scene, id)
