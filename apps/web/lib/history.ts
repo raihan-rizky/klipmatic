@@ -25,6 +25,7 @@ export interface AnalysisProgress {
   candidateCount: number
   readyPreviewCount: number
   failedPreviewCount: number
+  activePreviewCount?: number
 }
 
 interface Entry {
@@ -59,4 +60,8 @@ export const ANALYSIS_STAGE_LABELS = {
 
 export function analysisInProgress(progress: AnalysisProgress) {
   return progress.status === 'queued' || progress.status === 'running'
+}
+
+export function needsProgressRefresh(progress: AnalysisProgress) {
+  return analysisInProgress(progress) || (progress.activePreviewCount ?? 0) > 0
 }

@@ -41,7 +41,6 @@ function AnalysisRow({ item, progress }: { item: Extract<HistoryEntry, { kind: '
   const stopped = !!progress.timeout || progress.status === 'failed' || progress.status === 'dead'
   const stage = progress.stage ? ANALYSIS_STAGE_LABELS[progress.stage] : null
   const hasResults = progress.candidateCount > 0
-  const showPreviews = hasResults && (progress.stage === 'prepare_thumbnails' || progress.stage === 'render_previews')
   return <>
     <div aria-live="polite" aria-atomic="true" className="space-y-1">
       <p className={stopped ? 'text-sm font-semibold text-warning' : 'text-sm font-semibold'}>
@@ -50,7 +49,7 @@ function AnalysisRow({ item, progress }: { item: Extract<HistoryEntry, { kind: '
       </p>
       {hasResults && <p className="text-sm text-muted">
         {progress.candidateCount} kandidat tersimpan
-        {showPreviews && active && ' · ' + progress.readyPreviewCount + '/' + progress.candidateCount + ' pratinjau siap'}
+        {progress.readyPreviewCount > 0 && ' · ' + progress.readyPreviewCount + ' pratinjau siap'}
         {progress.failedPreviewCount > 0 && ' · ' + progress.failedPreviewCount + ' pratinjau gagal'}
       </p>}
     </div>

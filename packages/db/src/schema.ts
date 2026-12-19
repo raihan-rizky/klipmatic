@@ -187,7 +187,7 @@ export const clipCandidates = pgTable(
     ),
     check(
       'clip_candidates_preview_status_chk',
-      sql`${t.previewStatus} in ('pending','rendering','ready','failed')`,
+      sql`${t.previewStatus} in ('deferred','pending','rendering','ready','failed')`,
     ),
     index('clip_candidates_project_idx').on(t.projectId),
   ],
@@ -221,6 +221,7 @@ export const clips = pgTable(
     originRevisionId: uuid('origin_revision_id'),
     originExportId: uuid('origin_export_id'),
     editSpec: jsonb('edit_spec').notNull().default({}),
+    editVersion: integer('edit_version').notNull().default(0),
     renderStatus: text('render_status').notNull().default('draft'),
     outputR2Key: text('output_r2_key'),
     precisionTranscriptKey: text('precision_transcript_key'),
@@ -233,6 +234,7 @@ export const clips = pgTable(
       'clips_render_status_chk',
       sql`${t.renderStatus} in ('draft','rendering','done','failed')`,
     ),
+    check('clips_edit_version_check', sql`${t.editVersion} >= 0`),
     uniqueIndex('clips_origin_revision_uniq').on(t.originRevisionId).where(sql`origin_revision_id is not null`),
     uniqueIndex('clips_origin_export_uniq').on(t.originExportId).where(sql`origin_export_id is not null`),
     check('clips_hyperframe_origin_chk', sql`(${t.originRevisionId} is null or ${t.originExportId} is null)
@@ -346,8 +348,14 @@ export const jobs = pgTable(
     check(
       'jobs_type_chk',
       sql`${t.type} in ('ingest','transcribe','analyze','prepare_thumbnails','fetch_segments','probe_asset','render_previews',
-        'hyperframes_generate','hyperframes_render','hyperframes_validate','hyperframes_layers','hyperframes_export')`,
+        'render_candidate_preview','hyperframes_generate','hyperframes_render','hyperframes_validate','hyperframes_layers','hyperframes_export')`,
     ),
+    check('jobs_candidate_preview_payload_chk',
+      sql`${t.type} <> 'render_candidate_preview' or worker_job_uuid(${t.payload}->>'candidate_id') is not null`),
+    uniqueIndex('jobs_candidate_preview_active_idx').on(sql`(${t.payload}->>'candidate_id')`)
+      .where(sql`${t.type} = 'render_candidate_preview' and ${t.status} in ('queued','running')`),
+    index('jobs_candidate_preview_latest_idx').on(t.projectId, sql`(${t.payload}->>'candidate_id')`, t.createdAt.desc(), t.id.desc())
+      .where(sql`${t.type} = 'render_candidate_preview'`),
     check('jobs_status_chk', sql`${t.status} in ('queued','running','done','failed','dead')`),
     check('jobs_no_server_final_render', sql`${t.type} not in ('hyperframes_export','hyperframes_render','hyperframes_validate','hyperframes_generate') or ${t.status} not in ('queued','running')`),
     check('jobs_hyperframe_payload_chk', sql`${t.type} not in ('hyperframes_generate','hyperframes_render') or (${t.payload}->>'revision_id' is not null and ${t.payload}->>'stage_key' is not null)`),
@@ -392,6 +400,11 @@ export const workerCapacity = pgTable('worker_capacity', {
   blockedTypes: text('blocked_types').array().notNull().default(sql`'{}'`),
   reportedAt: timestamp('reported_at', { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
 }).enableRLS()
+
+export const workerJobLimits = pgTable('worker_job_limits', {
+  jobType: text('job_type').primaryKey(),
+  maxActive: integer('max_active').notNull(),
+}, t => [check('worker_job_limits_max_active_check', sql`${t.maxActive} > 0`)]).enableRLS()
 
 export const downloadWorkerState = pgTable('download_worker_state', {
   workerId: text('worker_id').primaryKey(),
@@ -506,12 +519,32 @@ export const hyperframeRequests = pgTable('hyperframe_requests', {
   createdAt: createdAt(),
 }, t => [unique('hyperframe_requests_key_uniq').on(t.userId, t.requestKey)])
 
+export const clipSubmissionReceipts = pgTable('clip_submission_receipts', {
+  userId: uuid('user_id').notNull().references(() => profiles.userId, { onDelete: 'cascade' }),
+  requestKey: uuid('request_key').notNull(),
+  payloadHash: text('payload_hash').notNull(),
+  projectId: uuid('project_id'),
+  jobId: uuid('job_id'),
+  createdAt: createdAt(),
+}, t => [
+  primaryKey({ name: 'clip_submission_receipts_pkey', columns: [t.userId, t.requestKey] }),
+  check('clip_submission_receipts_result_chk', sql`(${t.projectId} is null) = (${t.jobId} is null)`),
+]).enableRLS()
+
 export const hyperframeArtifactGc = pgTable('hyperframe_artifact_gc', {
   objectKey: text('object_key').primaryKey(),
   projectId: uuid('project_id').notNull(),
   deleteAfter: timestamp('delete_after', { withTimezone: true }),
+  multipartUploadId: text('multipart_upload_id'),
+  multipartPartBytes: integer('multipart_part_bytes'),
   createdAt: createdAt(),
-}, t => [index('hyperframe_artifact_gc_due_idx').on(t.deleteAfter).where(sql`delete_after is not null`)])
+}, t => [
+  index('hyperframe_artifact_gc_due_idx').on(t.deleteAfter).where(sql`delete_after is not null`),
+  check('hyperframe_artifact_gc_multipart_check', sql`
+    (${t.multipartUploadId} is null and ${t.multipartPartBytes} is null) or
+    (${t.multipartUploadId} is not null and ${t.multipartPartBytes} is not null
+      and ${t.multipartPartBytes} >= 5242880 and ${t.deleteAfter} is not null)`),
+])
 
 export const hyperframeLayerScenes = pgTable('hyperframe_layer_scenes', {
   revisionId: uuid('revision_id').primaryKey(),

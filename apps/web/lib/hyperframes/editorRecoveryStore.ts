@@ -1,7 +1,7 @@
 export interface RecoveryScope { ownerId: string; projectId: string; revisionId: string }
 export interface RecoveryRecord extends RecoveryScope { id: string; updatedAt: number }
-type Store = 'drafts' | 'exports'
-const stores: Store[] = ['drafts', 'exports']
+type Store = 'drafts' | 'exports' | 'timeline-exports'
+const stores: Store[] = ['drafts', 'exports', 'timeline-exports']
 let opening: Promise<IDBDatabase> | undefined
 
 const scopeKey = ({ ownerId, projectId, revisionId }: RecoveryScope) => [ownerId, projectId, revisionId]
@@ -10,9 +10,10 @@ const itemKey = (scope: RecoveryScope, id: string) => [...scopeKey(scope), id]
 function database(): Promise<IDBDatabase> {
   if (opening) return opening
   opening = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('klipmatic-editor-recovery', 1)
+    const request = indexedDB.open('klipmatic-editor-recovery', 2)
     request.onupgradeneeded = () => {
       for (const name of stores) {
+        if (request.result.objectStoreNames.contains(name)) continue
         const store = request.result.createObjectStore(name, { keyPath: ['ownerId', 'projectId', 'revisionId', 'id'] })
         store.createIndex('scope', ['ownerId', 'projectId', 'revisionId'])
       }

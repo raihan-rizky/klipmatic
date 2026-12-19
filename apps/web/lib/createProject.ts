@@ -1,9 +1,19 @@
+import { createHash } from 'node:crypto'
 import type { Sql } from 'postgres'
 import { normalizeSourceUrl } from '@klipmatic/shared'
 
 export interface CreateProjectResult {
   projectId: string
   jobId: string
+}
+
+export class ClipSubmissionConflictError extends Error {
+  readonly code = 'REQUEST_CONFLICT'
+
+  constructor() {
+    super('This request key was already used with a different URL.')
+    this.name = 'ClipSubmissionConflictError'
+  }
 }
 
 /**
@@ -15,10 +25,37 @@ export async function createProjectFromUrl(
   sql: Sql,
   userId: string,
   rawUrl: string,
+  requestKey?: string,
 ): Promise<CreateProjectResult> {
-  const norm = normalizeSourceUrl(rawUrl) // melempar UnsupportedUrlError
+  const unkeyedSource = requestKey === undefined ? normalizeSourceUrl(rawUrl) : null
 
   return sql.begin(async (tx) => {
+    if (requestKey !== undefined) {
+      const payloadHash = createHash('sha256').update(JSON.stringify({ url: rawUrl })).digest('hex')
+      // Competing inserts with the same key wait for the first transaction.
+      await tx`
+        insert into clip_submission_receipts (user_id, request_key, payload_hash)
+        values (${userId}, ${requestKey}, ${payloadHash})
+        on conflict (user_id, request_key) do nothing
+      `
+      const [receipt] = await tx<{
+        payload_hash: string
+        project_id: string | null
+        job_id: string | null
+      }[]>`
+        select payload_hash, project_id, job_id
+        from clip_submission_receipts
+        where user_id = ${userId} and request_key = ${requestKey}
+        for update
+      `
+      if (!receipt) throw new Error('Clip submission receipt is missing.')
+      if (receipt.payload_hash !== payloadHash) throw new ClipSubmissionConflictError()
+      if (receipt.project_id && receipt.job_id) {
+        return { projectId: receipt.project_id, jobId: receipt.job_id }
+      }
+    }
+
+    const norm = unkeyedSource ?? normalizeSourceUrl(rawUrl)
     const [source] = await tx`
       insert into sources (kind, external_id, is_public, owner_user_id, url_original, status)
       values (${norm.kind}, ${norm.externalId}, false, ${userId}, ${norm.urlOriginal}, 'pending')
@@ -46,6 +83,15 @@ export async function createProjectFromUrl(
               ${userId}, ${projectId})
       returning id
     `
-    return { projectId, jobId: job!.id as string }
+    const jobId = job!.id as string
+
+    if (requestKey !== undefined) {
+      await tx`
+        update clip_submission_receipts
+        set project_id = ${projectId}, job_id = ${jobId}
+        where user_id = ${userId} and request_key = ${requestKey}
+      `
+    }
+    return { projectId, jobId }
   }) as Promise<CreateProjectResult>
 }

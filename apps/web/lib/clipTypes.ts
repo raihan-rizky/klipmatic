@@ -3,6 +3,11 @@ import type { MediaAssetDto } from './mediaAssets'
 
 export type ResolvedMediaAsset = MediaAssetDto
 
+export interface ClipEditRevision {
+  editSpec: EditSpecV3
+  editVersion: number
+}
+
 export interface ClipPreviewStatus {
   clipId: string
   status: 'pending' | 'rendering' | 'ready' | 'failed'
@@ -14,7 +19,7 @@ export interface ClipPreviewStatus {
 }
 
 export interface ClipEditorPayload {
-  clip: {
+  clip: ClipEditRevision & {
     id: string
     projectId: string
     candidateId: string | null
@@ -23,7 +28,6 @@ export interface ClipEditorPayload {
     title: string
     durationSec: number
     renderStatus: 'draft' | 'rendering' | 'done' | 'failed'
-    editSpec: EditSpecV3
     styleSuggestion?: { presetId: ClipStylePresetId; hook: string }
     timingPrecision: 'word' | 'estimated'
   }

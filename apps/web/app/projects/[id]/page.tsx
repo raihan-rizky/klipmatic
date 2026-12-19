@@ -56,9 +56,10 @@ export default async function ProjectPage({
   const readyPreviews = candidates.filter(candidate => candidate.previewUrl).length
   const failedPreviews = candidates.filter(candidate => candidate.previewStatus === 'failed').length
   const hasSavedEdits = candidates.some(candidate => candidate.savedClipId)
-  const preparingPreviews = pipelineJob?.type === 'prepare_thumbnails' || pipelineJob?.type === 'render_previews'
-  const activePreviews = preparingPreviews && !pipelineJob?.timeout &&
-    (pipelineJob?.status === 'queued' || pipelineJob?.status === 'running')
+  const activePreviews = (pipelineJob?.type === 'render_previews' && !pipelineJob.timeout &&
+    (pipelineJob.status === 'queued' || pipelineJob.status === 'running')) || candidates.some(
+    candidate => candidate.previewOnDemand && (candidate.previewStatus === 'pending' || candidate.previewStatus === 'rendering'),
+  )
 
   return (
     <section className="space-y-8">
@@ -97,18 +98,14 @@ export default async function ProjectPage({
             <div className="space-y-1 text-sm text-muted">
               <div role="status">
                 <p>{candidates.length} kandidat tersimpan</p>
-                {activePreviews && <p>{readyPreviews}/{candidates.length} pratinjau siap</p>}
+                {readyPreviews > 0 && <p>{readyPreviews} pratinjau siap</p>}
+                {activePreviews && <p>Menyiapkan pratinjau</p>}
                 {failedPreviews > 0 && <p>{failedPreviews} pratinjau gagal</p>}
               </div>
               {hasSavedEdits && <p>Draf klip ada di <Link href="/projects?view=editor" className="font-bold underline underline-offset-4">Editor Tersimpan</Link>.</p>}
             </div>
           </div>
-          <PreviewRenderRefresh
-            projectId={id}
-            hasIncompletePreviews={candidates.some(
-              (candidate) => candidate.previewStatus === 'pending' || candidate.previewStatus === 'rendering',
-            )}
-          />
+          <PreviewRenderRefresh projectId={id} hasIncompletePreviews={activePreviews} />
           <CandidateList candidates={candidates} />
         </section>
       )}

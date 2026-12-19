@@ -1,5 +1,5 @@
 import { addAbortSignal, Readable } from 'node:stream'
-import { S3Client, GetObjectCommand, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
+import { AbortMultipartUploadCommand, S3Client, S3ServiceException, GetObjectCommand, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
 
 export interface ArtifactStorage {
   get(key: string, signal?: AbortSignal): Promise<Buffer>
@@ -7,7 +7,11 @@ export interface ArtifactStorage {
   delete(key: string): Promise<void>
 }
 
-export function storageFromEnv(): ArtifactStorage {
+export type ArtifactCleanupStorage = Pick<ArtifactStorage, 'delete'> & {
+  abortMultipart(key: string, uploadId: string): Promise<void>
+}
+
+export function storageFromEnv(): ArtifactStorage & ArtifactCleanupStorage {
   for (const name of ['R2_ENDPOINT', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET']) if (!process.env[name]) throw new Error(`Missing ${name}`)
   const client = new S3Client({ region: 'auto', endpoint: process.env.R2_ENDPOINT, forcePathStyle: true, credentials: { accessKeyId: process.env.R2_ACCESS_KEY_ID!, secretAccessKey: process.env.R2_SECRET_ACCESS_KEY! }, maxAttempts: 2 })
   const Bucket = process.env.R2_BUCKET!
@@ -38,5 +42,12 @@ export function storageFromEnv(): ArtifactStorage {
     },
     async put(Key, Body, ContentType, signal) { await client.send(new PutObjectCommand({ Bucket, Key, Body, ContentType, CacheControl: 'private, max-age=0' }), { abortSignal: transferSignal(signal) }) },
     async delete(Key) { await client.send(new DeleteObjectCommand({ Bucket, Key }), { abortSignal: AbortSignal.timeout(30_000) }) },
+    async abortMultipart(Key, UploadId) {
+      try {
+        await client.send(new AbortMultipartUploadCommand({ Bucket, Key, UploadId }), { abortSignal: AbortSignal.timeout(30_000) })
+      } catch (error) {
+        if (!(error instanceof S3ServiceException) || error.name !== 'NoSuchUpload') throw error
+      }
+    },
   }
 }

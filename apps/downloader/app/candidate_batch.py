@@ -23,9 +23,15 @@ def handle_candidate_batch(conn, job, *, kind, storage, workdir, limits, session
     source_id, url, duration = conn.execute('''select s.id,s.url_original,s.duration_sec
         from projects p join sources s on s.id=p.source_id where p.id=%s''', (job.project_id,)).fetchone()
     source_id = str(source_id)
-    rows = conn.execute(f'''select id,start_sec,end_sec,{kind}_status,{kind}_r2_key
-        from clip_candidates where project_id=%s order by score desc,start_sec asc limit 10''',
-        (job.project_id,)).fetchall()
+    candidate_id = job.payload['candidate_id'] if job.type == 'render_candidate_preview' else None
+    if candidate_id is None:
+        rows = conn.execute(f'''select id,start_sec,end_sec,{kind}_status,{kind}_r2_key
+            from clip_candidates where project_id=%s order by score desc,start_sec,id limit 10''',
+            (job.project_id,)).fetchall()
+    else:
+        rows = conn.execute('''select id,start_sec,end_sec,preview_status,preview_r2_key
+            from clip_candidates where project_id=%s and id=%s''',
+            (job.project_id, candidate_id)).fetchall()
     conn.commit()
     ranges = {str(row[0]): validate_range(row[1], row[2], duration) for row in rows}
     items = []
@@ -80,7 +86,8 @@ def handle_candidate_batch(conn, job, *, kind, storage, workdir, limits, session
             session_factory=session_factory, resolve_media=resolve_media, download=download,
             verify=verify, process=process, publish=publish, failed=failed)
         lock_project_attempt(conn, job, source_id=source_id)
-        finish_pipeline_job(conn, job, next_type='render_previews' if kind == 'thumbnail' else None,
+        legacy_preview_batch = kind == 'thumbnail' and job.payload.get('preview_strategy') != 'on_demand'
+        finish_pipeline_job(conn, job, next_type='render_previews' if legacy_preview_batch else None,
             next_payload={'source_id': source_id, 'project_id': job.project_id})
     except BaseException:
         conn.rollback()

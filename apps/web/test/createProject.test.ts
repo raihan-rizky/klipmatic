@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type postgres from 'postgres'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
-import { createProjectFromUrl } from '../lib/createProject'
+import { ClipSubmissionConflictError, createProjectFromUrl } from '../lib/createProject'
 
 let sql: postgres.Sql
 let userId: string
@@ -75,4 +76,45 @@ test('URL tidak didukung ditolak sebelum menyentuh database', async () => {
   await expect(createProjectFromUrl(sql, userId, 'https://example.com/x.mp4')).rejects.toThrow()
   const after = await sql`select count(*)::int as n from sources`
   expect(after[0]!.n).toBe(before[0]!.n)
+})
+
+test('concurrent submissions and a later retry share one project and one ingest job', async () => {
+  const owner = await makeUser(sql, 'submission-retry@test.id')
+  const key = randomUUID()
+  const [first, concurrent] = await Promise.all([
+    createProjectFromUrl(sql, owner, URL_A, key),
+    createProjectFromUrl(sql, owner, URL_A, key),
+  ])
+
+  expect(concurrent).toEqual(first)
+  expect(await createProjectFromUrl(sql, owner, URL_A, key)).toEqual(first)
+  const projects = await sql`select id from projects where user_id = ${owner}`
+  const jobs = await sql`select id, project_id from jobs where user_id = ${owner} and type = 'ingest'`
+  expect(projects).toEqual([{ id: first.projectId }])
+  expect(jobs).toEqual([{ id: first.jobId, project_id: first.projectId }])
+})
+
+test('rejects URL changes for the same owner and allows a new analysis with a fresh key', async () => {
+  const key = randomUUID()
+  const first = await createProjectFromUrl(sql, userId, URL_A, key)
+  await expect(createProjectFromUrl(sql, userId, URL_A_ALT, key)).rejects.toBeInstanceOf(ClipSubmissionConflictError)
+  expect(await createProjectFromUrl(sql, userId, URL_A, key)).toEqual(first)
+
+  const second = await createProjectFromUrl(sql, userId, URL_A, randomUUID())
+  expect(second.projectId).not.toBe(first.projectId)
+  expect(second.jobId).not.toBe(first.jobId)
+
+  const anotherUser = await makeUser(sql, 'submission-owner@test.id')
+  const other = await createProjectFromUrl(sql, anotherUser, URL_A_ALT, key)
+  expect(other.projectId).not.toBe(first.projectId)
+  expect(other.jobId).not.toBe(first.jobId)
+})
+
+test('rolls back the reserved key when the submission fails', async () => {
+  const key = randomUUID()
+  await expect(createProjectFromUrl(sql, userId, 'https://example.com/x.mp4', key)).rejects.toMatchObject({
+    code: 'SOURCE_UNSUPPORTED',
+  })
+  const accepted = await createProjectFromUrl(sql, userId, URL_A, key)
+  expect(await createProjectFromUrl(sql, userId, URL_A, key)).toEqual(accepted)
 })

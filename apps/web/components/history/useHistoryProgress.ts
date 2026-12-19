@@ -1,12 +1,12 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { analysisInProgress, type AnalysisProgress, type HistoryEntry } from '@/lib/history'
+import { needsProgressRefresh, type AnalysisProgress, type HistoryEntry } from '@/lib/history'
 
 export function useHistoryProgress(items: HistoryEntry[]) {
   const analyses = items.filter(item => item.kind === 'analysis')
   const ids = analyses.map(item => item.id).join(',')
-  const activeOnLoad = analyses.some(item => analysisInProgress(item.progress))
+  const activeOnLoad = analyses.some(item => needsProgressRefresh(item.progress))
   const [progress, setProgress] = useState<Map<string, AnalysisProgress>>(new Map())
   const [connection, setConnection] = useState<'live' | 'reconnecting' | 'sign-in'>('live')
 
@@ -39,7 +39,7 @@ export function useHistoryProgress(items: HistoryEntry[]) {
         if (cancelled.signal.aborted) return
         setConnection('live')
         setProgress(new Map(body.progress.map(item => [item.projectId, item])))
-        pollAgain = body.progress.some(analysisInProgress)
+        pollAgain = body.progress.some(needsProgressRefresh)
       } catch {
         if (!cancelled.signal.aborted) setConnection('reconnecting')
       } finally {

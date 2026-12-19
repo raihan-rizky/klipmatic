@@ -13,12 +13,22 @@ export interface CandidateView {
   transcriptSlice: string
   thumbnailStatus: 'pending' | 'ready' | 'failed'
   thumbnailUrl: string | null
-  previewStatus: 'pending' | 'rendering' | 'ready' | 'failed'
+  previewStatus: CandidatePreviewStatus
   previewUrl: string | null
+  previewOnDemand?: boolean
   savedClipId?: string
 }
 
 export type PipelineJobStatus = 'queued' | 'running' | 'done' | 'failed' | 'dead'
+export type CandidatePreviewStatus = 'deferred' | 'pending' | 'rendering' | 'ready' | 'failed'
+
+export function candidatePreviewStatus(stored: CandidatePreviewStatus, job?: PipelineJobStatus | null): CandidatePreviewStatus {
+  if (stored === 'ready') return stored
+  if (job === 'queued') return 'pending'
+  if (job === 'running') return 'rendering'
+  if (job) return 'failed'
+  return stored
+}
 
 export class CandidateNotFoundError extends Error {}
 
@@ -44,10 +54,16 @@ export async function listCandidates(
     select c.id, c.start_sec, c.end_sec, c.score, c.title, c.hook_text,
            c.reason, c.transcript_slice, c.thumbnail_status,
            c.thumbnail_r2_key, s.thumbnail_url as source_thumbnail_url,
-           c.preview_status, c.preview_r2_key, saved.id as saved_clip_id
+           c.preview_status, c.preview_r2_key, preview.status as preview_job_status, saved.id as saved_clip_id
       from clip_candidates c
       join projects p on p.id = c.project_id
       join sources s on s.id = p.source_id
+      left join lateral (
+        select j.status from jobs j
+        where j.project_id = p.id and j.user_id = p.user_id and j.type = 'render_candidate_preview'
+          and j.payload->>'candidate_id' = c.id::text
+        order by (j.status in ('queued','running')) desc, j.created_at desc, j.id desc limit 1
+      ) preview on true
       left join lateral (
         select cl.id from clips cl
         where cl.project_id = p.id and cl.candidate_id = c.id
@@ -76,7 +92,8 @@ export async function listCandidates(
       r.thumbnail_status === 'ready' && r.thumbnail_r2_key
         ? `/api/candidates/${r.id as string}/thumbnail`
         : ((r.source_thumbnail_url as string | null) ?? null),
-    previewStatus: (r.preview_status as CandidateView['previewStatus']) ?? 'pending',
+    previewStatus: candidatePreviewStatus(r.preview_status as CandidatePreviewStatus, r.preview_job_status as PipelineJobStatus | null),
+    ...(r.preview_status === 'deferred' || r.preview_job_status ? { previewOnDemand: true } : {}),
     previewUrl:
       r.preview_status === 'ready' && r.preview_r2_key
         ? `/api/candidates/${r.id as string}/preview-file`

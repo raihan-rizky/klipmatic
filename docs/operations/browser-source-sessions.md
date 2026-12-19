@@ -26,6 +26,15 @@ Chrome runs as root in the existing container and requires `BROWSER_ALLOW_NO_SAN
 
 ## Capacity and lifecycle
 
+The queue defaults to three active jobs per type across the worker fleet. Override a specific type through the operator database connection. Use the existing `job.claimed` log field `queue_wait_ms` to compare queue wait before and after tuning.
+
+~~~sql
+insert into worker_job_limits (job_type, max_active) values ('render_candidate_preview', 4)
+on conflict (job_type) do update set max_active = excluded.max_active;
+~~~
+
+Removing the override restores the default. Lowering a limit lets active work finish and delays new claims until capacity is available. `PREVIEW_WARMUP_COUNT` sets how many ranked candidates to prepare in advance for each new analysis. It defaults to two and accepts 0–10. Pressing Play prioritizes that candidate's queued preview.
+
 Bootstrap has a 120-second deadline. The worker sends a heartbeat every 5 seconds, with a supported maximum of 15 seconds. The per-attempt ceilings are 32 MiB for the profile, 512 MiB for staging, and 1.5 GiB of proportional set size (PSS) across owned processes. PSS uses `/proc/<pid>/smaps_rollup` to apportion shared pages. Docker enforces a hard 2 GiB ceiling for the container.
 
 Before claiming or starting a source job, the worker requires at least 950 MiB of usable memory and 1 GiB of disk reserve plus the profile and staging budgets. A claim that loses capacity before bootstrap returns to the queue with its original readiness time and attempt budget. The project shows actual available slots and offers **Coba lagi** after five minutes of eligible waiting. The scheduler caps each feature at three active jobs, subject to the worker's capacity.

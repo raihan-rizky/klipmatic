@@ -1,6 +1,7 @@
 import type { Sql } from 'postgres'
 import { normalizeEditSpecV3, type TimelineContext } from '@klipmatic/engine'
 import type { ClipEditorPayload } from '../clipTypes'
+import { writeClipEdit, type ClipUpdateInput, type ClipUpdateResult } from '../clipEditWrites'
 import { referencedAssetIds, resolveProjectAssets, touchProjectAssets, type MediaAssetDto } from '../mediaAssets'
 
 export function generatedTimelineContext(clipId: string, asset: MediaAssetDto, assets: MediaAssetDto[]): TimelineContext {
@@ -40,17 +41,25 @@ export async function loadGeneratedClipEditor(sql: Sql, userId: string, clipId: 
   const assets = await resolveProjectAssets(sql, userId, String(row.project_id), assetIds)
   const main = assets.find(item => item.id === row.asset_id)!
   return {
-    clip: { id: clipId, projectId: String(row.project_id), candidateId: null, originRevisionId: String(row.revision_id), layeredOrigin: row.layered_origin, title: `${row.title} / v${row.number}`, durationSec: main.duration ?? 15, renderStatus: row.render_status, editSpec: normalizeEditSpecV3(row.edit_spec, generatedTimelineContext(clipId, main, assets)), timingPrecision: 'word' },
+    clip: {
+      id: clipId, projectId: String(row.project_id), candidateId: null, originRevisionId: String(row.revision_id),
+      layeredOrigin: row.layered_origin, title: `${row.title} / v${row.number}`, durationSec: main.duration ?? 15,
+      renderStatus: row.render_status, editVersion: row.edit_version, timingPrecision: 'word',
+      editSpec: normalizeEditSpecV3(row.edit_spec, generatedTimelineContext(clipId, main, assets)),
+    },
     words: [], segment: { status: 'ready', url: main.url, jobId: null, errorCode: null }, assets,
     generatedRevisions: generated.map(item => ({ revisionId: String(item.id), number: Number(item.number), assetId: String(item.asset_id),
       ...(item.export_id ? { exportId: String(item.export_id), name: String(item.name) } : {}) })),
   }
 }
 
-export async function updateGeneratedClip(sql: Sql, userId: string, clipId: string, input: { editSpec?: unknown; renderStatus?: unknown }): Promise<{ editSpec: ClipEditorPayload['clip']['editSpec']; renderStatus: string } | null> {
+export async function updateGeneratedClip(
+  sql: Sql, userId: string, clipId: string, input: ClipUpdateInput, expectedVersion: number | null,
+): Promise<ClipUpdateResult | null> {
   const [row] = await sql`select cl.project_id,cl.edit_spec,ma.id as asset_id from clips cl join projects p on p.id=cl.project_id
     join media_assets ma on (ma.revision_id=cl.origin_revision_id or ma.export_id=cl.origin_export_id) and ma.project_id=p.id and ma.user_id=p.user_id
-    where cl.id=${clipId} and p.user_id=${userId} and ma.status='ready' and ma.source='hyperframes'`
+    where cl.id=${clipId} and p.user_id=${userId} and ma.status='ready' and ma.source='hyperframes'
+    for no key update of cl`
   if (!row) return null
   const source = input.editSpec ?? row.edit_spec
   const assetIds = [...new Set([String(row.asset_id), ...referencedAssetIds(source)])]
@@ -58,12 +67,10 @@ export async function updateGeneratedClip(sql: Sql, userId: string, clipId: stri
   const main = assets.find(item => item.id === row.asset_id)!
   const editSpec = normalizeEditSpecV3(source, generatedTimelineContext(clipId, main, assets))
   const renderStatus = typeof input.renderStatus === 'string' && ['draft', 'rendering', 'done', 'failed'].includes(input.renderStatus) ? input.renderStatus : 'draft'
-  const hasEdit = input.editSpec !== undefined
-  await sql`update clips cl set
-    edit_spec = case when ${hasEdit} then ${sql.json(JSON.parse(JSON.stringify(editSpec)))}::jsonb else cl.edit_spec end,
-    render_status = ${renderStatus},
-    duration_sec = case when ${hasEdit} then ${editSpec.timeline.duration}::numeric else cl.duration_sec end,
-    updated_at = now() from projects p where cl.id = ${clipId} and p.id = cl.project_id and p.user_id = ${userId}`
+  const result = await writeClipEdit(sql, {
+    userId, clipId, expectedVersion, editSpec, renderStatus,
+    durationSec: expectedVersion === null ? null : editSpec.timeline.duration,
+  })
   await touchProjectAssets(sql, userId, String(row.project_id), assetIds)
-  return { editSpec, renderStatus }
+  return result
 }

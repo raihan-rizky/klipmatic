@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import type postgres from 'postgres'
 import { createClipStyle, DEFAULT_EDIT_SPEC } from '@klipmatic/engine'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
+import { ClipEditConflictError, ClipEditVersionError } from '../lib/clipEditWrites'
 
 const r2 = vi.hoisted(() => ({
   signed: vi.fn(async (key: string) => `https://media.test/${key}`),
@@ -76,12 +77,14 @@ test('membuat clip draft dan enqueue hanya rentang kandidat', async () => {
   expect(result.jobId).toBeTruthy()
 
   const [clip] = await sql`
-    select candidate_id, edit_spec, duration_sec from clips where id = ${clipId}`
+    select candidate_id, edit_spec, edit_version, duration_sec from clips where id = ${clipId}`
   expect(clip!.candidate_id).toBe(candidateId)
   expect(clip!.edit_spec).toEqual(DEFAULT_EDIT_SPEC)
+  expect(clip!.edit_version).toBe(0)
   expect(Number(clip!.duration_sec)).toBe(70)
 
-  const [job] = await sql`select payload from jobs where id = ${result.jobId!}`
+  const [job] = await sql`select payload, priority from jobs where id = ${result.jobId!}`
+  expect(job!.priority).toBe(10)
   expect(job!.payload).toMatchObject({
     source_id: sourceId,
     project_id: projectId,
@@ -322,6 +325,7 @@ describe('update edit spec', () => {
   test('menjepit timeline ke dalam candidate sebelum disimpan', async () => {
     const payload = await loadClipEditor(sql, alice, clipId)
     const result = await updateClip(sql, alice, clipId, {
+      expectedVersion: payload.clip.editVersion,
       editSpec: {
         ...payload.clip.editSpec,
         timeline: {
@@ -347,7 +351,9 @@ describe('update edit spec', () => {
   })
 
   test('menormalisasi nilai sebelum disimpan', async () => {
+    const { clip } = await loadClipEditor(sql, alice, clipId)
     const result = await updateClip(sql, alice, clipId, {
+      expectedVersion: clip.editVersion,
       editSpec: {
         crop: { focusX: 5, zoom: 0 },
         captions: { fontSize: 500, activeColor: '#ff0000' },
@@ -363,12 +369,36 @@ describe('update edit spec', () => {
 
   test('user lain tidak dapat mengubah clip', async () => {
     await expect(
-      updateClip(sql, bob, clipId, { editSpec: DEFAULT_EDIT_SPEC }),
+      updateClip(sql, bob, clipId, { editSpec: DEFAULT_EDIT_SPEC, expectedVersion: 0 }),
     ).rejects.toBeInstanceOf(ClipNotFoundError)
   })
 
+  test('concurrent edits accept one writer and recognize a lost response', async () => {
+    const { clip } = await loadClipEditor(sql, alice, clipId)
+    const [first, second] = [0.25, 0.75].map(focusX => ({
+      editSpec: { ...clip.editSpec, crop: { ...clip.editSpec.crop, focusX } },
+      expectedVersion: clip.editVersion,
+    }))
+    await expect(updateClip(sql, alice, clipId, { editSpec: first!.editSpec })).rejects.toBeInstanceOf(ClipEditVersionError)
+    const results = await Promise.allSettled([
+      updateClip(sql, alice, clipId, first!), updateClip(sql, alice, clipId, second!),
+    ])
+    const winner = results[0]!.status === 'fulfilled' ? 0 : 1
+    const winningEdit = winner === 0 ? first! : second!
+    const other = results[1 - winner]!
+    expect(results[winner]).toMatchObject({ status: 'fulfilled', value: { editVersion: clip.editVersion + 1 } })
+    expect(other).toMatchObject({ status: 'rejected', reason: expect.any(ClipEditConflictError) })
+
+    const updated = await updateClip(sql, alice, clipId, { renderStatus: 'done' })
+    expect(updated.editVersion).toBe(clip.editVersion + 1)
+    const retried = await updateClip(sql, alice, clipId, winningEdit)
+    expect(retried).toMatchObject({ editVersion: updated.editVersion, renderStatus: 'done', editSpec: winningEdit.editSpec })
+    expect((await loadClipEditor(sql, alice, clipId)).clip).toMatchObject(retried)
+  })
+
   test('loads the applied candidate style from the saved edit for the owner', async () => {
-    const original = (await loadClipEditor(sql, alice, clipId)).clip.editSpec
+    const { clip } = await loadClipEditor(sql, alice, clipId)
+    const original = clip.editSpec
     const clipStyle = {
       ...createClipStyle('word-highlight', 'Pembuka klip'),
       frameId: 'device-phone' as const,
@@ -376,14 +406,15 @@ describe('update edit spec', () => {
       speaker: { name: 'Rina', role: 'Host', start: 2, duration: 4 },
     }
     const editSpec = { ...original, clipStyle }
-    await expect(updateClip(sql, bob, clipId, { editSpec })).rejects.toBeInstanceOf(ClipNotFoundError)
+    await expect(updateClip(sql, bob, clipId, { editSpec, expectedVersion: clip.editVersion })).rejects.toBeInstanceOf(ClipNotFoundError)
     try {
-      const saved = await updateClip(sql, alice, clipId, { editSpec })
+      const saved = await updateClip(sql, alice, clipId, { editSpec, expectedVersion: clip.editVersion })
       expect(saved.editSpec.clipStyle).toEqual(clipStyle)
       const loaded = await loadClipEditor(sql, alice, clipId)
       expect(loaded.clip.editSpec.clipStyle).toEqual(clipStyle)
     } finally {
-      await updateClip(sql, alice, clipId, { editSpec: original })
+      const latest = (await loadClipEditor(sql, alice, clipId)).clip
+      await updateClip(sql, alice, clipId, { editSpec: original, expectedVersion: latest.editVersion })
     }
   })
 
@@ -425,7 +456,7 @@ describe('update edit spec', () => {
       },
     }
 
-    const saved = await updateClip(sql, alice, clipId, { editSpec: requested })
+    const saved = await updateClip(sql, alice, clipId, { editSpec: requested, expectedVersion: payload.clip.editVersion })
     expect(saved.editSpec.timeline.tracks.flatMap((track) => track.clips))
       .toContainEqual(expect.objectContaining({ assetId: upload!.id }))
 
@@ -466,7 +497,7 @@ describe('update edit spec', () => {
       },
     }
 
-    const saved = await updateClip(sql, alice, clipId, { editSpec: requested })
+    const saved = await updateClip(sql, alice, clipId, { editSpec: requested, expectedVersion: payload.clip.editVersion })
     expect(saved.editSpec.timeline.tracks.flatMap((track) => track.clips))
       .toContainEqual(expect.objectContaining({
         assetId: 'builtin:sticker:red-arrow',
@@ -494,6 +525,7 @@ describe('update edit spec', () => {
          now() + interval '3 days') returning id`
     const payload = await loadClipEditor(sql, alice, clipId)
     const result = await updateClip(sql, alice, clipId, {
+      expectedVersion: payload.clip.editVersion,
       editSpec: {
         ...payload.clip.editSpec,
         timeline: {
