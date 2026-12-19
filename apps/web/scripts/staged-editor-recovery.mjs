@@ -269,8 +269,17 @@ export async function exerciseEditorRecovery(browser, origin, cookies, db) {
       const response = await fetch(path)
       return response.ok && (await response.json()).state === 'retryable'
     }, { polling: 900, timeout: 135_000 }, `/api/hyperframes/projects/${fixture.projectId}/exports/${pending.id}/browser`)
-    await page.locator('::-p-xpath(//button[normalize-space(.)="Resume save" and not(@disabled)])').setTimeout(135_000).click()
-    await page.waitForFunction(() => document.body.innerText.includes('MP4 saved.'), { timeout: 150_000 })
+    const resumePath = `/api/hyperframes/projects/${fixture.projectId}/exports/${pending.id}/browser/resume`
+    const [resume] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === resumePath),
+      click('Resume save'),
+    ])
+    if (!resume.ok()) throw new Error('The interrupted export could not resume. HTTP ' + resume.status())
+    await page.waitForFunction(() => {
+      const retry = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Retry save')
+      if (retry) throw new Error('Resumed upload failed. ' + retry.closest('[role="status"]')?.innerText)
+      return document.body.innerText.includes('MP4 saved.')
+    }, { timeout: 150_000 })
     await page.locator('::-p-xpath(//div[@role="status"]//button[normalize-space(.)="Saved videos"])').click()
     await page.waitForSelector('[role="dialog"] a[href$="/download"]')
     await page.locator('::-p-xpath(//*[@role="dialog"]//button[normalize-space(.)="Play"])').click()
