@@ -8,7 +8,8 @@ import type { LayerGroupSuggestion, LayerSuggestion, PromptReviewChoice } from '
 import type { LayerGenerationRun } from '@/lib/hyperframes/generationProgress'
 import { LayerRunStatus } from './LayerGenerationStrip'
 import { layerNames } from './LayerTimeline'
-import type { WaitingLayer } from './layerTimelineState'
+import { getSoundEffect } from '../../../../packages/hyperframes/src/sound-catalog'
+import { moveSound, trimSoundStart, type WaitingLayer } from './layerTimelineState'
 import styles from './layerEditor.module.css'
 
 function StarterPromptReview({ result, members, busy, onApply }: {
@@ -51,8 +52,8 @@ function StarterPromptReview({ result, members, busy, onApply }: {
   </fieldset>
 }
 
-function Numeric({ label, value, min, max, step = 1, disabled, onChange, onBlur }: {
-  label: string; value: number; min: number; max: number; step?: number | 'any'; disabled?: boolean
+function Numeric({ label, value, min, max, step = 1, disabled, commitOnBlur, onChange, onBlur }: {
+  label: string; value: number; min: number; max: number; step?: number | 'any'; disabled?: boolean; commitOnBlur?: boolean
   onChange: (value: number) => void; onBlur?: () => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
@@ -61,42 +62,33 @@ function Numeric({ label, value, min, max, step = 1, disabled, onChange, onBlur 
       value={draft ?? value} onChange={event => {
         const input = event.currentTarget
         setDraft(input.value)
-        if (input.value && input.validity.valid) onChange(input.valueAsNumber)
-      }} onBlur={() => { setDraft(null); onBlur?.() }} />
+        if (!commitOnBlur && input.value && input.validity.valid) onChange(input.valueAsNumber)
+      }} onBlur={event => {
+        const input = event.currentTarget
+        if (commitOnBlur && draft !== null && input.value && input.validity.valid) onChange(input.valueAsNumber)
+        setDraft(null)
+        onBlur?.()
+      }} onKeyDown={event => {
+        if (commitOnBlur && event.key === 'Enter') {
+          event.preventDefault()
+          event.currentTarget.blur()
+        }
+      }} />
   </label>
 }
 
-function ActionControls({ visual, onChange, onEndEdit }: {
-  visual: ActionScene; onChange: (visual: ActionScene, session?: string) => void; onEndEdit: (session: string) => void
+function ActorKeyControls({ actor, onChange, onEndEdit }: {
+  actor: ActionActor; onChange: (actor: ActionActor, session?: string) => void; onEndEdit: (session: string) => void
 }) {
-  const [actorId, setActorId] = useState(visual.subject)
   const [keyIndex, setKeyIndex] = useState(0)
-  const actor = visual.actors.find(item => item.id === actorId) ?? visual.actors[0]!
   const index = Math.min(keyIndex, actor.keys.length - 1)
   const [percent, x, z, yaw, pose] = actor.keys[index]!
   const session = (field: string) => `${actor.id}:${index}:${field}`
-  function changeActor(patch: Partial<ActionActor>, field?: string) {
-    onChange({ ...visual, actors: visual.actors.map(item => item.id === actor.id ? { ...item, ...patch } : item) }, field && session(field))
-  }
   function changeKey(next: ActionKey, field?: string) {
-    changeActor({ keys: actor.keys.map((entry, position) => position === index ? next : entry) }, field)
+    onChange({ ...actor, keys: actor.keys.map((entry, position) => position === index ? next : entry) }, field && session(field))
   }
-  return <details className={styles.inspectorDetails}>
-    <summary>2D choreography</summary>
-    <p className={styles.inspectorNote}>{visual.action}</p>
+  return <>
     <div className={styles.fields}>
-      <label className={styles.label}>Setting<select className={styles.field} value={visual.stage}
-        onChange={event => onChange({ ...visual, stage: event.target.value as ActionScene['stage'] })}>
-        {actionStages.map(stage => <option key={stage} value={stage}>{stage}</option>)}
-      </select></label>
-      <label className={styles.label}>Framing<select className={styles.field} value={visual.shot}
-        onChange={event => onChange({ ...visual, shot: event.target.value as ActionScene['shot'] })}>
-        {actionShots.map(shot => <option key={shot} value={shot}>{shot}</option>)}
-      </select></label>
-      <label className={styles.label}>Actor<select className={styles.field} value={actor.id}
-        onChange={event => { setActorId(event.target.value); setKeyIndex(0) }}>
-        {visual.actors.map(item => <option key={item.id} value={item.id}>{item.id} ({item.model})</option>)}
-      </select></label>
       <label className={styles.label}>Keyframe<select className={styles.field} value={index}
         onChange={event => setKeyIndex(Number(event.target.value))}>
         {actor.keys.map(([at], position) => <option key={position} value={position}>{at}% of layer</option>)}
@@ -104,11 +96,6 @@ function ActionControls({ visual, onChange, onEndEdit }: {
       <label className={styles.label}>Pose<select className={styles.field} value={pose}
         onChange={event => changeKey([percent, x, z, yaw, event.target.value as ActionKey[4]])}>
         {actionPoses[actor.model].map(value => <option key={value} value={value}>{value}</option>)}
-      </select></label>
-      <label className={styles.label}>Interaction target<select className={styles.field} value={actor.target ?? ''}
-        onChange={event => changeActor({ target: event.target.value || undefined })}>
-        <option value="">None</option>
-        {visual.actors.filter(item => item.id !== actor.id).map(item => <option key={item.id} value={item.id}>{item.id}</option>)}
       </select></label>
     </div>
     <div className={styles.fields} key={actor.id + ':' + index}>
@@ -122,6 +109,39 @@ function ActionControls({ visual, onChange, onEndEdit }: {
       <Numeric label="Facing (°)" value={yaw} min={-180} max={180} step="any"
         onChange={value => changeKey([percent, x, z, value, pose], 'facing')} onBlur={() => onEndEdit(session('facing'))} />
     </div>
+  </>
+}
+
+function ActionControls({ visual, onChange, onEndEdit }: {
+  visual: ActionScene; onChange: (visual: ActionScene, session?: string) => void; onEndEdit: (session: string) => void
+}) {
+  const [actorId, setActorId] = useState(visual.subject)
+  const actor = visual.actors.find(item => item.id === actorId) ?? visual.actors[0]!
+  const changeActor = (next: ActionActor, session?: string) =>
+    onChange({ ...visual, actors: visual.actors.map(item => item.id === actor.id ? next : item) }, session)
+  return <details className={styles.inspectorDetails}>
+    <summary>2D choreography</summary>
+    <p className={styles.inspectorNote}>{visual.action}</p>
+    <div className={styles.fields}>
+      <label className={styles.label}>Setting<select className={styles.field} value={visual.stage}
+        onChange={event => onChange({ ...visual, stage: event.target.value as ActionScene['stage'] })}>
+        {actionStages.map(stage => <option key={stage} value={stage}>{stage}</option>)}
+      </select></label>
+      <label className={styles.label}>Framing<select className={styles.field} value={visual.shot}
+        onChange={event => onChange({ ...visual, shot: event.target.value as ActionScene['shot'] })}>
+        {actionShots.map(shot => <option key={shot} value={shot}>{shot}</option>)}
+      </select></label>
+      <label className={styles.label}>Actor<select className={styles.field} value={actor.id}
+        onChange={event => setActorId(event.target.value)}>
+        {visual.actors.map(item => <option key={item.id} value={item.id}>{item.id} ({item.model})</option>)}
+      </select></label>
+      <label className={styles.label}>Interaction target<select className={styles.field} value={actor.target ?? ''}
+        onChange={event => changeActor({ ...actor, target: event.target.value || undefined })}>
+        <option value="">None</option>
+        {visual.actors.filter(item => item.id !== actor.id).map(item => <option key={item.id} value={item.id}>{item.id}</option>)}
+      </select></label>
+    </div>
+    <ActorKeyControls key={actor.id} actor={actor} onChange={changeActor} onEndEdit={onEndEdit} />
   </details>
 }
 
@@ -171,16 +191,49 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
     if (layer) onLayer(layer.id, patch, session)
     if (group) onGroup(group.id, patch)
   }
+  const parent = scene.groups.find(candidate => candidate.id === layer?.groupId)
+  const nameField = <label className={styles.label}>Name
+    <input className={styles.field} maxLength={80} value={nameDraft ?? item.name} onChange={event => setNameDraft(event.target.value)}
+      onBlur={() => { if (nameDraft?.trim()) edit({ name: nameDraft.trim() }); setNameDraft(null) }} />
+  </label>
+  if (layer?.kind === 'sound') return <aside id="layer-properties" tabIndex={-1} className={styles.inspector} aria-label="Layer properties">
+    <div className={styles.panelTop}><h2>Properties</h2><span>Sound effect</span></div>
+    <div className={styles.inspectorBody}>
+      <p className={styles.selectionName}>{getSoundEffect(layer.soundId)?.name ?? layer.name}</p>
+      {nameField}
+      <label className={styles.visibilityField}>
+        <span>Mute{parent?.hidden && <small>Parent group is hidden</small>}</span>
+        <input type="checkbox" checked={layer.hidden} onChange={() => onVisibility(layer.id)} />
+      </label>
+      <Numeric label="Volume (%)" min={0} max={100} value={Math.round(layer.volume * 100)}
+        onChange={volume => edit({ volume: volume / 100 }, `${layer.id}:volume`)} onBlur={() => onEndEdit(`${layer.id}:volume`)} />
+      <fieldset className={styles.timingFields}>
+        <legend>Timing</legend>
+        <Numeric label="Move to (frame)" min={0} max={limit - layer.end + layer.start} value={layer.start}
+          onChange={start => edit(moveSound(layer, start, limit), `${layer.id}:move`)} onBlur={() => onEndEdit(`${layer.id}:move`)} />
+        <div className={styles.fields}>
+          <Numeric label="Start (frame)" min={0} max={layer.end - 1} value={layer.start} commitOnBlur
+            onChange={start => edit(trimSoundStart(layer, start, limit), `${layer.id}:start`)} onBlur={() => onEndEdit(`${layer.id}:start`)} />
+          <Numeric label="End (frame)" min={layer.start + 1} max={limit} value={layer.end}
+            onChange={end => edit({ end }, `${layer.id}:end`)} onBlur={() => onEndEdit(`${layer.id}:end`)} />
+        </div>
+      </fieldset>
+      {parent && <div className={styles.actions}>
+        <button type="button" className={styles.button} onClick={() => onSelect(parent.id)}>Group properties</button>
+        <button type="button" className={styles.button} onClick={onDetach}>Remove from group</button>
+      </div>}
+      <button type="button" className={styles.inspectorDelete} onClick={onRemove}><Trash2 aria-hidden size={15} />Delete layer</button>
+    </div>
+  </aside>
   const targets = [
     ...scene.groups,
-    ...scene.layers.filter(candidate => candidate.kind !== 'effect'),
+    ...scene.layers.filter(candidate => candidate.kind !== 'effect' && candidate.kind !== 'sound'),
   ]
-  const parent = scene.groups.find(candidate => candidate.id === layer?.groupId)
   const members = group ? scene.layers.filter(candidate => candidate.groupId === group.id) : []
   const groupPending = !!group && pending.some(candidate => candidate.groupId === group.id)
   const missingTarget = layer?.kind === 'effect' && layer.effect !== 'grain' && !targets.some(target => target.id === layer.targetId)
   const layerRun = pending.find(candidate => candidate.id === layer?.id)
-  const canPrompt = (!!layer || members.length > 0) && generationEnabled
+  const canPrompt = (!!layer || members.some(member => member.kind !== 'sound')) && generationEnabled
   const showingPrompt = canPrompt && mode === 'prompt'
 
   return <aside id="layer-properties" tabIndex={-1} className={styles.inspector} aria-label="Layer properties">
@@ -242,12 +295,15 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
         {layer?.kind === 'action' && <ActionControls key={layer.id} visual={layer.visual}
           onChange={(visual, session) => edit({ visual }, session && item.id + ':' + session)}
           onEndEdit={session => onEndEdit(item.id + ':' + session)} />}
+        {layer?.kind === 'motion' && layer.part.type === 'actor' && <details className={styles.inspectorDetails}>
+          <summary>2D choreography</summary>
+          <ActorKeyControls key={layer.id} actor={layer.part.actor} onChange={(actor, session) =>
+            edit({ part: { ...layer.part, type: 'actor', actor } }, session && item.id + ':' + session)}
+            onEndEdit={session => onEndEdit(item.id + ':' + session)} />
+        </details>}
         <details className={styles.inspectorDetails}>
           <summary>Appearance and layout</summary>
-          <label className={styles.label}>Name
-            <input className={styles.field} maxLength={80} value={nameDraft ?? item.name} onChange={event => setNameDraft(event.target.value)}
-              onBlur={() => { if (nameDraft?.trim()) edit({ name: nameDraft.trim() }); setNameDraft(null) }} />
-          </label>
+          {nameField}
           {layer?.kind === 'text' && <>
             <label className={styles.label}>Font<select className={styles.field} value={layer.font} onChange={event => edit({ font: event.target.value })}>
               {LAYER_FONTS.map(font => <option key={font}>{font}</option>)}
@@ -260,6 +316,17 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
             </div>
           </>}
           {layer && 'color' in layer && <label className={styles.label}>Color<input className={styles.field} type="color" value={layer.color} onChange={event => edit({ color: event.target.value })} /></label>}
+          {layer?.kind === 'motion' && layer.part.type === 'actor' && layer.part.actor.color &&
+            <label className={styles.label}>Color<input className={styles.field} type="color" value={layer.part.actor.color}
+              onChange={event => {
+                const part = layer.part
+                if (part.type === 'actor') edit({ part: { ...part, actor: { ...part.actor, color: event.target.value } } })
+              }} /></label>}
+          {layer?.kind === 'motion' && layer.part.type === 'stage' &&
+            <label className={styles.label}>Setting<select className={styles.field} value={layer.part.stage}
+              onChange={event => edit({ part: { type: 'stage', style: layer.part.style, stage: event.target.value as ActionScene['stage'] } })}>
+              {actionStages.map(stage => <option key={stage} value={stage}>{stage}</option>)}
+            </select></label>}
           {layer?.kind === 'image' && <>
             <label className={styles.label}>Image<select className={styles.field} value={layer.assetId ?? ''} onChange={event => edit({ assetId: event.target.value || null })}>
               <option value="">Choose an image</option>{Object.keys(images).map((id, index) => <option key={id} value={id}>Image {index + 1}</option>)}

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
-import { ADDABLE_LAYER_KINDS, changedLayerFields, createComposition, FRAME_ID, makeLayer, MAX_LAYERS, mergeComposition, parseComposition, parseLayer, parseLayerGroup, parseSceneTransition, type Composition, type CompositionChanges, type Layer, type LayerKind, type PendingLayer } from '../../../../packages/hyperframes/src/layers'
+import { ADDABLE_LAYER_KINDS, changedLayerFields, createComposition, FRAME_ID, makeLayer, MAX_COMPOSITION_LAYERS, MAX_LAYERS, mergeComposition, parseComposition, parseLayer, parseLayerGroup, parseSceneTransition, type Composition, type CompositionChanges, type Layer, type PendingLayer, type VisualLayer, type VisualLayerKind } from '../../../../packages/hyperframes/src/layers'
 import { sceneTransitionKey, type SceneTransitionChange } from '../../../../packages/hyperframes/src/scene-transitions'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { compileModuleCatalog, type LayerModuleOptions } from '../../../../packages/hyperframes/src/layer-modules'
@@ -36,16 +36,19 @@ export interface LayerSceneDto {
 interface LayerRun {
   mode: LayerGenerationMode
   prompt: string
-  slots: Layer[]
+  slots: VisualLayer[]
   expected?: Layer
   targetId?: string
   groupId?: string
   fixedPreset?: boolean
+  soundEffects?: boolean
+  soundGroup?: Pick<Composition['groups'][number], 'id' | 'start' | 'end'>
   moduleCatalog?: ReturnType<typeof compileModuleCatalog>
   modulePlan?: unknown
   styleEffect?: Extract<Layer, { kind: 'effect' }>
   guided?: true
   actionDirection?: true
+  motionStyleId?: HyperframeDraft['motionStyleId']
   storyboardPlan?: { scenes: Array<{ id: string; group: Pick<Composition['groups'][number], 'id'> }> }
   resumeSceneIds?: string[]
 }
@@ -177,14 +180,14 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
 
 async function enqueueLayerRun(
   tx: TransactionSql, userId: string, projectId: string, revisionId: string, run: LayerRun,
-  planned: Array<{ layer: Layer; before: string[]; prepared?: boolean }> =
+  planned: Array<{ layer: VisualLayer; before: string[]; prepared?: boolean }> =
     run.slots.map((layer, index) => ({ layer, before: run.slots.slice(index + 1).map(slot => slot.id) })),
 ): Promise<string> {
   const runId = randomUUID()
   const [scene] = await tx`select pending,sequence,document from hyperframe_layer_scenes where revision_id=${revisionId} and project_id=${projectId} for update`
   if (!scene) notFound()
   const pending = (scene.pending as Pending[]).filter(item => !planned.some(slot => slot.layer.id === item.id))
-  const occupied = new Set([...(scene.document as Composition).layers, ...pending, ...planned.map(slot => slot.layer)].map(item => item.id))
+  const occupied = new Set([...(scene.document as Composition).layers.filter(item => item.kind !== 'sound'), ...pending, ...planned.map(slot => slot.layer)].map(item => item.id))
   if (occupied.size > MAX_LAYERS) {
     throw new HyperframeError('TOO_MANY_LAYERS', 'Komposisi ini sudah mencapai batas lapisan.')
   }
@@ -231,15 +234,16 @@ export async function startLayerGeneration(tx: TransactionSql, userId: string, p
   const style = draft.layerStyleId ? findLayerStyle(draft.layerStyleId) : undefined
   const modular = draft.generationMode === 'modules'
   let scene = carried ?? createComposition(draft.output)
-  let slots: Layer[] = []
-  let plan: Array<{ layer: Layer; before: string[]; prepared?: boolean }> = []
+  let slots: VisualLayer[] = []
+  let plan: Array<{ layer: VisualLayer; before: string[]; prepared?: boolean }> = []
   let styleEffect: LayerRun['styleEffect']
   if (style && !modular) {
     scene = insertLayerStyle(scene, style.id, 'preset', 0, draft.layerPresentation ?? 'separate')
     if (!style.effect) {
-      slots = scene.layers.filter(layer => layer.kind === 'text' || (layer.kind === 'image' && draft.assetIds.length > 0))
+      slots = scene.layers.filter((layer): layer is VisualLayer => layer.kind === 'text' || (layer.kind === 'image' && draft.assetIds.length > 0))
       const slotIds = new Set(slots.map(layer => layer.id))
       plan = scene.layers.flatMap((layer, index) => {
+        if (layer.kind === 'sound') return []
         const waits = layer.kind === 'effect' && !!layer.targetId && slotIds.has(layer.targetId)
         return slotIds.has(layer.id) || waits
           ? [{ layer, before: scene.layers.slice(index + 1).map(item => item.id), prepared: waits }]
@@ -253,10 +257,14 @@ export async function startLayerGeneration(tx: TransactionSql, userId: string, p
   }
   await tx`insert into hyperframe_layer_scenes (project_id,revision_id,document,state)
     values (${projectId},${revisionId},${tx.json(json(scene))},'pending')`
+  const soundGroup = !modular && style && !style.effect ? scene.groups.find(group => group.id === 'preset-style') : undefined
   return enqueueLayerRun(tx, userId, projectId, revisionId, {
     mode: 'scene', prompt: draft.prompt, slots, fixedPreset: !modular && !!style && !style.effect, styleEffect,
+    soundEffects: draft.soundEffects !== false,
+    ...(soundGroup ? { soundGroup: { id: soundGroup.id, start: soundGroup.start, end: soundGroup.end } } : {}),
     ...(modular ? { moduleCatalog: compileModuleCatalog(scene.output, draft.layerPresentation ?? 'grouped', modulePalette(draft)) } : {}),
     ...(!modular && !slots.length ? { guided: true, actionDirection: true } : {}),
+    ...(draft.motionStyleId ? { motionStyleId: draft.motionStyleId } : {}),
   }, plan)
 }
 
@@ -279,7 +287,7 @@ export async function createBlankLayerScene(sql: Sql, userId: string, projectId:
 export async function saveLayerEdit(sql: Sql, userId: string, projectId: string, revisionId: string, input: Record<string, unknown>) {
   requireId(revisionId)
   requireVersion(input.expectedVersion)
-  if (!Array.isArray(input.changes) || input.changes.length > MAX_LAYERS * 2) throw new HyperframeError('INVALID_LAYERS', 'Perubahan lapisan tidak valid.')
+  if (!Array.isArray(input.changes) || input.changes.length > MAX_COMPOSITION_LAYERS * 2) throw new HyperframeError('INVALID_LAYERS', 'Perubahan lapisan tidak valid.')
   const expectedVersion = input.expectedVersion
   const changes = input.changes as CompositionChanges['changes']
   const transitionChanges = validateTransitionChanges(input.transitionChanges)
@@ -312,7 +320,7 @@ export async function saveLayerEdit(sql: Sql, userId: string, projectId: string,
       const adoptedOrDeleted = previousIds.has(item.id) !== nextIds.has(item.id)
       return groupStillExists && !adoptedOrDeleted
     })
-    if (new Set([...next.layers, ...pending].map(item => item.id)).size > MAX_LAYERS) {
+    if (new Set([...next.layers.filter(item => item.kind !== 'sound'), ...pending].map(item => item.id)).size > MAX_LAYERS) {
       throw new HyperframeError('TOO_MANY_LAYERS', 'Komposisi ini sudah mencapai batas lapisan.')
     }
     const removed = (row.pending as Pending[]).filter(item => !pending.includes(item))
@@ -326,7 +334,7 @@ export async function saveLayerEdit(sql: Sql, userId: string, projectId: string,
       await tx`select record_layer_generation_slots(${runId},
         (select max(attempt) from hyperframe_layer_run_attempts where run_id=${runId}),null,${tx.json(slots)})`
     }
-    const touched = [...new Set([...(row.touched_layers as string[]), ...changes.map(change => change.id), ...removed.map(item => item.id)])].slice(-MAX_LAYERS * 2)
+    const touched = [...new Set([...(row.touched_layers as string[]), ...changes.map(change => change.id), ...removed.map(item => item.id)])].slice(-MAX_COMPOSITION_LAYERS * 2)
     const editSequences = Object.fromEntries(next.layers.flatMap(layer => row.layer_edit_sequences[layer.id]
       ? [[layer.id, row.layer_edit_sequences[layer.id]]] : []))
     const authorSequence = Number(row.sequence) + 1
@@ -354,7 +362,7 @@ export async function promptLayer(sql: Sql, userId: string, projectId: string, r
     if (input.groupId !== undefined) {
       const group = doc.groups.find(item => item.id === input.groupId)
       if (!group || input.targetId !== undefined) notFound()
-      const slots = doc.layers.filter(layer => layer.groupId === group.id)
+      const slots = doc.layers.filter((layer): layer is VisualLayer => layer.groupId === group.id && layer.kind !== 'sound')
       if (!slots.length) throw new HyperframeError('EMPTY_STARTER', 'Add a ready layer to this starter before prompting.')
       await authorizeLayerImages(tx as unknown as Sql, userId, projectId, revisionId, { ...doc, layers: slots })
       const jobId = await enqueueLayerRun(tx, userId, projectId, revisionId, {
@@ -368,14 +376,15 @@ export async function promptLayer(sql: Sql, userId: string, projectId: string, r
     const start = typeof input.frame === 'number' && Number.isFinite(input.frame) ? Math.max(0, Math.min(frames - 1, Math.round(input.frame))) : 0
     const existing = typeof input.targetId === 'string' ? doc.layers.find(layer => layer.id === input.targetId) : null
     if (input.targetId && !existing) notFound()
+    if (existing?.kind === 'sound') throw new HyperframeError('INVALID_LAYERS', 'Edit sound effects in Properties.')
     if (!existing && !ADDABLE_LAYER_KINDS.includes(input.kind as typeof ADDABLE_LAYER_KINDS[number])) throw new HyperframeError('INVALID_LAYERS', 'Pilih jenis lapisan.')
-    let slot = existing ?? makeLayer(input.kind as LayerKind, randomUUID(), start, frames)
+    let slot = existing ?? makeLayer(input.kind as VisualLayerKind, randomUUID(), start, frames)
     if (slot.kind === 'image' && typeof input.assetId === 'string') slot = { ...slot, assetId: input.assetId }
     if (slot.kind === 'image' && slot.assetId) {
       validComposition({ ...doc, layers: [...doc.layers.filter(item => item.id !== slot.id), slot] })
     }
     if (slot.kind === 'effect' && typeof input.effectTarget === 'string') {
-      const validTarget = doc.layers.some(layer => layer.id === input.effectTarget && layer.kind !== 'effect') ||
+      const validTarget = doc.layers.some(layer => layer.id === input.effectTarget && layer.kind !== 'effect' && layer.kind !== 'sound') ||
         doc.groups.some(group => group.id === input.effectTarget)
       if (!validTarget) throw new HyperframeError('INVALID_LAYERS', 'Pilih target efek di timeline.')
       slot = { ...slot, targetId: input.effectTarget, effect: 'bounce' }
@@ -453,7 +462,8 @@ export async function retryLayerRun(sql: Sql, userId: string, projectId: string,
     if (old.groupId) {
       const [scene] = await tx`select document from hyperframe_layer_scenes where revision_id=${revisionId} and project_id=${projectId}`
       const originalIds = new Set(old.slots.map(layer => layer.id))
-      const members = validComposition(scene?.document).layers.filter(layer => layer.groupId === old.groupId && originalIds.has(layer.id))
+      const members = validComposition(scene?.document).layers.filter((layer): layer is VisualLayer =>
+        layer.kind !== 'sound' && layer.groupId === old.groupId && originalIds.has(layer.id))
       if (!members.length) throw new HyperframeError('RETRY_UNAVAILABLE', 'The starter members are no longer available.', 409)
       const latest = await tx`select ordinal from hyperframe_layer_runs where id=${row.id}`
       const newer = await newerMemberPrompts(tx, revisionId, Number(latest[0]?.ordinal), members.map(layer => layer.id))

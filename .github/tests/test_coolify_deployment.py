@@ -100,6 +100,29 @@ class CoolifyDeploymentTests(unittest.TestCase):
              for source in changes],
         )
 
+    def test_unchanged_release_images_reuse_the_installed_layers(self):
+        for service, context in build_release_image.UNCHANGED_CONTEXTS.items():
+            with self.subTest(service=service):
+                dockerfile, count = build_release_image.reuse_running_layers(service, {'apps/web/lib/builtinMedia.ts'})
+                self.assertIn(build_release_image.RUNNING_DIGESTS[service], dockerfile)
+                self.assertEqual(count, 0)
+                self.assertIsNone(build_release_image.reuse_running_layers(service, {context + 'Dockerfile'}))
+                self.assertIsNone(build_release_image.reuse_running_layers(service, {'docker-compose.build.yml'}))
+
+    def test_reuse_current_worker_layers_only_for_approved_recipe_and_files(self):
+        old = build_release_image.FONTS_COPY + '\n'
+        new = old + ''.join(f'COPY {file} /work/{file}\n' for file in build_release_image.SOUND_CATALOGS)
+        changed = {build_release_image.WORKER_DOCKERFILE, 'apps/downloader/app/hyperframes/sound_cues.py'}
+        self.assertTrue(build_release_image.catalog_copy_only(old, new))
+        self.assertFalse(build_release_image.catalog_copy_only(old, new + 'RUN uv sync\n'))
+        self.assertIsNone(build_release_image.reuse_running_layers('worker', changed))
+        self.assertIsNone(build_release_image.reuse_running_layers(
+            'worker', changed | {'apps/downloader/uv.lock'}, catalog_recipe=True))
+        dockerfile, count = build_release_image.reuse_running_layers('worker', changed, catalog_recipe=True)
+        self.assertEqual(count, 3)
+        self.assertIn('COPY apps/downloader/app/hyperframes/sound_cues.py', dockerfile)
+        self.assertIn('COPY packages/hyperframes/assets/kenney-sounds.json', dockerfile)
+
     def test_worker_layer_reuse_requires_the_expected_bake_recipe(self):
         worker = {'context': '.', 'dockerfile': 'apps/downloader/Dockerfile', 'args': {'SOURCE_REVISION': TESTED_COMMIT},
                   'tags': [f'{trigger.IMAGE_PREFIX}worker:{TESTED_COMMIT}']}

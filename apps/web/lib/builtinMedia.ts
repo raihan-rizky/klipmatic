@@ -1,4 +1,5 @@
 import type { VisualTransform } from '@klipmatic/engine'
+import { SOUND_CATALOG, type SoundEffect } from '../../../packages/hyperframes/src/sound-catalog'
 import type { ResolvedMediaAsset } from './clipTypes'
 
 export type BuiltInCategory = 'sfx' | 'sticker' | 'photo' | 'background'
@@ -13,8 +14,8 @@ export interface BuiltInMediaAsset extends ResolvedMediaAsset {
   expiresSoon: false
   thumbnailUrl: string
   license: {
-    name: 'Klipmatic Original' | 'OpenAI Generated'
-    source: 'project' | 'openai-imagegen'
+    name: 'Klipmatic Original' | 'OpenAI Generated' | 'CC0-1.0'
+    source: 'project' | 'openai-imagegen' | 'Kenney'
     commercialUse: true
   }
   defaultTransform?: VisualTransform
@@ -38,14 +39,9 @@ const generatedLicense = {
   commercialUse: true,
 } as const
 
-function sound(
-  slug: string,
-  name: string,
-  duration: number,
-): BuiltInMediaAsset {
-  const url = `/presets/sfx/${slug}.wav`
+function sound({ id, name, url, duration, license }: SoundEffect): BuiltInMediaAsset {
   return {
-    id: `builtin:sfx:${slug}`,
+    id,
     name,
     source: 'builtin',
     category: 'sfx',
@@ -61,7 +57,7 @@ function sound(
     hasAudio: true,
     expiresAt: null,
     expiresSoon: false,
-    license: projectLicense,
+    license: license === 'CC0-1.0' ? { name: license, source: 'Kenney', commercialUse: true } : projectLicense,
   }
 }
 
@@ -97,10 +93,7 @@ function visual(
 }
 
 export const BUILTIN_MEDIA: readonly BuiltInMediaAsset[] = [
-  sound('pop', 'Pop', 0.18),
-  sound('click', 'Click', 0.08),
-  sound('bell', 'Bell', 0.8),
-  sound('whoosh', 'Whoosh', 0.55),
+  ...SOUND_CATALOG.map(sound),
   visual('sticker', 'red-arrow', 'Red arrow', { width: 640, height: 480 }),
   visual('sticker', 'highlight-circle', 'Highlight circle', {
     width: 640,

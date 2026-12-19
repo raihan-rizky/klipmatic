@@ -1,4 +1,4 @@
-import { createComposition, makeLayer, parseComposition, type Composition, type Layer, type LayerGroup, type Presentation } from './layers'
+import { createComposition, makeLayer, parseComposition, type Composition, type Layer, type LayerGroup, type Presentation, type VisualLayerKind } from './layers'
 import type { OutputSettings } from './contracts'
 
 const hyperframes = 'https://hyperframes.heygen.com/guides/motion-graphics'
@@ -46,7 +46,7 @@ export function insertLayerModule(scene: Composition, moduleId: string, instance
   const palette = options.palette ?? defaultPalette
   const { ink, surface, accent, font } = palette
   const portrait = scene.output.height > scene.output.width
-  const layer = <K extends Layer['kind']>(kind: K, slot: string) => ({
+  const layer = <K extends VisualLayerKind>(kind: K, slot: string) => ({
     ...makeLayer(kind, instance + '-' + slot, start, end), groupId,
   })
   const text = (slot: string, name: string, copy: string, x: number, y: number, width: number, size: number, color = ink): Layer =>

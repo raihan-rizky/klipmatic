@@ -110,6 +110,29 @@ def test_menulis_kandidat_dan_mencatat_llm_run(conn, deps):
     assert len(run[3]) == 64
 
 
+def test_analysis_queues_top_two_previews_separately_from_the_thumbnail_pipeline(conn, deps, monkeypatch):
+    monkeypatch.setenv('PREVIEW_WARMUP_COUNT', '2')
+    result = json.loads(LLM_OUTPUT)
+    result['candidates'].append({
+        'title': 'Tiga', 'hook_text': 'Hook tiga', 'reason': 'Alasan',
+        'start_sec': 200, 'end_sec': 270, 'score': .5,
+    })
+    deps['call'] = lambda *_: json.dumps(result)
+    uid, sid, pid = _setup(conn)
+    handle_analyze(conn, _job(conn, sid, pid, uid), **deps)
+
+    previews = conn.execute('''select c.title from jobs j join clip_candidates c
+        on j.payload->>'candidate_id' = c.id::text
+        where j.project_id = %s and j.type = 'render_candidate_preview' order by c.score desc''', (pid,)).fetchall()
+    assert previews == [('Satu',), ('Dua',)]
+    assert conn.execute("""select count(*) from jobs where project_id=%s and type='render_candidate_preview'
+        and payload->>'reuse_candidate_range'='true'""", (pid,)).fetchone() == (2,)
+    assert conn.execute("select count(*) from clip_candidates where project_id = %s and preview_status = 'deferred'",
+                        (pid,)).fetchone() == (3,)
+    assert conn.execute("select payload->>'preview_strategy' from jobs where project_id = %s and type = 'prepare_thumbnails'",
+                        (pid,)).fetchone() == ('on_demand',)
+
+
 def test_nebius_env_didahulukan_atas_byok_user(conn, deps, monkeypatch):
     uid, sid, pid = _setup(conn, external_id="analisis-nebius")
     monkeypatch.setenv("NEBIUS_API_KEY", "nebius-rahasia")

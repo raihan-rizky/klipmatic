@@ -53,9 +53,10 @@ import { browserExportSupport, exportClipMp4 } from '@/lib/browserExport'
 import { detectFaceFocusX } from '@/lib/faceFocus'
 import { historyHref } from '@/lib/history'
 import { downloadEncodedTimeline, saveEncodedTimeline, type EncodedTimelineExport } from '@/lib/hyperframes/browserSave'
+import { deleteTimelineDraft, readTimelineDrafts, storeTimelineDraft } from '@/lib/hyperframes/browserTimelineDrafts'
 import { loadSegmentObjectUrl } from '@/lib/segmentCache'
 
-type GeneratedMediaRequest = { mediaId: string; savedExport: boolean; requestKey: string }
+type GeneratedMediaRequest = { mediaId: string; savedExport: boolean; requestKey: string; expectedVersion?: number }
 
 interface ClipEditorProps {
   clipId: string
@@ -65,7 +66,11 @@ interface ClipEditorProps {
   promptPanel?: ReactNode
 }
 
-export function ClipEditor({ clipId, ownerId, generationEnabled = false, exportMode, promptPanel }: ClipEditorProps) {
+export function ClipEditor(props: ClipEditorProps) {
+  return <ClipEditorSession key={`${props.ownerId ?? ''}:${props.clipId}`} {...props} />
+}
+
+function ClipEditorSession({ clipId, ownerId, generationEnabled = false, exportMode, promptPanel }: ClipEditorProps) {
   const [payload, setPayload] = useState<ClipEditorPayload | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [mediaUrl, setMediaUrl] = useState<string | null>(null)
@@ -197,7 +202,7 @@ export function ClipEditor({ clipId, ownerId, generationEnabled = false, exportM
   }
 
   return (
-    <ReadyClipEditor clipId={clipId} payload={payload!} mediaUrl={mediaUrl!}
+    <ReadyClipEditor clipId={clipId} ownerId={ownerId} payload={payload!} mediaUrl={mediaUrl!}
       promptPanel={promptPanel ?? (ownerId && payload?.clip.originRevisionId
         ? <SavedEditorPrompt key={payload.clip.projectId} projectId={payload.clip.projectId} ownerId={ownerId} enabled={generationEnabled} exportMode={exportMode} />
         : undefined)} />
@@ -206,11 +211,13 @@ export function ClipEditor({ clipId, ownerId, generationEnabled = false, exportM
 
 function ReadyClipEditor({
   clipId,
+  ownerId,
   payload,
   mediaUrl,
   promptPanel,
 }: {
   clipId: string
+  ownerId?: string
   payload: ClipEditorPayload
   mediaUrl: string
   promptPanel?: ReactNode
@@ -224,6 +231,7 @@ function ReadyClipEditor({
   const [generatedRevisions, setGeneratedRevisions] = useState(payload.generatedRevisions ?? [])
   const [appendPending, setAppendPending] = useState<GeneratedMediaRequest | null>(null)
   const [appendError, setAppendError] = useState<string | null>(null)
+  const [appendConflict, setAppendConflict] = useState(false)
   const [appendWorking, setAppendWorking] = useState(false)
   const generatedIds = useMemo(() => new Set(generatedRevisions.map(revision => revision.assetId)), [generatedRevisions])
 
@@ -268,8 +276,30 @@ function ReadyClipEditor({
   const [error, setError] = useState<string | null>(null)
   const [expiredMediaError, setExpiredMediaError] = useState<string | null>(null)
   const [exportPhase, setExportPhase] = useState<'encoding' | 'uploading' | null>(null)
-  const [unsavedExports, setUnsavedExports] = useState<Array<{ file: EncodedTimelineExport; error: string }>>([])
+  const [unsavedExports, setUnsavedExports] = useState<Array<{ file: EncodedTimelineExport; error?: string }>>([])
   const exportInProgress = useRef(false)
+  const uploadAbort = useRef<AbortController | null>(null)
+  const removedExports = useRef(new Set<string>())
+  const timelineDraftScope = useMemo(() => ownerId && payload.clip.originRevisionId
+    ? { ownerId, projectId: payload.clip.projectId, clipId } : null,
+  [ownerId, payload.clip.originRevisionId, payload.clip.projectId, clipId])
+
+  useEffect(() => {
+    if (!timelineDraftScope) return
+    let active = true
+    void readTimelineDrafts(timelineDraftScope).then(files => {
+      if (!active) return
+      setUnsavedExports(current => [
+        ...current,
+        ...files.filter(file => !removedExports.current.has(file.requestKey) &&
+          !current.some(item => item.file.requestKey === file.requestKey)).map(file => ({ file })),
+      ])
+    }).catch(() => {})
+    return () => {
+      active = false
+      uploadAbort.current?.abort()
+    }
+  }, [timelineDraftScope])
   const [progress, setProgress] = useState(0)
   const [transitionDragActive, setTransitionDragActive] = useState(false)
   const transportRef = useRef<TimelineTransport | null>(null)
@@ -324,8 +354,13 @@ function ReadyClipEditor({
   }, [history.present])
   const autosave = useEditorAutosave({
     clipId,
+    ownerId,
     spec: history.present,
+    initialRevision: payload.clip,
   })
+  const [recoveryWorking, setRecoveryWorking] = useState(false)
+  const [recoveryError, setRecoveryError] = useState<string | null>(null)
+  const editingLocked = recoveryWorking || Boolean(autosave.recovery && autosave.recovery !== 'review')
   const [returning, setReturning] = useState(false)
   const linkedAnalysis = Boolean(payload.clip.candidateId)
 
@@ -333,7 +368,7 @@ function ReadyClipEditor({
     if (returning || exportInProgress.current) return
     setReturning(true)
     try {
-      await autosave.flush()
+      if (!autosave.recovery) await autosave.flush()
       window.location.assign(linkedAnalysis ? '/projects/' + payload.clip.projectId + '#hasil-klip' : historyHref('editor'))
     } catch {
       // The autosave error stays visible in the editor.
@@ -347,22 +382,75 @@ function ReadyClipEditor({
     return `/api/hyperframes/projects/${payload.clip.projectId}/${source}/${mediaId}/timeline`
   }
 
+  async function loadSavedRevision() {
+    const response = await fetch(`/api/clips/${clipId}`, { cache: 'no-store' })
+    if (!response.ok) throw new Error('Timeline tersimpan belum dapat dimuat.')
+    return await response.json() as ClipEditorPayload
+  }
+
+  async function openRecovery(review: boolean) {
+    setRecoveryWorking(true)
+    setRecoveryError(null)
+    try {
+      const next = await loadSavedRevision()
+      const draftSpec = review ? autosave.draftSpec : undefined
+      const nextAssets = new Map(next.assets.map(asset => [asset.id, asset]))
+      if (draftSpec) {
+        const draftIds = new Set(draftSpec.timeline.tracks.flatMap(track => track.clips.map(clip => clip.assetId)))
+        for (const asset of [...assets, ...BUILTIN_MEDIA]) {
+          if (draftIds.has(asset.id) && !nextAssets.has(asset.id)) nextAssets.set(asset.id, asset)
+        }
+        if ([...draftIds].some(id => !nextAssets.has(id))) {
+          const response = await fetch(`/api/projects/${next.clip.projectId}/assets`, { cache: 'no-store' })
+          if (!response.ok) throw new Error('Media draf belum dapat dimuat.')
+          const library = await response.json() as Pick<ClipEditorPayload, 'assets'>
+          for (const asset of library.assets) {
+            if (draftIds.has(asset.id) && !nextAssets.has(asset.id)) nextAssets.set(asset.id, asset)
+          }
+        }
+        autosave.reviewDraft(next.clip)
+      } else {
+        autosave.acceptSaved(next.clip)
+      }
+      const shown = draftSpec ?? next.clip.editSpec
+      setAssets([...nextAssets.values()])
+      setGeneratedRevisions(next.generatedRevisions ?? [])
+      setPlaying(false)
+      setAuditionStyle(undefined)
+      preAuditionPlayhead.current = null
+      setSelected(null)
+      setPlayhead(value => Math.min(value, shown.timeline.duration))
+      historyDispatch({ type: 'reset', spec: shown })
+    } catch (cause) {
+      setRecoveryError(cause instanceof Error ? cause.message : 'Timeline gagal dimuat.')
+    } finally {
+      setRecoveryWorking(false)
+    }
+  }
+
   async function appendRevision(request: GeneratedMediaRequest) {
     setAppendPending(request)
     setAppendWorking(true)
     setAppendError(null)
+    setAppendConflict(false)
     setPlaying(false)
     let saved = false
     try {
-      await autosave.flush()
+      const savedVersion = await autosave.flush()
+      const expectedVersion = request.expectedVersion ?? savedVersion
+      setAppendPending({ ...request, expectedVersion })
       saved = true
-      const response = await fetch(mediaTimelineUrl(request.mediaId, request.savedExport), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clipId, requestKey: request.requestKey }) })
+      const response = await fetch(mediaTimelineUrl(request.mediaId, request.savedExport), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clipId, requestKey: request.requestKey, expectedVersion }) })
       const next = await response.json()
-      if (!response.ok) throw new Error(next.error?.message ?? 'Versi belum ditambahkan.')
+      if (!response.ok) {
+        setAppendConflict(response.status === 409 && next.error?.code === 'CLIP_EDIT_CONFLICT')
+        throw new Error(next.error?.message ?? 'Versi belum ditambahkan.')
+      }
       const result = next as ClipEditorPayload
       setAssets(result.assets)
       setGeneratedRevisions(result.generatedRevisions ?? [])
-      historyDispatch({ type: 'push', spec: result.clip.editSpec })
+      autosave.acceptSaved(result.clip)
+      historyDispatch({ type: result.clip.editVersion === expectedVersion + 1 ? 'push' : 'reset', spec: result.clip.editSpec })
       setAppendPending(null)
       showToast('Versi ditambahkan di akhir timeline.', 'success')
     } catch (cause) {
@@ -376,12 +464,11 @@ function ReadyClipEditor({
   async function reloadAfterAppend() {
     setAppendWorking(true)
     try {
-      const response = await fetch(`/api/clips/${clipId}`, { cache: 'no-store' })
-      if (!response.ok) throw new Error('Timeline tersimpan belum dapat dimuat.')
-      const next = await response.json() as ClipEditorPayload
+      const next = await loadSavedRevision()
       setAssets(next.assets)
       setGeneratedRevisions(next.generatedRevisions ?? [])
-      historyDispatch({ type: 'push', spec: next.clip.editSpec })
+      autosave.acceptSaved(next.clip)
+      historyDispatch({ type: 'reset', spec: next.clip.editSpec })
       setAppendPending(null)
     } catch (cause) { setAppendError(cause instanceof Error ? cause.message : 'Timeline gagal dimuat.') }
     finally { setAppendWorking(false) }
@@ -399,6 +486,7 @@ function ReadyClipEditor({
 
   const dispatchCommand = useCallback(
     (command: TimelineCommand) => {
+      if (editingLocked) return
       const next = applyTimelineCommand(
         history.present,
         command,
@@ -421,7 +509,7 @@ function ReadyClipEditor({
         setSelected(null)
       }
     },
-    [history.present, selected, timelineContext],
+    [editingLocked, history.present, selected, timelineContext],
   )
 
   const frameRate = history.present.output.frameRate
@@ -441,7 +529,7 @@ function ReadyClipEditor({
     onJumpToEnd: () => setPlayhead(timelineDuration),
     onShowShortcuts: () => setShortcutsOpen(true),
   }), [frameRate, timelineDuration])
-  useGlobalShortcuts(shortcuts, !appendPending)
+  useGlobalShortcuts(shortcuts, !appendPending && !editingLocked)
 
   const insertAsset = useCallback((
     assetId: string,
@@ -574,17 +662,40 @@ function ReadyClipEditor({
     if (!response.ok) throw new Error('Status ekspor gagal disimpan.')
   }
 
-  async function uploadTimelineExport(file: EncodedTimelineExport) {
+  async function removeTimelineExport(requestKey: string) {
+    if (timelineDraftScope) await deleteTimelineDraft(timelineDraftScope, requestKey)
+    removedExports.current.add(requestKey)
+    setUnsavedExports(current => current.filter(item => item.file.requestKey !== requestKey))
+  }
+
+  async function discardTimelineExport(requestKey: string) {
+    try { await removeTimelineExport(requestKey) }
+    catch { showToast('Salinan lokal belum bisa dihapus.', 'warning') }
+  }
+
+  async function uploadTimelineExport(file: EncodedTimelineExport, keepLocalCopy = false) {
+    const operation = new AbortController()
+    uploadAbort.current = operation
     setExportPhase('uploading')
     setProgress(0)
     try {
-      await saveEncodedTimeline(payload.clip.projectId, clipId, file, setProgress)
+      if (keepLocalCopy && timelineDraftScope) {
+        await storeTimelineDraft(timelineDraftScope, file).catch(() => {
+          if (!operation.signal.aborted) showToast('Penyimpanan lokal tidak tersedia untuk MP4 ini.', 'warning')
+        })
+      }
+      await saveEncodedTimeline(payload.clip.projectId, clipId, file, setProgress, operation.signal)
+      removedExports.current.add(file.requestKey)
       setUnsavedExports(current => current.filter(item => item.file.requestKey !== file.requestKey))
+      if (timelineDraftScope) await deleteTimelineDraft(timelineDraftScope, file.requestKey).catch(() => {})
       showToast('MP4 tersimpan di Riwayat, bagian Video Tersimpan.', 'success')
       void refreshGeneratedMedia()
     } catch (cause) {
+      if (operation.signal.aborted) return
       const error = cause instanceof Error ? cause.message : 'Video gagal disimpan.'
       setUnsavedExports(current => [...current.filter(item => item.file.requestKey !== file.requestKey), { file, error }])
+    } finally {
+      uploadAbort.current = null
     }
   }
 
@@ -596,7 +707,7 @@ function ReadyClipEditor({
   }
 
   async function runExport(): Promise<void> {
-    if (exportInProgress.current || auditionStyle !== undefined) return
+    if (exportInProgress.current || auditionStyle !== undefined || autosave.recovery) return
     if (payload.segment.status !== 'ready' || payload.segment.isFixture || !mediaUrl) {
       setError(
         payload.segment.errorCode === 'SOURCE_FIXTURE'
@@ -612,9 +723,11 @@ function ReadyClipEditor({
     setExportPhase('encoding')
     setProgress(0)
     setError(null)
+    let statusStarted = false
     try {
       if (!generated) {
         await autosave.flush()
+        statusStarted = true
         await markRenderStatus('rendering')
       }
       await exportClipMp4({
@@ -625,14 +738,14 @@ function ReadyClipEditor({
         words: payload.words,
         title: payload.clip.title,
         onProgress: setProgress,
-        onFile: generated ? (blob, filename) => uploadTimelineExport({ blob, filename, snapshot, requestKey }) : undefined,
+        onFile: generated ? (blob, filename) => uploadTimelineExport({ blob, filename, snapshot, requestKey }, true) : undefined,
       })
       if (!generated) {
         await markRenderStatus('done')
         showToast('MP4 sudah diunduh ke perangkat ini.', 'success')
       }
     } catch (cause) {
-      if (!generated) await markRenderStatus('failed').catch(() => undefined)
+      if (statusStarted) await markRenderStatus('failed').catch(() => undefined)
       setError(cause instanceof Error ? cause.message : 'Ekspor gagal.')
     } finally {
       exportInProgress.current = false
@@ -706,7 +819,7 @@ function ReadyClipEditor({
   useEffect(() => {
     setExpiredMediaError(currentExpiredMediaError)
   }, [currentExpiredMediaError])
-  const visibleError = error ?? expiredMediaError ?? autosave.error
+  const visibleError = error ?? expiredMediaError ?? (autosave.recovery ? null : autosave.error)
   const showGeneralControls = !selected || selected.kind === 'track' || selected.kind === 'clip'
   const inspector = (
     <div className="divide-y divide-border">
@@ -733,7 +846,10 @@ function ReadyClipEditor({
   if (appendPending) return <section role={appendWorking ? 'status' : 'alert'} aria-busy={appendWorking} className="mx-auto max-w-lg space-y-4 rounded-lg border border-border bg-surface p-6">
     <h2 className="text-lg font-bold">Tambahkan versi ke timeline</h2>
     <p>{appendWorking ? 'Menyimpan edit dan menambahkan video.' : appendError}</p>
-    {!appendWorking && <div className="flex flex-wrap gap-3"><Button className="min-h-11" onClick={() => void appendRevision(appendPending)}>Coba lagi</Button><Button className="min-h-11" variant="secondary" onClick={() => void reloadAfterAppend()}>Muat timeline tersimpan</Button></div>}
+    {!appendWorking && <div className="flex flex-wrap gap-3">
+      {!appendConflict && <Button className="min-h-11" onClick={() => void appendRevision(appendPending)}>Coba lagi</Button>}
+      <Button className="min-h-11" variant="secondary" onClick={() => void reloadAfterAppend()}>Muat timeline tersimpan</Button>
+    </div>}
   </section>
 
   return (
@@ -753,7 +869,7 @@ function ReadyClipEditor({
             exportProgress={progress}
             exportSupported={support.supported}
             exportReason={support.reason}
-            exportBlockedReason={auditioning ? 'Terapkan atau batalkan pratinjau gaya.' : undefined}
+            exportBlockedReason={autosave.recovery ? 'Selesaikan pemulihan draf sebelum mengekspor.' : auditioning ? 'Terapkan atau batalkan pratinjau gaya.' : undefined}
             onExport={() => void runExport()}
             generated={Boolean(payload.clip.originRevisionId)}
             returnAction={{
@@ -765,11 +881,27 @@ function ReadyClipEditor({
         }
         preview={
           <div className="relative">
-            {unsavedExports.map(({ file, error: uploadError }) => <section key={file.requestKey} className="space-y-2 border-b border-border bg-surface p-3 text-sm">
-              <p role="alert">{file.filename} · {uploadError}</p>
+            {autosave.recovery && <section aria-label="Pemulihan draf" aria-busy={recoveryWorking} className="space-y-2 border-b border-border bg-surface p-3 text-sm">
+              <p role="status" className="font-bold">
+                {autosave.recovery === 'conflict' ? 'Versi klip sudah berubah' : autosave.recovery === 'review' ? 'Meninjau draf lokal' : 'Draf lokal tersedia'}
+              </p>
+              <p>{autosave.recovery === 'review'
+                ? 'Terapkan draf untuk mengganti edit tersimpan. Membuka versi tersimpan akan membuang draf ini.'
+                : 'Tinjau perubahan yang belum tersimpan atau buka versi tersimpan untuk membuang draf ini.'}</p>
+              {recoveryError && <p role="alert" className="text-danger">{recoveryError}</p>}
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="secondary" disabled={!!exportPhase} onClick={() => void retryTimelineExport(file)}>Coba simpan lagi</Button>
+                {autosave.recovery === 'review'
+                  ? <Button type="button" disabled={recoveryWorking} onClick={() => void autosave.applyDraft().catch(() => undefined)}>Terapkan draf</Button>
+                  : <Button type="button" disabled={recoveryWorking} onClick={() => void openRecovery(true)}>Tinjau draf lokal</Button>}
+                <Button type="button" variant="secondary" disabled={recoveryWorking} onClick={() => void openRecovery(false)}>Buka versi tersimpan</Button>
+              </div>
+            </section>}
+            {unsavedExports.map(({ file, error: uploadError }) => <section key={file.requestKey} className="space-y-2 border-b border-border bg-surface p-3 text-sm">
+              <p role={uploadError ? 'alert' : 'status'}>{file.filename} · {uploadError ?? 'Siap dilanjutkan.'}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="secondary" disabled={!!exportPhase} onClick={() => void retryTimelineExport(file)}>Lanjutkan simpan</Button>
                 <Button type="button" variant="ghost" onClick={() => downloadEncodedTimeline(file)}>Unduh MP4</Button>
+                <Button type="button" variant="ghost" disabled={!!exportPhase} onClick={() => void discardTimelineExport(file.requestKey)}>Hapus salinan lokal</Button>
               </div>
             </section>)}
             <TimelinePreview
@@ -879,8 +1011,8 @@ function ReadyClipEditor({
             onPlayheadChange={setPlayhead}
             onSelectionChange={setSelected}
             onCommand={dispatchCommand}
-            canUndo={history.past.length > 0}
-            canRedo={history.future.length > 0}
+            canUndo={!editingLocked && history.past.length > 0}
+            canRedo={!editingLocked && history.future.length > 0}
             onUndo={() => historyDispatch({ type: 'undo' })}
             onRedo={() => historyDispatch({ type: 'redo' })}
             playing={playing}

@@ -8,6 +8,8 @@ Each full prompt opens a revision with its output settings and inputs. Ready lay
 
 Select **Render MP4** to encode the current composition on your device. **Render ready layers** captures the visible layers while generation continues. You can keep editing the timeline during an export. The encoder uses the snapshot from the click, including edits awaiting autosave. It uploads the finished MP4 to **Saved Videos** for playback, download and **Open as clip**. **Retry save** can reuse the encoded file after a reload if this browser retained it. **Retry render** starts again from the frozen snapshot. The conventional clip editor can append a saved export and render its own edited MP4 locally.
 
+Layer and generated timeline exports of at least 16 MiB use 8 MiB parts. Reopen the editor in the same browser profile to resume a saved local MP4. The upload asks storage which parts it already has. Temporary multipart uploads expire after 24 hours of inactivity. After expiry, the browser can upload the same local MP4 again.
+
 ## Local configuration
 
 Open **Editor** or bookmark `/editor` to start with the prompt and an empty timeline. The first submission saves a resumable project address. Use **Layer styles** to browse pinned samples from Lemo OpusCar, HyperFrames and Animate.css. Scene presets can appear as separate layers or as an expandable group. Older HTML revisions keep their saved source and MP4s. **Create editable copy** starts a new layered revision from the original prompt, style and input snapshots. [Style source notices](../apps/web/public/hyperframes-style-notices.txt)
@@ -53,7 +55,7 @@ docker compose -f docker-compose.dev.yml -f docker-compose.hyperframes.yml up --
 
 This command is for a local development environment. It is not a production deployment configuration. Configure the existing web storage/auth settings and initialize the storage bucket as for other Klipmatic features. The Python worker reads existing provider settings from `.env`.
 
-Final export needs WebCodecs H.264 encoding on HTTPS or loopback. Layer projects produce silent video at 30 fps. Conventional clip exports with audio also need AAC encoding support.
+Final export needs WebCodecs H.264 encoding on HTTPS or loopback. Layer projects export at 30 fps. Enable **Sound effects** in the generation settings for Luna to select cues from the bundled library, or use **Add layer → Sound effect** to place one manually. Any export with audible layers needs AAC encoding support.
 
 ## Pinned resources and persistence
 

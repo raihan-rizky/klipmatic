@@ -16,6 +16,54 @@ const approved = {
 const reply = 'https://sticky-user:sticky-fixture-pass@relay.invalid:8443';
 const plan = () => ({ deadlineEpochMs: Date.now() + 20_000 });
 
+const whitelist = {
+  enabled: true, provider: '711proxy', ttlSeconds: 1800, gatewayIps: ['8.8.4.4'],
+};
+
+test('whitelist allocation matches the sticky Asia dashboard GET without any credentials', async () => {
+  const entry = configured711Proxy(whitelist);
+  const started = Date.now();
+  let sent;
+  const route = await allocateFromProvider(entry, {
+    ...plan(),
+    request(endpoint, options, receive) {
+      sent = { url: endpoint.href, method: options.method, headers: options.headers };
+      return issuer(200, { 'content-type': 'text/plain' }, '8.8.4.4:45678\r\n')(endpoint, options, receive);
+    },
+  });
+  assert.deepEqual(sent, {
+    url: 'http://as.rotgbapi.trustsource.live:8089/gen?zone=custom&ptype=1&count=1&proto=http&stype=text'
+      + '&split=\\r\\n&sessType=sticky&sessTime=30',
+    method: 'GET', headers: { accept: 'text/plain' },
+  });
+  assert.equal(route.proxy.href, 'http://8.8.4.4:45678/');
+  assert.ok(route.expiresAt >= started + 1800_000 && route.expiresAt <= Date.now() + 1800_000);
+});
+
+test('whitelist requires explicit public gateway pins and the dashboard duration range', () => {
+  for (const ttlSeconds of [300, 10800]) {
+    assert.equal(configured711Proxy({ ...whitelist, ttlSeconds }).ttlSeconds, ttlSeconds);
+  }
+  for (const extra of [{ ttlSeconds: 299 }, { ttlSeconds: 301 }, { ttlSeconds: 10860 },
+    { endpoint: 'http://other.invalid' }, { token: 'secret' }, { gatewayIps: [] }, { gatewayIps: undefined },
+    ...['localhost', '127.0.0.1', '10.1.1.1', '100.64.0.1', '169.254.169.254', '172.31.0.1', '192.168.0.1',
+      '192.0.2.10', '198.18.0.1', '224.0.0.1', '0.0.0.0', '01.2.3.4', '127.1', '::1', '8.8.4.4/0']
+      .map(ip => ({ gatewayIps: [ip] }))]) {
+    assert.throws(() => configured711Proxy({ ...whitelist, ...extra }), { category: 'PROXY_CONFIG' });
+  }
+});
+
+test('whitelist accepts exactly one canonical pinned IP and unprivileged port', async () => {
+  const entry = configured711Proxy(whitelist);
+  for (const line of ['8.8.8.8:45678', '8.8.4.4:80', '8.8.4.4:65536', '8.8.4.4:01024', '8.8.4.4:1234/',
+    '8.8.4.4:1234\n8.8.4.4:1234', '8.8.4.4:1234\n\n', '8.8.4.4:1234@127.0.0.1:8080', 'http://8.8.4.4:1234',
+    '127.0.0.1:45678', 'secret@8.8.4.4:1234', '8.8.4.4:1234?data', 'error']) {
+    await assert.rejects(allocateFromProvider(entry, {
+      ...plan(), request: issuer(200, { 'content-type': 'text/plain' }, line),
+    }), { category: 'PROXY_UNAVAILABLE', responseFrom: 'proxy' });
+  }
+});
+
 function issuer(statusCode, headers, body = '') {
   return (_endpoint, options, receive) => {
     const req = new EventEmitter();

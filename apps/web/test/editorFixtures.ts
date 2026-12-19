@@ -46,6 +46,7 @@ export function makeReadyPayload(): ClipEditorPayload {
       title: 'Klip fixture',
       durationSec: 30,
       renderStatus: 'draft',
+      editVersion: 0,
       editSpec: makeEditorSpec(),
       timingPrecision: 'word',
     },

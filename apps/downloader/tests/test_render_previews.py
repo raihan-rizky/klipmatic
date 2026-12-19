@@ -91,6 +91,28 @@ def test_marks_candidates_ready_after_successful_render(conn, tmp_path):
     assert len(ids) == 2
 
 
+def test_candidate_preview_job_renders_only_the_requested_range(conn, tmp_path):
+    uid, sid, pid, ids = setup_project_with_candidates(conn, count=3)
+    job = claimed_job(conn, 'render_candidate_preview',
+        {'candidate_id': ids[2], 'source_id': sid}, user_id=uid, project_id=pid)
+    storage = MagicMock()
+    downloads = []
+
+    def fake_download(_url, start, end, dest, **kwargs):
+        downloads.append((start, end))
+        dest.write_bytes(b'video')
+        return dest
+
+    render_previews.handle_render_previews(conn, job, storage=storage, download=fake_download,
+        extract_frames=fake_extract_frames, compute_focus=lambda _: .5, crop=fake_crop,
+        workdir=tmp_path, **batch_options(tmp_path))
+
+    assert downloads == [(40, 55)]
+    assert storage.put_file.call_count == 1
+    assert conn.execute('select preview_status from clip_candidates where project_id = %s order by score desc',
+                        (pid,)).fetchall() == [('pending',), ('pending',), ('ready',)]
+
+
 def test_marks_candidate_rendering_before_download(conn, tmp_path):
     """Status rendering sudah terlihat sebelum I/O kandidat dimulai."""
     uid, _sid, pid, ids = setup_project_with_candidates(conn, count=1)

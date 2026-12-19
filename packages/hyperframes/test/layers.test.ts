@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createComposition, makeLayer, mergeComposition, mergeLayerOrder, parseComposition, type Composition, type LayerGroup } from '../src/layers'
 import { mountComposition } from '../src/layer-runtime'
 import { insertLayerStyle, LAYER_STYLES } from '../src/layer-styles'
 import { compileLayerBundle } from '../src/layer-bundle'
+import { planMotion } from '../src/action-scene/motion-painter'
 import { DEFAULT_OUTPUT } from '../src/contracts'
 import { sha256 } from '../src/server'
 import { findSceneCuts, sampleSceneTransition } from '../src/scene-transitions'
@@ -22,6 +23,38 @@ function sceneWithCut(): Composition {
 }
 
 describe('editable Hyperframes layers', () => {
+  it('round-trips independent motion tracks and preserves siblings through a one-field save', () => {
+    const scene = createComposition(DEFAULT_OUTPUT)
+    const group = { ...sceneWithCut().groups[0]!, presentation: 'separate', motionShots: [
+      { at: 0, center: 0, widthScale: .22, heightScale: .31, anchor: .48, portraitFloor: .56, landscapeFloor: .73 },
+    ] }
+    const actor = { ...makeLayer('motion', 'roller', 0, 90), groupId: group.id,
+      part: { type: 'actor', style: 'animation-diagram', actor: { id: 'ball', model: 'ball',
+        keys: [[0, -.7, 0, 90, 'still'], [100, .7, 0, 90, 'roll']] } } }
+    const other = { ...actor, id: 'other', part: { ...actor.part, actor: {
+      id: 'other', model: 'ball', keys: [[0, 1.4, 0, 90, 'still'], [100, 1.4, 0, 90, 'still']],
+    } } }
+    const guide = { ...makeLayer('motion', 'ruler', 0, 90), groupId: group.id,
+      part: { type: 'distance', style: 'animation-diagram', sourceId: actor.id, targetId: other.id } }
+    const input = parseComposition({ ...scene, groups: [group], layers: [actor, other, guide] })
+    const parsed = input.layers[0]!
+    const changed = parseComposition(mergeComposition(input, {
+      changes: [{ id: parsed.id, fields: ['x'], value: { ...parsed, x: .2 } }],
+    }))
+    expect(changed.groups[0]).toEqual(group)
+    expect(changed.layers[0]).toMatchObject({ kind: 'motion', x: .2, part: actor.part })
+    expect(changed.layers.slice(1)).toEqual(input.layers.slice(1))
+    const before = planMotion(input, 20)
+    const after = planMotion(changed, 20)
+    expect(after.actors.get(parsed.id)?.screen.x).toBeCloseTo(before.actors.get(parsed.id)!.screen.x + input.output.width * .2)
+    expect(after.actors.get(other.id)?.screen).toEqual(before.actors.get(other.id)?.screen)
+    const graphic = changed.layers[2]!
+    if (graphic.kind !== 'motion') throw new Error('Missing the distance track')
+    expect(after.bounds(graphic)?.width).not.toBe(before.bounds(graphic)?.width)
+    const removed = parseComposition(mergeComposition(changed, { changes: [{ id: other.id, value: null }] }))
+    expect(planMotion(removed, 20).bounds(graphic)).toBeUndefined()
+    expect(planMotion(removed, 20).actors.get(parsed.id)?.screen).toEqual(after.actors.get(parsed.id)?.screen)
+  })
   it('clears an alternate phrase when the author replaces its generated copy', () => {
     const layer = { ...makeLayer('text', 'title', 0, 90), textFit: { minSize: .04, maxReadingUnits: 3, alternate: 'Original' } }
     const scene = parseComposition({ ...createComposition(DEFAULT_OUTPUT), layers: [layer] })
@@ -62,6 +95,51 @@ describe('editable Hyperframes layers', () => {
     expect(overlay.style.display).toBe('none')
     seek(90)
     expect(overlay.style.opacity).toBe('1')
+  })
+
+  it('paints both motion treatments deterministically in the isolated bundle', () => {
+    const scene = createComposition(DEFAULT_OUTPUT)
+    const layer = makeLayer('action', 'roll', 0, 90)
+    const calls: unknown[][] = []
+    const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+      return new Proxy({ canvas: this }, { get(target, method: string) {
+        if (method === 'canvas') return target.canvas
+        return (...args: unknown[]) => {
+          if (method.endsWith('Gradient')) return { addColorStop() {} }
+          if (['ellipse', 'moveTo', 'lineTo', 'translate', 'scale'].includes(method)) calls.push([method, ...args])
+        }
+      } }) as unknown as CanvasRenderingContext2D
+    })
+    try {
+      const traces = ['animation-diagram', 'editorial-cutout'].map(motionStyle => {
+        const input = parseComposition({ ...scene, layers: [
+          { ...makeLayer('motion', 'object', 0, 90), part: { type: 'actor', style: motionStyle, actor: layer.visual.actors[0] } },
+          { ...makeLayer('motion', 'backdrop', 90, 180), part: { type: 'stage', style: motionStyle, stage: 'table' } },
+        ] })
+        const bundle = compileLayerBundle(input, [], {})
+        const page = document.implementation.createHTMLDocument()
+        page.body.innerHTML = '<main id="scene"></main>'
+        let seek: (frame: number) => void = () => {}
+        const gsap = { timeline: () => ({ to: (clock: { frame: number }, options: { onUpdate: () => void }) => {
+          seek = frame => { clock.frame = frame; options.onUpdate() }
+        } }) }
+        new Function('document', 'window', 'gsap', bundle.files['scripts/scene.js']!)(page, {}, gsap)
+        function paint(frame: number) {
+          calls.length = 0
+          seek(frame)
+          return calls.slice()
+        }
+        const first = paint(9)
+        expect(first.some(([method]) => method === 'ellipse')).toBe(true)
+        expect(first.flat().every(value => typeof value !== 'number' || Number.isFinite(value))).toBe(true)
+        expect(paint(29)).not.toEqual(first)
+        expect(paint(9)).toEqual(first)
+        return first
+      })
+      expect(traces[0]).not.toEqual(traces[1])
+    } finally {
+      canvas.mockRestore()
+    }
   })
   it('checksums the offline release smoke snapshot exactly as the export worker does', () => {
     const scene = parseComposition(smokeFixture.snapshot)

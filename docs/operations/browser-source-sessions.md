@@ -26,6 +26,15 @@ Chrome runs as root in the existing container and requires `BROWSER_ALLOW_NO_SAN
 
 ## Capacity and lifecycle
 
+The queue defaults to three active jobs per type across the worker fleet. Override a specific type through the operator database connection. Use the existing `job.claimed` log field `queue_wait_ms` to compare queue wait before and after tuning.
+
+~~~sql
+insert into worker_job_limits (job_type, max_active) values ('render_candidate_preview', 4)
+on conflict (job_type) do update set max_active = excluded.max_active;
+~~~
+
+Removing the override restores the default. Lowering a limit lets active work finish and delays new claims until capacity is available. `PREVIEW_WARMUP_COUNT` sets how many ranked candidates to prepare in advance for each new analysis. It defaults to two and accepts 0–10. Pressing Play prioritizes that candidate's queued preview.
+
 Bootstrap has a 120-second deadline. The worker sends a heartbeat every 5 seconds, with a supported maximum of 15 seconds. The per-attempt ceilings are 32 MiB for the profile, 512 MiB for staging, and 1.5 GiB of proportional set size (PSS) across owned processes. PSS uses `/proc/<pid>/smaps_rollup` to apportion shared pages. Docker enforces a hard 2 GiB ceiling for the container.
 
 Before claiming or starting a source job, the worker requires at least 950 MiB of usable memory and 1 GiB of disk reserve plus the profile and staging budgets. A claim that loses capacity before bootstrap returns to the queue with its original readiness time and attempt budget. The project shows actual available slots and offers **Coba lagi** after five minutes of eligible waiting. The scheduler caps each feature at three active jobs, subject to the worker's capacity.
@@ -44,11 +53,13 @@ Session cleanup uses manifests with exact process start identities and directory
 
 CI installs the helper with `npm ci`, runs its Node tests, locked Python tests, TypeScript tests/types/build and deployment workflow tests. The worker-image job builds the default Dockerfile, then runs real Chrome MCP against an authenticated loopback proxy and generated test media in a network-disabled disposable container. It verifies decodable audio/video, closure before direct transfer and cleanup. Production credentials are never available to this test. The existing nine-image build and deployment workflow still deploy only a commit whose entire CI workflow passed.
 
-### 711Proxy failover in isolated tests
+### Optional 711Proxy standby
 
-The isolated browser tests supply a mock allocator transport and opt in with `enableAllocatorFailover`. Worker IPC uses the existing primary proxy. A confirmed transport failure during the primary's neutral verification can select the single configured 711Proxy standby. The relay opens the selected sticky route immediately before source navigation. Authentication failures, HTTP cooldowns, TLS errors, and ambiguous responses stop selection.
+The worker reads `fallback711Proxy` only from the private session file. Omit it or set `enabled` to `false` to use the primary alone. Enabling it requires `provider` set to `711proxy`, `enabled` set to `true`, `ttlSeconds` in whole minutes from 300 to 10800 seconds, and `gatewayIps` containing the public IPv4 addresses independently confirmed for the account. Add the worker's exclusive outgoing IPv4 to the provider whitelist. Use an HTTPS egress verifier and HTTPS sources.
 
-The mock contract uses a certificate-verified HTTPS POST with bearer authentication and expects one bounded `text/plain` line containing an authenticated HTTPS proxy URI. The returned proxy origin must match the configured origin. Live qualification requires an official secure 711Proxy allocator or a provisioned 711Proxy standby over verified TLS, existing account authorization, and confirmation of zero incremental cost for a neutral staging test. Keep account settings in a private test configuration.
+The Asia Residential GB API uses one IP-authenticated HTTP GET on port 8089 for a single sticky address, with early rotation disabled. The request carries only public allocation parameters. HTTP leaves the allocation response unauthenticated. Check gateway addresses independently before configuring them. The worker accepts a single pinned IPv4 address with an unprivileged port and uses credential-free CONNECT with TLS verification at the destination.
+
+Only a confirmed transport failure during primary verification can select the standby, once, before navigation. A healthy primary consumes zero standby allocations. Authentication failures, cooldowns, TLS errors and ambiguous responses end route selection. [711Proxy API](https://docs.711proxy.com/proxies/proxy-configuration-parameters/api-url)
 
 Nightly checks source metadata. Set the Actions secret `CLIPROXY_TEST_SESSION_JSON` to a dedicated test configuration to run the canary in the pinned worker image. Missing configuration reports `PROXY_CONFIG` before network access. Keep production credentials on the worker host. The media verifier below runs separately over the existing authorized SSH path.
 

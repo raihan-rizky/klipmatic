@@ -1,0 +1,112 @@
+import json
+import math
+from functools import lru_cache
+from pathlib import Path
+
+
+MAX_SOUND_LAYERS = 12
+
+
+@lru_cache(maxsize=1)
+def sound_catalog() -> dict[str, dict]:
+    root = Path(__file__).resolve().parents[4]
+    originals = root / "packages/hyperframes/assets/original-sounds.json"
+    imports = root / "packages/hyperframes/assets/kenney-sounds.json"
+    sounds = [*json.loads(originals.read_text(encoding="utf-8")), *json.loads(imports.read_text(encoding="utf-8"))["sounds"]]
+    return {sound["id"]: sound for sound in sounds}
+
+
+def sound_direction(guided: bool, grouped_preset: bool = False) -> str:
+    sample = {"soundId": "builtin:sfx:whoosh", "at": 20}
+    if guided:
+        sample["sceneId"] = "hook"
+    record = json.dumps({"type": "sounds", "cues": [sample]}, separators=(",", ":"))
+    scope = "After the storyboard and before the first scene" if guided else "Before the first layer"
+    position = "within the named storyboard scene" if guided else (
+        "within the preset's soundGroup frame range" if grouped_preset else "within the full composition"
+    )
+    return (
+        f"{scope}, you may emit one sound plan like {record}. "
+        f"The at value is a percentage from 0 up to 100 {position}, excluding 100. "
+        "Use only exact sound IDs from soundCatalog, whose columns are ID, name, description, category, and duration in seconds. "
+        "Choose at most 12 one-shot cues for specific actions, cuts, or reveals, and leave moments quiet when no effect fits. "
+        "Time the first audible part of each effect, allowing room for the buildup of a sweep. Omit the record for a silent video."
+    )
+
+
+def plan_sound_cues(cues, output: dict, storyboard: dict | None, *, preset_group: dict | None = None,
+                    run_id: str | None = None) -> list[dict]:
+    if not isinstance(cues, list):
+        return []
+    catalog = sound_catalog()
+    groups = {beat["id"]: beat["group"] for beat in storyboard["scenes"]} if storyboard else {}
+    fps = output["fps"]
+    total = output["duration"] * fps
+    planned = []
+    seen = set()
+    prefix = f'sfx-{run_id}' if run_id else 'sfx'
+    for cue in cues:
+        if not isinstance(cue, dict):
+            continue
+        sound_id, at, scene_id = cue.get("soundId"), cue.get("at"), cue.get("sceneId")
+        if not isinstance(sound_id, str) or type(at) not in (int, float) or not 0 <= at < 100:
+            continue
+        sound = catalog.get(sound_id)
+        group = groups.get(scene_id) if storyboard and isinstance(scene_id, str) else None
+        if not sound or (storyboard and not group) or (not storyboard and scene_id is not None):
+            continue
+        if not storyboard:
+            group = preset_group
+        left, right = (group["start"], group["end"]) if group else (0, total)
+        start = min(right - 1, left + int((right - left) * at / 100))
+        group_id = group["id"] if group else None
+        key = (group_id, start, sound_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        layer = {
+            "id": f"{prefix}-{len(planned) + 1}", "name": sound["name"], "kind": "sound",
+            "soundId": sound_id, "sourceOffset": 0, "volume": .65, "start": start,
+            "end": min(right, start + math.ceil(sound["duration"] * fps)), "groupId": group_id,
+            "hidden": False, "x": 0, "y": 0, "width": 1, "height": 1, "opacity": 1,
+        }
+        planned.append({"layer": layer, "range": [left, right], "finishOnly": storyboard is None})
+        if len(planned) == MAX_SOUND_LAYERS:
+            break
+    return planned
+
+
+def apply_sound_cues(document: dict, pending: list, touched: list, plan: list, published: list, *, finished=False) -> list[str]:
+    layers = document["layers"]
+    groups = {group["id"]: group for group in document["groups"]}
+    ready = [layer for layer in layers if layer["kind"] not in ("effect", "sound") and
+             (layer["kind"] != "image" or layer.get("assetId"))]
+    ready_groups = {layer.get("groupId") for layer in ready}
+    reserved = {layer["id"] for layer in [*layers, *pending]} | set(groups) | set(touched)
+    count = sum(layer["kind"] == "sound" for layer in layers)
+    settled = list(published)
+    for cue in plan:
+        layer = cue["layer"]
+        layer_id, group_id = layer["id"], layer["groupId"]
+        if layer_id in settled:
+            continue
+        if layer_id in reserved or count >= MAX_SOUND_LAYERS:
+            settled.append(layer_id)
+            continue
+        if cue.get("finishOnly") and not finished:
+            continue
+        if group_id is None:
+            if not finished or not ready:
+                continue
+        elif group_id in groups and group_id in ready_groups:
+            group = groups[group_id]
+            original_start, original_end = cue["range"]
+            if group["end"] - group["start"] == original_end - original_start:
+                offset = group["start"] - original_start
+                layer = {**layer, "start": layer["start"] + offset, "end": layer["end"] + offset}
+        else:
+            continue
+        layers.append(layer)
+        count += 1
+        settled.append(layer_id)
+    return settled

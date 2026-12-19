@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronDown, ChevronRight, Eye, EyeOff } from 'lucide-react'
+import { ChevronDown, ChevronRight, Eye, EyeOff, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import type { Composition, LayerKind } from '../../../../packages/hyperframes/src/layers'
 import {
@@ -13,7 +13,7 @@ import timelineStyles from './layerTimeline.module.css'
 import { EmptyLayerRow } from './EmptyLayerRow'
 
 export const layerNames: Record<LayerKind, string> = {
-  text: 'Text', image: 'Image', shape: 'Shape', background: 'Background', effect: 'Effect', action: '2D action',
+  text: 'Text', image: 'Image', shape: 'Shape', background: 'Background', effect: 'Effect', action: '2D action', motion: '2D motion', sound: 'Sound effect',
 }
 
 type TimedItem = { id: string; name: string; start: number; end: number }
@@ -357,6 +357,7 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
             : legacyTrim ? { ...item, [legacyTrim.edge]: legacyTrim.frame } : item
           const style = { '--clip-start': pct(timing.start), '--clip-end': pct(timing.end) } as CSSProperties
           const kind = 'kind' in item ? item.kind : 'group'
+          const visibilityAction = type !== 'pending' && (kind === 'sound' ? item.hidden ? 'Unmute' : 'Mute' : item.hidden ? 'Show' : 'Hide')
           const label = kind === 'group' ? 'Style group' : layerNames[kind]
           const rowStatus = rowStatuses?.[item.id]
           const hasPendingChildren = type === 'group' && pending.some(value => value.groupId === item.id)
@@ -371,9 +372,10 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
                   <strong>{item.name}</strong><span>{rowStatus ?? (busy ? `${label} · Generating` : failed ? `${label} · Failed` : label)}</span>
                 </button>
               </div>
-              {type !== 'pending' && <button type="button" className={styles.visibility} aria-label={`${item.hidden ? 'Show' : 'Hide'} ${item.name}`}
-                title={parentHidden ? 'Parent group is hidden' : `${item.hidden ? 'Show' : 'Hide'} layer`} onClick={() => onVisibility(item.id)}>
-                {hidden ? <EyeOff aria-hidden size={16} /> : <Eye aria-hidden size={16} />}
+              {visibilityAction && <button type="button" className={styles.visibility} aria-label={`${visibilityAction} ${item.name}`}
+                title={parentHidden ? 'Parent group is hidden' : `${visibilityAction} ${item.name}`} onClick={() => onVisibility(item.id)}>
+                {kind === 'sound' ? (hidden ? <VolumeX aria-hidden size={16} /> : <Volume2 aria-hidden size={16} />)
+                  : hidden ? <EyeOff aria-hidden size={16} /> : <Eye aria-hidden size={16} />}
               </button>}
               {failed && <button type="button" className={styles.trackRetry} aria-label={`Retry ${item.name}`} onClick={() => onRetry(failed.runId)}>Retry</button>}
             </div>
@@ -395,7 +397,7 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
                 }}>
                 <span className={type === 'pending' ? item.status === 'failed' ? styles.failedBlock : styles.pendingBlock : styles.layerBlock}
                   data-kind={kind} aria-hidden="true">
-                  <span>{type === 'pending' ? (typeof rowStatus === 'string' ? rowStatus : item.status === 'failed' ? 'Failed' : 'Generating') : hidden ? 'Hidden' : 'text' in item ? item.text : label}</span>
+                  <span>{type === 'pending' ? (typeof rowStatus === 'string' ? rowStatus : item.status === 'failed' ? 'Failed' : 'Generating') : hidden ? kind === 'sound' ? 'Muted' : 'Hidden' : 'text' in item ? item.text : kind === 'motion' ? item.name : label}</span>
                 </span>
               </button>
               {snappedFrame !== null && <div className={timelineStyles.snapMarker} style={{ left: pct(snappedFrame) }} aria-hidden="true" />}

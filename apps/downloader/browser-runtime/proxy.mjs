@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
-import { isIP } from 'node:net';
+import { BlockList, isIP, isIPv4 } from 'node:net';
 import { Server, RequestError } from 'proxy-chain';
 
 // Only stable, secret-free categories cross the runtime boundary.
@@ -42,6 +42,18 @@ export function retryAfterEpoch(value, now = Date.now()) {
   const header = typeof value === 'string' ? value.trim() : '';
   const after = /^\d+$/.test(header) ? now + Number(header) * 1000 : Date.parse(header);
   return Number.isFinite(after) ? after : null;
+}
+
+const reserved = new BlockList();
+for (const [network, prefix] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
+  ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24],
+  ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24],
+  ['203.0.113.0', 24], ['224.0.0.0', 3],
+]) reserved.addSubnet(network, prefix);
+
+export function publicIPv4(address) {
+  return typeof address === 'string' && isIPv4(address) && !reserved.check(address);
 }
 
 export function validateConfig(config) {
@@ -169,12 +181,23 @@ export async function allocateLease(config, { excludedEgress = [], maxAllocation
     const upstream = allocatedRoute?.proxy ?? new URL(`http://${config.host}:${config.port}`);
     let httpsAgent;
     if (allocatedRoute) {
-      if (!(upstream instanceof URL) || upstream.protocol !== 'https:' || !deferSource || !httpsSourceOnly
-        || !upstream.username || !upstream.password || maxAllocations !== 1
+      if (!(upstream instanceof URL) || !deferSource || !httpsSourceOnly || maxAllocations !== 1
         || !Number.isFinite(allocatedRoute.expiresAt) || allocatedRoute.expiresAt <= Date.now()) {
         throw new SessionError('PROXY_CONFIG');
       }
-      httpsAgent = new https.Agent({ keepAlive: false, minVersion: 'TLSv1.2', rejectUnauthorized: true });
+      const standby = config.fallback711Proxy;
+      if (standby?.enabled === true) {
+        if (standby.provider !== '711proxy' || target.protocol !== 'https:' || upstream.protocol !== 'http:'
+          || !publicIPv4(upstream.hostname) || !standby.gatewayIps?.includes(upstream.hostname)
+          || Number(upstream.port) < 1024 || upstream.href !== upstream.origin + '/') {
+          throw new SessionError('PROXY_CONFIG');
+        }
+      } else {
+        if (upstream.protocol !== 'https:' || !upstream.username || !upstream.password) {
+          throw new SessionError('PROXY_CONFIG');
+        }
+        httpsAgent = new https.Agent({ keepAlive: false, minVersion: 'TLSv1.2', rejectUnauthorized: true });
+      }
     } else {
       upstream.username = config.usernameTemplate.replace('{session}', randomBytes(4).toString('hex'));
       upstream.password = config.password;

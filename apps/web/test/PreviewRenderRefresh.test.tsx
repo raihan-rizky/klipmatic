@@ -1,64 +1,47 @@
 // @vitest-environment jsdom
 
-import '@testing-library/jest-dom/vitest'
-import { cleanup, render, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { act, cleanup, render } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
 import { PreviewRenderRefresh } from '@/components/PreviewRenderRefresh'
 
 const deps = vi.hoisted(() => {
-  const query = {
-    select: vi.fn(),
-    eq: vi.fn(),
-    order: vi.fn(),
-    limit: vi.fn(),
-  }
-  query.select.mockReturnValue(query)
-  query.eq.mockReturnValue(query)
-  query.order.mockReturnValue(query)
-  const channel = {
-    on: vi.fn(),
-    subscribe: vi.fn(),
-  }
+  const channel = { on: vi.fn(), subscribe: vi.fn() }
   channel.on.mockReturnValue(channel)
   channel.subscribe.mockReturnValue(channel)
-
   return {
-    jobs: [] as Array<{ status: string }>,
     router: { refresh: vi.fn() },
-    query,
-    supabase: {
-      from: vi.fn(() => query),
-      channel: vi.fn(() => channel),
-      removeChannel: vi.fn(),
-    },
+    channel,
+    supabase: { channel: vi.fn(() => channel), removeChannel: vi.fn() },
   }
 })
 
 vi.mock('next/navigation', () => ({ useRouter: () => deps.router }))
 vi.mock('@/lib/supabase/client', () => ({ supabaseBrowser: () => deps.supabase }))
 
-beforeEach(() => {
-  deps.jobs = []
-  deps.router.refresh.mockReset()
-  deps.query.limit.mockReset()
-  deps.query.limit.mockImplementation(async () => ({ data: deps.jobs }))
+afterEach(() => {
+  cleanup()
+  deps.router.refresh.mockClear()
+  deps.channel.on.mockClear()
+  vi.useRealTimers()
 })
 
-afterEach(() => cleanup())
-
-test('refreshes candidates while the render job is active', async () => {
-  deps.jobs = [{ status: 'running' }]
-
+test('refreshes for terminal per-candidate and legacy preview jobs', () => {
   render(<PreviewRenderRefresh projectId="project-1" hasIncompletePreviews />)
-
-  await waitFor(() => expect(deps.router.refresh).toHaveBeenCalledOnce())
+  const onJobUpdate = deps.channel.on.mock.calls[0]![2]
+  onJobUpdate({ new: { type: 'analyze', status: 'done' } })
+  onJobUpdate({ new: { type: 'render_candidate_preview', status: 'running' } })
+  expect(deps.router.refresh).toHaveBeenCalledTimes(0)
+  onJobUpdate({ new: { type: 'render_candidate_preview', status: 'failed' } })
+  onJobUpdate({ new: { type: 'render_previews', status: 'done' } })
+  expect(deps.router.refresh).toHaveBeenCalledTimes(2)
 })
 
-test('refreshes candidates once when the render job becomes terminal', async () => {
-  deps.jobs = [{ status: 'done' }]
-
-  render(<PreviewRenderRefresh projectId="project-1" hasIncompletePreviews />)
-
-  await waitFor(() => expect(deps.query.limit).toHaveBeenCalledOnce())
+test('refreshes active previews without Realtime and stops when the active work ends', () => {
+  vi.useFakeTimers()
+  const { rerender } = render(<PreviewRenderRefresh projectId="project-1" hasIncompletePreviews />)
+  act(() => vi.advanceTimersByTime(3000))
+  expect(deps.router.refresh).toHaveBeenCalledOnce()
+  rerender(<PreviewRenderRefresh projectId="project-1" hasIncompletePreviews={false} />)
+  act(() => vi.advanceTimersByTime(6000))
   expect(deps.router.refresh).toHaveBeenCalledOnce()
 })

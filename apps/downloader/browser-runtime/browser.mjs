@@ -3,7 +3,7 @@ import { isAbsolute, join } from 'node:path';
 import {
   allocateLease, egressFingerprint, ProxyTransportFailure, retryAfterEpoch, sessionDiagnostic, SessionError,
 } from './proxy.mjs';
-import { allocateFromProvider, configured711Proxy } from './allocator.mjs';
+import { allocateFromProvider, configured711Proxy, workerStandby } from './allocator.mjs';
 import { launchMcp } from './mcp.mjs';
 import { readSourceContext, refusedPlaybackStatuses, watchVideoId } from './watch-page.mjs';
 
@@ -39,12 +39,13 @@ export async function startSession(input, options = {}) {
   const deadlineEpochMs = Math.min(input.deadlineEpochMs, Date.now() + 120_000);
   const config = options.config ?? JSON.parse(await readFile(process.env.CLIPROXY_SESSION_CONFIG_FILE, 'utf8'));
   const excludedEgress = [...input.excludedEgress];
-  // Worker IPC only uses the primary. The 711Proxy fixture injects its transport.
-  const failover = options.enableAllocatorFailover === true;
-  if (failover && (new URL(input.url).protocol !== 'https:' || typeof options.allocatorRequest !== 'function')) {
-    throw new SessionError('PROXY_CONFIG');
+  let standby = workerStandby(config);
+  if (options.enableAllocatorFailover === true) {
+    if (typeof options.allocatorRequest !== 'function') throw new SessionError('PROXY_CONFIG');
+    standby = configured711Proxy(config.fallback711Proxy);
   }
-  const standby = failover ? configured711Proxy(config.fallback711Proxy) : null;
+  const failover = Boolean(standby);
+  if (failover && new URL(input.url).protocol !== 'https:') throw new SessionError('PROXY_CONFIG');
   const bootstrap = { config, deadlineEpochMs, excludedEgress, failover };
   try {
     return await startLeaseSession(input, options, bootstrap);

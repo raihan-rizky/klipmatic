@@ -192,6 +192,47 @@ def shared_range(conn, tmp_path, monkeypatch):
     return job, ids[0], calls, {'storage': storage, 'download': download, 'extract': extract, **options}, render
 
 
+@pytest.mark.parametrize('thumbnail_first', [False, True])
+def test_warmup_shares_one_range_and_deferred_candidates_only_get_thumbnails(conn, tmp_path, thumbnail_first):
+    uid, sid, pid, ids = setup_project_with_candidates(conn, count=2)
+    conn.execute("update clip_candidates set preview_status='deferred' where project_id=%s", (pid,))
+    conn.commit()
+    common = {'source_id': sid, 'reuse_candidate_range': True}
+    warmup = claimed_job(conn, 'render_candidate_preview', {**common, 'candidate_id': ids[0]},
+                         user_id=uid, project_id=pid)
+    batch = claimed_job(conn, 'prepare_thumbnails', {**common, 'preview_strategy': 'on_demand'},
+                        user_id=uid, project_id=pid)
+    transfers, captures = [], []
+
+    def download(_url, start, end, dest, **kwargs):
+        transfers.append((start, end))
+        dest.write_bytes(b'clip')
+
+    def extract(src, dest, *, session, at_sec=0):
+        captures.append(at_sec)
+        dest.write_bytes(b'webp')
+
+    def crop(src, dest, focus, **kwargs):
+        dest.write_bytes(b'preview')
+
+    options = dict(storage=MemoryStorage(), download=download, **batch_options(tmp_path))
+
+    def prepare():
+        thumbnails.handle_prepare_thumbnails(conn, batch, extract=extract, **options)
+
+    def preview():
+        render_previews.handle_render_previews(conn, warmup, extract_thumbnail=extract,
+            extract_frames=lambda *args, **kwargs: [], compute_focus=lambda _: .5, crop=crop, **options)
+
+    for run in ((prepare, preview) if thumbnail_first else (preview, prepare)):
+        run()
+    assert sorted(transfers) == [(0, 15), (22, 23)]
+    assert sorted(captures) == [0, 2]
+    assert conn.execute("""select thumbnail_status, preview_status from clip_candidates
+        where project_id=%s order by score desc""", (pid,)).fetchall() == [('ready', 'ready'), ('ready', 'deferred')]
+    assert conn.execute("select count(*) from jobs where project_id=%s", (pid,)).fetchone() == (2,)
+
+
 def test_new_youtube_analysis_publishes_both_outputs_from_one_range(conn, shared_range):
     job, cid, calls, options, _ = shared_range
     thumbnails.handle_prepare_thumbnails(conn, job, **options)

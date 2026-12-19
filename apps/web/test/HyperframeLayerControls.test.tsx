@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { DEFAULT_OUTPUT } from '../../../packages/hyperframes/src/contracts'
-import { createComposition, makeLayer, type LayerGroup } from '../../../packages/hyperframes/src/layers'
+import { createComposition, makeLayer, makeSoundLayer, type LayerGroup } from '../../../packages/hyperframes/src/layers'
+import { AddLayerForm } from '../components/hyperframes/AddLayerForm'
+import SoundInspector from '../components/hyperframes/LayerInspector'
 import { LayerTimeline } from '../components/hyperframes/LayerTimeline'
 import {
   applyLayerSuggestion, applyTimelineTiming, beginTimelineGesture, makePendingLayerEditable, previewTimelineGesture,
-  trimLayer, type LayerTimingChange, type WaitingLayer,
+  moveSound, trimLayer, type LayerTimingChange, type WaitingLayer,
 } from '../components/hyperframes/layerTimelineState'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
@@ -14,6 +18,54 @@ afterEach(() => { cleanup(); vi.restoreAllMocks() })
 const headline = { ...makeLayer('text', 'headline', 30, 180), name: 'Headline' }
 const later: WaitingLayer = { id: 'caption', kind: 'text', name: 'Caption', status: 'pending', start: 30, end: 210, runId: 'caption-run', before: ['headline'] }
 const preset: LayerGroup = { id: 'preset', name: 'Preset', styleId: 'preset', start: 20, end: 220, presentation: 'grouped', x: 0, y: 0, scale: 1, opacity: 1, hidden: false }
+
+test('searches and filters the built-in sound library for manual insertion', () => {
+  const onSound = vi.fn(() => true)
+  render(<AddLayerForm images={{}} targets={[]} enabled={false} busy={false} onAdd={vi.fn()} onPrompt={vi.fn()} onSound={onSound} />)
+  fireEvent.click(screen.getByText('Add layer'))
+  fireEvent.change(screen.getByLabelText('Layer type'), { target: { value: 'sound' } })
+  fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'Foley' } })
+  fireEvent.change(screen.getByLabelText('Search sounds'), { target: { value: 'metal latch' } })
+  const select = screen.getByLabelText('Sound effect')
+  const option = within(select).getByRole('option', { name: 'Metal latch' }) as HTMLOptionElement
+  fireEvent.change(select, { target: { value: option.value } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add sound effect' }))
+  expect(onSound).toHaveBeenCalledWith('builtin:sfx:kenney-rpg-audio-metal-latch')
+})
+
+test('trimming advances a sound offset while moving preserves its length and offset', () => {
+  const cue = makeSoundLayer('whoosh', 'builtin:sfx:whoosh', 10, 300, 30)
+  const document = { ...createComposition(DEFAULT_OUTPUT), layers: [cue] }
+  const trimmed = trimLayer(document, { id: cue.id, edge: 'start', frame: 13 }).layers[0]!
+  expect(trimmed).toMatchObject({ start: 13, sourceOffset: 3, end: 27 })
+  expect(moveSound(trimmed as typeof cue, 20, 300)).toMatchObject({ start: 20, sourceOffset: 3, end: 34 })
+  const moved = applyTimelineTiming(document, [{ id: cue.id, start: 20, end: 37 }])
+  expect(moved.layers[0]).toMatchObject({ start: 20, sourceOffset: 0, end: 37 })
+  const pointerTrim = applyTimelineTiming(document, [{ id: cue.id, start: 13, end: 27 }])
+  expect(pointerTrim.layers[0]).toMatchObject({ start: 13, sourceOffset: 3, end: 27 })
+})
+
+test('typing a new start applies the source trim once from the original start', async () => {
+  const cue = makeSoundLayer('pop', 'builtin:sfx:pop', 30, 300, 30)
+  const onEdit = vi.fn()
+  const noop = () => {}
+  function InspectorFixture() {
+    const [layer, setLayer] = useState(cue)
+    return <SoundInspector scene={{ ...createComposition(DEFAULT_OUTPUT), layers: [layer] }} layer={layer}
+      images={{}} pending={[]} prompt="" busy={false} generationEnabled
+      onLayer={(_id, patch) => { onEdit(patch); setLayer(current => ({ ...current, ...patch } as typeof cue)) }}
+      onGroup={noop} onApplyStarterPrompt={noop} onGroupShift={noop} onEndEdit={noop} onMove={noop} onRemove={noop} onDetach={noop} onSelect={noop}
+      onVisibility={noop} onEditPending={noop} onRetry={noop} onPromptChange={noop} onSendPrompt={noop}
+      onAcceptSuggestion={noop} onCopySuggestion={noop} onImage={noop} />
+  }
+  render(<InspectorFixture />)
+  const user = userEvent.setup()
+  const control = screen.getByRole('spinbutton', { name: 'Start (frame)' })
+  await user.clear(control)
+  await user.type(control, '32')
+  await user.keyboard('{Enter}')
+  expect(onEdit.mock.calls).toEqual([[{ start: 32, sourceOffset: 2 }]])
+})
 
 function setup() {
   const scene = { ...createComposition(DEFAULT_OUTPUT), layers: [headline] }

@@ -2,6 +2,7 @@ import type { Composition, Layer } from './layers'
 import type { SceneCut, sampleSceneTransition } from './scene-transitions'
 import type { GeneratedTextLayout, TextMotion, layoutGeneratedText, paintGeneratedText } from './generated-text'
 import type { drawAction } from './action-scene/main'
+import type { drawMotion, planMotion } from './action-scene/motion-painter'
 
 export type LayerTiming = Pick<Layer, 'id' | 'start' | 'end'>
 export type LayerTimingOverride = LayerTiming | readonly LayerTiming[]
@@ -12,6 +13,8 @@ interface LayerRuntimeVisuals {
   layoutText: typeof layoutGeneratedText
   paintText: typeof paintGeneratedText
   drawAction?: typeof drawAction
+  drawMotion?: typeof drawMotion
+  planMotion?: typeof planMotion
 }
 
 // The isolated renderer embeds this function. Keep browser dependencies inside it.
@@ -81,6 +84,7 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
   }
 
   for (const layer of scene.layers) {
+    if (layer.kind === 'sound') continue
     if (layer.kind === 'effect') {
       if (layer.effect === 'grain') {
         const container = parent(layer)
@@ -106,10 +110,17 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
       width: length(layer.width, width), height: length(layer.height, height), opacity: String(layer.opacity),
     })
     switch (layer.kind) {
-      case 'action': {
+      case 'action':
+      case 'motion': {
         const canvas = stage.createElement('canvas')
-        canvas.width = Math.ceil(layer.width * width)
-        canvas.height = Math.ceil(layer.height * height)
+        if (layer.kind === 'motion') {
+          Object.assign(node.style, { left: '0', top: '0', width: width + 'px', height: height + 'px' })
+          canvas.width = 1
+          canvas.height = 1
+        } else {
+          canvas.width = Math.ceil(layer.width * width)
+          canvas.height = Math.ceil(layer.height * height)
+        }
         canvas.style.width = '100%'
         canvas.style.height = '100%'
         const context = canvas.getContext('2d')
@@ -214,6 +225,7 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
       const { start, end } = timing(item)
       return !item.hidden && frame >= start && frame < end
     }
+    const motion = visuals?.planMotion?.(scene, frame, preview)
     for (const group of scene.groups) {
       const node = groupNodes.get(group.id)
       if (!node) continue
@@ -236,6 +248,20 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
         if (ctx && (!group || visible(group))) {
           const { start, end } = timing(layer)
           visuals?.drawAction?.(ctx, layer.visual, ctx.canvas.width, ctx.canvas.height, frame, start, end, scene.output.fps)
+        }
+      }
+      if (layer.kind === 'motion') {
+        const ctx = actions.get(layer.id)
+        if (ctx && motion?.active.has(layer.id)) {
+          if (ctx.canvas.width !== width || ctx.canvas.height !== height) {
+            ctx.canvas.width = width
+            ctx.canvas.height = height
+          }
+          ctx.clearRect(0, 0, width, height)
+          visuals?.drawMotion?.(ctx, layer, motion, width, height)
+        } else if (ctx && ctx.canvas.width !== 1) {
+          ctx.canvas.width = 1
+          ctx.canvas.height = 1
         }
       }
       if (splitting.has(layer.id)) for (const child of Array.from(node.querySelectorAll<HTMLElement>('[data-word],[data-letter]'))) {

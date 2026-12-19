@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
 import type { Composition } from '../../../../packages/hyperframes/src/layers'
-import type { BeginLayerExport, BrowserLayerClaim, BrowserLayerStatus } from './browserExportTypes'
+import { BROWSER_LAYER_MAX_BYTES, type BeginLayerExport, type BrowserLayerClaim, type BrowserLayerLease,
+  type BrowserLayerStatus, type BrowserLayerUploadInput } from './browserExportTypes'
 import { HyperframeError, notFound, requireId } from './errors'
 import { authorizeLayerImages, validComposition } from './layers'
 import { lockProject } from './projects'
@@ -43,12 +44,32 @@ export function requireExportLease(row: ExportRow, leaseId: string) {
   }
 }
 
+type ResumeUpload = Omit<BrowserLayerUploadInput, 'leaseId'> & { leaseId?: string }
+
+function requireUploadFile(input: unknown): asserts input is ResumeUpload {
+  const fields = input as Partial<BrowserLayerUploadInput> | null
+  if (!fields || typeof fields.bytes !== 'number' || !Number.isSafeInteger(fields.bytes) || fields.bytes < 12 || fields.bytes > BROWSER_LAYER_MAX_BYTES ||
+      typeof fields.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(fields.sha256)) {
+    throw new HyperframeError('INVALID_EXPORT', 'Invalid MP4 size or checksum.')
+  }
+  if (fields.leaseId !== undefined) requireId(fields.leaseId)
+}
+
+export function requireBrowserLayerUpload(input: unknown): asserts input is BrowserLayerUploadInput {
+  requireUploadFile(input)
+  requireId(input.leaseId)
+}
+
+function lease(row: ExportRow): BrowserLayerLease {
+  return { state: 'claimed', exportId: String(row.id), revisionId: String(row.revision_id), leaseId: String(row.browser_lease_id),
+    expiresAt: new Date(row.browser_lease_expires_at).toISOString() }
+}
+
 async function claimed(tx: TransactionSql, row: ExportRow, userId: string): Promise<BrowserLayerClaim> {
   const document = validComposition(row.snapshot)
   const ids = new Set(document.layers.flatMap(layer => layer.kind === 'image' && layer.assetId ? [layer.assetId] : []))
   const images = await authorizeLayerImages(tx as unknown as Sql, userId, String(row.project_id), String(row.revision_id), document)
-  return { state: 'claimed', exportId: String(row.id), revisionId: String(row.revision_id), leaseId: String(row.browser_lease_id),
-    expiresAt: new Date(row.browser_lease_expires_at).toISOString(), document,
+  return { ...lease(row), document,
     images: Object.fromEntries(images.filter(image => ids.has(image.assetId)).map(image => [image.assetId,
       `/api/hyperframes/projects/${row.project_id}/revisions/${row.revision_id}/layers/assets/${image.assetId}`])) }
 }
@@ -79,7 +100,7 @@ export async function beginBrowserLayerExport(sql: Sql, userId: string, projectI
   const groups = new Map(scene.groups.map(group => [group.id, group]))
   if (!scene.layers.some(layer => {
     const group = layer.groupId ? groups.get(layer.groupId) : undefined
-    return layer.kind !== 'effect' && !layer.hidden && (layer.kind !== 'image' || layer.assetId) &&
+    return layer.kind !== 'effect' && layer.kind !== 'sound' && !layer.hidden && (layer.kind !== 'image' || layer.assetId) &&
       (!group || (!group.hidden && layer.start < group.end && group.start < layer.end))
   })) throw new HyperframeError('EMPTY_TIMELINE', 'Add a ready layer before rendering.')
   const digest = snapshotHash(scene)
@@ -113,6 +134,36 @@ export async function retryBrowserLayerExport(sql: Sql, userId: string, projectI
 
 export async function browserLayerExportStatus(sql: Sql, userId: string, projectId: string, exportId: string): Promise<BrowserLayerStatus> {
   return status(await ownedLayerExport(sql, userId, projectId, exportId))
+}
+
+export async function resumeBrowserLayerSave(sql: Sql, userId: string, projectId: string, exportId: string, requestKey: string,
+  input: unknown): Promise<BrowserLayerLease | BrowserLayerStatus> {
+  requireUploadFile(input)
+  return sql.begin(async tx => {
+    const receipt = await reserveRequest(tx, userId, requestKey, 'resume-browser-save', {
+      projectId, exportId, leaseId: input.leaseId ?? null, sha256: input.sha256, bytes: input.bytes,
+    })
+    await lockProject(tx, userId, projectId)
+    const row = await ownedLayerExport(tx, userId, projectId, exportId, true)
+    if (row.status === 'ready' || !row.browser_layer_export) return status(row)
+
+    const replaying = row.lease_active && row.browser_lease_id === receipt.result?.leaseId
+    if (row.lease_active && !replaying && row.browser_lease_id !== input.leaseId) return status(row)
+    const sameFile = row.sha256 === input.sha256 && Number(row.bytes) === input.bytes
+    if (row.lease_active && row.staging_key && !sameFile) {
+      throw new HyperframeError('EXPORT_INTEGRITY', 'The MP4 does not match the current upload.', 409)
+    }
+
+    const leaseId = replaying ? String(row.browser_lease_id) : randomUUID()
+    const staging = sameFile ? row.staging_key : null
+    const nextStatus = staging ? 'uploading' : 'rendering'
+    const [updated] = await tx`update hyperframe_exports set browser_lease_id=${leaseId},
+      browser_lease_expires_at=now()+interval '120 seconds',attempt=attempt+${replaying ? 0 : 1},
+      status=${nextStatus},error_message=null,staging_key=${staging},bytes=${input.bytes},sha256=${input.sha256}
+      where id=${exportId} returning *`
+    await finishRequest(tx, receipt.id, projectId, { exportId, leaseId })
+    return lease(updated!)
+  }) as Promise<BrowserLayerLease | BrowserLayerStatus>
 }
 
 export async function updateBrowserLayerLease(sql: Sql, userId: string, projectId: string, exportId: string, leaseId: string,

@@ -14,19 +14,40 @@ import {
 import { makeReadyPayload } from './editorFixtures'
 
 const exportMock = vi.hoisted(() => vi.fn(async () => undefined))
+const timelineExport = vi.hoisted(() => ({
+  readTimelineDrafts: vi.fn(async () => [] as unknown[]),
+  storeTimelineDraft: vi.fn(),
+  deleteTimelineDraft: vi.fn(),
+  saveEncodedTimeline: vi.fn(),
+}))
 
 vi.mock('@/lib/browserExport', () => ({
   browserExportSupport: () => ({ supported: true, reason: null }),
   exportClipMp4: exportMock,
 }))
+vi.mock('@/lib/hyperframes/browserTimelineDrafts', () => timelineExport)
+vi.mock('@/lib/hyperframes/browserSave', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/hyperframes/browserSave')>(),
+  saveEncodedTimeline: timelineExport.saveEncodedTimeline,
+}))
 
 afterEach(() => {
   cleanup()
+  window.localStorage.clear()
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   exportMock.mockClear()
+  timelineExport.readTimelineDrafts.mockReset().mockResolvedValue([])
+  timelineExport.storeTimelineDraft.mockReset()
+  timelineExport.deleteTimelineDraft.mockReset()
+  timelineExport.saveEncodedTimeline.mockReset()
 })
+
+function savedClipEdit(init?: RequestInit) {
+  const body = init?.method === 'PATCH' ? JSON.parse(String(init.body)) : {}
+  return Response.json({ ok: true, editVersion: typeof body.expectedVersion === 'number' ? body.expectedVersion + 1 : 0 })
+}
 
 const workspaceProps: EditorWorkspaceProps = {
   header: <div>Header</div>,
@@ -46,6 +67,32 @@ test('lays out header preview inspector and timeline', () => {
   ).toBeVisible()
   expect(screen.getByText('Timeline')).toBeVisible()
   expect(screen.getByRole('complementary', { name: 'Media' })).toBeVisible()
+})
+
+test('an opened generated timeline can save its retained MP4 without encoding again', async () => {
+  const payload = makeReadyPayload()
+  payload.clip.originRevisionId = 'original-revision'
+  const file = { blob: new Blob(['encoded'], { type: 'video/mp4' }), filename: 'pending.mp4',
+    requestKey: 'original-upload-key', snapshot: payload.clip.editSpec }
+  timelineExport.readTimelineDrafts.mockResolvedValue([file])
+  timelineExport.saveEncodedTimeline.mockResolvedValue(undefined)
+  timelineExport.deleteTimelineDraft.mockResolvedValue(undefined)
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.endsWith('/segment')) return new Response(new Blob(['media'], { type: 'video/mp4' }))
+    if (url.endsWith('/exports')) return Response.json({ videos: [] })
+    return Response.json(payload)
+  }))
+  Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:clip-1'), revokeObjectURL: vi.fn() })
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined)
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined)
+  const scope = { ownerId: 'owner-1', projectId: payload.clip.projectId, clipId: 'clip-1' }
+  await act(async () => { render(<ClipEditor clipId="clip-1" ownerId="owner-1" promptPanel={<div />} />) })
+  await waitFor(() => expect(timelineExport.readTimelineDrafts).toHaveBeenCalledWith(scope))
+  await userEvent.click(await screen.findByRole('button', { name: 'Lanjutkan simpan' }))
+  await waitFor(() => expect(timelineExport.deleteTimelineDraft).toHaveBeenCalledWith(scope, file.requestKey))
+  expect(timelineExport.saveEncodedTimeline).toHaveBeenCalledWith(scope.projectId, scope.clipId, file, expect.any(Function), expect.any(AbortSignal))
+  expect(exportMock).not.toHaveBeenCalled()
 })
 
 test('mobile media library opens as a sheet', async () => {
@@ -73,15 +120,15 @@ test('ready clip renders layered timeline and autosaves a split', async () => {
   const track = payload.clip.editSpec.timeline.tracks.find(item => item.id === payload.clip.editSpec.timeline.primaryTrackId)!
   track.clips[0]!.sourceOut = track.clips[0]!.sourceIn + 6
   payload.clip.editSpec.timeline.duration = 6
-  const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url.endsWith('/segment')) {
       return new Response(new Blob(['media'], { type: 'video/mp4' }))
     }
-    if (url.endsWith('/api/clips/clip-1')) {
+    if (url.endsWith('/api/clips/clip-1') && init?.method !== 'PATCH') {
       return Response.json(payload)
     }
-    return Response.json({ ok: true })
+    return savedClipEdit(init)
   })
   vi.stubGlobal('fetch', fetchMock)
   Object.assign(URL, {
@@ -118,6 +165,47 @@ test('ready clip renders layered timeline and autosaves a split', async () => {
   ).toBe(true)
 })
 
+test('reopens an offline draft for explicit review after another tab saves', async () => {
+  const payload = makeReadyPayload()
+  let online = false
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/segment')) return new Response(new Blob(['media'], { type: 'video/mp4' }))
+    if (init?.method !== 'PATCH') return Response.json(payload)
+    if (!online) throw new TypeError('offline')
+    return savedClipEdit(init)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:clip-1'), revokeObjectURL: vi.fn() })
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined)
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined)
+
+  const first = render(<ClipEditor clipId="clip-1" ownerId="owner-1" />)
+  await screen.findByLabelText('Preview video vertikal')
+  await userEvent.click(screen.getByRole('button', { name: 'Split' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Kembali ke hasil' }))
+  expect(await screen.findByText('Gagal menyimpan')).toBeVisible()
+  first.unmount()
+  const patches = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')
+  const offlineAttempts = patches().length
+  expect(offlineAttempts).toBeGreaterThan(0)
+
+  online = true
+  payload.clip.editVersion = 1
+  payload.clip.editSpec.crop.focusX = 0.75
+  render(<ClipEditor clipId="clip-1" ownerId="owner-1" />)
+  expect(await screen.findByText('Versi klip sudah berubah')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Buka versi tersimpan' })).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Tinjau draf lokal' }))
+  expect(await screen.findByRole('button', { name: /Sambungan/ })).toBeVisible()
+  expect(patches()).toHaveLength(offlineAttempts)
+
+  await userEvent.click(screen.getByRole('button', { name: 'Terapkan draf' }))
+  expect(await screen.findByText('Tersimpan')).toBeVisible()
+  expect(patches().map(([, init]) => JSON.parse(String(init!.body)).expectedVersion))
+    .toEqual([...Array(offlineAttempts).fill(0), 1])
+  expect(window.localStorage.length).toBe(0)
+})
+
 test('split then add transition autosaves the joint reference', async () => {
   const payload = makeReadyPayload()
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -128,7 +216,7 @@ test('split then add transition autosaves the joint reference', async () => {
     if (url.endsWith('/api/clips/clip-1') && init?.method !== 'PATCH') {
       return Response.json(payload)
     }
-    return Response.json({ ok: true })
+    return savedClipEdit(init)
   })
   vi.stubGlobal('fetch', fetchMock)
   Object.assign(URL, {
@@ -184,7 +272,7 @@ test('inserted image starts at playhead and autosaves V3', async () => {
     if (url.endsWith('/api/clips/clip-1') && init?.method !== 'PATCH') {
       return Response.json(payload)
     }
-    return Response.json({ ok: true })
+    return savedClipEdit(init)
   })
   vi.stubGlobal('fetch', fetchMock)
   Object.assign(URL, {
@@ -226,7 +314,7 @@ test('built-in sticker inserts with its preset transform and autosaves V3', asyn
     if (url.endsWith('/api/clips/clip-1') && init?.method !== 'PATCH') {
       return Response.json(payload)
     }
-    return Response.json({ ok: true })
+    return savedClipEdit(init)
   })
   vi.stubGlobal('fetch', fetchMock)
   Object.assign(URL, {
@@ -265,7 +353,7 @@ test('built-in sticker reaches the same asset map used by export', async () => {
     if (url.endsWith('/api/clips/clip-1') && init?.method !== 'PATCH') {
       return Response.json(payload)
     }
-    return Response.json({ ok: true })
+    return savedClipEdit(init)
   })
   vi.stubGlobal('fetch', fetchMock)
   Object.assign(URL, {
@@ -488,7 +576,7 @@ test('explains why export is paused during a clip style preview', () => {
 
 test('playback survives a playhead re-render (no controller recreation)', async () => {
   const payload = makeReadyPayload()
-  const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url.endsWith('/segment')) {
       return new Response(new Blob(['media'], { type: 'video/mp4' }))
@@ -496,7 +584,7 @@ test('playback survives a playhead re-render (no controller recreation)', async 
     if (url.endsWith('/api/clips/clip-1')) {
       return Response.json(payload)
     }
-    return Response.json({ ok: true })
+    return savedClipEdit(init)
   })
   vi.stubGlobal('fetch', fetchMock)
   Object.assign(URL, {

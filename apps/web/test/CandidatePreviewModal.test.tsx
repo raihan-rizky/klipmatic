@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { CandidateView } from '@/lib/candidates'
 import { CandidatePreviewModal } from '@/components/CandidatePreviewModal'
 
-const navigation = vi.hoisted(() => ({ push: vi.fn() }))
+const navigation = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => navigation }))
 
 const candidate3: CandidateView = {
@@ -57,6 +57,7 @@ function props(overrides: Partial<React.ComponentProps<typeof CandidatePreviewMo
 beforeEach(() => {
   fetchMock.mockReset()
   navigation.push.mockReset()
+  navigation.refresh.mockReset()
   pause.mockReset()
   play.mockReset()
   load.mockReset()
@@ -104,6 +105,22 @@ test('Play creates clip, polls ready, and never autoplays', async () => {
   ))
   expect(onClipResolved).toHaveBeenCalledWith(candidate3.id, 'clip-3')
   expect(play).not.toHaveBeenCalled()
+})
+
+test('Play on a deferred candidate uses its preview job and leaves the source clip untouched', async () => {
+  const url = '/api/candidates/' + candidate3.id + '/preview'
+  fetchMock.mockImplementationOnce(() => jsonResponse({
+    candidateId: candidate3.id, status: 'pending', jobId: 'preview-job', url: null, errorCode: null,
+  }, 202))
+  fetchMock.mockImplementationOnce(() => jsonResponse({
+    candidateId: candidate3.id, status: 'ready', jobId: 'preview-job', url: url + '-file', errorCode: null,
+  }))
+  const onClipResolved = vi.fn()
+  render(<CandidatePreviewModal {...props({ candidate: { ...candidate3, previewStatus: 'deferred' }, onClipResolved })} />)
+  fireEvent.click(screen.getByRole('button', { name: /Putar preview/i }))
+  expect(await screen.findByTestId('candidate-preview-video', {}, { timeout: 3000 })).toHaveAttribute('src', url + '-file')
+  expect(fetchMock.mock.calls.map(([target, options]) => [target, options?.method])).toEqual([[url, 'POST'], [url, 'GET']])
+  expect(onClipResolved).not.toHaveBeenCalled()
 })
 
 test('transient status error retries with bounded delay', async () => {

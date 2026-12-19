@@ -37,7 +37,7 @@ export function findSceneCuts(scene: Composition, timing?: LayerTimingOverride):
   const visible = (group: LayerGroup, frame: number) => scene.layers.filter(layer => {
     const interval = canvasTimingFor(layer, timing)
     return layer.groupId === group.id && !layer.hidden && layer.opacity > 0 && interval.start <= frame && frame < interval.end &&
-      layer.kind !== 'effect' && (layer.kind !== 'image' || !!layer.assetId)
+      layer.kind !== 'effect' && layer.kind !== 'sound' && (layer.kind !== 'image' || !!layer.assetId)
   })
   return groups.slice(1).flatMap((to, index) => {
     const from = groups[index]!

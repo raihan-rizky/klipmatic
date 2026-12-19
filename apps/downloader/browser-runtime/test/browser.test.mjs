@@ -118,6 +118,31 @@ function issuerResponse(receive, statusCode, headers, body = '') {
   return request;
 }
 
+test('a private whitelist configuration enables one fallback on a primary transport error', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const fixture = await setup(t, { connectStatus: 503 });
+  const path = join(fixture.root, 'session.json');
+  await writeFile(path, JSON.stringify({
+    ...fixture.config, egressUrl: 'https://neutral.invalid/ip',
+    fallback711Proxy: { enabled: true, provider: '711proxy', gatewayIps: ['8.8.4.4'], ttlSeconds: 1800 },
+  }), { mode: 0o600 });
+  const previous = process.env.CLIPROXY_SESSION_CONFIG_FILE;
+  process.env.CLIPROXY_SESSION_CONFIG_FILE = path;
+  t.after(() => {
+    if (previous === undefined) delete process.env.CLIPROXY_SESSION_CONFIG_FILE;
+    else process.env.CLIPROXY_SESSION_CONFIG_FILE = previous;
+  });
+  const methods = [];
+  await assert.rejects(startSession({ ...fixture.request(1), url: watchUrl }, {
+    allocatorRequest(_endpoint, options, receive) {
+      methods.push(options.method);
+      return issuerResponse(receive, 429, { 'retry-after': '60' });
+    },
+  }), { category: 'PROXY_UNAVAILABLE', httpStatus: 429, responseFrom: 'proxy' });
+  assert.deepEqual(methods, ['GET']);
+  assert.equal(fixture.tunnelHeaders.length, 1);
+});
+
 test('isolated failover refuses the old list of fallback providers', async t => {
   const { startSession } = await import('../browser.mjs');
   const fixture = await setup(t);

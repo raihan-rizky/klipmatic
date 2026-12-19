@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import logging
 import os
+from functools import partial
 from pathlib import Path
 
-from app.candidate_batch import handle_candidate_batch
+from app.candidate_batch import handle_candidate_batch, render_thumbnail
 from app.face_focus import compute_focus_x as _default_compute_focus_x
 from app.ffmpeg import crop_vertical as _default_crop_vertical
+from app.ffmpeg import extract_thumbnail as _extract_thumbnail
 from app.media_batch import MediaOutput, verify_local_media
 from app.source_provider import direct_env
 from app.source_session import job_source_session
@@ -46,10 +48,13 @@ def render_candidate_preview(item, path, session, *, require_audio=False, extrac
 def handle_render_previews(conn, job, *, storage=None, download=_default_download_section,
         extract_frames=_extract_frames, compute_focus=_default_compute_focus_x,
         crop=_default_crop_vertical, workdir=None, session_factory=job_source_session,
-        resolve_media=_resolve_media, verify=verify_local_media, limits=None):
-    def process(item, path, session):
-        return render_candidate_preview(item, path, session, extract_frames=extract_frames,
-                                        compute_focus=compute_focus, crop=crop)
-    handle_candidate_batch(conn, job, kind='preview', storage=storage, workdir=workdir, limits=limits,
+        resolve_media=_resolve_media, verify=verify_local_media, limits=None, extract_thumbnail=_extract_thumbnail):
+    reuse_range = job.type == 'render_candidate_preview' and job.payload.get('reuse_candidate_range') is True
+    processors = {}
+    if reuse_range:
+        processors['thumbnail'] = partial(render_thumbnail, extract=extract_thumbnail, full_range=True)
+    processors['preview'] = partial(render_candidate_preview, require_audio=reuse_range,
+                                    extract_frames=extract_frames, compute_focus=compute_focus, crop=crop)
+    handle_candidate_batch(conn, job, storage=storage, workdir=workdir, limits=limits,
         session_factory=session_factory, resolve_media=resolve_media, download=download,
-        verify=verify, process=process, select_range=lambda start, end: (start, end))
+        verify=verify, processors=processors, select_range=lambda start, end: (start, end))

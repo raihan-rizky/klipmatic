@@ -1,4 +1,5 @@
 import { DEFAULT_OUTPUT, type OutputSettings } from '../../../../packages/hyperframes/src/contracts'
+import type { MotionStyleId } from '../../../../packages/hyperframes/src/motion-styles'
 import type { WorkerAvailabilitySnapshot } from '../workerJobs'
 
 export interface HyperframeDraft {
@@ -9,7 +10,9 @@ export interface HyperframeDraft {
   baseRevisionId: string | null
   layerStyleId?: string | null
   layerPresentation?: 'separate' | 'grouped'
+  soundEffects?: boolean
   generationMode?: 'modules'
+  motionStyleId?: MotionStyleId
 }
 
 export const DEFAULT_DRAFT: HyperframeDraft = { prompt: '', starterId: null, output: DEFAULT_OUTPUT, assetIds: [], baseRevisionId: null }

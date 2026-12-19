@@ -4,6 +4,7 @@ import { canvasEffectActive, canvasEffectTransform, canvasItemVisible, canvasPai
 import { findSceneCuts, sampleSceneTransition } from './scene-transitions'
 import { layoutGeneratedText, paintGeneratedText, type GeneratedTextLayout } from './generated-text'
 import { drawAction } from './action-scene/main'
+import { drawMotion, planMotion } from './action-scene/motion-painter'
 
 export type LayerCanvasContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export type LayerCanvasSurface = HTMLCanvasElement | OffscreenCanvas
@@ -175,8 +176,8 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
     })
   }
 
-  function drawLayer(ctx: LayerCanvasContext, layer: Layer, frame: number, timing?: LayerTimingOverride, position?: LayerPosition) {
-    if (!canvasItemVisible(layer, frame, timing)) return
+  function drawLayer(ctx: LayerCanvasContext, layer: Layer, frame: number, motion: ReturnType<typeof planMotion>, timing?: LayerTimingOverride, position?: LayerPosition) {
+    if (layer.kind === 'sound' || !canvasItemVisible(layer, frame, timing)) return
     ctx.save()
     if (layer.kind === 'effect') {
       if (layer.effect === 'grain' && layer.intensity * layer.opacity > 0) {
@@ -197,6 +198,13 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
         ctx.globalAlpha *= layer.intensity * layer.opacity * .38
         ctx.drawImage(grain.canvas, 0, 0, width, height)
       }
+      ctx.restore()
+      return
+    }
+    if (layer.kind === 'motion') {
+      ctx.globalAlpha *= layer.opacity
+      transform(ctx, layer.id, width, height, frame, timing)
+      drawMotion(ctx, layer, motion, width, height)
       ctx.restore()
       return
     }
@@ -231,11 +239,11 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
     ctx.restore()
   }
 
-  function drawGroup(group: LayerGroup, layers: Layer[], frame: number, timing?: LayerTimingOverride, position?: LayerPosition) {
+  function drawGroup(group: LayerGroup, layers: Layer[], frame: number, motion: ReturnType<typeof planMotion>, timing?: LayerTimingOverride, position?: LayerPosition) {
     if (!canvasItemVisible(group, frame, timing)) return
     groupSurface ??= surface(width, height)
     groupSurface.clearRect(0, 0, width, height)
-    for (const layer of layers) drawLayer(groupSurface, layer, frame, timing, position)
+    for (const layer of layers) drawLayer(groupSurface, layer, frame, motion, timing, position)
     context.save()
     context.globalAlpha *= group.opacity
     const x = position?.id === group.id ? position.x : group.x
@@ -262,9 +270,10 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
       context.globalCompositeOperation = 'source-over'
       context.fillStyle = '#121310'
       context.fillRect(0, 0, width, height)
+      const motion = planMotion(scene, frame, timing, position)
       for (const unit of canvasPaintUnits(scene)) {
-        if (unit.kind === 'layer') drawLayer(context, unit.layer, frame, timing, position)
-        else drawGroup(unit.group, unit.layers, frame, timing, position)
+        if (unit.kind === 'layer') drawLayer(context, unit.layer, frame, motion, timing, position)
+        else drawGroup(unit.group, unit.layers, frame, motion, timing, position)
       }
       const cut = sampleSceneTransition(timing ? findSceneCuts(scene, timing) : sceneCuts, frame)
       if (cut) {

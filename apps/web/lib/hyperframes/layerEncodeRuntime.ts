@@ -3,6 +3,7 @@ import { prepareLayerCanvasMedia } from '../../../../packages/hyperframes/src/la
 import type { Composition } from '../../../../packages/hyperframes/src/layers'
 import { openBrowserMp4 } from '../browserMp4'
 import { BROWSER_LAYER_MAX_BYTES } from './browserExportTypes'
+import { mixLayerAudio } from './layerAudio'
 
 export interface LayerEncodeInput {
   document: Composition
@@ -64,14 +65,27 @@ export function createLayerEncoder(open: (input: LayerEncodeInput) => Promise<En
 
 export function encodeOnCanvas(canvas: LayerCanvasSurface, input: LayerEncodeInput) {
   return createLayerEncoder(async ({ document: scene, images, signal }) => {
+    const audio = await mixLayerAudio(scene, signal)
     const media = await prepareLayerCanvasMedia(scene, images, signal)
+    let renderer: ReturnType<typeof createLayerCanvasRenderer> | undefined
     try {
       signal.throwIfAborted()
-      const renderer = createLayerCanvasRenderer(layerCanvasContext(canvas), scene, media)
-      const sink = await openBrowserMp4(canvas, { ...scene.output, withAudio: false, maxBytes: BROWSER_LAYER_MAX_BYTES })
-      return { ...sink, prepareFrame: media.prepareFrame, draw: renderer.draw, dispose: () => {
-        renderer.dispose(); media.dispose(); canvas.width = 0; canvas.height = 0
-      } }
-    } catch (error) { media.dispose(); canvas.width = 0; canvas.height = 0; throw error }
+      const drawing = renderer = createLayerCanvasRenderer(layerCanvasContext(canvas), scene, media)
+      const sink = await openBrowserMp4(canvas, { ...scene.output, withAudio: audio !== null, maxBytes: BROWSER_LAYER_MAX_BYTES })
+      return {
+        ...sink, prepareFrame: media.prepareFrame, draw: drawing.draw,
+        async finish() {
+          if (audio) await sink.addAudio(audio)
+          signal.throwIfAborted()
+          return sink.finish()
+        },
+        dispose() {
+          drawing.dispose()
+          media.dispose()
+          canvas.width = 0
+          canvas.height = 0
+        },
+      }
+    } catch (error) { renderer?.dispose(); media.dispose(); canvas.width = 0; canvas.height = 0; throw error }
   })(input)
 }

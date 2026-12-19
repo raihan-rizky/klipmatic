@@ -1,7 +1,28 @@
+import { lookup } from 'node:dns';
+import http from 'node:http';
 import https from 'node:https';
-import { retryAfterEpoch, SessionError } from './proxy.mjs';
+import { publicIPv4, retryAfterEpoch, SessionError } from './proxy.mjs';
 
 const maxResponseBytes = 2048;
+
+// IP whitelist authentication. Only a duration from the private configuration
+// goes into the dashboard URL. The response travels over plaintext HTTP.
+const stickyAsia = 'http://as.rotgbapi.trustsource.live:8089/gen?zone=custom&ptype=1&count=1'
+  + '&proto=http&stype=text&split=\\r\\n&sessType=sticky&sessTime=';
+
+function lookupPublic(host, _options, callback) {
+  lookup(host, { family: 4 }, (error, address) => {
+    if (error || !publicIPv4(address)) return callback(invalidAllocation());
+    callback(null, address, 4);
+  });
+}
+
+export function workerStandby(config) {
+  const entry = config.fallback711Proxy;
+  if (entry?.enabled === undefined || entry.enabled === false) return null;
+  if (entry.enabled !== true || !config.egressUrl?.startsWith('https://')) throw new SessionError('PROXY_CONFIG');
+  return configured711Proxy(entry);
+}
 
 function httpsLocation(raw) {
   if (typeof raw !== 'string' || raw.length > maxResponseBytes || !/^https:\/\/[a-z0-9.-]/i.test(raw)
@@ -20,6 +41,16 @@ export function configured711Proxy(entry) {
   if (Array.isArray(entry) || entry?.provider !== '711proxy') {
     throw new SessionError('PROXY_CONFIG');
   }
+  if (entry.enabled === true) {
+    const { ttlSeconds, gatewayIps } = entry;
+    if (!Number.isInteger(ttlSeconds) || ttlSeconds < 300 || ttlSeconds > 10800 || ttlSeconds % 60 !== 0
+      || !Array.isArray(gatewayIps) || !gatewayIps.length || !gatewayIps.every(publicIPv4)
+      || Object.keys(entry).some(key => !['provider', 'enabled', 'ttlSeconds', 'gatewayIps'].includes(key))) {
+      throw new SessionError('PROXY_CONFIG');
+    }
+    return { endpoint: new URL(stickyAsia + ttlSeconds / 60), ttlSeconds, gatewayIps: new Set(gatewayIps) };
+  }
+  // The authenticated HTTPS test contract requires an injected transport in startSession.
   const endpoint = httpsLocation(entry.endpoint);
   const proxy = httpsLocation(entry.proxyOrigin);
   if (proxy.pathname !== '/' || endpoint.pathname === '/'
@@ -34,8 +65,15 @@ function invalidAllocation() {
   return new SessionError('PROXY_UNAVAILABLE', null, null, 'proxy');
 }
 
-function locationFromText(body, proxyOrigin) {
+function locationFromText(body, { proxyOrigin, gatewayIps }) {
   const line = body.toString('utf8').replace(/\r?\n$/, '');
+  if (gatewayIps) {
+    const match = /^([\d.]+):([1-9]\d{3,4})$/.exec(line);
+    if (!match || !gatewayIps.has(match[1]) || Number(match[2]) < 1024 || Number(match[2]) > 65535) {
+      throw invalidAllocation();
+    }
+    return new URL('http://' + line);
+  }
   if (!/^https:\/\/[a-z0-9._~-]+:[a-z0-9._~-]+@[a-z0-9.-]+(?::[1-9]\d{0,4})?\/?$/i.test(line)) {
     throw invalidAllocation();
   }
@@ -52,7 +90,7 @@ function allocatorHttpError(status, headers) {
     status, retryAfterEpoch(headers['retry-after']), 'proxy');
 }
 
-export async function allocateFromProvider(allocator, { deadlineEpochMs, signal, request = https.request }) {
+export async function allocateFromProvider(allocator, { deadlineEpochMs, signal, request }) {
   const started = Date.now();
   const remaining = Math.min(8000, deadlineEpochMs - started);
   if (signal?.aborted) throw new SessionError('SESSION_CANCELLED');
@@ -62,11 +100,15 @@ export async function allocateFromProvider(allocator, { deadlineEpochMs, signal,
   let req;
   try {
     const proxy = await new Promise((resolve, reject) => {
-      const options = {
+      const options = allocator.gatewayIps ? {
+        method: 'GET', agent: false, signal: life, headers: { accept: 'text/plain' },
+        family: 4, lookup: lookupPublic,
+      } : {
         method: 'POST', agent: false, minVersion: 'TLSv1.2', rejectUnauthorized: true, signal: life,
         headers: { accept: 'text/plain', authorization: 'Bearer ' + allocator.token, 'content-length': '0' },
       };
-      req = request(allocator.endpoint, options, response => {
+      const send = request ?? (allocator.gatewayIps ? http.request : https.request);
+      req = send(allocator.endpoint, options, response => {
         if (response.statusCode !== 200) {
           response.destroy();
           reject(allocatorHttpError(response.statusCode, response.headers));
@@ -91,7 +133,7 @@ export async function allocateFromProvider(allocator, { deadlineEpochMs, signal,
         response.once('aborted', () => reject(invalidAllocation()));
         response.once('error', () => reject(invalidAllocation()));
         response.once('end', () => {
-          try { resolve(locationFromText(Buffer.concat(parts), allocator.proxyOrigin)); }
+          try { resolve(locationFromText(Buffer.concat(parts), allocator)); }
           catch { reject(invalidAllocation()); }
         });
       });
