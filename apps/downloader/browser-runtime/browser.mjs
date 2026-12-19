@@ -1,7 +1,8 @@
 import { mkdir, realpath, lstat, rm, writeFile, readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { allocateLease, egressFingerprint, proxyCanRetry, sessionDiagnostic, SessionError } from './proxy.mjs';
+import { allocateLease, egressFingerprint, proxyCanRetry, retryAfterEpoch, sessionDiagnostic, SessionError } from './proxy.mjs';
 import { launchMcp } from './mcp.mjs';
+import { readSourceContext, watchVideoId } from './watch-page.mjs';
 
 const textOf = result => (result?.content ?? []).filter(c => c.type === 'text').map(c => c.text).join('\n');
 function jsonOf(result) {
@@ -131,16 +132,32 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     phase = 'source_navigation';
     await navigate({ pageId, type: 'url', url: input.url, initScript: pauseScript });
     phase = 'source_context';
-    const browserState = await evaluate(pageId, `async () => {
-      for (const media of document.querySelectorAll('video,audio')) { media.autoplay = false; media.pause(); }
-      // Only outgoing headers are needed. A stalled HEAD body/response must
-      // not consume the bootstrap budget or prevent inspecting that request.
-      await fetch(location.href, { method: 'HEAD', cache: 'no-store', redirect: 'error',
-        signal: AbortSignal.timeout(3000) }).catch(() => {});
-      return { url: location.href, userAgent: navigator.userAgent, cookie: document.cookie };
-    }`);
+    const requested = new URL(input.url);
+    const id = watchVideoId(requested);
+    const browserState = await evaluate(pageId, `() => (${readSourceContext.toString()})(${JSON.stringify(id)})`);
     const source = new URL(browserState.url);
-    if (source.hostname !== new URL(input.url).hostname) throw new SessionError('SOURCE_REDIRECT');
+    if (browserState.documentStatus === 429 || browserState.headLimited) {
+      let retry = browserState.retryAfter;
+      if (browserState.documentStatus === 429) {
+        try {
+          const list = textOf(await tool('list_network_requests', { pageId, resourceTypes: ['document'] }, 3000));
+          const request = list.split('\n').map(line => line.match(/^reqid=(\d+) GET (\S+)/))
+            .findLast(entry => entry?.[2] === source.href);
+          if (request) {
+            const detail = textOf(await tool('get_network_request', { pageId, reqid: Number(request[1]) }, 3000));
+            const headers = detail.split(/^#+ Response Headers\s*$/im)[1]?.split(/^#+ /m)[0];
+            retry = headers?.match(/^\s*-?\s*retry-after:\s*([^\r\n]+)$/im)?.[1];
+          }
+        } catch { /* Keep the confirmed 429 if the diagnostic is unavailable. */ }
+      }
+      throw new SessionError('SOURCE_HTTP', 429, retryAfterEpoch(retry), 'source');
+    }
+    const deniedStatus = [401, 403].includes(browserState.documentStatus) ? browserState.documentStatus : null;
+    if (browserState.restricted || deniedStatus) throw new SessionError('SOURCE_RESTRICTED', deniedStatus, null, 'source');
+    if ([404, 410].includes(browserState.documentStatus)) {
+      throw new SessionError('SOURCE_HTTP', browserState.documentStatus, null, 'source');
+    }
+    if (source.hostname !== requested.hostname) throw new SessionError('SOURCE_REDIRECT');
     phase = 'read_cookies';
     const requests = textOf(await tool('list_network_requests', { pageId, resourceTypes: ['fetch'] }));
     const matching = requests.split('\n').filter(line => line.includes(' HEAD ') && line.includes(source.origin));
@@ -160,7 +177,8 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     const cookieFile = join(input.profileDir, 'cookies.txt');
     await writeFile(cookieFile, cookieJar(cookieHeader, source.hostname, source.protocol === 'https:'), { mode: 0o600 });
     const ready = { proxyUrl: lease.proxyUrl, cookieFile, userAgent: browserState.userAgent,
-      egressFingerprint: lease.fingerprint, expiresAt: lease.expiresAt, extractorArgs: [] };
+      egressFingerprint: lease.fingerprint, expiresAt: lease.expiresAt, extractorArgs: [],
+      ...(browserState.pageMetadata ? { pageMetadata: browserState.pageMetadata } : {}) };
     remaining();
     signal?.addEventListener('abort', closeOnAbort, { once: true });
     return {
@@ -178,7 +196,8 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
   } catch (error) {
     const target = phase === 'browser_egress' ? config.egressUrl
       : ['source_navigation', 'source_context'].includes(phase) ? input.url : null;
-    const failure = (target && lease?.connectFailure(target)) || error;
+    const failure = error instanceof SessionError && error.responseFrom === 'source'
+      ? error : (target && lease?.connectFailure(target)) || error;
     try { await close(); }
     catch {
       const failure = new SessionError('BROWSER_CLEANUP');

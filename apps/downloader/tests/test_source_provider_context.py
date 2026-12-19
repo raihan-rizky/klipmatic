@@ -4,6 +4,8 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from email.utils import format_datetime
+from io import BytesIO
+from types import SimpleNamespace
 
 import pytest
 from app import ytdlp
@@ -57,6 +59,86 @@ def test_metadata_fallback_uses_this_attempt_not_global_adapter(monkeypatch):
     monkeypatch.setenv('YOUTUBE_ADAPTER_URL', 'http://127.0.0.1:1')
     result = fetch_metadata('https://youtu.be/dQw4w9WgXcQ', session=Session())
     assert result.title == 'Current attempt' and result.duration_sec == 30
+
+
+WATCH_URL = 'https://www.youtube.com/watch?v=srREmJr8BwI'
+PAGE_METADATA = {
+    'videoId': 'srREmJr8BwI', 'title': 'Current video', 'channel': 'Creator',
+    'durationSec': 87, 'availability': 'unlisted', 'thumbnailUrl': None,
+}
+
+
+@pytest.mark.parametrize('availability', ['unlisted', 'unknown'])
+def test_valid_watch_metadata_skips_the_extractor(monkeypatch, availability):
+    def extract(*_args, **_kwargs):
+        pytest.fail('The current watch page already supplied valid metadata')
+
+    monkeypatch.setattr(ytdlp, 'source_command', extract)
+    session = SimpleNamespace(page_metadata={**PAGE_METADATA, 'availability': availability})
+    result = ytdlp.probe_with_fallback(WATCH_URL, session=session)
+    assert (result.title, result.duration_sec, result.availability, result.provider) == (
+        'Current video', 87, availability, 'youtube-watch-page',
+    )
+
+
+@pytest.mark.parametrize('override', [{'videoId': 'dQw4w9WgXcQ'}, {'durationSec': 0},
+                                     {'durationSec': True}, {'durationSec': float('inf')}, {'title': ''}])
+def test_incomplete_or_mismatched_watch_metadata_uses_normal_extraction(monkeypatch, override):
+    monkeypatch.setattr(ytdlp, 'source_command', lambda *_args, **_kwargs:
+        subprocess.CompletedProcess([], 0, '{"title":"Extractor title","duration":27}', ''))
+    session = SimpleNamespace(page_metadata={**PAGE_METADATA, **override})
+    result = ytdlp.probe_with_fallback(WATCH_URL, session=session)
+    assert (result.title, result.duration_sec, result.provider) == ('Extractor title', 27, 'yt-dlp')
+
+
+def test_watch_metadata_preserves_the_duration_limit(monkeypatch):
+    def extract(*_args, **_kwargs):
+        pytest.fail('The page confirmed the source exceeds the duration limit')
+
+    monkeypatch.setattr(ytdlp, 'source_command', extract)
+    session = SimpleNamespace(page_metadata={**PAGE_METADATA, 'durationSec': 14401})
+    with pytest.raises(JobError) as error:
+        ytdlp.probe_with_fallback(WATCH_URL, session=session)
+    assert error.value.code == 'SOURCE_TOO_LONG' and error.value.terminal
+
+
+def test_extractor_login_refusal_does_not_start_the_metadata_fallback(monkeypatch):
+    monkeypatch.setattr(ytdlp, 'source_command', lambda *_args, **_kwargs:
+        subprocess.CompletedProcess([], 1, '', "Sign in to confirm you're not a bot"))
+
+    def fallback(_url):
+        pytest.fail('A source requiring sign-in must wait for authorized access')
+
+    with pytest.raises(JobError) as error:
+        ytdlp.probe_with_fallback(WATCH_URL, session=SimpleNamespace(metadata_fetch=fallback))
+    assert (error.value.code, error.value.reason, error.value.terminal) == (
+        'SOURCE_BLOCKED', 'SOURCE_RESTRICTED', True,
+    )
+
+
+def test_youtube_player_rate_limit_stops_at_the_first_rejected_request(monkeypatch, capsys):
+    from app.source_extract import main
+    from yt_dlp import YoutubeDL
+    from yt_dlp.networking import Response
+    from yt_dlp.networking.exceptions import HTTPError
+
+    requests = []
+
+    def respond(_downloader, request):
+        if '/youtubei/v1/next' in request.url:
+            return Response(BytesIO(b'{}'), request.url, {}, status=200)
+        requests.append(request.url)
+        raise HTTPError(Response(BytesIO(), request.url,
+                                 {'Retry-After': 'Sat, 01 Jan 2050 00:00:00 GMT'}, status=429))
+
+    monkeypatch.setattr(YoutubeDL, 'urlopen', respond)
+    assert main(['--ignore-config', '--no-plugin-dirs', '--retries', '0', '--extractor-retries', '0',
+                 '--extractor-args', 'youtube:player_skip=webpage,configs,js;skip=hls,dash', WATCH_URL]) == 1
+    assert len(requests) == 1 and '/youtubei/v1/player' in requests[0]
+    failure = json.loads(capsys.readouterr().err)
+    assert (failure['reason'], failure['http_status'], failure['retry_after']) == (
+        'RATE_LIMIT', 429, '2050-01-01T00:00:00+00:00',
+    )
 
 
 @pytest.mark.parametrize('url,kind,expected_seconds', [

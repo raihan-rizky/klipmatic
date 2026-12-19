@@ -38,7 +38,7 @@ def classify_source_error(text: str) -> JobError:
     for pattern, code, reason in (
         (r'not made this video available in your country|geo.?restrict', 'SOURCE_GEOBLOCKED', 'SOURCE_RESTRICTED'),
         (r'confirm your age|age.?restrict', 'SOURCE_AGE_RESTRICTED', 'SOURCE_RESTRICTED'),
-        (r'private video|is private|removed by the uploader|video unavailable|does not exist', 'SOURCE_UNAVAILABLE', 'SOURCE_UNAVAILABLE'),
+        (r'private video|is private|removed by the uploader|does not exist', 'SOURCE_UNAVAILABLE', 'SOURCE_UNAVAILABLE'),
     ):
         if re.search(pattern, text, re.IGNORECASE):
             return JobError(code, 'The source is unavailable for this request.', True, reason=reason)
@@ -46,8 +46,12 @@ def classify_source_error(text: str) -> JobError:
     if match:
         after = re.search(r'^\s*Retry-After:\s*(.+)$', text, re.IGNORECASE | re.MULTILINE)
         return http_error(int(match[1] or match[2]), after[1].strip() if after else None)
-    if re.search(r'not a bot|sign in to confirm|too many requests', text, re.IGNORECASE):
+    if re.search(r'not a bot|sign in to confirm', text, re.IGNORECASE):
+        return JobError('SOURCE_BLOCKED', 'Source access requires sign-in.', True, reason='SOURCE_RESTRICTED')
+    if re.search(r'too many requests', text, re.IGNORECASE):
         return JobError('SOURCE_BLOCKED', 'Source access was blocked.', reason='SOURCE_HTTP')
+    if re.search(r'video unavailable', text, re.IGNORECASE):
+        return JobError('SOURCE_UNAVAILABLE', 'The source is unavailable for this request.', True, reason='SOURCE_UNAVAILABLE')
     if re.search(r'unable to extract|player response|nsig|signature|po.?token|requested format', text, re.IGNORECASE):
         return JobError('INTERNAL', 'Source extraction did not complete.', reason='EXTRACTOR')
     return JobError('INTERNAL', 'Source transport did not complete.', reason='SOURCE_NETWORK')

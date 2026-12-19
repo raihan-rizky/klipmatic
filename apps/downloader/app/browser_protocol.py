@@ -30,14 +30,16 @@ log = logging.getLogger(__name__)
 
 
 def session_error(reason, http_status=None):
-    if reason == 'SOURCE_HTTP' and type(http_status) is int and 100 <= http_status <= 599:
-        return http_error(http_status)
+    status = http_status if type(http_status) is int and 100 <= http_status <= 599 else None
+    if reason == 'SOURCE_HTTP' and status is not None:
+        return http_error(status)
     if reason == 'EXTRACTOR':
         return JobError('INTERNAL', 'Source extraction did not complete.', reason='EXTRACTOR')
     if reason == 'SOURCE_UNSUPPORTED':
         return JobError('SOURCE_UNSUPPORTED', 'This source is not supported.', True, reason='SOURCE_UNSUPPORTED')
+    if reason == 'SOURCE_RESTRICTED':
+        return JobError('SOURCE_BLOCKED', 'Source access was refused.', True, reason=reason, http_status=status)
     reason = reason if isinstance(reason, str) and reason in _CATEGORIES else 'PROTOCOL'
-    status = http_status if type(http_status) is int and 100 <= http_status <= 599 else None
     return JobError('INTERNAL', 'The source session could not complete.',
                     reason in {'PROXY_AUTH', 'PROXY_CONFIG', 'BROWSER_CONFIG', 'UNSUPPORTED_PLATFORM'},
                     reason=reason, http_status=status)
@@ -84,11 +86,12 @@ class SessionRequest:
 
 
 class SessionReady:
-    __slots__ = ('cookie_file', 'egress_fingerprint', 'expires_at', 'extractor_args', 'proxy_url', 'user_agent')
+    __slots__ = ('cookie_file', 'egress_fingerprint', 'expires_at', 'extractor_args', 'page_metadata', 'proxy_url', 'user_agent')
 
-    def __init__(self, proxy_url, cookie_file, user_agent, egress_fingerprint, expires_at, extractor_args):
+    def __init__(self, proxy_url, cookie_file, user_agent, egress_fingerprint, expires_at, extractor_args, page_metadata=None):
         self.proxy_url, self.cookie_file, self.user_agent = proxy_url, Path(cookie_file), user_agent
         self.egress_fingerprint, self.expires_at, self.extractor_args = egress_fingerprint, expires_at, tuple(extractor_args)
+        self.page_metadata = page_metadata
 
     def __repr__(self):
         return 'SessionReady(<private>)'
@@ -107,7 +110,8 @@ class SessionReady:
                     or '\r' in data['userAgent'] or '\n' in data['userAgent'] or not math.isfinite(expires)
                     or not isinstance(data['extractorArgs'], list) or any(not isinstance(a, str) for a in data['extractorArgs'])):
                 raise ValueError()
-            return cls(data['proxyUrl'], cookie, data['userAgent'], data['egressFingerprint'], expires, data['extractorArgs'])
+            return cls(data['proxyUrl'], cookie, data['userAgent'], data['egressFingerprint'], expires,
+                       data['extractorArgs'], data.get('pageMetadata'))
         except (KeyError, TypeError, ValueError):
             raise session_error('PROTOCOL') from None
 

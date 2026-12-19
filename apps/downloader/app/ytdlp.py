@@ -1,18 +1,22 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from app.errors import JobError
 from app.media_transfer import download_file, download_range
+from app.observability import emit
 from app.resolved_media import ResolvedMedia, invalid_media
 from app.source_errors import classify_source_error
 from app.source_provider import DEFAULT_SOURCE_COMMAND_TIMEOUT_SEC, source_command
-from app.source_urls import source_access_url
+from app.source_urls import extract_video_id, source_access_url
+
+log = logging.getLogger(__name__)
 
 MAX_DURATION_SEC = 4 * 60 * 60
 YOUTUBE_VIDEO_RESOLVE_TIMEOUT_SEC = 150
@@ -67,7 +71,33 @@ def probe(url: str, *, session) -> SourceMeta:
     return parse_meta(_extract(url, session))
 
 
+def _watch_page_meta(url: str, session) -> SourceMeta | None:
+    page = getattr(session, 'page_metadata', None)
+    if not isinstance(page, dict):
+        return None
+    try:
+        video_id = extract_video_id(source_access_url(url))
+    except ValueError:
+        return None
+    duration, title = page.get('durationSec'), page.get('title')
+    if (video_id != page.get('videoId') or type(duration) is not int or duration <= 0
+            or not isinstance(title, str) or not title.strip()):
+        return None
+    availability = page.get('availability')
+    channel, thumbnail = page.get('channel'), page.get('thumbnailUrl')
+    return replace(parse_meta({
+        'title': title, 'duration': duration,
+        'channel': channel if isinstance(channel, str) else None,
+        'thumbnail': thumbnail if isinstance(thumbnail, str) else None,
+        'availability': availability if availability in ('public', 'unlisted', 'private') else 'unknown',
+    }), provider='youtube-watch-page')
+
+
 def probe_with_fallback(url: str, *, session) -> SourceMeta:
+    meta = _watch_page_meta(url, session)
+    if meta is not None:
+        emit(log, 'source.metadata.reused', phase='probe', provider=meta.provider)
+        return meta
     try:
         return probe(url, session=session)
     except JobError as error:

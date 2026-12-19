@@ -24,15 +24,20 @@ function browserFactory(state) {
     const document = { body: { innerText: '' }, cookie: `visible=attempt${state.starts.length}`,
       querySelectorAll: () => [media] };
     const location = { href: 'about:blank' };
-    const context = { document, location, navigator: { userAgent: 'test-browser-ua' },
+    const context = { document, location, URL, navigator: { userAgent: 'test-browser-ua' },
+      performance: { getEntriesByType: () => [{ responseStatus: state.watchStatus ?? 200 }] },
       fetch: async (url, init = {}) => {
+        if (url === state.watchUrl) {
+          state.watchHeadCount = (state.watchHeadCount ?? 0) + 1;
+          return { status: state.watchHeadStatus ?? 200, headers: new Headers({ 'Retry-After': '600' }) };
+        }
         if (state.stallHead && init.method === 'HEAD') {
           return new Promise((_, reject) => init.signal?.addEventListener('abort',
             () => reject(new Error('fixture HEAD timeout')), { once: true }));
         }
         return through(options.proxyUrl, url);
       }, AbortSignal, MutationObserver: class { observe() {} },
-      window: {}, setInterval: () => 1 };
+      window: { ytInitialPlayerResponse: state.watchPlayer }, setInterval: () => 1 };
     state.media.push(media);
     return {
       async tool(name, args) {
@@ -41,6 +46,7 @@ function browserFactory(state) {
           state.onNavigate?.();
           if (state.navigationDelay) await new Promise(resolve => setTimeout(resolve, state.navigationDelay));
           location.href = args.url;
+          if (args.url === state.watchUrl) return { content: [{ type: 'text', text: 'navigated' }] };
           if (args.url === state.tunnelTarget) {
             await throughTunnel(options.proxyUrl, args.url).catch(error => {
               if (!state.navigationErrorAsText) throw error;
@@ -60,11 +66,18 @@ function browserFactory(state) {
           return { content: [{ type: 'text', text: '```json\n' + JSON.stringify(result) + '\n```' }] };
         }
         if (name === 'list_network_requests') {
+          if (args.resourceTypes.includes('document') && location.href === state.watchUrl) {
+            return { content: [{ type: 'text',
+              text: `reqid=42 GET ${location.href} [failed - ${state.watchStatus}]` }] };
+          }
           const entries = Array.from({ length: state.priorRequests ?? 0 }, (_, i) =>
             `reqid=${i + 2} GET ${location.href}/asset/${i} [success - 200]`);
           entries.push(`reqid=1 HEAD ${location.href} [success - 200]`);
           const start = (args.pageIdx ?? 0) * (args.pageSize ?? entries.length);
           return { content: [{ type: 'text', text: entries.slice(start, start + (args.pageSize ?? entries.length)).join('\n') }] };
+        }
+        if (name === 'get_network_request' && args.reqid === 42) {
+          return { content: [{ type: 'text', text: '## Response Headers\n- retry-after: 600' }] };
         }
         if (name === 'get_network_request') return { content: [{ type: 'text', text:
           `## Request Headers\n- cookie: visible=attempt${state.starts.length}; httponly=secret${state.starts.length}\n## Response Headers\n- content-type: text/html` }] };
@@ -77,6 +90,75 @@ function browserFactory(state) {
       },
     };
   };
+}
+
+const watchUrl = 'https://www.youtube.com/watch?v=srREmJr8BwI';
+const watchPlayer = {
+  videoDetails: { videoId: 'srREmJr8BwI', lengthSeconds: '87', isPrivate: false,
+    title: 'Permissioned fixture', author: 'Creator' },
+  microformat: { playerMicroformatRenderer: { isUnlisted: true } },
+  playabilityStatus: { status: 'OK' },
+  streamingData: { signedUrl: 'https://example.invalid/private-stream' },
+};
+
+test('Watch page metadata carries the current playable video without stream data', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const fixture = await setup(t);
+  const state = { starts: [], media: [], closed: 0, watchUrl, watchPlayer };
+  const session = await startSession({ ...fixture.request(1), url: watchUrl },
+    { config: fixture.config, mcpFactory: browserFactory(state) });
+  t.after(() => session.close());
+  assert.deepEqual(session.ready.pageMetadata, {
+    videoId: 'srREmJr8BwI', durationSec: 87, title: 'Permissioned fixture', channel: 'Creator',
+    availability: 'unlisted', thumbnailUrl: null,
+  });
+  assert.equal(state.watchHeadCount, 1);
+});
+
+test('Watch page metadata from a different video is discarded', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const fixture = await setup(t);
+  const state = { starts: [], media: [], closed: 0, watchUrl,
+    watchPlayer: { ...watchPlayer, videoDetails: { ...watchPlayer.videoDetails, videoId: 'dQw4w9WgXcQ' } } };
+  const session = await startSession({ ...fixture.request(1), url: watchUrl },
+    { config: fixture.config, mcpFactory: browserFactory(state) });
+  t.after(() => session.close());
+  assert.equal(session.ready.pageMetadata, undefined);
+});
+
+test('Watch page login refusal ends the session before another source request', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const fixture = await setup(t);
+  const state = { starts: [], media: [], closed: 0, watchUrl,
+    watchPlayer: { playabilityStatus: { status: 'LOGIN_REQUIRED', reason: 'private-provider-text' } } };
+  await assert.rejects(async () => {
+    const session = await startSession({ ...fixture.request(1), url: watchUrl },
+      { config: fixture.config, mcpFactory: browserFactory(state) });
+    await session.close();
+  },
+  { category: 'SOURCE_RESTRICTED', responseFrom: 'source', phase: 'source_context' });
+  assert.equal(state.watchHeadCount ?? 0, 0);
+  assert.equal(state.closed, 1);
+});
+
+for (const [response, watchHeadCount] of [[{ watchStatus: 429 }, 0], [{ watchHeadStatus: 429 }, 1]]) {
+  test(`Watch ${watchHeadCount ? 'HEAD' : 'document'} rate limit keeps Retry-After`, async t => {
+    const { startSession } = await import('../browser.mjs');
+    const fixture = await setup(t);
+    const state = { starts: [], media: [], closed: 0, watchUrl, watchPlayer, ...response };
+    const began = Date.now();
+    await assert.rejects(async () => {
+      const session = await startSession({ ...fixture.request(1), url: watchUrl },
+        { config: fixture.config, mcpFactory: browserFactory(state) });
+      await session.close();
+    }, error => {
+      assert.deepEqual([error.category, error.httpStatus, error.responseFrom], ['SOURCE_HTTP', 429, 'source']);
+      assert.ok(error.retryAfterEpochMs >= began + 600_000);
+      return true;
+    });
+    assert.equal(state.watchHeadCount ?? 0, watchHeadCount);
+    assert.equal(state.starts.length, 1);
+  });
 }
 
 test('fresh lease and profile per attempt, with no cookies carried across sessions', async t => {

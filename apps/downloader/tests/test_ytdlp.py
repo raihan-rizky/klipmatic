@@ -35,7 +35,7 @@ def test_parse_meta_menolak_durasi_tidak_diketahui():
 @pytest.mark.parametrize(
     "stderr,code,terminal",
     [
-        ("ERROR: Sign in to confirm you're not a bot", "SOURCE_BLOCKED", False),
+        ("ERROR: Sign in to confirm you're not a bot", "SOURCE_BLOCKED", True),
         (
             "HTTP error 403 Forbidden; Server returned 403 Forbidden (access denied)",
             "SOURCE_BLOCKED",
