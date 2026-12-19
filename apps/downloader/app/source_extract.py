@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from urllib.parse import urlsplit
 
 import yt_dlp
 from yt_dlp.globals import plugin_dirs
@@ -29,10 +30,13 @@ class SourceDownloader(yt_dlp.YoutubeDL):
         try:
             return super().urlopen(request)
         except HTTPError as error:
-            if error.status != 429:
+            host = urlsplit(error.response.url).hostname
+            source_access = host in ('www.youtube.com', 'youtube.com', 'm.youtube.com', 'music.youtube.com',
+                                     'youtubei.googleapis.com')
+            failure = http_error(error.status, error.response.headers.get('Retry-After'), source_access=source_access)
+            if failure.reason not in {'RATE_LIMIT', 'SOURCE_RESTRICTED'} and failure.retry_after is None:
                 raise
             # yt-dlp can catch player transport errors and try other clients.
-            failure = http_error(429, error.response.headers.get('Retry-After'))
             error.close()
             raise failure from None
 

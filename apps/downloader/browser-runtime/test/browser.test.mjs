@@ -161,6 +161,30 @@ for (const [response, watchHeadCount] of [[{ watchStatus: 429 }, 0], [{ watchHea
   });
 }
 
+for (const [response, status, category, watchHeadCount] of [
+  [{ watchStatus: 403 }, 403, 'SOURCE_RESTRICTED', 0],
+  [{ watchHeadStatus: 403 }, 403, 'SOURCE_RESTRICTED', 1],
+  [{ watchHeadStatus: 503 }, 503, 'SOURCE_HTTP', 1],
+]) {
+  test(`Watch ${watchHeadCount ? 'HEAD' : 'document'} HTTP ${status} preserves the source refusal and cooldown`, async t => {
+    const { startSession } = await import('../browser.mjs');
+    const fixture = await setup(t);
+    const state = { starts: [], media: [], closed: 0, watchUrl, watchPlayer, ...response };
+    const began = Date.now();
+    await assert.rejects(async () => {
+      const session = await startSession({ ...fixture.request(1), url: watchUrl },
+        { config: fixture.config, mcpFactory: browserFactory(state) });
+      await session.close();
+    }, error => {
+      assert.deepEqual([error.category, error.httpStatus, error.responseFrom], [category, status, 'source']);
+      assert.ok(error.retryAfterEpochMs >= began + 600_000);
+      return true;
+    });
+    assert.equal(state.watchHeadCount ?? 0, watchHeadCount);
+    assert.equal(state.starts.length, 1);
+  });
+}
+
 test('fresh lease and profile per attempt, with no cookies carried across sessions', async t => {
   const { startSession } = await import('../browser.mjs');
   const fixture = await setup(t);

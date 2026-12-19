@@ -89,6 +89,53 @@ def test_incomplete_or_mismatched_watch_metadata_uses_normal_extraction(monkeypa
     session = SimpleNamespace(page_metadata={**PAGE_METADATA, **override})
     result = ytdlp.probe_with_fallback(WATCH_URL, session=session)
     assert (result.title, result.duration_sec, result.provider) == ('Extractor title', 27, 'yt-dlp')
+    assert result.availability == 'unknown'
+
+
+def test_metadata_adapter_keeps_unknown_visibility_private():
+    from app.providers.youtube_adapter import fetch_metadata
+
+    session = SimpleNamespace(metadata_fetch=lambda _: {'title': 'Video', 'duration_sec': 60, 'availability': None})
+    assert fetch_metadata(WATCH_URL, session=session).availability == 'unknown'
+
+
+def test_transcript_transport_keeps_a_permission_refusal_terminal(tmp_path, monkeypatch):
+    import requests
+    from app.providers.youtube_transcript_api import TranscriptHttpSession
+
+    cookie_file = tmp_path / 'cookies.txt'
+    cookie_file.write_text('# Netscape HTTP Cookie File\n')
+    context = SimpleNamespace(proxy_url='http://127.0.0.1:8080', user_agent='test-browser', cookie_file=cookie_file,
+                              check_source=lambda: None, operation_timeout=lambda value: value)
+    response = requests.Response()
+    response.status_code = 403
+    response.headers['Retry-After'] = '600'
+    response._content = b'access denied'
+    response._content_consumed = True
+    monkeypatch.setattr(requests.Session, 'request', lambda *_args, **_kwargs: response)
+    with TranscriptHttpSession(context) as transport, pytest.raises(JobError) as error:
+        transport.get(WATCH_URL)
+    assert error.value.terminal and error.value.reason == 'SOURCE_RESTRICTED'
+    assert error.value.http_status == 403 and error.value.retry_after is not None
+
+
+@pytest.mark.parametrize('refusal,code,reason', [
+    ('RequestBlocked', 'SOURCE_BLOCKED', 'SOURCE_RESTRICTED'),
+    ('AgeRestricted', 'SOURCE_AGE_RESTRICTED', 'SOURCE_RESTRICTED'),
+    ('VideoUnavailable', 'SOURCE_UNAVAILABLE', 'SOURCE_UNAVAILABLE'),
+])
+def test_transcript_adapter_does_not_treat_access_refusal_as_missing_captions(refusal, code, reason):
+    import youtube_transcript_api
+
+    from app.providers.youtube_transcript_api import fetch_youtube_transcript
+
+    def fetch(video_id, **_options):
+        raise getattr(youtube_transcript_api, refusal)(video_id)
+
+    client = SimpleNamespace(fetch=fetch)
+    with pytest.raises(JobError) as error:
+        fetch_youtube_transcript(WATCH_URL, 60, session=SimpleNamespace(check_source=lambda: None), client=client)
+    assert (error.value.code, error.value.reason, error.value.terminal) == (code, reason, True)
 
 
 def test_watch_metadata_preserves_the_duration_limit(monkeypatch):
@@ -116,7 +163,27 @@ def test_extractor_login_refusal_does_not_start_the_metadata_fallback(monkeypatc
     )
 
 
-def test_youtube_player_rate_limit_stops_at_the_first_rejected_request(monkeypatch, capsys):
+@pytest.mark.parametrize('directive', ['', '\nRetry-After: 407'])
+def test_extractor_reports_a_text_rate_limit_without_more_source_requests(monkeypatch, directive):
+    before = datetime.now(timezone.utc)
+    monkeypatch.setattr(ytdlp, 'source_command', lambda *_args, **_kwargs:
+        subprocess.CompletedProcess([], 1, '', 'Video unavailable. Too Many Requests' + directive))
+
+    def fallback(_url):
+        pytest.fail('A source rate limit has already been reported')
+
+    with pytest.raises(JobError) as error:
+        ytdlp.probe_with_fallback(WATCH_URL, session=SimpleNamespace(metadata_fetch=fallback))
+    assert (error.value.reason, error.value.http_status, error.value.terminal) == ('RATE_LIMIT', None, False)
+    if directive:
+        assert 406 <= (error.value.retry_after-before).total_seconds() <= 409
+
+
+@pytest.mark.parametrize('status,reason,terminal', [
+    (429, 'RATE_LIMIT', False), (401, 'SOURCE_RESTRICTED', True), (403, 'SOURCE_RESTRICTED', True),
+    (503, 'SOURCE_HTTP', False),
+])
+def test_youtube_player_stops_at_the_first_denial_or_cooldown(monkeypatch, capsys, status, reason, terminal):
     from app.source_extract import main
     from yt_dlp import YoutubeDL
     from yt_dlp.networking import Response
@@ -125,19 +192,19 @@ def test_youtube_player_rate_limit_stops_at_the_first_rejected_request(monkeypat
     requests = []
 
     def respond(_downloader, request):
+        requests.append(request.url)
         if '/youtubei/v1/next' in request.url:
             return Response(BytesIO(b'{}'), request.url, {}, status=200)
-        requests.append(request.url)
         raise HTTPError(Response(BytesIO(), request.url,
-                                 {'Retry-After': 'Sat, 01 Jan 2050 00:00:00 GMT'}, status=429))
+                                 {'Retry-After': 'Sat, 01 Jan 2050 00:00:00 GMT'}, status=status))
 
     monkeypatch.setattr(YoutubeDL, 'urlopen', respond)
     assert main(['--ignore-config', '--no-plugin-dirs', '--retries', '0', '--extractor-retries', '0',
                  '--extractor-args', 'youtube:player_skip=webpage,configs,js;skip=hls,dash', WATCH_URL]) == 1
-    assert len(requests) == 1 and '/youtubei/v1/player' in requests[0]
+    assert len(requests) == 2 and '/youtubei/v1/next' in requests[0] and '/youtubei/v1/player' in requests[1]
     failure = json.loads(capsys.readouterr().err)
-    assert (failure['reason'], failure['http_status'], failure['retry_after']) == (
-        'RATE_LIMIT', 429, '2050-01-01T00:00:00+00:00',
+    assert (failure['reason'], failure['http_status'], failure['terminal'], failure['retry_after']) == (
+        reason, status, terminal, '2050-01-01T00:00:00+00:00',
     )
 
 

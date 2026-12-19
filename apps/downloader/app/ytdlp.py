@@ -38,7 +38,7 @@ def classify_ytdlp_error(stderr: str) -> JobError:
     return classify_source_error(stderr)
 
 
-def parse_meta(raw: dict[str, Any]) -> SourceMeta:
+def parse_meta(raw: dict[str, Any], *, default_availability: str = 'public') -> SourceMeta:
     duration = raw.get('duration')
     if not duration:
         raise JobError('SOURCE_UNAVAILABLE', 'Source duration is unavailable.', terminal=True)
@@ -46,7 +46,8 @@ def parse_meta(raw: dict[str, Any]) -> SourceMeta:
     if duration > MAX_DURATION_SEC:
         raise JobError('SOURCE_TOO_LONG', 'Source exceeds the supported duration.', terminal=True)
     return SourceMeta(title=raw.get('title') or 'Tanpa judul', channel=raw.get('uploader') or raw.get('channel'),
-                      duration_sec=duration, thumbnail_url=raw.get('thumbnail'), availability=raw.get('availability') or 'public')
+                      duration_sec=duration, thumbnail_url=raw.get('thumbnail'),
+                      availability=raw.get('availability') or default_availability)
 
 
 def _extract(url, session, *, selector=None, timeout_sec=DEFAULT_SOURCE_COMMAND_TIMEOUT_SEC):
@@ -68,7 +69,12 @@ def _extract(url, session, *, selector=None, timeout_sec=DEFAULT_SOURCE_COMMAND_
 
 
 def probe(url: str, *, session) -> SourceMeta:
-    return parse_meta(_extract(url, session))
+    default = 'unknown' if _is_youtube(url) else 'public'
+    return parse_meta(_extract(url, session), default_availability=default)
+
+
+def _is_youtube(url: str) -> bool:
+    return urlsplit(source_access_url(url)).hostname == 'www.youtube.com'
 
 
 def _watch_page_meta(url: str, session) -> SourceMeta | None:
@@ -119,7 +125,7 @@ def resolve_media(url: str, *, kind: str, session) -> ResolvedMedia:
     else:
         raise ValueError('Unknown media kind')
     timeout_sec = DEFAULT_SOURCE_COMMAND_TIMEOUT_SEC
-    if kind == 'video' and urlsplit(source_access_url(url)).hostname == 'www.youtube.com':
+    if kind == 'video' and _is_youtube(url):
         timeout_sec = YOUTUBE_VIDEO_RESOLVE_TIMEOUT_SEC
     data = _extract(url, session, selector=selector, timeout_sec=timeout_sec)
     try:

@@ -9,7 +9,7 @@ def fetch_metadata(url: str, *, session) -> SourceMeta | None:
     try:
         body = session.metadata_fetch(url)
         parsed = parse_meta({**body, 'duration': body.get('duration_sec'), 'uploader': body.get('channel'),
-                             'thumbnail': body.get('thumbnail_url')})
+                             'thumbnail': body.get('thumbnail_url')}, default_availability='unknown')
         return SourceMeta(title=parsed.title, channel=parsed.channel, duration_sec=parsed.duration_sec,
                           thumbnail_url=parsed.thumbnail_url, availability=parsed.availability, provider='youtubei.js')
     except JobError as error:

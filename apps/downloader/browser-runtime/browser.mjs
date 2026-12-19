@@ -2,7 +2,7 @@ import { mkdir, realpath, lstat, rm, writeFile, readFile } from 'node:fs/promise
 import { isAbsolute, join } from 'node:path';
 import { allocateLease, egressFingerprint, proxyCanRetry, retryAfterEpoch, sessionDiagnostic, SessionError } from './proxy.mjs';
 import { launchMcp } from './mcp.mjs';
-import { readSourceContext, watchVideoId } from './watch-page.mjs';
+import { readSourceContext, refusedPlaybackStatuses, watchVideoId } from './watch-page.mjs';
 
 const textOf = result => (result?.content ?? []).filter(c => c.type === 'text').map(c => c.text).join('\n');
 function jsonOf(result) {
@@ -134,28 +134,31 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     phase = 'source_context';
     const requested = new URL(input.url);
     const id = watchVideoId(requested);
-    const browserState = await evaluate(pageId, `() => (${readSourceContext.toString()})(${JSON.stringify(id)})`);
+    const contextArgs = JSON.stringify([id, refusedPlaybackStatuses]);
+    const browserState = await evaluate(pageId, `() => (${readSourceContext.toString()})(...${contextArgs})`);
     const source = new URL(browserState.url);
-    if (browserState.documentStatus === 429 || browserState.headLimited) {
-      let retry = browserState.retryAfter;
-      if (browserState.documentStatus === 429) {
-        try {
-          const list = textOf(await tool('list_network_requests', { pageId, resourceTypes: ['document'] }, 3000));
-          const request = list.split('\n').map(line => line.match(/^reqid=(\d+) GET (\S+)/))
-            .findLast(entry => entry?.[2] === source.href);
-          if (request) {
-            const detail = textOf(await tool('get_network_request', { pageId, reqid: Number(request[1]) }, 3000));
-            const headers = detail.split(/^#+ Response Headers\s*$/im)[1]?.split(/^#+ /m)[0];
-            retry = headers?.match(/^\s*-?\s*retry-after:\s*([^\r\n]+)$/im)?.[1];
-          }
-        } catch { /* Keep the confirmed 429 if the diagnostic is unavailable. */ }
-      }
-      throw new SessionError('SOURCE_HTTP', 429, retryAfterEpoch(retry), 'source');
+    const documentFailed = browserState.documentStatus >= 400;
+    const status = documentFailed ? browserState.documentStatus : browserState.headStatus;
+    let retry = browserState.retryAfter;
+    if (documentFailed) {
+      try {
+        const list = textOf(await tool('list_network_requests', { pageId, resourceTypes: ['document'] }, 3000));
+        const request = list.split('\n').map(line => line.match(/^reqid=(\d+) GET (\S+)/))
+          .findLast(entry => entry?.[2] === source.href);
+        if (request) {
+          const detail = textOf(await tool('get_network_request', { pageId, reqid: Number(request[1]) }, 3000));
+          const headers = detail.split(/^#+ Response Headers\s*$/im)[1]?.split(/^#+ /m)[0];
+          retry = headers?.match(/^\s*-?\s*retry-after:\s*([^\r\n]+)$/im)?.[1];
+        }
+      } catch { /* Keep the confirmed HTTP status if the diagnostic is unavailable. */ }
     }
-    const deniedStatus = [401, 403].includes(browserState.documentStatus) ? browserState.documentStatus : null;
-    if (browserState.restricted || deniedStatus) throw new SessionError('SOURCE_RESTRICTED', deniedStatus, null, 'source');
-    if ([404, 410].includes(browserState.documentStatus)) {
-      throw new SessionError('SOURCE_HTTP', browserState.documentStatus, null, 'source');
+    const retryAfter = retryAfterEpoch(retry);
+    const denied = [401, 403].includes(status);
+    if (denied || (browserState.restricted && !documentFailed)) {
+      throw new SessionError('SOURCE_RESTRICTED', denied ? status : null, retryAfter, 'source');
+    }
+    if (documentFailed || [404, 410, 429].includes(status) || (status >= 400 && retryAfter !== null)) {
+      throw new SessionError('SOURCE_HTTP', status, retryAfter, 'source');
     }
     if (source.hostname !== requested.hostname) throw new SessionError('SOURCE_REDIRECT');
     phase = 'read_cookies';
