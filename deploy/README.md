@@ -132,8 +132,7 @@ on a GitHub runner.
 Worker startup and release smoke fixes can reuse the pinned media worker layers
 already on the VPS. The build compares worker inputs with that base, copies the
 changed files into the worker, and checks the published layer digests.
-Changes outside the allowed files use the full builds. Both paths run the same
-staging checks before deployment.
+The sound-effect release also reuses the running PostgreSQL, migration, MinIO, storage initializer, and YouTube adapter layers when their build inputs match the installed revision. The updated downloader uses the existing pinned runtime layers when its changes are limited to the reviewed Python modules and catalog copies. Changes outside the allowed inputs use full builds. All images retain the new release label and pass the same staging checks before deployment.
 
 ### Prepare the worker check
 

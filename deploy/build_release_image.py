@@ -1,4 +1,4 @@
-"""Publish a release image and verify layer reuse for worker startup fixes."""
+"""Publish a release image and verify reuse of pinned production layers."""
 
 import argparse
 import json
@@ -19,6 +19,35 @@ PATCH_BASES = {
         'sha256:f275d98d5f14fbd487f94b50323ba873fcef6e3ef524829d567b68a776535949',
     ),
 }
+RUNNING_BASE = '560c391fe0998c9d7c6488ace90c8440c25d084b'
+RUNNING_DIGESTS = {
+    'worker': 'sha256:f2c8e6bb4b01515e284673b489f781908ff387cc90c94c23a13264144e535bfe',
+    'postgres': 'sha256:177cad0e68c798e6e11071782b0e2ef8fc9f5bf1c36b8a43c6e7559c781bda92',
+    'migrate': 'sha256:a0ecf2d40ca23402ee6c01ae8ea4ac7bfb3d31458a22137ab1e095d46cc9f214',
+    'minio': 'sha256:e6218f74b802e0eefc0a1f9752151e91ea89e0532f3d4a20b2cdfed1b8a79d65',
+    'storage-init': 'sha256:f01a404056c79edce46a112b38f0954d3f101d116373c8d2025881eef2a5f356',
+    'youtube-adapter': 'sha256:ad97849a131132fb3b711fadb0f92a978343caab9fc3e0f7304c701e6882aa61',
+}
+UNCHANGED_CONTEXTS = {
+    'postgres': 'deploy/postgres/',
+    'migrate': 'packages/db/',
+    'minio': 'deploy/minio/',
+    'storage-init': 'deploy/minio/',
+    'youtube-adapter': 'apps/youtube-adapter/',
+}
+SOUND_CATALOGS = (
+    'packages/hyperframes/assets/original-sounds.json',
+    'packages/hyperframes/assets/kenney-sounds.json',
+)
+RUNNING_WORKER_FILES = {
+    'apps/downloader/app/hyperframes/' + name for name in (
+        'action_direction.py', 'layer_generation.py', 'layer_modules.py', 'layer_prompt.py',
+        'motion_tracks.py', 'sound_cues.py', 'storyboard.py',
+    )
+}
+WORKER_DOCKERFILE = 'apps/downloader/Dockerfile'
+FONTS_COPY = 'COPY packages/hyperframes/assets/fonts.json /work/packages/hyperframes/assets/fonts.json'
+
 WORKER_FILES = {
     f'apps/downloader/{path}': f'/work/apps/downloader/{path}'
     for path in (
@@ -87,6 +116,38 @@ def compact_dockerfile(service, changes):
     return '\n'.join([*lines, ''])
 
 
+def catalog_copy_only(previous, current):
+    copies = ''.join(f'\nCOPY {path} /work/{path}' for path in SOUND_CATALOGS)
+    return previous.count(FONTS_COPY) == 1 and current == previous.replace(FONTS_COPY, FONTS_COPY + copies)
+
+
+def reuse_running_layers(service, changes, *, catalog_recipe=False):
+    digest = RUNNING_DIGESTS.get(service)
+    if not digest or changes.intersection({'.dockerignore', 'docker-compose.build.yml'}):
+        return None
+    start = f'FROM {IMAGE_PREFIX}{service}@{digest}'
+    if service != 'worker':
+        return None if any(path.startswith(UNCHANGED_CONTEXTS[service]) for path in changes) else (start + '\n', 0)
+    inputs = worker_changes(changes) | (changes & set(SOUND_CATALOGS))
+    if not catalog_recipe or inputs - (RUNNING_WORKER_FILES | set(SOUND_CATALOGS) | {WORKER_DOCKERFILE}):
+        return None
+    copies = sorted((inputs - {WORKER_DOCKERFILE}) | set(SOUND_CATALOGS))
+    if any(not Path(path).is_file() or Path(path).is_symlink() for path in copies):
+        return None
+    lines = [start, *(f'COPY {path} /work/{path}' for path in copies),
+             'ARG SOURCE_REVISION', 'ENV SOURCE_REVISION=${SOURCE_REVISION}', '']
+    return '\n'.join(lines), len(copies)
+
+
+def changes_from(base_revision, revision):
+    if subprocess.run(['git', 'merge-base', '--is-ancestor', base_revision, revision], check=False).returncode != 0:
+        return None
+    changed = subprocess.check_output([
+        'git', 'diff', '--no-renames', '--name-only', '-z', base_revision, revision,
+    ], encoding='utf-8')
+    return set(changed.split('\0')) - {''}
+
+
 def image_layers(repository, reference):
     inspect = ['docker', 'buildx', 'imagetools', 'inspect', '--raw']
     manifest = json.loads(subprocess.check_output([*inspect, reference], text=True))
@@ -108,17 +169,28 @@ def main():
         raise SystemExit('The image tag must match the checked-out release commit')
 
     dockerfile = None
-    base_revision, base_digest = PATCH_BASES.get(service, ('', ''))
-    if base_revision and subprocess.run(
-        ['git', 'merge-base', '--is-ancestor', base_revision, revision], check=False,
-    ).returncode == 0:
-        changed_paths = subprocess.check_output([
-            'git', 'diff', '--no-renames', '--name-only', '-z', base_revision, revision,
-        ], encoding='utf-8')
-        changes = set(changed_paths.split('\0')) - {''}
-        dockerfile = compact_dockerfile(service, changes)
-        if dockerfile and service == 'worker' and not uses_worker_recipe(revision):
-            dockerfile = None
+    patched_layers = 0
+    if service in RUNNING_DIGESTS:
+        changes = changes_from(RUNNING_BASE, revision)
+        if changes is not None:
+            catalog_recipe = False
+            if service == 'worker' and WORKER_DOCKERFILE in changes and uses_worker_recipe(revision):
+                previous = subprocess.check_output(['git', 'show', f'{RUNNING_BASE}:{WORKER_DOCKERFILE}'], text=True)
+                catalog_recipe = catalog_copy_only(previous, Path(WORKER_DOCKERFILE).read_text(encoding='utf-8'))
+            reused = reuse_running_layers(service, changes, catalog_recipe=catalog_recipe)
+            if reused:
+                dockerfile, patched_layers = reused
+                base_revision, base_digest = RUNNING_BASE, RUNNING_DIGESTS[service]
+    if dockerfile is None and service in PATCH_BASES:
+        base_revision, base_digest = PATCH_BASES[service]
+        changes = changes_from(base_revision, revision)
+        if changes is not None:
+            dockerfile = compact_dockerfile(service, changes)
+            if dockerfile and service == 'worker':
+                if uses_worker_recipe(revision):
+                    patched_layers = len(changes & WORKER_FILES.keys())
+                else:
+                    dockerfile = None
 
     revision_label = f'{REVISION_LABEL}={revision}'
     if dockerfile is None:
@@ -142,7 +214,6 @@ def main():
 
     base_layers = image_layers(repository, f'{repository}@{base_digest}')
     release_layers = image_layers(repository, reference)
-    patched_layers = len(changes & WORKER_FILES.keys()) if service == 'worker' else 0
     if release_layers[:len(base_layers)] != base_layers or len(release_layers) != len(base_layers) + patched_layers:
         raise SystemExit(f'The published {service} image did not preserve its pinned layers')
     print(f'{service} reused {len(base_layers)} layers and added {patched_layers}', flush=True)
