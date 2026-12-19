@@ -1,4 +1,5 @@
 import json
+import subprocess
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -7,6 +8,7 @@ from app.errors import JobError, StaleAttempt
 from app.handlers.fetch_segments import handle_fetch_segments
 from app.handlers.prepare_thumbnails import handle_prepare_thumbnails
 from app.handlers.render_previews import handle_render_previews
+from app.media_batch import verify_local_media
 from app.pipeline_queue import finish_pipeline_job
 from app.queue import claim_job, fail_job
 from app.session_resources import SessionLimits
@@ -15,6 +17,16 @@ from tests.pipeline_fakes import MemoryStorage, SessionFactory, claimed_job
 
 HANDLERS = {'fetch_segments': handle_fetch_segments, 'prepare_thumbnails': handle_prepare_thumbnails,
             'render_previews': handle_render_previews}
+
+
+def test_shared_range_preview_rejects_a_decodable_video_without_audio(tmp_path):
+    path = tmp_path / 'silent-preview.mp4'
+    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+                    'color=c=blue:s=90x160:r=24:d=1', '-c:v', 'libx264', '-threads', '1', str(path)],
+                   check=True, timeout=60)
+    with pytest.raises(JobError) as error:
+        verify_local_media(path, kind='preview_with_audio', expected_duration=1)
+    assert error.value.reason == 'MEDIA_INVALID'
 
 
 @pytest.fixture(params=list(HANDLERS))

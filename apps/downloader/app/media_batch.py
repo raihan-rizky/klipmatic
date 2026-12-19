@@ -64,7 +64,9 @@ def verify_local_media(path, *, kind, expected_duration=None, session=None):
                 raise ValueError
             if expected_duration is not None and abs(info.duration_sec-expected_duration) > max(.2, min(1, expected_duration*.02)):
                 raise ValueError
-            if kind == 'preview' and abs(info.width/info.height-9/16) > .03:
+            if kind in ('preview', 'preview_with_audio') and abs(info.width/info.height-9/16) > .03:
+                raise ValueError
+            if kind == 'preview_with_audio' and not info.has_audio:
                 raise ValueError
         decoded = run_command(['ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-err_detect', 'explode',
             '-protocol_whitelist', 'file,pipe', '-i', str(path), '-threads', '1', '-f', 'null', '-'],
@@ -152,10 +154,13 @@ def run_media_batch(conn, job, url, items, *, limits, session_factory, resolve_m
             pipeline_progress(conn, job, 55, phase='previews')
             for index, (item, path) in enumerate(staged):
                 try:
-                    output = process(item, path, session)
-                    verify(output.path, kind=output.kind, expected_duration=output.duration, session=session)
+                    outputs = process(item, path, session)
+                    if isinstance(outputs, MediaOutput):
+                        outputs = (outputs,)
+                    for output in outputs:
+                        verify(output.path, kind=output.kind, expected_duration=output.duration, session=session)
+                        publish(item, output, session)
                     pipeline_progress(conn, job, 55+(index+1)*40//max(1, len(staged)))
-                    publish(item, output, session)
                     recorded.add(item.key)
                 except StaleAttempt:
                     raise

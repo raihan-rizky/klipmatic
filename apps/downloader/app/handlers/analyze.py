@@ -91,8 +91,10 @@ def _write_candidates(
                 slice_transcript(words, c.start_sec, c.end_sec),
             ),
         )
-    finish_pipeline_job(conn, job, next_type='prepare_thumbnails',
-        next_payload={'source_id': source_id, 'project_id': project_id})
+    next_payload = {'source_id': source_id, 'project_id': project_id}
+    if conn.execute('select kind from sources where id=%s', (source_id,)).fetchone() == ('youtube',):
+        next_payload['reuse_candidate_range'] = True
+    finish_pipeline_job(conn, job, next_type='prepare_thumbnails', next_payload=next_payload)
     for thumbnail_key in old_thumbnail_keys:
         try:
             storage.delete(thumbnail_key)

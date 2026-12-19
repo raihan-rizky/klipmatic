@@ -5,9 +5,11 @@ from unittest.mock import MagicMock
 import app.handlers.prepare_thumbnails as thumbnails
 import pytest
 from app.errors import JobError
-from app.queue import Job
+from app.handlers import render_previews
+from app.media_batch import MediaOutput
+from app.queue import Job, claim_job, fail_job
 
-from tests.pipeline_fakes import batch_options, claimed_job
+from tests.pipeline_fakes import MemoryStorage, batch_options, claimed_job
 
 
 def setup_project_with_candidates(conn, count: int):
@@ -148,3 +150,86 @@ def test_handler_rejects_job_for_different_owner(conn, tmp_path):
 
     assert error.value.terminal is True
     assert uid != str(other)
+
+
+@pytest.fixture
+def shared_range(conn, tmp_path, monkeypatch):
+    uid, sid, pid, ids = setup_project_with_candidates(conn, count=1)
+    conn.execute("update sources set url_original='https://youtu.be/srREmJr8BwI' where id=%s", (sid,))
+    conn.commit()
+    job = claimed_job(conn, 'prepare_thumbnails',
+                      {'source_id': sid, 'project_id': pid, 'reuse_candidate_range': True},
+                      user_id=uid, project_id=pid)
+    storage = MemoryStorage()
+    calls = []
+
+    def download(_url, start, end, dest, *, session, media):
+        assert session.source_closed and media is not None
+        calls.append(('range', start, end))
+        dest.write_bytes(b'authorized video with audio')
+
+    def extract(src, dest, *, session, at_sec=0):
+        assert src.read_bytes() == b'authorized video with audio'
+        calls.append(('thumbnail', src, at_sec))
+        dest.write_bytes(b'webp')
+
+    def render(item, src, session, *, require_audio):
+        assert src.read_bytes() == b'authorized video with audio' and require_audio
+        calls.append(('preview', src))
+        output = src.parent / 'preview.mp4'
+        output.write_bytes(b'vertical video with audio')
+        return MediaOutput(output, 'preview_with_audio', item.end-item.start)
+
+    monkeypatch.setattr(render_previews, 'render_candidate_preview', render, raising=False)
+    options = batch_options(tmp_path)
+    return job, ids[0], calls, {'storage': storage, 'download': download, 'extract': extract, **options}, render
+
+
+def test_new_youtube_analysis_publishes_both_outputs_from_one_range(conn, shared_range):
+    job, cid, calls, options, _ = shared_range
+    thumbnails.handle_prepare_thumbnails(conn, job, **options)
+    row = conn.execute("""select thumbnail_status,thumbnail_r2_key,preview_status,preview_r2_key
+        from clip_candidates where id=%s""", (cid,)).fetchone()
+    assert row[::2] == ('ready', 'ready')
+    assert options['storage'].get_bytes(row[1]) == b'webp'
+    assert options['storage'].get_bytes(row[3]) == b'vertical video with audio'
+    assert calls[0] == ('range', 0, 15)
+    assert calls[1] == ('thumbnail', calls[2][1], 2)
+    assert [call[0] for call in calls] == ['range', 'thumbnail', 'preview']
+    assert not calls[1][1].exists()
+    assert conn.execute("select count(*) from jobs where continuation_of=%s", (job.id,)).fetchone() == (1,)
+    conn.commit()
+
+    continuation = claim_job(conn, 'fixture-worker', ('render_previews',))
+    render_previews.handle_render_previews(conn, continuation, storage=options['storage'],
+                                         session_factory=options['session_factory'], limits=options['limits'])
+    assert len(options['session_factory'].sessions) == 1
+    assert conn.execute("select status,attempts from jobs where id=%s", (continuation.id,)).fetchone() == ('done', 1)
+
+
+def test_shared_range_retry_preserves_a_published_thumbnail(conn, shared_range, monkeypatch):
+    job, cid, calls, options, render = shared_range
+
+    def fail_render(*_args, **_kwargs):
+        raise JobError('INTERNAL', reason='MEDIA_PROCESSING')
+
+    monkeypatch.setattr(render_previews, 'render_candidate_preview', fail_render)
+    with pytest.raises(JobError, match='Media processing did not complete'):
+        thumbnails.handle_prepare_thumbnails(conn, job, **options)
+    status, key, preview = conn.execute("""select thumbnail_status,thumbnail_r2_key,preview_status
+        from clip_candidates where id=%s""", (cid,)).fetchone()
+    assert (status, preview) == ('ready', 'failed')
+    assert conn.execute("select count(*) from jobs where continuation_of=%s", (job.id,)).fetchone() == (0,)
+    conn.commit()
+    fail_job(conn, job.id, 'INTERNAL', 'fixture failure', terminal=False,
+             worker_id=job.worker_id, attempt=job.attempts, reason='MEDIA_PROCESSING')
+    conn.execute("update jobs set run_after=clock_timestamp() where id=%s", (job.id,))
+    conn.commit()
+
+    monkeypatch.setattr(render_previews, 'render_candidate_preview', render)
+    retry = claim_job(conn, 'fixture-worker', ('prepare_thumbnails',))
+    thumbnails.handle_prepare_thumbnails(conn, retry, **options)
+    assert (retry.id, retry.attempts) == (job.id, 2)
+    assert [call[0] for call in calls] == ['range', 'thumbnail', 'range', 'preview']
+    assert conn.execute("""select thumbnail_status,thumbnail_r2_key,preview_status
+        from clip_candidates where id=%s""", (cid,)).fetchone() == ('ready', key, 'ready')

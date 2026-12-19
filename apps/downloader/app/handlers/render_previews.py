@@ -32,19 +32,24 @@ def _extract_frames(src: Path, dest_dir: Path, fps: float = FRAMES_PER_CANDIDATE
     return sorted(dest_dir.glob('frame_*.jpg'))
 
 
+def render_candidate_preview(item, path, session, *, require_audio=False, extract_frames=_extract_frames,
+                             compute_focus=_default_compute_focus_x, crop=_default_crop_vertical):
+    frames = extract_frames(path, path.parent/'frames', FRAMES_PER_CANDIDATE_FPS, session=session)
+    session.check_active()
+    focus = compute_focus(frames)
+    session.check_active()
+    output = path.parent/'preview.mp4'
+    crop(path, output, focus, session=session)
+    return MediaOutput(output, 'preview_with_audio' if require_audio else 'preview', item.end-item.start)
+
+
 def handle_render_previews(conn, job, *, storage=None, download=_default_download_section,
         extract_frames=_extract_frames, compute_focus=_default_compute_focus_x,
         crop=_default_crop_vertical, workdir=None, session_factory=job_source_session,
         resolve_media=_resolve_media, verify=verify_local_media, limits=None):
     def process(item, path, session):
-        frames = extract_frames(path, path.parent/'frames', FRAMES_PER_CANDIDATE_FPS, session=session)
-        session.check_active()
-        focus = compute_focus(frames)
-        session.check_active()
-        output = path.parent/'preview.mp4'
-        crop(path, output, focus, session=session)
-        return MediaOutput(output, 'preview', item.end-item.start)
-
+        return render_candidate_preview(item, path, session, extract_frames=extract_frames,
+                                        compute_focus=compute_focus, crop=crop)
     handle_candidate_batch(conn, job, kind='preview', storage=storage, workdir=workdir, limits=limits,
         session_factory=session_factory, resolve_media=resolve_media, download=download,
         verify=verify, process=process, select_range=lambda start, end: (start, end))

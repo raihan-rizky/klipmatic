@@ -269,6 +269,7 @@ def test_analyze_enqueues_thumbnail_job(conn, deps):
     assert row[0] == "prepare_thumbnails"
     assert row[1]["source_id"] == sid
     assert row[1]["project_id"] == pid
+    assert row[1]["reuse_candidate_range"] is True
     assert str(row[2]) == uid
     assert str(row[3]) == pid
 

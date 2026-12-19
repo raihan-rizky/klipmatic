@@ -124,11 +124,13 @@ def extract_audio(src: Path, dest: Path, *, session=None) -> Path:
     return dest
 
 
-def extract_thumbnail(src: Path, dest: Path, *, session=None) -> Path:
+def extract_thumbnail(src: Path, dest: Path, *, at_sec: float = 0, session=None) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
+    seek = ["-ss", str(at_sec)] if at_sec else []
     proc = run_command(
         [
             "ffmpeg",
+            *seek,
             "-i",
             str(src),
             "-frames:v",
