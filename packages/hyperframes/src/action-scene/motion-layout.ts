@@ -113,7 +113,22 @@ export function motionLayout(state: ReturnType<typeof actionState>, props: Retur
         return { x: x - across / 2, y: y - scaleY * top, width: across, height: scaleY * (top + .12) }
       }
       if (part.type === 'fill') {
-        return { x: screen.x - screen.scale * .28, y: screen.y - scaleY * .48, width: screen.scale * .56, height: scaleY * .49 }
+        const vessel = source.layer.part
+        if (vessel.type !== 'actor' || (vessel.actor.model !== 'mug' && vessel.actor.model !== 'bowl')) return
+        const bowl = vessel.actor.model === 'bowl'
+        const fill = source.pose.weight('full')
+        if (part.style === 'animation-diagram') {
+          if (fill <= .002) return
+          const lip = bowl ? -.18 : -.432
+          const top = -.057 + (lip + .094) * fill - .016
+          const rx = screen.scale * (bowl ? .36 : .245)
+          return { x: screen.x - rx, y: screen.y + top * scaleY, width: 2 * rx, height: -top * scaleY }
+        }
+        if (fill <= (bowl ? .25 : .001)) return
+        const rx = screen.scale * (bowl ? .28 * fill : .207 * Math.min(1, .55 + fill))
+        const ry = scaleY * (bowl ? .061 : .048 + .008 * fill)
+        const y = screen.y - scaleY * (bowl ? .176 : .414 + .022 * fill)
+        return { x: screen.x - rx, y: y - ry, width: 2 * rx, height: 2 * ry }
       }
       const destination = target(layer, part.targetId)
       if (part.targetId && !destination) return

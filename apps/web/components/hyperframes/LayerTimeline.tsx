@@ -395,7 +395,7 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
                 }}>
                 <span className={type === 'pending' ? item.status === 'failed' ? styles.failedBlock : styles.pendingBlock : styles.layerBlock}
                   data-kind={kind} aria-hidden="true">
-                  <span>{type === 'pending' ? (typeof rowStatus === 'string' ? rowStatus : item.status === 'failed' ? 'Failed' : 'Generating') : hidden ? 'Hidden' : 'text' in item ? item.text : label}</span>
+                  <span>{type === 'pending' ? (typeof rowStatus === 'string' ? rowStatus : item.status === 'failed' ? 'Failed' : 'Generating') : hidden ? 'Hidden' : 'text' in item ? item.text : kind === 'motion' ? item.name : label}</span>
                 </span>
               </button>
               {snappedFrame !== null && <div className={timelineStyles.snapMarker} style={{ left: pct(snappedFrame) }} aria-hidden="true" />}

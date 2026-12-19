@@ -51,6 +51,20 @@ test('an expanded group selects its child and a hidden top layer leaves the visi
   expect(onSelect).toHaveBeenCalledWith('visible-underneath')
 })
 
+test('a click on an empty cup selects the cup track in a separate motion scene', () => {
+  const separate = { ...group, scene: true as const, presentation: 'separate' as const, scale: 1 }
+  const cup = { ...makeLayer('motion', 'cup', 0, 100), groupId: separate.id,
+    part: { type: 'actor', style: 'editorial-cutout', vessel: true, actor: { id: 'cup', model: 'mug',
+      keys: [[0, .8, 0, 90, 'empty'], [100, .8, 0, 90, 'empty']] } } } satisfies Composition['layers'][number]
+  const water = { ...makeLayer('motion', 'water', 0, 100), groupId: separate.id,
+    part: { type: 'fill', style: 'editorial-cutout', sourceId: cup.id } } satisfies Composition['layers'][number]
+  const scene = { ...createComposition(output), groups: [separate], layers: [cup, water] }
+  const { surface, onSelect } = setup(scene)
+  fireEvent.pointerDown(surface, { clientX: 218, clientY: 133, pointerId: 1, button: 0 })
+  fireEvent.pointerUp(surface, { clientX: 218, clientY: 133, pointerId: 1 })
+  expect(onSelect).toHaveBeenCalledWith(cup.id)
+})
+
 test('clipped wipe area falls through to the drawable underneath', () => {
   const target = { ...makeLayer('shape', 'wiped', 0, 100), x: .2, y: .2, width: .5, height: .5 }
   const wipe = { ...makeLayer('effect', 'wipe', 0, 100), effect: 'wipe' as const, targetId: target.id, intensity: 1 }
