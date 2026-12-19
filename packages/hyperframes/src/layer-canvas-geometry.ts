@@ -1,5 +1,6 @@
 import type { Composition, Layer, LayerGroup } from './layers'
 import { planMotion } from './action-scene/motion-painter'
+import { layerArt, transformArtBounds } from './layer-art-render'
 import type { LayerPosition, LayerTiming, LayerTimingOverride } from './layer-runtime'
 
 export interface CanvasBounds { x: number; y: number; width: number; height: number }
@@ -145,6 +146,10 @@ function layerBounds(scene: Composition, layer: Layer, frame: number, options: C
   if (layer.kind === 'effect' || layer.kind === 'sound' || !canvasItemVisible(layer, frame, options.timing) || layer.opacity <= 0) return null
   if (layer.kind === 'image' && (!layer.assetId || !options.hasImage(layer.assetId))) return null
   const { width, height } = scene.output
+  if (layer.kind === 'shape' && layer.link) {
+    const link = layerArt.linkPoints(scene, layer, frame, options.timing, options.position, options.hasImage)
+    return link ? layerArt.linkBounds(link) : null
+  }
   if (layer.kind === 'motion') {
     const box = motion.bounds(layer)
     const effect = canvasEffectTransform(scene, layer.id, frame, options.timing, width, height)
@@ -160,18 +165,23 @@ function layerBounds(scene: Composition, layer: Layer, frame: number, options: C
   const effect = canvasEffectTransform(scene, layer.id, frame, options.timing, boxWidth, boxHeight)
   if (effect.opacity <= 0) return null
   let bounds = transformEffectBounds({ x: 0, y: 0, width: boxWidth, height: boxHeight }, boxWidth, boxHeight, effect)
-  bounds.x += x * width
-  bounds.y += y * height
   if (effect.wipe < 1) {
     const clip = clipForEffect(boxWidth, boxHeight, effect)
-    if (!clip) return null
-    clip.x += x * width
-    clip.y += y * height
-    const clipped = intersection(bounds, clip)
+    const clipped = clip && intersection(bounds, clip)
     if (!clipped) return null
     bounds = clipped
   }
-  return bounds
+  if (layer.keyframes) {
+    const animation = layerArt.sample(layer, frame, width, height, options.timing)
+    if (animation.opacity <= 0 || animation.reveal <= 0) return null
+    if (animation.reveal < 1) {
+      const clipped = intersection(bounds, { x: 0, y: 0, width: boxWidth * animation.reveal, height: boxHeight })
+      if (!clipped) return null
+      bounds = clipped
+    }
+    bounds = transformArtBounds(bounds, boxWidth, boxHeight, animation)
+  }
+  return { ...bounds, x: bounds.x + x * width, y: bounds.y + y * height }
 }
 
 function hitBounds(scene: Composition, layer: Layer, group: LayerGroup | undefined, frame: number, options: CanvasLayerGeometryOptions, motion: ReturnType<typeof planMotion>): { bounds: CanvasBounds; parentScale: number } | null {

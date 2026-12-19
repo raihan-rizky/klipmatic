@@ -1,6 +1,8 @@
 # Hyperframes projects
 
-Hyperframes creates editable motion graphics from a prompt and optional images. Choose Auto, a pinned FRAME style, or Editable starters in the Style picker, then select **Generate preview**. Editable starters lets Luna build around layers already saved in the current revision. Settings holds the images, duration, and format. Available outputs are 1080×1920, 1920×1080 and 1080×1080 at 30 fps, for 10, 15 or 30 seconds.
+Hyperframes creates editable 2D motion graphics from a prompt and optional images. Choose Auto or a style profile in the Style picker, then select **Generate preview**. Luna plans the subjects and actions from the brief, applies the profile's framing and motion rules, and places objects, graphics, and captions on separate tracks. Editable starters lets Luna add saved layouts to the current timeline. Settings holds the images, duration, and format. Available outputs are 1080×1920, 1920×1080 and 1080×1080 at 30 fps, for 10, 15 or 30 seconds.
+
+The 132 catalog profiles adapt visual rules from the [explainer-video style index](https://github.com/doorlessai/explainer-video/blob/47369c4ae24036b039a5edf14ee260b03a516355/styles/INDEX.md).
 
 The editor opens with an **Empty layer**. Add a background, text, shape, image, or effect manually. The timeline’s style gallery can insert an editable preset or apply its look to the project prompt. A starter can be a single layer or a group. Select a layer for **Layer prompt**, or select a group for **Starter prompt**.
 
@@ -29,7 +31,7 @@ The production migration runner applies new numbered migrations once and refresh
 
 The Python worker handles `hyperframes_layers`. Generation needs `DATABASE_URL`, R2 credentials and the offline font manifest. Layer generation uses streaming output from the configured 9Router endpoint. The Node coordinator serves sealed legacy previews and cleans up temporary artifacts. The browser uses the same canvas compositor for the layer preview and video frames.
 
-Layer generation defaults to `max` reasoning effort. The private worker env file can set `HYPERFRAMES_LAYER_SCENE_EFFORT`, `HYPERFRAMES_LAYER_NEW_EFFORT`, `HYPERFRAMES_LAYER_CHANGE_EFFORT`, `HYPERFRAMES_LAYER_MODULES_EFFORT`, and `HYPERFRAMES_LAYER_GROUP_EFFORT` independently. Qualify a setting on the deployed 9Router adapter before changing the corresponding default. The worker records dispatch, first visible text, plan acceptance, and first layer separately. The synthetic provider benchmark is `python -m scripts.benchmark_layer_generation` from `apps/downloader`.
+Brief-first scene generation defaults to `medium` reasoning effort. Other generation paths default to `max`. The private worker env file can set `HYPERFRAMES_LAYER_SCENE_EFFORT`, `HYPERFRAMES_LAYER_NEW_EFFORT`, `HYPERFRAMES_LAYER_CHANGE_EFFORT`, `HYPERFRAMES_LAYER_MODULES_EFFORT`, and `HYPERFRAMES_LAYER_GROUP_EFFORT` independently. Qualify a setting on the deployed 9Router adapter before changing the corresponding default. The worker records dispatch, first visible text, plan acceptance, and first layer separately. The synthetic provider benchmark is `python -m scripts.benchmark_layer_generation` from `apps/downloader`.
 
 Set these values on the web process:
 
@@ -53,7 +55,7 @@ docker compose -f docker-compose.dev.yml -f docker-compose.hyperframes.yml up --
 
 This command is for a local development environment. It is not a production deployment configuration. Configure the existing web storage/auth settings and initialize the storage bucket as for other Klipmatic features. The Python worker reads existing provider settings from `.env`.
 
-Final export needs WebCodecs H.264 encoding on HTTPS or loopback. Layer projects export at 30 fps. Enable **Sound effects** in the generation settings for Luna to select cues from the bundled library, or use **Add layer → Sound effect** to place one manually. Any export with audible layers needs AAC encoding support.
+Final export needs WebCodecs H.264 encoding on HTTPS or loopback. Layer projects export at 30 fps. **Sound effects** starts enabled for new videos. Luna selects effects from the bundled library. When the plan omits valid cues, the editor adds effects timed to the action, reveal or cut. Each sound has its own track. Adjust its timing or volume, add a cue with **Add layer → Sound effect**, or turn off **Sound effects** in generation settings for a silent version. Exports with audible layers need AAC encoding support.
 
 ## Pinned resources and persistence
 

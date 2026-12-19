@@ -4,6 +4,7 @@ import { ADDABLE_LAYER_KINDS, changedLayerFields, createComposition, FRAME_ID, m
 import { sceneTransitionKey, type SceneTransitionChange } from '../../../../packages/hyperframes/src/scene-transitions'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { compileModuleCatalog, type LayerModuleOptions } from '../../../../packages/hyperframes/src/layer-modules'
+import { LUNA_PROFILE_VERSION } from '../../../../packages/hyperframes/src/luna-profiles'
 import { HyperframeError, notFound, requireId } from './errors'
 import { hasGenerationWork, layerGenerationReport, type GenerationRunRow, type LayerGenerationReport, type LayerGenerationMode } from './generationProgress'
 import { layerAssets } from './layerAssets'
@@ -49,6 +50,8 @@ interface LayerRun {
   guided?: true
   actionDirection?: true
   motionStyleId?: HyperframeDraft['motionStyleId']
+  briefPlanner?: 1
+  profile?: { id: string; version: number }
   storyboardPlan?: { scenes: Array<{ id: string; group: Pick<Composition['groups'][number], 'id'> }> }
   resumeSceneIds?: string[]
 }
@@ -264,6 +267,10 @@ export async function startLayerGeneration(tx: TransactionSql, userId: string, p
     ...(soundGroup ? { soundGroup: { id: soundGroup.id, start: soundGroup.start, end: soundGroup.end } } : {}),
     ...(modular ? { moduleCatalog: compileModuleCatalog(scene.output, draft.layerPresentation ?? 'grouped', modulePalette(draft)) } : {}),
     ...(!modular && !slots.length ? { guided: true, actionDirection: true } : {}),
+    ...(!modular && !style ? {
+      briefPlanner: 1 as const,
+      profile: { id: draft.styleProfileId ?? draft.motionStyleId ?? 'auto', version: LUNA_PROFILE_VERSION },
+    } : {}),
     ...(draft.motionStyleId ? { motionStyleId: draft.motionStyleId } : {}),
   }, plan)
 }

@@ -1,51 +1,63 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
-import type { ActionScene } from '../../../../packages/hyperframes/src/action-scene/data'
-import { drawAction } from '../../../../packages/hyperframes/src/action-scene/main'
-import type { MotionStyleId } from '../../../../packages/hyperframes/src/motion-styles'
+import { createLayerCanvasRenderer } from '../../../../packages/hyperframes/src/layer-canvas'
+import { makeLayer, type Composition, type ShapeLayer } from '../../../../packages/hyperframes/src/layers'
+import type { LunaProfile } from '../../../../packages/hyperframes/src/luna-profiles'
 import styles from './hyperframes.module.css'
 
-const scene: ActionScene = {
-  stage: 'table', shot: 'detail', subject: 'jug',
-  before: 'An empty cup sits under the spout.',
-  action: 'The kettle pours into the cup.',
-  payoff: 'The cup is full.',
-  actors: [
-    { id: 'jug', model: 'kettle', target: 'cup', keys: [[0, -.85, 0, 90, 'still'], [16, -.85, 0, 90, 'pour'], [73, -.85, 0, 90, 'pour'], [100, -.85, 0, 90, 'still']] },
-    { id: 'cup', model: 'mug', keys: [[0, .75, 0, 0, 'empty'], [19, .75, 0, 0, 'empty'], [75, .75, 0, 0, 'full'], [100, .75, 0, 0, 'full']] },
-  ],
+const WIDTH = 270
+const HEIGHT = 480
+const FRAMES = 72
+const arrival = { hold: 34, steps: 28, build: 40, rapid: 16, trace: 45, compare: 30, flow: 52 }
+
+function example(profile: LunaProfile): Composition {
+  const detail = profile.framing === 'detail'
+  const vertical = profile.framing === 'vertical'
+  const grid = profile.framing === 'grid'
+  const compare = profile.framing === 'split'
+  const background = { ...makeLayer('background', 'ground', 0, FRAMES), color: profile.background }
+  const origin = { ...makeLayer('shape', 'origin', 0, FRAMES), shape: 'rectangle' as const, color: profile.ink, opacity: .3,
+    x: grid ? .38 : .21, y: vertical ? .28 : .49, width: detail ? .35 : .19, height: .105 }
+  const piece: ShapeLayer = { ...makeLayer('shape', 'piece', 0, FRAMES), color: profile.ink,
+    x: compare ? .56 : detail ? .50 : .24, y: vertical ? .6 : .37, width: detail ? .35 : .19, height: detail ? .22 : .105,
+    shape: grid || compare ? 'rectangle' : 'ellipse', easing: profile.easing,
+    keyframes: [[0, 0, 0, .88, 0, 1, 1],
+      [arrival[profile.rhythm], vertical ? 0 : compare ? -.14 : .24, vertical ? -.23 : .02, 1, detail ? 16 : 0, 1, 1],
+      [100, vertical ? 0 : compare ? -.14 : .24, vertical ? -.23 : .02, 1, detail ? 16 : 0, 1, 1]] }
+  const guide: ShapeLayer = { ...makeLayer('shape', 'guide', 0, FRAMES), color: profile.ink, opacity: .5, x: 0, y: 0, width: 1, height: 1,
+    link: { from: 'origin', to: 'piece', style: profile.framing === 'overview' ? 'measure' : 'arrow' } }
+  return { version: 1, output: { width: WIDTH, height: HEIGHT, duration: 10, fps: 30 }, groups: [],
+    layers: detail ? [background, origin, piece] : [background, guide, origin, piece] }
 }
 
-export function MotionStyleSample({ style }: { style: MotionStyleId }) {
+export function MotionStyleSample({ profile }: { profile: LunaProfile }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const animation = useRef(0)
-  const width = 270, height = 480, frames = 66
-
-  function paint(frame: number) {
-    if (typeof CanvasRenderingContext2D === 'undefined') return
-    const ctx = canvas.current?.getContext('2d')
-    if (ctx) drawAction(ctx, { ...scene, motionStyle: style }, width, height, frame, 0, frames, 30)
-  }
+  const renderer = useRef<ReturnType<typeof createLayerCanvasRenderer> | null>(null)
 
   useEffect(() => {
-    paint(15)
-    return () => cancelAnimationFrame(animation.current)
-  }, [style])
+    if (typeof CanvasRenderingContext2D === 'undefined') return
+    const context = canvas.current?.getContext('2d')
+    if (!context) return
+    renderer.current = createLayerCanvasRenderer(context, example(profile), { image: () => undefined })
+    renderer.current.draw(22)
+    return () => { cancelAnimationFrame(animation.current); renderer.current = null }
+  }, [profile])
 
   function play() {
     cancelAnimationFrame(animation.current)
     const start = performance.now()
-    function step(now: number) {
-      const frame = Math.min(frames - 1, Math.floor((now - start) * .03))
-      paint(frame)
-      if (frame + 1 < frames) animation.current = requestAnimationFrame(step)
+    function tick(now: number) {
+      const frame = Math.min(FRAMES - 1, Math.floor((now - start) * .03))
+      renderer.current?.draw(frame)
+      if (frame + 1 < FRAMES) animation.current = requestAnimationFrame(tick)
     }
-    animation.current = requestAnimationFrame(step)
+    animation.current = requestAnimationFrame(tick)
   }
 
   return <>
-    <canvas ref={canvas} width={width} height={height} className={styles.motionSample} role="img" aria-label="Contoh animasi teko dan cangkir" />
+    <canvas ref={canvas} width={WIDTH} height={HEIGHT} className={styles.motionSample} role="img" aria-label={'Contoh gerak ' + profile.name} />
     <button type="button" className={styles.secondary} onClick={play}>Putar contoh</button>
   </>
 }

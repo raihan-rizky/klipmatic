@@ -110,8 +110,9 @@ class CoolifyDeploymentTests(unittest.TestCase):
                 self.assertIsNone(build_release_image.reuse_running_layers(service, {'docker-compose.build.yml'}))
 
     def test_reuse_current_worker_layers_only_for_approved_recipe_and_files(self):
-        old = build_release_image.FONTS_COPY + '\n'
-        new = old + ''.join(f'COPY {file} /work/{file}\n' for file in build_release_image.SOUND_CATALOGS)
+        old = build_release_image.FONTS_COPY + '\n' + ''.join(
+            f'COPY {file} /work/{file}\n' for file in build_release_image.SOUND_CATALOGS)
+        new = old + f'COPY {build_release_image.STYLE_CATALOG} /work/{build_release_image.STYLE_CATALOG}\n'
         changed = {build_release_image.WORKER_DOCKERFILE, 'apps/downloader/app/hyperframes/sound_cues.py'}
         self.assertTrue(build_release_image.catalog_copy_only(old, new))
         self.assertFalse(build_release_image.catalog_copy_only(old, new + 'RUN uv sync\n'))
@@ -119,7 +120,7 @@ class CoolifyDeploymentTests(unittest.TestCase):
         self.assertIsNone(build_release_image.reuse_running_layers(
             'worker', changed | {'apps/downloader/uv.lock'}, catalog_recipe=True))
         dockerfile, count = build_release_image.reuse_running_layers('worker', changed, catalog_recipe=True)
-        self.assertEqual(count, 3)
+        self.assertEqual(count, 4)
         self.assertIn('COPY apps/downloader/app/hyperframes/sound_cues.py', dockerfile)
         self.assertIn('COPY packages/hyperframes/assets/kenney-sounds.json', dockerfile)
 
@@ -129,6 +130,21 @@ class CoolifyDeploymentTests(unittest.TestCase):
         for recipe, expected in ((worker, True), ({**worker, 'args': {**worker['args'], 'WORKER_BASE': 'other'}}, False)):
             with patch.object(build_release_image.subprocess, 'check_output', return_value=json.dumps({'target': {'worker': recipe}})):
                 self.assertEqual(build_release_image.uses_worker_recipe(TESTED_COMMIT), expected)
+
+    def test_worker_release_contains_the_brief_planner_and_local_styles(self):
+        catalog = "packages/hyperframes/assets/luna-profiles.json"
+        new = (ROOT / build_release_image.WORKER_DOCKERFILE).read_text(encoding="utf-8")
+        old = new.replace(f"COPY {catalog} /work/{catalog}\n", "")
+        self.assertTrue(build_release_image.catalog_copy_only(old, new))
+        self.assertFalse(build_release_image.catalog_copy_only(old, new + "RUN uv sync\n"))
+        changes = {catalog, build_release_image.WORKER_DOCKERFILE}
+        changes.update(f"apps/downloader/app/hyperframes/{name}.py" for name in
+                       ("brief_art", "brief_planner", "brief_profiles", "layer_stream", "sound_cues"))
+        recipe, _ = build_release_image.reuse_running_layers("worker", changes, catalog_recipe=True)
+        for source in changes - {build_release_image.WORKER_DOCKERFILE}:
+            self.assertIn(f"COPY {source} /work/{source}\n", recipe)
+        self.assertIsNone(build_release_image.reuse_running_layers(
+            "worker", changes | {"apps/downloader/pyproject.toml"}, catalog_recipe=True))
 
     def test_release_check_ref_can_enter_staging_and_only_main_can_deploy(self):
         data = yaml.load((ROOT / ".github/workflows/coolify.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)

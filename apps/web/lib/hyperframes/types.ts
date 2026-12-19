@@ -13,6 +13,7 @@ export interface HyperframeDraft {
   soundEffects?: boolean
   generationMode?: 'modules'
   motionStyleId?: MotionStyleId
+  styleProfileId?: string
 }
 
 export const DEFAULT_DRAFT: HyperframeDraft = { prompt: '', starterId: null, output: DEFAULT_OUTPUT, assetIds: [], baseRevisionId: null }
