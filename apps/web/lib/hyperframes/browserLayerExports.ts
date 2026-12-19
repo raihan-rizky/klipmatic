@@ -79,7 +79,7 @@ export async function beginBrowserLayerExport(sql: Sql, userId: string, projectI
   const groups = new Map(scene.groups.map(group => [group.id, group]))
   if (!scene.layers.some(layer => {
     const group = layer.groupId ? groups.get(layer.groupId) : undefined
-    return layer.kind !== 'effect' && !layer.hidden && (layer.kind !== 'image' || layer.assetId) &&
+    return layer.kind !== 'effect' && layer.kind !== 'sound' && !layer.hidden && (layer.kind !== 'image' || layer.assetId) &&
       (!group || (!group.hidden && layer.start < group.end && group.start < layer.end))
   })) throw new HyperframeError('EMPTY_TIMELINE', 'Add a ready layer before rendering.')
   const digest = snapshotHash(scene)

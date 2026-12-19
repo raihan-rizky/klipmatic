@@ -83,7 +83,8 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
         <label>Format<select value={ratio} onChange={event => { const value = event.target.value; onChange({ output: { ...draft.output, width: value === 'landscape' ? 1920 : 1080, height: value === 'portrait' ? 1920 : 1080 } }) }}><option value="portrait">9:16 · Portrait</option><option value="landscape">16:9 · Landscape</option><option value="square">1:1 · Square</option></select></label>
         <label>Duration<select value={draft.output.duration} onChange={event => onChange({ output: { ...draft.output, duration: Number(event.target.value) as 10 | 15 | 30 } })}>{[10, 15, 30].map(duration => <option key={duration} value={duration}>{duration}s</option>)}</select></label>
       </div>
-      <p className={styles.muted}>Video tanpa audio. Tambahkan musik atau suara di timeline.</p>
+      <label><input type="checkbox" checked={draft.soundEffects !== false}
+        onChange={event => onChange({ soundEffects: event.target.checked })} /> Sound effects</label>
       </div>
       <button type="submit" className={styles.primary} disabled={!canSubmit}>{busy ?? (compact ? (hasRevisions ? 'Generate new version' : 'Generate preview') : (hasRevisions ? 'Buat pratinjau baru' : 'Buat pratinjau'))}</button>
     </fieldset>

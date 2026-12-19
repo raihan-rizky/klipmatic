@@ -1,18 +1,22 @@
 import fonts from '../assets/fonts.json'
 import { validateOutput } from './bundle'
 import type { OutputSettings } from './contracts'
+import { getSoundEffect } from './sound-catalog'
 import { parseActionScene, type ActionScene } from './action-scene/data'
 import { parseMotionPart, parseMotionShots, type MotionPart, type MotionShot } from './action-scene/motion-data'
 import { MAX_SCENE_TRANSITION_FRAMES, MIN_SCENE_TRANSITION_FRAMES, SCENE_TRANSITION_STYLES, sceneTransitionKey,
   type SceneTransition, type SceneTransitionChange } from './scene-transitions'
 
 export const ADDABLE_LAYER_KINDS = ['background', 'shape', 'image', 'text', 'effect'] as const
-export const LAYER_KINDS = [...ADDABLE_LAYER_KINDS, 'action', 'motion'] as const
+export const LAYER_KINDS = [...ADDABLE_LAYER_KINDS, 'action', 'motion', 'sound'] as const
 export const EFFECTS = ['rise', 'focus', 'grain', 'snap', 'wipe', 'bounce', 'heartbeat'] as const
 export const SHAPES = ['rectangle', 'ellipse', 'triangle', 'grid', 'shade'] as const
 export const LAYER_FONTS = [...new Set(fonts.map(font => font.family))]
 export const MAX_LAYERS = 48
+export const MAX_SOUND_LAYERS = 12
+export const MAX_COMPOSITION_LAYERS = MAX_LAYERS + MAX_SOUND_LAYERS
 export type LayerKind = typeof LAYER_KINDS[number]
+export type VisualLayerKind = Exclude<LayerKind, 'sound'>
 export type LayerEffect = typeof EFFECTS[number]
 export type Presentation = 'separate' | 'grouped'
 
@@ -52,14 +56,24 @@ export interface TextLayer extends LayerBase {
 
 export type MotionLayer = LayerBase & { kind: 'motion'; part: MotionPart }
 
+export interface SoundLayer extends LayerBase {
+  kind: 'sound'
+  soundId: string
+  sourceOffset: number
+  volume: number
+}
+
 export type Layer =
   | TextLayer
+  | SoundLayer
   | (LayerBase & { kind: 'action'; visual: ActionScene })
   | MotionLayer
   | (LayerBase & { kind: 'image'; assetId: string | null; fit: 'cover' | 'contain' })
   | (LayerBase & { kind: 'shape'; shape: typeof SHAPES[number]; color: string })
   | (LayerBase & { kind: 'background'; color: string })
   | (LayerBase & { kind: 'effect'; effect: LayerEffect; targetId: string | null; intensity: number })
+
+export type VisualLayer = Exclude<Layer, SoundLayer>
 
 export interface LayerGroup extends Timing {
   id: string
@@ -86,11 +100,11 @@ export interface Composition {
 export interface PendingLayer extends Timing {
   id: string
   name: string
-  kind: LayerKind
+  kind: VisualLayerKind
   status: 'pending' | 'failed'
   groupId?: string | null
   before?: string[]
-  draft?: Layer
+  draft?: VisualLayer
 }
 
 export const FRAME_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
@@ -153,15 +167,22 @@ function timing(input: Record<string, unknown>, frames: number): Timing {
 
 export function parseLayer(input: unknown, frames: number): Layer {
   const value = object(input)
+  const kind = option(value.kind, LAYER_KINDS)
   const base: LayerBase = {
     id: id(value.id), name: text(value.name, 80), ...timing(value, frames),
-    x: number(value.x, -2, 2), y: number(value.y, -2, 2),
-    width: number(value.width, .005, 2), height: number(value.height, .005, 2),
-    opacity: number(value.opacity, 0, 1), hidden: flag(value.hidden),
-    groupId: value.groupId == null ? null : id(value.groupId),
+    ...(kind === 'sound' ? { x: 0, y: 0, width: 1, height: 1, opacity: 1 } : {
+      x: number(value.x, -2, 2), y: number(value.y, -2, 2),
+      width: number(value.width, .005, 2), height: number(value.height, .005, 2),
+      opacity: number(value.opacity, 0, 1),
+    }),
+    hidden: flag(value.hidden), groupId: value.groupId == null ? null : id(value.groupId),
   }
-  const kind = option(value.kind, LAYER_KINDS)
   switch (kind) {
+    case 'sound': {
+      const soundId = text(value.soundId, 128)
+      if (!getSoundEffect(soundId)) throw new Error('Choose a bundled sound effect.')
+      return { ...base, kind, soundId, sourceOffset: number(value.sourceOffset, 0, frames, true), volume: number(value.volume, 0, 1) }
+    }
     case 'text':
       return {
         ...base, kind, text: text(value.text, 1200, true), font: option(value.font, LAYER_FONTS),
@@ -214,12 +235,14 @@ export function parseSceneTransition(input: unknown): SceneTransition {
 
 export function parseComposition(input: unknown): Composition {
   const value = object(input)
-  if (value.version !== 1 || !Array.isArray(value.layers) || value.layers.length > MAX_LAYERS ||
+  if (value.version !== 1 || !Array.isArray(value.layers) || value.layers.length > MAX_COMPOSITION_LAYERS ||
       !Array.isArray(value.groups) || value.groups.length > MAX_LAYERS) throw new Error('Komposisi tidak valid.')
   const output = validateOutput(value.output)
   const frames = output.duration * output.fps
   const groups = value.groups.map(group => parseLayerGroup(group, frames))
   const layers = value.layers.map(layer => parseLayer(layer, frames))
+  const soundCount = layers.filter(layer => layer.kind === 'sound').length
+  if (soundCount > MAX_SOUND_LAYERS || layers.length - soundCount > MAX_LAYERS) throw new Error('Komposisi ini sudah mencapai batas lapisan.')
   const groupIds = new Set(groups.map(group => group.id))
   const ids = new Set([...groupIds, ...layers.map(layer => layer.id)])
   if (groupIds.size !== groups.length || ids.size !== groups.length + layers.length ||
@@ -324,8 +347,17 @@ export function mergeComposition(scene: Composition, edits: CompositionChanges):
   return next
 }
 
-export function makeLayer<K extends LayerKind>(kind: K, layerId: string, start: number, end: number): Extract<Layer, { kind: K }>
-export function makeLayer(kind: LayerKind, layerId: string, start: number, end: number): Layer {
+export function makeSoundLayer(layerId: string, soundId: string, start: number, frames: number, fps: number): SoundLayer {
+  const sound = getSoundEffect(soundId)
+  if (!sound) throw new Error('Choose a bundled sound effect.')
+  return {
+    id: layerId, name: sound.name, kind: 'sound', soundId, start, end: Math.min(frames, start + Math.ceil(sound.duration * fps)),
+    sourceOffset: 0, volume: .65, groupId: null, hidden: false, x: 0, y: 0, width: 1, height: 1, opacity: 1,
+  }
+}
+
+export function makeLayer<K extends VisualLayerKind>(kind: K, layerId: string, start: number, end: number): Extract<Layer, { kind: K }>
+export function makeLayer(kind: VisualLayerKind, layerId: string, start: number, end: number): Layer {
   const common = { id: layerId, start, end, x: .14, y: .36, width: .72, height: .25, opacity: 1, hidden: false, groupId: null }
   switch (kind) {
     case 'text':
@@ -364,6 +396,7 @@ export function detachLayer(scene: Composition, layerId: string): Composition {
     x: group.x + .5 + (layer.x - .5) * group.scale, y: group.y + .5 + (layer.y - .5) * group.scale,
     width: layer.width * group.scale, height: layer.height * group.scale,
     ...(layer.kind === 'text' ? { size: layer.size * group.scale } : {}),
+    ...(layer.kind === 'sound' ? { sourceOffset: Math.min(scene.output.duration * scene.output.fps, layer.sourceOffset + start - layer.start) } : {}),
     hidden: layer.hidden || group.hidden || layer.start >= group.end || layer.end <= group.start,
     opacity: layer.opacity * group.opacity,
   }, scene.output.duration * scene.output.fps)

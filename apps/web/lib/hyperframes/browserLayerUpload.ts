@@ -2,6 +2,7 @@ import type { Sql } from 'postgres'
 import type { Input } from 'mediabunny'
 import { inspectR2Upload, publishR2Video, signedR2Get, signedR2Put } from '../r2'
 import type { OutputSettings } from '../../../../packages/hyperframes/src/contracts'
+import { hasLayerAudio, SOUND_SAMPLE_RATE } from '../../../../packages/hyperframes/src/layer-audio'
 import { BROWSER_LAYER_MAX_BYTES } from './browserExportTypes'
 import { ownedLayerExport, requireExportLease } from './browserLayerExports'
 import { HyperframeError } from './errors'
@@ -29,19 +30,28 @@ export async function reserveBrowserLayerUpload(sql: Sql, userId: string, projec
   return { exportId, uploadUrl: key ? await signedR2Put(key, 'video/mp4', 900, input.bytes) : null }
 }
 
-async function verifyBrowserLayerVideo(key: string, expected: OutputSettings) {
+async function verifyBrowserLayerVideo(key: string, expected: OutputSettings, withAudio: boolean) {
   const { MP4, Input, UrlSource } = await import('mediabunny')
   const input = new Input({ source: new UrlSource(await signedR2Get(key)), formats: [MP4] })
-  try { return await probeLayerMp4(input, expected) }
+  try { return await probeLayerMp4(input, expected, withAudio) }
   finally { input.dispose() }
 }
 
-export async function probeLayerMp4(input: Input, expected: OutputSettings) {
+export async function probeLayerMp4(input: Input, expected: OutputSettings, withAudio = false) {
   const { EncodedPacketSink } = await import('mediabunny')
   const tracks = await input.getTracks()
-  const [video] = tracks
-  if (tracks.length !== 1 || !video?.isVideoTrack() || await video.getCodec() !== 'avc' ||
+  const video = tracks.find(track => track.isVideoTrack())
+  const audio = tracks.find(track => track.isAudioTrack())
+  if (tracks.length !== (withAudio ? 2 : 1) || Boolean(audio) !== withAudio || !video?.isVideoTrack() || await video.getCodec() !== 'avc' ||
       video.displayWidth !== expected.width || video.displayHeight !== expected.height) throw integrityError()
+  if (audio) {
+    const firstAudio = await audio.getFirstTimestamp()
+    const lastAudio = await audio.computeDuration()
+    const frame = 1 / expected.fps
+    // AAC can add a packet of priming or padding around the intended mix.
+    if (await audio.getCodec() !== 'aac' || !Number.isFinite(firstAudio) || Math.abs(firstAudio) > frame ||
+        !Number.isFinite(lastAudio) || Math.abs(lastAudio - expected.duration) > frame + 1024 / SOUND_SAMPLE_RATE) throw integrityError()
+  }
   // Some H.264 encoders add one frame of presentation delay for B-frames.
   const first = await video.getFirstTimestamp()
   if (!Number.isFinite(first) || first < 0 || first * expected.fps > 1.05) throw integrityError()
@@ -57,7 +67,7 @@ export async function probeLayerMp4(input: Input, expected: OutputSettings) {
     timestamps.add(frame)
   }
   if (timestamps.size !== frameCount) throw integrityError()
-  return { width: video.displayWidth, height: video.displayHeight, duration, fps: expected.fps, hasAudio: false }
+  return { width: video.displayWidth, height: video.displayHeight, duration, fps: expected.fps, hasAudio: Boolean(audio) }
 }
 
 export async function completeBrowserLayerUpload(sql: Sql, userId: string, projectId: string, exportId: string, leaseId: string,
@@ -79,9 +89,11 @@ export async function completeBrowserLayerUpload(sql: Sql, userId: string, proje
     const { etag, digest } = await inspectR2Upload(String(row.staging_key), Number(row.bytes))
     if (digest !== row.sha256) throw integrityError()
     await publishR2Video(String(row.staging_key), key, etag)
-    const output = validComposition(row.snapshot).output
-    metadata = await probe(key, output)
-    if (metadata.width !== output.width || metadata.height !== output.height || metadata.hasAudio ||
+    const snapshot = validComposition(row.snapshot)
+    const output = snapshot.output
+    const withAudio = hasLayerAudio(snapshot)
+    metadata = await probe(key, output, withAudio)
+    if (metadata.width !== output.width || metadata.height !== output.height || metadata.hasAudio !== withAudio ||
         metadata.fps !== output.fps || !Number.isFinite(metadata.duration) || Math.abs(metadata.duration - output.duration) > 1 / output.fps) throw integrityError()
   } catch { throw integrityError() }
   await sql.begin(async tx => {

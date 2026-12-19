@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Composition } from '../../../../packages/hyperframes/src/layers'
+import { hasLayerAudio } from '../../../../packages/hyperframes/src/layer-audio'
 import { canEncodeBrowserMp4 } from '@/lib/browserMp4'
 import { BROWSER_LAYER_MAX_BYTES, type BrowserLayerClaim, type BrowserLayerStatus } from '@/lib/hyperframes/browserExportTypes'
 import { downloadMp4, mp4Digest, saveBrowserLayerMp4 } from '@/lib/hyperframes/browserSave'
@@ -90,7 +91,7 @@ export function useBrowserLayerExport(projectId: string, revisionId: string, own
     let leaseTimer: ReturnType<typeof setInterval> | undefined
     let leaseError: Error | undefined
     const probe = async (composition: Composition) => {
-      const capability = await canEncodeBrowserMp4({ ...composition.output, withAudio: false, maxBytes: BROWSER_LAYER_MAX_BYTES })
+      const capability = await canEncodeBrowserMp4({ ...composition.output, withAudio: hasLayerAudio(composition), maxBytes: BROWSER_LAYER_MAX_BYTES })
       if (!capability.supported) throw new Error(capability.reason ?? 'This device cannot encode the selected MP4.')
     }
     show({ phase: 'preparing' })

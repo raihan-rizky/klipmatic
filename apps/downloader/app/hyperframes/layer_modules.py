@@ -20,7 +20,7 @@ def module_prompt(catalog, request, document, image_ids, fonts):
         "layers": len(entry["layers"]),
     } for entry in catalog["entries"]]
     carried = [{key: layer[key] for key in ("id", "kind", "name", "start", "end", "groupId", "text") if key in layer}
-               for layer in document["layers"]]
+               for layer in document["layers"] if layer["kind"] != "sound"]
     data = {"instruction": request.get("prompt"), "output": document["output"], "modules": entries,
             "currentLayers": carried, "currentGroups": document["groups"], "ownedImages": image_ids, "fonts": fonts}
     return "\n".join((

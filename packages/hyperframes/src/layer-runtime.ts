@@ -84,6 +84,7 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
   }
 
   for (const layer of scene.layers) {
+    if (layer.kind === 'sound') continue
     if (layer.kind === 'effect') {
       if (layer.effect === 'grain') {
         const container = parent(layer)

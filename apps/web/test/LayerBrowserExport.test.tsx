@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { createComposition, makeLayer } from '../../../packages/hyperframes/src/layers'
+import { createComposition, makeLayer, makeSoundLayer } from '../../../packages/hyperframes/src/layers'
 import { DEFAULT_OUTPUT } from '../../../packages/hyperframes/src/contracts'
 import { useBrowserLayerExport } from '../components/hyperframes/useBrowserLayerExport'
 
@@ -15,7 +15,9 @@ vi.mock('../lib/hyperframes/browserSave', () => ({ saveBrowserLayerMp4: mocks.sa
 beforeEach(() => vi.resetAllMocks())
 
 test('explicit export freezes the unsaved edit and retries saving the same file', async () => {
-  const document = { ...createComposition(DEFAULT_OUTPUT), layers: [{ ...makeLayer('text', 'title', 0, 120), text: 'Unsaved' }] }
+  const title = { ...makeLayer('text', 'title', 0, 120), text: 'Unsaved' }
+  const sound = makeSoundLayer('sound', 'builtin:sfx:click', 30, 300, 30)
+  const document = { ...createComposition(DEFAULT_OUTPUT), layers: [title, sound] }
   const file = new Blob(['video'], { type: 'video/mp4' })
   mocks.support.mockResolvedValue({ supported: true })
   mocks.request.mockResolvedValue({ state: 'active', exportId: 'export' })
@@ -28,10 +30,13 @@ test('explicit export freezes the unsaved edit and retries saving the same file'
   expect(mocks.encode).not.toHaveBeenCalled()
   await act(async () => {
     const running = result.current.render(document)
-    document.layers[0]!.text = 'Later edit'
+    title.text = 'Later edit'
+    sound.hidden = true
     await running
   })
   expect(mocks.encode.mock.calls[0]?.[0].document.layers[0].text).toBe('Unsaved')
+  expect(mocks.encode.mock.calls[0]?.[0].document.layers[1]).toMatchObject({ hidden: false, start: 30 })
+  expect(mocks.support).toHaveBeenCalledWith(expect.objectContaining({ withAudio: true }))
   await waitFor(() => expect(result.current.state).toMatchObject({ phase: 'failed', failedAt: 'saving' }))
   await act(async () => { await result.current.retrySave() })
   expect(mocks.encode).toHaveBeenCalledOnce()

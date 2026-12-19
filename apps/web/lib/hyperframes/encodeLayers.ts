@@ -1,5 +1,6 @@
 'use client'
 
+import { hasLayerAudio } from '../../../../packages/hyperframes/src/layer-audio'
 import { encodeOnCanvas, type LayerEncodeInput, type LayerEncodeWorkerReply } from './layerEncodeRuntime'
 
 function encodeInWorker(input: LayerEncodeInput): Promise<Blob | null> {
@@ -34,7 +35,7 @@ function encodeInWorker(input: LayerEncodeInput): Promise<Blob | null> {
 
 export async function encodeLayerMp4(input: LayerEncodeInput): Promise<Blob> {
   input.signal.throwIfAborted()
-  if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && typeof FontFace !== 'undefined') {
+  if (!hasLayerAudio(input.document) && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && typeof FontFace !== 'undefined') {
     const file = await encodeInWorker(input)
     if (file) return file
   }

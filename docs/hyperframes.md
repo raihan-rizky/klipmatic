@@ -53,7 +53,7 @@ docker compose -f docker-compose.dev.yml -f docker-compose.hyperframes.yml up --
 
 This command is for a local development environment. It is not a production deployment configuration. Configure the existing web storage/auth settings and initialize the storage bucket as for other Klipmatic features. The Python worker reads existing provider settings from `.env`.
 
-Final export needs WebCodecs H.264 encoding on HTTPS or loopback. Layer projects produce silent video at 30 fps. Conventional clip exports with audio also need AAC encoding support.
+Final export needs WebCodecs H.264 encoding on HTTPS or loopback. Layer projects export at 30 fps. Enable **Sound effects** in the generation settings for Luna to select cues from the bundled library, or use **Add layer → Sound effect** to place one manually. Any export with audible layers needs AAC encoding support.
 
 ## Pinned resources and persistence
 

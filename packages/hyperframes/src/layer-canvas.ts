@@ -177,7 +177,7 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
   }
 
   function drawLayer(ctx: LayerCanvasContext, layer: Layer, frame: number, motion: ReturnType<typeof planMotion>, timing?: LayerTimingOverride, position?: LayerPosition) {
-    if (!canvasItemVisible(layer, frame, timing)) return
+    if (layer.kind === 'sound' || !canvasItemVisible(layer, frame, timing)) return
     ctx.save()
     if (layer.kind === 'effect') {
       if (layer.effect === 'grain' && layer.intensity * layer.opacity > 0) {

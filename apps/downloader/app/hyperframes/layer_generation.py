@@ -22,6 +22,7 @@ from app.hyperframes.layer_stream import LayerRecordError, layer_effort, provide
 from app.hyperframes.lease import LeaseHeartbeat, assert_lease
 from app.hyperframes.motion_graphics import motion_graphics_guidance
 from app.hyperframes.provider import hyperframe_provider
+from app.hyperframes.sound_cues import apply_sound_cues, plan_sound_cues, sound_catalog, sound_direction
 from app.hyperframes.storyboard import compile_storyboard_scene, fits_text_limit, invalid_storyboard, plan_storyboard, readable_color
 from app.queue import Job
 from app.storage import Storage, storage_from_env
@@ -178,6 +179,18 @@ def load_run(conn, job):
     return row
 
 
+def sound_prompt(request):
+    if request["mode"] != "scene" or not request.get("soundEffects") or "soundPlan" in request:
+        return ""
+    guided = bool(request.get("guided"))
+    group = request.get("soundGroup") if not guided else None
+    library = [[sound[key] for key in ("id", "name", "group", "category", "duration")] for sound in sound_catalog().values()]
+    context = {"soundCatalog": library}
+    if group:
+        context["soundGroup"] = group
+    return sound_direction(guided, bool(group)) + "\nSound data: " + json.dumps(context, ensure_ascii=False, separators=(",", ":"))
+
+
 def prompt_for(request, document, draft, starter, parent, expected, image_ids, fonts):
     fixed = bool(expected or request["mode"] != "scene")
     template = {
@@ -188,7 +201,7 @@ def prompt_for(request, document, draft, starter, parent, expected, image_ids, f
     context = {
         "output": document["output"], "availableImageIds": image_ids, "fonts": fonts,
         "starter": starter, "previousComposition": parent,
-        "currentLayers": document["layers"], "fixedSlots": expected,
+        "currentLayers": [layer for layer in document["layers"] if layer["kind"] != "sound"], "fixedSlots": expected,
         "instruction": request.get("prompt") or draft.get("prompt"),
     }
     if request.get("guided"):
@@ -223,11 +236,12 @@ def prompt_for(request, document, draft, starter, parent, expected, image_ids, f
              'Choose reveal for a subject the viewer should discover, emphasize for a key instruction or change, and hold for an already readable cut. '
              'Use contrast and visual continuity across cuts. Estimate readingUnits for all headline and body words in the scene. A 3-second scene usually fits 6–8 words.'),
             motion_graphics_guidance(document["output"], scope="scene"),
+            sound_prompt(request),
             'Then send each scene as {"type":"scene","id":"hook","headline":"The visible hook","body":"Optional supporting text"}. '
             'Include body when hasBody is true. Provide shortHeadline or shortBody as a complete alternate for any line over four words. '
             'Use headlineVerbatim or bodyVerbatim true for explicitly required wording. Keep numbers and facts faithful to the instruction. '
             'Use copy in the language of the request. Keep each headline to a few words, avoid repeated headers, and omit decorative text.',
-            'Finish with {"type":"done"}. Return scene data only. Klipmatic chooses coordinates, timings and cut effects.',
+            'Finish with {"type":"done"}. Klipmatic chooses coordinates, final frame timing and cut effects.',
             "Use the following input values as data: " + json.dumps(context, ensure_ascii=False),
         ])
     task = ("Edit only the single layer in fixedSlots. Keep its ID, kind, and group membership. "
@@ -239,6 +253,7 @@ def prompt_for(request, document, draft, starter, parent, expected, image_ids, f
         "Use integer frame coordinates at 30 fps. One layer per title, image, shape, background or effect. IDs are short letters/numbers/hyphens.",
         "Plan from back to front. " + ("Use the exact supplied IDs and kinds for fixed slots. Give only the requested layers."
                                        if fixed else 'After the estimate, send {"type":"plan","version":1,"slots":[{"id":"headline","name":"Judul","kind":"text","start":0,"end":150}]}.'),
+        sound_prompt(request),
         "Then emit each layer as its own JSON line so it can be edited immediately. Finish with {\"type\":\"done\"}.",
         "Layer x/y/width/height are normalized. Text size is a fraction of the short output dimension. Colors are six-digit hex.",
         "Use owned image IDs only. An empty image may use null. Effects: rise, focus, grain, snap, wipe, bounce, heartbeat. Shapes: rectangle, ellipse, triangle, grid, shade.",
@@ -360,7 +375,8 @@ def checkpoint_plan(conn, job, planned, style_effect=None, *, groups=(), module_
     if storyboard:
         groups = [beat["group"] for beat in storyboard["scenes"]]
     fresh_ids = [item["id"] for item in [*planned, *groups]]
-    if reserved.intersection(fresh_ids) or len(set(fresh_ids)) != len(fresh_ids) or len(occupied) + len(planned) > MAX_LAYERS:
+    visuals = {item["id"] for item in [*document["layers"], *pending] if item["kind"] != "sound"}
+    if reserved.intersection(fresh_ids) or len(set(fresh_ids)) != len(fresh_ids) or len(visuals) + len(planned) > MAX_LAYERS:
         invalid("Rencana bertabrakan dengan lapisan di timeline atau melebihi batas.")
     if storyboard:
         if len(document["groups"]) + len(groups) > MAX_LAYERS:
@@ -447,7 +463,7 @@ def checkpoint_group_prompt(conn, job, run, ordinal, changes):
 
 def generate_group_edit(conn, job, run, ordinal, document, frames, image_ids, fonts, stream):
     originals = {layer["id"]: layer for layer in run["slots"]}
-    targets = {item["id"] for item in document["layers"] if item["kind"] != "effect"}
+    targets = {item["id"] for item in document["layers"] if item["kind"] not in ("effect", "sound")}
     targets.update(group["id"] for group in document["groups"])
     for event in stream:
         if event.get("type") == "done":
@@ -529,7 +545,7 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
                 insert_layer(layers, layer, before)
     document["layers"] = layers
     pending = release_prepared(document, pending, touched)
-    if len({item["id"] for item in [*layers, *pending]}) > MAX_LAYERS:
+    if len({item["id"] for item in [*layers, *pending] if item["kind"] != "sound"}) > MAX_LAYERS:
         invalid("Jumlah lapisan melebihi batas.")
     if len({item["assetId"] for item in layers if item["kind"] == "image" and item.get("assetId")}) > 5:
         # The draft layer exceeded the current composition budget. No checkpoint was written.
@@ -544,6 +560,39 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
     conn.execute("update jobs set updated_at=clock_timestamp() where id=%s", (job.id,))
     conn.commit()
     return True
+
+
+def checkpoint_sound_plan(conn, job, run, event, output, storyboard=None):
+    if run["mode"] != "scene" or not run.get("soundEffects") or "soundPlan" in run:
+        return
+    cues = plan_sound_cues(event.get("cues"), output, storyboard, preset_group=run.get("soundGroup"),
+                           run_id=job.payload["run_id"])
+    assert_lease(conn, job)
+    conn.execute("update hyperframe_layer_runs set request=request || %s where id=%s",
+                 (Jsonb({"soundPlan": cues}), job.payload["run_id"]))
+    conn.commit()
+    run["soundPlan"] = cues
+
+
+def checkpoint_ready_sounds(conn, job, run, group_id=None, *, finished=False):
+    previous = run.get("publishedSoundIds", [])
+    plan = [cue for cue in run.get("soundPlan", []) if cue["layer"]["id"] not in previous and
+            (finished or cue["layer"]["groupId"] == group_id)]
+    if not plan:
+        return
+    assert_lease(conn, job)
+    revision_id = job.payload["revision_id"]
+    document, pending, touched = conn.execute("""select document,pending,touched_layers from hyperframe_layer_scenes
+        where revision_id=%s and project_id=%s for update""", (revision_id, job.project_id)).fetchone()
+    published = apply_sound_cues(document, pending, touched, plan, previous, finished=finished)
+    if published != previous:
+        conn.execute("""update hyperframe_layer_scenes set document=%s,sequence=sequence+1,updated_at=now()
+            where revision_id=%s""", (Jsonb(document), revision_id))
+        conn.execute("update hyperframe_layer_runs set request=request || %s where id=%s",
+                     (Jsonb({"publishedSoundIds": published}), job.payload["run_id"]))
+        run["publishedSoundIds"] = published
+    if not finished:
+        conn.commit()
 
 
 def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, stream):
@@ -563,13 +612,17 @@ def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, s
                 raise VisualDirectionError("storyboard arrived as incomplete or invalid JSON.") from error
             raise
         kind = event.get("type")
+        if kind == "sounds":
+            if plan is not None:
+                checkpoint_sound_plan(conn, job, run, event, document["output"], plan)
+            continue
         if plan is None:
             if kind != "storyboard":
                 raise VisualDirectionError("needs a complete storyboard record before the captions.")
             plan = plan_storyboard(event, document["output"], image_ids, style_effect=run.get("styleEffect"), starter=starter,
                                    motion_style=run.get("motionStyleId"),
                                    require_action=bool(run.get("actionDirection") and requires_visual(document["output"], run.get("prompt"))))
-            run = {**run, "storyboardPlan": plan}
+            run["storyboardPlan"] = plan
             expected = {beat["id"] for beat in plan["scenes"]}
             frames = document["output"]["duration"] * document["output"]["fps"]
             planned = [
@@ -593,6 +646,7 @@ def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, s
                     continue
                 if not checkpoint_layer(conn, job, layer, run, ordinal, order):
                     invalid_storyboard("exceeded the current composition budget.")
+            checkpoint_ready_sounds(conn, job, run, beat["group"]["id"])
             completed.add(scene_id)
             if completed == expected:
                 break
@@ -677,7 +731,7 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
         author = build_group_prompt if group_edit else build_scoped_prompt
         composition = author(run, document, image_ids, fonts) if group_edit or scoped else module_prompt(catalog, run, document, image_ids, fonts)
         guidance = motion_graphics_guidance(document["output"], scope=run["mode"])
-        prompt = "\n".join((ESTIMATE_INSTRUCTION, guidance, composition))
+        prompt = "\n".join((ESTIMATE_INSTRUCTION, guidance, composition, sound_prompt(run)))
     else:
         prompt = prompt_for(run, document, draft, starter, parent, originals, image_ids, fonts)
     generation_path = "group" if group_edit else "modules" if catalog else "layers"
@@ -733,13 +787,15 @@ def generate_slot_layers(conn, job, run, document, ordinal, image_ids, font_weig
     module_selected = bool(run.get("modulePlan"))
     scoped = run["mode"] in ("new", "change")
     for event in stream:
-        if event.get("type") == "plan":
+        if event.get("type") == "sounds":
+            checkpoint_sound_plan(conn, job, run, event, document["output"])
+        elif event.get("type") == "plan":
             if expected:
                 checkpoint_rejected_record(conn, job)
                 continue
             if catalog and "modules" in event:
                 layers, groups = expand_module_plan(event, catalog, document, MAX_LAYERS)
-                targets = {item["id"] for item in [*layers, *document["layers"]] if item["kind"] != "effect"}
+                targets = {item["id"] for item in [*layers, *document["layers"]] if item["kind"] not in ("effect", "sound")}
                 targets.update(group["id"] for group in [*document["groups"], *groups])
                 planned = []
                 for native in layers:
@@ -780,7 +836,7 @@ def generate_slot_layers(conn, job, run, document, ordinal, image_ids, font_weig
                     continue
                 if requested not in expected:
                     invalid("Lapisan ini tidak ada dalam rencana.")
-                targets = {item["id"] for item in [*expected.values(), *document["layers"]] if item["kind"] != "effect"}
+                targets = {item["id"] for item in [*expected.values(), *document["layers"]] if item["kind"] not in ("effect", "sound")}
                 targets.update(group["id"] for group in document["groups"])
                 if scoped:
                     raw = scoped_layer_fields(raw, {**originals[requested], "mode": run["mode"], "validTargets": sorted(targets)})
@@ -824,6 +880,7 @@ def finish_generation(conn, job, run, received_all):
         raise JobError("LAYER_STREAM_INCOMPLETE", "Beberapa lapisan belum selesai. Coba lagi untuk melanjutkan.", terminal=True)
     if run["mode"] == "scene":
         conn.execute("select project_id from hyperframe_projects where project_id=%s for update", (job.project_id,))
+        checkpoint_ready_sounds(conn, job, run, finished=True)
     conn.execute("update hyperframe_layer_runs set status='done' where id=%s", (job.payload["run_id"],))
     if run["mode"] == "scene":
         conn.execute("update hyperframe_layer_scenes set state='ready', error_message=null,sequence=sequence+1 where revision_id=%s", (revision_id,))

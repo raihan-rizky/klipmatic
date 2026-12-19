@@ -167,6 +167,7 @@
 .layerBlock[data-kind="image"] { background: #353c39; }
 .layerBlock[data-kind="action"] { background: #2a413b; }
 .layerBlock[data-kind="effect"] { background: #3b3427; }
+.layerBlock[data-kind="sound"] { background: #274740; }
 .layerBlock[data-kind="background"] { background: #2f382d; }
 .layerBlock[data-kind="group"] { background: #37392a; }
 .trackRow[data-hidden="true"] .layerBlock { border-style: dashed; background: #30332b; color: var(--muted); }

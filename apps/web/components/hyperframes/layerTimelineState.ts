@@ -1,5 +1,5 @@
 import type { LayerSceneDto, LayerSuggestion } from '@/lib/hyperframes/layers'
-import { makeLayer, type Composition, type Layer, type LayerGroup } from '../../../../packages/hyperframes/src/layers'
+import { makeLayer, type Composition, type Layer, type LayerGroup, type SoundLayer } from '../../../../packages/hyperframes/src/layers'
 
 export type WaitingLayer = LayerSceneDto['pending'][number]
 export type TrimEdge = 'start' | 'end'
@@ -190,9 +190,14 @@ export function previewTimelineGesture(gesture: TimelineGesture, dx: number): Ti
 export function applyTimelineTiming(scene: Composition, ranges: readonly LayerTimingChange[]): Composition {
   if (!ranges.length) return scene
   const byId = new Map(ranges.map(range => [range.id, range]))
-  const update = <T extends { id: string; start: number; end: number }>(item: T): T => {
+  const total = scene.output.duration * scene.output.fps
+  const update = <T extends Layer | LayerGroup>(item: T): T => {
     const range = byId.get(item.id)
-    return range && (range.start !== item.start || range.end !== item.end) ? { ...item, start: range.start, end: range.end } : item
+    if (!range || (range.start === item.start && range.end === item.end)) return item
+    if ('kind' in item && item.kind === 'sound' && range.start !== item.start && range.end === item.end) {
+      return { ...item, ...trimSoundStart(item, range.start, total) }
+    }
+    return { ...item, start: range.start, end: range.end }
   }
   const layers = scene.layers.map(update)
   const groups = scene.groups.map(update)
@@ -202,10 +207,26 @@ export function applyTimelineTiming(scene: Composition, ranges: readonly LayerTi
 }
 
 export function trimLayer(scene: Composition, trim: LayerTrim): Composition {
-  const update = <T extends Layer | LayerGroup>(item: T): T => item.id === trim.id
-    ? { ...item, [trim.edge]: clampTrim(item, trim.edge, trim.frame, scene.output.duration * scene.output.fps) }
-    : item
+  const total = scene.output.duration * scene.output.fps
+  const update = <T extends Layer | LayerGroup>(item: T): T => {
+    if (item.id !== trim.id) return item
+    const frame = clampTrim(item, trim.edge, trim.frame, total)
+    if ('kind' in item && item.kind === 'sound' && trim.edge === 'start') {
+      return { ...item, ...trimSoundStart(item, frame, total) }
+    }
+    return { ...item, [trim.edge]: frame }
+  }
   return { ...scene, layers: scene.layers.map(update), groups: scene.groups.map(update) }
+}
+
+export function trimSoundStart(layer: SoundLayer, start: number, total: number) {
+  return { start, sourceOffset: Math.max(0, Math.min(total, layer.sourceOffset + start - layer.start)) }
+}
+
+export function moveSound(layer: SoundLayer, position: number, total: number) {
+  const length = layer.end - layer.start
+  const start = Math.max(0, Math.min(total - length, position))
+  return { ...layer, start, end: start + length }
 }
 
 export function toggleLayerVisibility(scene: Composition, id: string): Composition {

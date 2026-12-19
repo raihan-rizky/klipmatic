@@ -3,7 +3,8 @@
 import { Pause, Play, Redo2, Trash2, Undo2 } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { detachLayer, FRAME_ID, makeLayer, mergeComposition, parseComposition, type Composition, type Layer, type LayerGroup, type LayerKind, type Presentation } from '../../../../packages/hyperframes/src/layers'
+import { detachLayer, FRAME_ID, makeLayer, makeSoundLayer, mergeComposition, parseComposition, type Composition, type Layer, type LayerGroup, type VisualLayerKind, type Presentation } from '../../../../packages/hyperframes/src/layers'
+import { getLayerSoundSegments, type LayerSoundSegment } from '../../../../packages/hyperframes/src/layer-audio'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { insertLayerModule, LAYER_MODULES } from '../../../../packages/hyperframes/src/layer-modules'
 import { findSceneCuts, sceneTransitionKey, type SceneCut, type SceneTransition } from '../../../../packages/hyperframes/src/scene-transitions'
@@ -26,6 +27,7 @@ import { applyTimelineTiming, makePendingLayerEditable, timelineRows, toggleLaye
 import { SceneCutControls } from './SceneCutControls'
 import { SceneStrip } from './SceneStrip'
 import { useLayerEditor } from './useLayerEditor'
+import { useLayerSoundPlayback } from './useLayerSoundPlayback'
 import { useBrowserLayerExport } from './useBrowserLayerExport'
 import styles from './layerEditor.module.css'
 
@@ -38,7 +40,7 @@ const Canvas = dynamic(() => import('./LayerCanvas'), { ssr: false, loading: () 
 const Inspector = dynamic(() => import('./LayerInspector'), { ssr: false, loading: () => <div className={styles.inspectorSkeleton} role="status" aria-label="Loading layer properties" /> })
 const StyleBrowser = dynamic(() => import('./LayerStyleBrowser'), { ssr: false })
 
-export type InitialLayerAction = { kind: 'manual'; layer: LayerKind } |
+export type InitialLayerAction = { kind: 'manual'; layer: VisualLayerKind } | { kind: 'sound'; soundId: string } |
   { kind: 'prompt'; input: LayerPrompt } | { kind: 'preset'; id: string; presentation: Presentation; options?: StarterChoices }
 
 export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEnabled, exportMode = 'legacy', targetExportId, initialAction, saveGuard, onAction, onStyle, onFork, onSaved }: {
@@ -61,6 +63,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   const frameRef = useRef(0)
   frameRef.current = frame
   const [playing, setPlaying] = useState(false)
+  const { unlock: unlockSound, play: playSound } = useLayerSoundPlayback()
   const [selectedCut, setSelectedCut] = useState<{ key: string; anchor: HTMLButtonElement } | null>(null)
   const [cutPlayback, setCutPlayback] = useState<{ end: number; cut: SceneCut; value: SceneTransition | null } | null>(null)
   const [textReview, setTextReview] = useState<string[]>([])
@@ -97,6 +100,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   const output = scene?.output ?? draft.output
   const { duration, fps } = output
   const limit = duration * fps
+  const soundKey = useMemo(() => JSON.stringify(scene ? getLayerSoundSegments(scene) : []), [scene])
   const cuts = useMemo(() => scene ? findSceneCuts(scene) : [], [scene])
   const activeCut = selectedCut ? cuts.find(cut => keyForCut(cut) === selectedCut.key) : undefined
   const previewScene = useMemo(() => scene && cutPlayback ? setSceneTransition(scene, cutPlayback.cut, cutPlayback.value) : scene,
@@ -111,23 +115,39 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
 
   useEffect(() => {
     if (!playing) return
-    const start = performance.now() - frameRef.current * 1000 / fps
+    const abort = new AbortController()
+    const start = frameRef.current
+    const end = cutPlayback?.end ?? limit
+    const segments = JSON.parse(soundKey) as LayerSoundSegment[]
     let animation = 0
-    const tick = (now: number) => {
-      const next = Math.floor((now - start) * fps / 1000)
-      const end = cutPlayback?.end ?? limit
-      if (next >= end) {
-        setFrame(end - 1)
-        setPlaying(false)
-        setCutPlayback(null)
-        return
+    const schedule = (elapsed: () => number) => {
+      if (abort.signal.aborted) return
+      const tick = () => {
+        const next = start + Math.floor(elapsed() * fps)
+        if (next >= end) {
+          setFrame(end - 1)
+          setPlaying(false)
+          setCutPlayback(null)
+          return
+        }
+        setFrame(next)
+        animation = requestAnimationFrame(tick)
       }
-      setFrame(Math.max(0, next))
       animation = requestAnimationFrame(tick)
     }
-    animation = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(animation)
-  }, [fps, limit, playing, cutPlayback])
+    const silent = () => {
+      const since = performance.now()
+      schedule(() => (performance.now() - since) / 1000)
+    }
+    if (segments.length && start < end) {
+      void playSound(segments, duration, start / fps, end / fps, abort.signal).then(schedule, cause => {
+        if (abort.signal.aborted) return
+        setError(cause)
+        silent()
+      })
+    } else silent()
+    return () => { abort.abort(); cancelAnimationFrame(animation) }
+  }, [fps, limit, duration, playing, cutPlayback, playSound, soundKey])
 
   const pollingExport = render?.status === 'queued' || render?.status === 'rendering'
   useEffect(() => {
@@ -242,6 +262,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
     selectedCut?.anchor.focus({ preventScroll: true })
   }
   const playSceneCut = (cut: SceneCut, value: SceneTransition | null) => {
+    unlockSound()
     setTrim(null)
     setFrame(Math.max(cut.from.start, cut.frame - Math.round(fps * .65)))
     setCutPlayback({ end: Math.min(cut.to.end, cut.frame + Math.round(fps * .65)), cut, value })
@@ -283,10 +304,16 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
       layers: current.layers.map(item => item.groupId === group.id ? { ...item, start: item.start + shift, end: item.end + shift } : item),
     }))
   }
-  const add = (kind: LayerKind) => {
+  const add = (kind: VisualLayerKind) => {
     const fresh = makeLayer(kind, crypto.randomUUID(), frame, limit)
     const added = change(current => ({ ...current, layers: kind === 'background' ? [fresh, ...current.layers] : [...current.layers, fresh] }))
     if (added) setSelected(fresh.id)
+    return added
+  }
+  const addSound = (soundId: string) => {
+    const cue = makeSoundLayer(crypto.randomUUID(), soundId, frame, limit, fps)
+    const added = change(current => ({ ...current, layers: [...current.layers, cue] }))
+    if (added) setSelected(cue.id)
     return added
   }
   const insert = (id: string, presentation: Presentation, options?: StarterChoices) => {
@@ -304,7 +331,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
     if (!chosen) return
     const inserted = change(current => {
       if (!chosen.effect || chosen.effect === 'grain') return insertLayerStyle(current, id, instance, frame, presentation)
-      if (!options?.targetId || ![...current.layers, ...current.groups].some(item => item.id === options.targetId)) {
+      if (!options?.targetId || ![...current.layers.filter(layer => layer.kind !== 'sound'), ...current.groups].some(item => item.id === options.targetId)) {
         throw new Error('Choose a layer or group for this effect.')
       }
       return insertLayerStyle(current, id, instance, frame, presentation, options.targetId)
@@ -349,6 +376,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
     if (!scene || !initialAction || didInitialAction.current) return
     didInitialAction.current = true
     if (initialAction.kind === 'manual') add(initialAction.layer)
+    if (initialAction.kind === 'sound') addSound(initialAction.soundId)
     if (initialAction.kind === 'prompt') void prompt(initialAction.input)
     if (initialAction.kind === 'preset') insert(initialAction.id, initialAction.presentation, initialAction.options)
     onAction()
@@ -429,7 +457,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   const preview = scene && readyCount > 0
   const canRender = scene?.layers.some(item => {
     const parent = scene.groups.find(candidate => candidate.id === item.groupId)
-    return !item.hidden && item.kind !== 'effect' && (!parent || (!parent.hidden && item.start < parent.end && item.end > parent.start))
+    return !item.hidden && item.kind !== 'effect' && item.kind !== 'sound' && (!parent || (!parent.hidden && item.start < parent.end && item.end > parent.start))
   })
   const latestSuggestions = new Map((remote?.suggestions ?? []).map(item => [item.targetId, item]))
   const latest = selected && !pending.some(item => item.id === selected && item.status === 'pending') ? latestSuggestions.get(selected) : undefined
@@ -589,6 +617,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
         <div className={styles.transport}>
           <button type="button" className={styles.iconButton} disabled={!preview} aria-label={playing ? 'Pause preview' : 'Play preview'} onClick={() => {
             setCutPlayback(null)
+            if (!playing) unlockSound()
             if (!playing && frame >= limit - 1) setFrame(0)
             setPlaying(!playing)
           }}>{playing ? <Pause aria-hidden size={17} /> : <Play aria-hidden size={17} />}</button>
@@ -613,8 +642,8 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
                 <Trash2 aria-hidden size={16} />
               </button>
             </>}
-            <AddLayerForm images={images} enabled={generationEnabled} busy={busy || !scene} onAdd={add} onPrompt={prompt} disclosureRef={layerDisclosure}
-              targets={scene ? [...scene.layers.filter(item => item.kind !== 'effect'), ...scene.groups] : []} />
+            <AddLayerForm images={images} enabled={generationEnabled} busy={busy || !scene} onAdd={add} onPrompt={prompt} onSound={addSound} disclosureRef={layerDisclosure}
+              targets={scene ? [...scene.layers.filter(item => item.kind !== 'effect' && item.kind !== 'sound'), ...scene.groups] : []} />
           </div>
         </div>
         {scene ? <LayerTimeline scene={scene} pending={pending} loading={Boolean(promptsPending)} frame={previewFrame} selected={selected} expanded={expanded} trim={trim}
@@ -667,7 +696,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
         }} busy={busy} generationEnabled={generationEnabled} />}
     </div>
     {stylesOpen && <StyleBrowser output={output} images={images} targets={[
-      ...(scene?.layers.filter(item => item.kind !== 'effect').map(item => ({ id: item.id, name: item.name, kind: item.kind })) ?? []),
+      ...(scene?.layers.filter(item => item.kind !== 'effect' && item.kind !== 'sound').map(item => ({ id: item.id, name: item.name, kind: item.kind })) ?? []),
       ...(scene?.groups.map(item => ({ id: item.id, name: item.name, kind: 'group' as const })) ?? []),
     ]} returnFocus={styleOpener} onChoose={onStyle} onInsert={insert} onClose={() => setStylesOpen(false)} />}
   </div>

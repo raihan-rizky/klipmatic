@@ -1,0 +1,6 @@
+[
+  { "id": "builtin:sfx:pop", "name": "Pop", "group": "Soft pop", "category": "Tones", "file": "pop.wav", "duration": 0.18 },
+  { "id": "builtin:sfx:click", "name": "Click", "group": "Short click", "category": "Interface", "file": "click.wav", "duration": 0.08 },
+  { "id": "builtin:sfx:bell", "name": "Bell", "group": "Bright bell chime", "category": "Tones", "file": "bell.wav", "duration": 0.8 },
+  { "id": "builtin:sfx:whoosh", "name": "Whoosh", "group": "Air sweep", "category": "Transitions", "file": "whoosh.wav", "duration": 0.55 }
+]

@@ -99,6 +99,7 @@ export function canvasPaintUnits(scene: Composition): CanvasPaintUnit[] {
   const units: CanvasPaintUnit[] = []
   for (const layer of scene.layers) {
     const group = layer.groupId ? groups.get(layer.groupId) : undefined
+    if (layer.kind === 'sound') continue
     if (!group) { units.push({ kind: 'layer', layer }); continue }
     if ((layer.kind !== 'effect' || layer.effect === 'grain') && !painted.has(group.id)) {
       painted.add(group.id)
@@ -141,7 +142,7 @@ function clipForEffect(width: number, height: number, effect: CanvasEffectTransf
 }
 
 function layerBounds(scene: Composition, layer: Layer, frame: number, options: CanvasLayerGeometryOptions, motion: ReturnType<typeof planMotion>): CanvasBounds | null {
-  if (layer.kind === 'effect' || !canvasItemVisible(layer, frame, options.timing) || layer.opacity <= 0) return null
+  if (layer.kind === 'effect' || layer.kind === 'sound' || !canvasItemVisible(layer, frame, options.timing) || layer.opacity <= 0) return null
   if (layer.kind === 'image' && (!layer.assetId || !options.hasImage(layer.assetId))) return null
   const { width, height } = scene.output
   if (layer.kind === 'motion') {

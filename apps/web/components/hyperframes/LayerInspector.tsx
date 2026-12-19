@@ -8,7 +8,8 @@ import type { LayerGroupSuggestion, LayerSuggestion, PromptReviewChoice } from '
 import type { LayerGenerationRun } from '@/lib/hyperframes/generationProgress'
 import { LayerRunStatus } from './LayerGenerationStrip'
 import { layerNames } from './LayerTimeline'
-import type { WaitingLayer } from './layerTimelineState'
+import { getSoundEffect } from '../../../../packages/hyperframes/src/sound-catalog'
+import { moveSound, trimSoundStart, type WaitingLayer } from './layerTimelineState'
 import styles from './layerEditor.module.css'
 
 function StarterPromptReview({ result, members, busy, onApply }: {
@@ -51,8 +52,8 @@ function StarterPromptReview({ result, members, busy, onApply }: {
   </fieldset>
 }
 
-function Numeric({ label, value, min, max, step = 1, disabled, onChange, onBlur }: {
-  label: string; value: number; min: number; max: number; step?: number | 'any'; disabled?: boolean
+function Numeric({ label, value, min, max, step = 1, disabled, commitOnBlur, onChange, onBlur }: {
+  label: string; value: number; min: number; max: number; step?: number | 'any'; disabled?: boolean; commitOnBlur?: boolean
   onChange: (value: number) => void; onBlur?: () => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
@@ -61,8 +62,18 @@ function Numeric({ label, value, min, max, step = 1, disabled, onChange, onBlur 
       value={draft ?? value} onChange={event => {
         const input = event.currentTarget
         setDraft(input.value)
-        if (input.value && input.validity.valid) onChange(input.valueAsNumber)
-      }} onBlur={() => { setDraft(null); onBlur?.() }} />
+        if (!commitOnBlur && input.value && input.validity.valid) onChange(input.valueAsNumber)
+      }} onBlur={event => {
+        const input = event.currentTarget
+        if (commitOnBlur && draft !== null && input.value && input.validity.valid) onChange(input.valueAsNumber)
+        setDraft(null)
+        onBlur?.()
+      }} onKeyDown={event => {
+        if (commitOnBlur && event.key === 'Enter') {
+          event.preventDefault()
+          event.currentTarget.blur()
+        }
+      }} />
   </label>
 }
 
@@ -180,16 +191,49 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
     if (layer) onLayer(layer.id, patch, session)
     if (group) onGroup(group.id, patch)
   }
+  const parent = scene.groups.find(candidate => candidate.id === layer?.groupId)
+  const nameField = <label className={styles.label}>Name
+    <input className={styles.field} maxLength={80} value={nameDraft ?? item.name} onChange={event => setNameDraft(event.target.value)}
+      onBlur={() => { if (nameDraft?.trim()) edit({ name: nameDraft.trim() }); setNameDraft(null) }} />
+  </label>
+  if (layer?.kind === 'sound') return <aside id="layer-properties" tabIndex={-1} className={styles.inspector} aria-label="Layer properties">
+    <div className={styles.panelTop}><h2>Properties</h2><span>Sound effect</span></div>
+    <div className={styles.inspectorBody}>
+      <p className={styles.selectionName}>{getSoundEffect(layer.soundId)?.name ?? layer.name}</p>
+      {nameField}
+      <label className={styles.visibilityField}>
+        <span>Mute{parent?.hidden && <small>Parent group is hidden</small>}</span>
+        <input type="checkbox" checked={layer.hidden} onChange={() => onVisibility(layer.id)} />
+      </label>
+      <Numeric label="Volume (%)" min={0} max={100} value={Math.round(layer.volume * 100)}
+        onChange={volume => edit({ volume: volume / 100 }, `${layer.id}:volume`)} onBlur={() => onEndEdit(`${layer.id}:volume`)} />
+      <fieldset className={styles.timingFields}>
+        <legend>Timing</legend>
+        <Numeric label="Move to (frame)" min={0} max={limit - layer.end + layer.start} value={layer.start}
+          onChange={start => edit(moveSound(layer, start, limit), `${layer.id}:move`)} onBlur={() => onEndEdit(`${layer.id}:move`)} />
+        <div className={styles.fields}>
+          <Numeric label="Start (frame)" min={0} max={layer.end - 1} value={layer.start} commitOnBlur
+            onChange={start => edit(trimSoundStart(layer, start, limit), `${layer.id}:start`)} onBlur={() => onEndEdit(`${layer.id}:start`)} />
+          <Numeric label="End (frame)" min={layer.start + 1} max={limit} value={layer.end}
+            onChange={end => edit({ end }, `${layer.id}:end`)} onBlur={() => onEndEdit(`${layer.id}:end`)} />
+        </div>
+      </fieldset>
+      {parent && <div className={styles.actions}>
+        <button type="button" className={styles.button} onClick={() => onSelect(parent.id)}>Group properties</button>
+        <button type="button" className={styles.button} onClick={onDetach}>Remove from group</button>
+      </div>}
+      <button type="button" className={styles.inspectorDelete} onClick={onRemove}><Trash2 aria-hidden size={15} />Delete layer</button>
+    </div>
+  </aside>
   const targets = [
     ...scene.groups,
-    ...scene.layers.filter(candidate => candidate.kind !== 'effect'),
+    ...scene.layers.filter(candidate => candidate.kind !== 'effect' && candidate.kind !== 'sound'),
   ]
-  const parent = scene.groups.find(candidate => candidate.id === layer?.groupId)
   const members = group ? scene.layers.filter(candidate => candidate.groupId === group.id) : []
   const groupPending = !!group && pending.some(candidate => candidate.groupId === group.id)
   const missingTarget = layer?.kind === 'effect' && layer.effect !== 'grain' && !targets.some(target => target.id === layer.targetId)
   const layerRun = pending.find(candidate => candidate.id === layer?.id)
-  const canPrompt = (!!layer || members.length > 0) && generationEnabled
+  const canPrompt = (!!layer || members.some(member => member.kind !== 'sound')) && generationEnabled
   const showingPrompt = canPrompt && mode === 'prompt'
 
   return <aside id="layer-properties" tabIndex={-1} className={styles.inspector} aria-label="Layer properties">
@@ -259,10 +303,7 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
         </details>}
         <details className={styles.inspectorDetails}>
           <summary>Appearance and layout</summary>
-          <label className={styles.label}>Name
-            <input className={styles.field} maxLength={80} value={nameDraft ?? item.name} onChange={event => setNameDraft(event.target.value)}
-              onBlur={() => { if (nameDraft?.trim()) edit({ name: nameDraft.trim() }); setNameDraft(null) }} />
-          </label>
+          {nameField}
           {layer?.kind === 'text' && <>
             <label className={styles.label}>Font<select className={styles.field} value={layer.font} onChange={event => edit({ font: event.target.value })}>
               {LAYER_FONTS.map(font => <option key={font}>{font}</option>)}

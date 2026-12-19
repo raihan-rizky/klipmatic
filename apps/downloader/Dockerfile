@@ -44,6 +44,8 @@ COPY --from=browser-runtime /opt/browser-runtime/node_modules ./browser-runtime/
 COPY apps/downloader/browser-runtime/*.mjs apps/downloader/browser-runtime/runtime-lock.json ./browser-runtime/
 ENV BROWSER_EXECUTABLE=/opt/chrome/chrome-linux64/chrome
 COPY packages/hyperframes/assets/fonts.json /work/packages/hyperframes/assets/fonts.json
+COPY packages/hyperframes/assets/original-sounds.json /work/packages/hyperframes/assets/original-sounds.json
+COPY packages/hyperframes/assets/kenney-sounds.json /work/packages/hyperframes/assets/kenney-sounds.json
 RUN uv run --no-sync python -c "from app.face_focus import _create_detector; _create_detector().close()"
 
 CMD ["uv", "run", "--no-sync", "python", "-m", "app.worker"]

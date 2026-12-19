@@ -10,6 +10,7 @@ export interface HyperframeDraft {
   baseRevisionId: string | null
   layerStyleId?: string | null
   layerPresentation?: 'separate' | 'grouped'
+  soundEffects?: boolean
   generationMode?: 'modules'
   motionStyleId?: MotionStyleId
 }

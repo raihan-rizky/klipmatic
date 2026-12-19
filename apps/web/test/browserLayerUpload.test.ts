@@ -4,15 +4,16 @@ import { BufferSource, BufferTarget, EncodedPacketSink, EncodedVideoPacketSource
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { Sql } from 'postgres'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
-import { createComposition, makeLayer } from '../../../packages/hyperframes/src/layers'
+import { createComposition, makeLayer, makeSoundLayer } from '../../../packages/hyperframes/src/layers'
 import { beginBrowserLayerExport } from '../lib/hyperframes/browserLayerExports'
 import { completeBrowserLayerUpload, probeLayerMp4, reserveBrowserLayerUpload } from '../lib/hyperframes/browserLayerUpload'
 import { createBlankLayerScene } from '../lib/hyperframes/layers'
 import { createHyperframeProject } from '../lib/hyperframes/projects'
+import { openHyperframeTimeline } from '../lib/hyperframes/timeline'
 import { DEFAULT_DRAFT } from '../lib/hyperframes/types'
 
 const storage = vi.hoisted(() => ({ signedR2Put: vi.fn(), signedR2Get: vi.fn(), inspectR2Upload: vi.fn(), publishR2Video: vi.fn() }))
-vi.mock('../lib/r2', () => storage)
+vi.mock('../lib/r2', async importOriginal => ({ ...await importOriginal<typeof import('../lib/r2')>(), ...storage }))
 
 let sql: Sql
 beforeAll(async () => { sql = await freshDb() }, 120_000)
@@ -38,6 +39,31 @@ test('a stale object cannot publish and repeated completion saves one immutable 
   expect(await completeBrowserLayerUpload(sql, owner, projectId, exportId, leaseId, probe)).toEqual({ exportId })
   expect(await sql`select status,sha256 from hyperframe_exports where id=${exportId}`).toEqual([{ status: 'ready', sha256: hash }])
   expect(await sql`select id from media_assets where export_id=${exportId}`).toHaveLength(1)
+})
+
+test('an audible claim rejects silent output and preserves audio when reopened', async () => {
+  const owner = await makeUser(sql, 'browser-audio@example.test')
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await createBlankLayerScene(sql, owner, projectId, DEFAULT_DRAFT, randomUUID())
+  const cue = makeSoundLayer('click', 'builtin:sfx:click', 30, 450, 30)
+  const document = { ...createComposition(DEFAULT_DRAFT.output), layers: [makeLayer('text', 'title', 0, 90), cue] }
+  const claim = await beginBrowserLayerExport(sql, owner, projectId, revisionId, { document, requestKey: randomUUID() })
+  if (claim.state !== 'claimed') throw new Error('Missing lease')
+  cue.hidden = true
+  const hash = 'b'.repeat(64)
+  await reserveBrowserLayerUpload(sql, owner, projectId, claim.exportId, { leaseId: claim.leaseId, bytes: 300, sha256: hash })
+  storage.inspectR2Upload.mockResolvedValue({ digest: hash, etag: 'audio-checked' })
+  storage.publishR2Video.mockResolvedValue(undefined)
+  const silent = vi.fn(async () => ({ ...document.output, hasAudio: false }))
+  await expect(completeBrowserLayerUpload(sql, owner, projectId, claim.exportId, claim.leaseId, silent)).rejects.toMatchObject({ code: 'EXPORT_INTEGRITY' })
+  expect(silent).toHaveBeenCalledWith(expect.any(String), document.output, true)
+  await completeBrowserLayerUpload(sql, owner, projectId, claim.exportId, claim.leaseId, async () => ({ ...document.output, hasAudio: true }))
+  expect(await sql`select has_audio from media_assets where export_id=${claim.exportId}`).toEqual([{ has_audio: true }])
+  const { clipId } = await openHyperframeTimeline(sql, owner, projectId, claim.exportId, true)
+  const [clip] = await sql`select edit_spec from clips where id=${clipId}`
+  expect(clip?.edit_spec.timeline.tracks).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: 'audio', clips: [expect.objectContaining({ muted: false })] }),
+  ]))
 })
 
 test('accepts an encoder presentation offset of one frame and still rejects gaps or a longer offset', async () => {
