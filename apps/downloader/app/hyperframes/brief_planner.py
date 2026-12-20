@@ -38,6 +38,7 @@ BRIEF_PROTOCOL = (
     'Write one {"type":"intent","mode":"visual","action":null,"subjects":[]} record before planning shots. '
     'Set action to a verbatim action phrase from the brief when it provides one. '
     'List the essential subjects as {id,evidence}, with evidence a verbatim, specific phrase of 1–6 words from the brief. '
+    'Give each subject one stable ID. Separate parts of that subject can share its ID. '
     'In visual mode, put titles and slogans in captions, not in the subject list. For each shot list only the '
     'subjects visible in that shot, and tag at least one editable shape or image with each visible subjectId. '
     'Use short IDs (letters, digits, underscores or hyphens, at most 32 characters), and a name of 1–6 words for each scene and layer. '
@@ -145,11 +146,11 @@ def brief_intent(event, brief):
             fail("needs an ID and a source phrase for each subject.")
         key = identifier(item.get("id"))
         evidence = label(item.get("evidence"), 100)
-        if key in found or evidence.casefold() in {value.casefold() for value in found.values()}:
-            fail("lists the same brief subject twice.")
         if not grounded(evidence, brief_words):
             fail(f'uses "{evidence}" as a subject without support in the brief.')
-        found[key] = evidence
+        if key in found and words(found[key]) != words(evidence):
+            fail(f'uses subject ID "{key}" for different source phrases. Give each distinct subject its own ID.')
+        found.setdefault(key, evidence)
     action = event.get("action")
     if action is not None:
         action = label(action, 200)
@@ -271,6 +272,8 @@ def scene_inputs(event, intent, assets, fonts, output, profile, starter):
     if not isinstance(source, list) or not 1 <= len(source) <= min(6, total // MIN_SCENE_FRAMES):
         fail("needs one to six scenes that fit the output duration.")
     beats, seen, coverage, couplings = [], set(), set(), set()
+    # Luna may assign several IDs to parts depicted from a single source phrase.
+    source_by_id = {ref: tuple(words(phrase)) for ref, phrase in intent["subjects"].items()}
     # Reserve both sides of each interlock equally within the visual budget.
     interlocks = 0
     reserved = 0
@@ -302,6 +305,8 @@ def scene_inputs(event, intent, assets, fonts, output, profile, starter):
         refs = {identifier(ref) for ref in refs}
         if not refs <= intent["subjects"].keys():
             fail("contains a scene referring to an unknown brief subject.")
+        visible_sources = {source_by_id[ref] for ref in refs}
+        refs = {ref for ref, phrase in source_by_id.items() if phrase in visible_sources}
         cues = {name: label(raw.get(name), 180) for name in ("before", "action", "payoff")}
         if words(cues["before"]) == words(cues["payoff"]):
             fail("needs a visible difference between the initial and final state.")
@@ -353,7 +358,7 @@ def scene_inputs(event, intent, assets, fonts, output, profile, starter):
         movement = cue_times(elements, intent["mode"], refs)
         if not movement:
             fail(f'needs a visible action on a brief subject for "{label(raw.get("name"))}".')
-        coverage.update(refs)
+        coverage.update(source_by_id[ref] for ref in refs)
         beat = {**raw, **cues, "id": key, "subjects": sorted(refs), "name": label(raw.get("name")), "elements": elements,
                 "attachments": attachments, "linear": mechanical, "drives": drives, "contacts": contacts,
                 "weight": scalar(raw.get("weight"), 1, 12, field="scene weight", whole=True),
@@ -365,9 +370,9 @@ def scene_inputs(event, intent, assets, fonts, output, profile, starter):
         fail(f'needs a scene mechanism with type "{expected}" and elements:[] for the assembly.')
     if expected == "drive" and not couplings:
         fail("needs drivenBy on a moving follower of the stated driver.")
-    if coverage != intent["subjects"].keys():
-        missing = next(iter(intent["subjects"].keys() - coverage))
-        fail(f'is missing visual action for "{intent["subjects"][missing]}" from the brief.')
+    for ref, phrase in source_by_id.items():
+        if phrase not in coverage:
+            fail(f'is missing visual action for "{intent["subjects"][ref]}" from the brief.')
     return beats
 
 
