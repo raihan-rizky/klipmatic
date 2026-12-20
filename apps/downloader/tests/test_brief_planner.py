@@ -54,6 +54,18 @@ def zipper_records():
     ]
 
 
+def test_explicit_scene_times_override_opening_cap_and_weighted_rhythm():
+    opening, board, *_ = zipper_records()
+    board["scenes"] = [{**board["scenes"][0], "id": f"beat-{i}", "weight": w}
+                       for i, w in enumerate([1, 12, 4])]
+    prompt = BRIEF + " Detik 0-5, buka. Detik 5-10, tarik. Detik 10-15, tahan. Transisi halus."
+    scene = compile_brief_storyboard(board, brief_intent(opening, prompt), {**OUTPUT, "duration": 15},
+                                     [], ["Inter"], {**REQUEST, "prompt": prompt}, None)
+    assert [(s["group"]["start"], s["group"]["end"], s["slots"][-1]["start"]) for s in scene["scenes"]] == [
+        (0, 150, 0), (150, 300, 150), (300, 450, 300)]
+    assert [cut["style"] for cut in scene["transitions"]] == ["fade-through-color"] * 2
+
+
 def test_repeated_subject_list_across_shots_requires_actual_artwork_somewhere():
     from app.hyperframes.brief_planner import scene_inputs
     opening, board, *_ = zipper_records()
