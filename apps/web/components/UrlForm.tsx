@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useRef, useState } from 'react'
+import { extractSourceLink } from '@klipmatic/shared'
 import { ArrowRight, LoaderCircle } from 'lucide-react'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -16,7 +17,8 @@ export function UrlForm() {
   const [busy, setBusy] = useState(false)
   const [submission, setSubmission] = useState<Submission | null>(null)
   const inFlight = useRef(false)
-  const canRetry = !busy && submission?.url === url.trim()
+  const submittedUrl = extractSourceLink(url)
+  const canRetry = !busy && submission?.url === submittedUrl
 
   async function send(startNew = false) {
     if (inFlight.current) return
@@ -24,7 +26,6 @@ export function UrlForm() {
     setBusy(true)
     setError(null)
     try {
-      const submittedUrl = url.trim()
       const attempt = !startNew && submission?.url === submittedUrl
         ? submission
         : { url: submittedUrl, requestKey: crypto.randomUUID() }
@@ -70,13 +71,26 @@ export function UrlForm() {
       <div className="flex flex-col gap-2">
         <Input
           id="url"
-          type="url"
+          type="text"
+          inputMode="url"
+          autoCapitalize="none"
+          spellCheck={false}
+          onPaste={(event) => {
+            const text = event.clipboardData.getData('text')
+            // A single-line input otherwise joins two pasted URLs at the newline.
+            const link = extractSourceLink(text).replace(/[\r\n]+/g, ' ')
+            if (link !== text.trim()) {
+              event.preventDefault()
+              setUrl(link)
+              setError(null)
+            }
+          }}
           value={url}
           onChange={(event) => {
             setUrl(event.target.value)
             setError(null)
           }}
-          placeholder="https://youtube.com/watch?v=..."
+          placeholder="Tempel link atau teks berbagi video"
           required
           disabled={busy}
           className="min-h-14 flex-1 border-border bg-background px-4 text-base focus-visible:border-primary"

@@ -10,6 +10,18 @@ from app.ytdlp import SourceMeta, classify_ytdlp_error, parse_meta
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+def test_blocked_tiktok_preserves_the_original_failure(monkeypatch):
+    blocked = JobError('SOURCE_BLOCKED', reason='SOURCE_HTTP', http_status=403)
+
+    def fail(*args, **kwargs):
+        raise blocked
+
+    monkeypatch.setattr(ytdlp, 'probe', fail)
+    with pytest.raises(JobError) as error:
+        ytdlp.probe_with_fallback('https://www.tiktok.com/@example/video/123456', session=object())
+    assert error.value is blocked
+
+
 def test_parse_meta_membaca_field_yang_dipakai():
     raw = json.loads((FIXTURES / "ytdlp_youtube_ok.json").read_text(encoding="utf-8"))
     meta = parse_meta(raw)

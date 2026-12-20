@@ -79,6 +79,17 @@ test('shows candidates as saved while previews are being rendered', async () => 
   expect(JSON.stringify(page)).not.toContain('source-token')
 })
 
+test('shows the provider of a private social video without exposing the share link', async () => {
+  const viewer = await makeUser(db, 'social-history@example.test')
+  const [source] = await db`insert into sources (kind, external_id, is_public, owner_user_id, url_original)
+    values ('other', 'facebook:short:fb.watch/private-token', false, ${viewer}, 'https://fb.watch/private-token/') returning id`
+  await db`insert into projects (user_id, source_id, title)
+    values (${viewer}, ${source!.id}, 'https://fb.watch/private-token/')`
+  const page = await listHistory(db, viewer, 'analisis')
+  expect(page.items).toMatchObject([{ kind: 'analysis', platform: 'Facebook', title: 'Video Facebook' }])
+  expect(JSON.stringify(page)).not.toContain('private-token')
+})
+
 test('shows saved clip work and existing HyperFrames projects in the editor view', async () => {
   const page = await listHistory(db, owner, 'editor')
   expect(page.items).toEqual([

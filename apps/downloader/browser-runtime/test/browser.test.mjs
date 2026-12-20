@@ -20,6 +20,7 @@ async function setup(t, upstreamOptions) {
 function browserFactory(state) {
   return async options => {
     state.starts.push(options);
+    const request = url => through(options.proxyUrl, state.route ? state.route(url) : url);
     const media = { paused: false, autoplay: true, pause() { this.paused = true; } };
     const document = { body: { innerText: '' }, cookie: `visible=attempt${state.starts.length}`,
       querySelectorAll: () => [media] };
@@ -30,7 +31,7 @@ function browserFactory(state) {
           return new Promise((_, reject) => init.signal?.addEventListener('abort',
             () => reject(new Error('fixture HEAD timeout')), { once: true }));
         }
-        return through(options.proxyUrl, url);
+        return request(url);
       }, AbortSignal, MutationObserver: class { observe() {} },
       window: {}, setInterval: () => 1 };
     state.media.push(media);
@@ -50,7 +51,7 @@ function browserFactory(state) {
               return { content: [{ type: 'text', text: 'Unable to navigate' }] };
             }
           }
-          const { body } = await through(options.proxyUrl, args.url);
+          const { body } = await request(args.url);
           document.body.innerText = args.url === state.egressUrl && state.starts.length <= state.badEgressBrowsers
             ? JSON.stringify({ ip: '198.51.100.9' }) : body;
           return { content: [{ type: 'text', text: 'navigated' }] };
@@ -96,6 +97,33 @@ test('fresh lease and profile per attempt, with no cookies carried across sessio
   const secondCookie = await readFile(second.ready.cookieFile, 'utf8');
   assert.match(secondCookie, /httponly\tsecret2/);
   assert.doesNotMatch(secondCookie, /secret1/);
+});
+
+test('a TikTok share opens the resolved page and hands its URL and host-scoped cookies to the worker', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const fixture = await setup(t);
+  const short = 'https://vt.tiktok.com/ZSabcdef/';
+  const video = 'https://www.tiktok.com/@creator/video/7123456789012345678';
+  const visited = [];
+  const state = {
+    starts: [], media: [], closed: 0,
+    route(url) {
+      if (url === fixture.config.egressUrl) return url;
+      visited.push(url);
+      return fixture.mediaUrl;
+    },
+  };
+  const session = await startSession({ ...fixture.request(1), url: short }, {
+    config: fixture.config, mcpFactory: browserFactory(state),
+    shareRequest: async url => {
+      assert.equal(url.href, short);
+      return Response.redirect(video + '?tracking=discard');
+    },
+  });
+  t.after(() => session.close());
+  assert.deepEqual(visited, [video, video]);
+  assert.equal(session.ready.resolvedUrl, video);
+  assert.match(await readFile(session.ready.cookieFile, 'utf8'), /^www\.tiktok\.com\tFALSE\t\/\tTRUE\t/m);
 });
 
 test('handoff releases Chrome and retains the verified relay and cookies until final close', async t => {

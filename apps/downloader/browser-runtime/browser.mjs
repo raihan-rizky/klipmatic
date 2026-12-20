@@ -2,6 +2,7 @@ import { mkdir, realpath, lstat, rm, writeFile, readFile } from 'node:fs/promise
 import { isAbsolute, join } from 'node:path';
 import { allocateLease, egressFingerprint, proxyCanRetry, sessionDiagnostic, SessionError } from './proxy.mjs';
 import { launchMcp } from './mcp.mjs';
+import { resolveShareUrl } from './share-links.mjs';
 
 const textOf = result => (result?.content ?? []).filter(c => c.type === 'text').map(c => c.text).join('\n');
 function jsonOf(result) {
@@ -131,7 +132,10 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     }
     const pauseScript = `(() => { HTMLMediaElement.prototype.play = function () { this.pause(); return Promise.resolve(); }; })();`;
     phase = 'source_navigation';
-    await navigate({ pageId, type: 'url', url: input.url, initScript: pauseScript });
+    const timeout = AbortSignal.timeout(Math.floor(remaining(12_000)));
+    const videoUrl = await resolveShareUrl(input.url, lease.proxyUrl,
+      signal ? AbortSignal.any([signal, timeout]) : timeout, options.shareRequest);
+    await navigate({ pageId, type: 'url', url: videoUrl, initScript: pauseScript });
     phase = 'source_context';
     const browserState = await evaluate(pageId, `async () => {
       for (const media of document.querySelectorAll('video,audio')) { media.autoplay = false; media.pause(); }
@@ -142,7 +146,7 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
       return { url: location.href, userAgent: navigator.userAgent, cookie: document.cookie };
     }`);
     const source = new URL(browserState.url);
-    if (source.hostname !== new URL(input.url).hostname) throw new SessionError('SOURCE_REDIRECT');
+    if (source.hostname !== new URL(videoUrl).hostname) throw new SessionError('SOURCE_REDIRECT');
     phase = 'read_cookies';
     const requests = textOf(await tool('list_network_requests', { pageId, resourceTypes: ['fetch'] }));
     const matching = requests.split('\n').filter(line => line.includes(' HEAD ') && line.includes(source.origin));
@@ -163,6 +167,7 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     await writeFile(cookieFile, cookieJar(cookieHeader, source.hostname, source.protocol === 'https:'), { mode: 0o600 });
     const ready = { proxyUrl: lease.proxyUrl, cookieFile, userAgent: browserState.userAgent,
       egressFingerprint: lease.fingerprint, expiresAt: lease.expiresAt, extractorArgs: [] };
+    if (videoUrl !== input.url) ready.resolvedUrl = videoUrl;
     remaining();
     signal?.addEventListener('abort', closeOnAbort, { once: true });
     return {

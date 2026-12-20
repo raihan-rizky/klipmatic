@@ -2,7 +2,7 @@ import type { ErrorCode } from '@klipmatic/shared'
 
 const MESSAGES: Record<ErrorCode, string> = {
   SOURCE_UNSUPPORTED:
-    'Link ini belum didukung. Coba tempel link YouTube, TikTok, atau Google Drive yang lengkap.',
+    'Tempel satu link video dari YouTube, TikTok, Instagram, Facebook, X, Vimeo, atau Google Drive.',
   SOURCE_BLOCKED: 'Platform menolak akses ke video ini.',
   SOURCE_UNAVAILABLE:
     'Video tidak dapat diakses. Pastikan videonya masih ada dan tidak disetel privat.',

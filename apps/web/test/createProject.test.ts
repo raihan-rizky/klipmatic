@@ -71,6 +71,20 @@ test('URL varian memakai ulang baris sumber privat yang sama', async () => {
   expect(rows).toHaveLength(1)
 })
 
+test('stores a clean TikTok share URL and replays its receipt without queueing another ingest', async () => {
+  const key = randomUUID()
+  const message = 'Lihat video ini https://vt.tiktok.com/ZSabc12/?tracking=123'
+  const first = await createProjectFromUrl(sql, userId, message, key)
+  expect(await createProjectFromUrl(sql, userId, message, key)).toEqual(first)
+  const rows = await sql`
+    select s.kind, s.url_original, s.is_public, j.id from projects p
+      join sources s on p.source_id=s.id join jobs j on j.project_id=p.id
+    where p.id=${first.projectId} and j.type='ingest'`
+  expect(rows).toEqual([{
+    kind: 'tiktok', url_original: 'https://vt.tiktok.com/ZSabc12/', is_public: false, id: first.jobId,
+  }])
+})
+
 test('URL tidak didukung ditolak sebelum menyentuh database', async () => {
   const before = await sql`select count(*)::int as n from sources`
   await expect(createProjectFromUrl(sql, userId, 'https://example.com/x.mp4')).rejects.toThrow()

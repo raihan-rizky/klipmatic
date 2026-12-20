@@ -110,7 +110,9 @@ export async function listHistory(sql: Sql, userId: string, view: HistoryView, a
   const seed = sql.json(JSON.parse(JSON.stringify(DEFAULT_EDIT_SPEC)))
   const rows = await sql<EntryRow[]>`
     with owned as (
-      select p.id, p.kind, p.title, p.created_at, s.kind as platform, s.title as source_title
+      select p.id, p.kind, p.title, p.created_at,
+        case when s.kind = 'other' then split_part(s.external_id, ':', 1) else s.kind end as platform,
+        s.title as source_title
       from projects p
       left join sources s on s.id = p.source_id
       where p.user_id = ${userId} and

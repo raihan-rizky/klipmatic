@@ -87,6 +87,10 @@ class DownloadContext:
         return self._ready.extractor_args
 
     @property
+    def resolved_url(self):
+        return self._ready.resolved_url
+
+    @property
     def staging_dir(self):
         return self._manifest.directory/'staging'
 

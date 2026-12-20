@@ -84,17 +84,18 @@ class SessionRequest:
 
 
 class SessionReady:
-    __slots__ = ('cookie_file', 'egress_fingerprint', 'expires_at', 'extractor_args', 'proxy_url', 'user_agent')
+    __slots__ = ('cookie_file', 'egress_fingerprint', 'expires_at', 'extractor_args', 'proxy_url', 'user_agent', 'resolved_url')
 
-    def __init__(self, proxy_url, cookie_file, user_agent, egress_fingerprint, expires_at, extractor_args):
+    def __init__(self, proxy_url, cookie_file, user_agent, egress_fingerprint, expires_at, extractor_args, *, resolved_url=None):
         self.proxy_url, self.cookie_file, self.user_agent = proxy_url, Path(cookie_file), user_agent
         self.egress_fingerprint, self.expires_at, self.extractor_args = egress_fingerprint, expires_at, tuple(extractor_args)
+        self.resolved_url = resolved_url
 
     def __repr__(self):
         return 'SessionReady(<private>)'
 
     @classmethod
-    def from_frame(cls, data, profile):
+    def from_frame(cls, data, profile, request_url):
         try:
             proxy = urlsplit(data['proxyUrl'])
             cookie = Path(data['cookieFile'])
@@ -107,7 +108,19 @@ class SessionReady:
                     or '\r' in data['userAgent'] or '\n' in data['userAgent'] or not math.isfinite(expires)
                     or not isinstance(data['extractorArgs'], list) or any(not isinstance(a, str) for a in data['extractorArgs'])):
                 raise ValueError()
-            return cls(data['proxyUrl'], cookie, data['userAgent'], data['egressFingerprint'], expires, data['extractorArgs'])
+            resolved = data.get('resolvedUrl')
+            if resolved is not None:
+                host = urlsplit(request_url).hostname
+                if host in {'vm.tiktok.com', 'vt.tiktok.com', 'www.tiktok.com'}:
+                    pattern = r'https://www\.tiktok\.com/(?:@[\w.-]+|share)/video/\d{6,25}'
+                elif host in {'fb.watch', 'www.facebook.com'}:
+                    pattern = r'https://www\.facebook\.com/watch/\?v=\d{1,25}'
+                else:
+                    raise ValueError()
+                if not re.fullmatch(pattern, resolved, re.ASCII):
+                    raise ValueError()
+            return cls(data['proxyUrl'], cookie, data['userAgent'], data['egressFingerprint'], expires,
+                       data['extractorArgs'], resolved_url=resolved)
         except (KeyError, TypeError, ValueError):
             raise session_error('PROTOCOL') from None
 
@@ -273,7 +286,8 @@ class BrowserRunner:
                    'url': request.url, 'excludedEgress': list(request.excluded_egress), 'profileDir': str(profile_dir),
                    'deadlineEpochMs': (time.time()+timeout_sec)*1000, 'requireLeaseAck': True}
         try:
-            handle.ready = SessionReady.from_frame(handle.call('start', payload, timeout_sec, on_event), profile_dir)
+            frame = handle.call('start', payload, timeout_sec, on_event)
+            handle.ready = SessionReady.from_frame(frame, profile_dir, request.url)
             return handle
         except BaseException:
             try:
