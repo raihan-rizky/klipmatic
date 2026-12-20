@@ -1,0 +1,892 @@
+[
+  {
+    "id": "kopi-pagi",
+    "prompt": "Buat promo tipografi kinetik vertikal 15 detik untuk kedai fiktif Kopi Pagi. Gunakan latar biru tengah malam, teks krem tebal dan aksen jingga hangat. Detik 0-5, matahari jingga terbit perlahan di atas tulisan \"Selamat pagi\". Detik 5-10, tampilkan cangkir kopi berwarna krem dengan dua garis uap melengkung yang bergerak naik, judul \"Kopi Pagi\". Detik 10-15, cangkir bergeser lembut ke atas, teks \"Seduh harimu\" muncul di bawahnya. Satu judul per adegan, rata tengah, dengan ruang lega untuk membaca. Gunakan transisi halus dan bunyi pop lembut.",
+    "output": {
+      "width": 1080,
+      "height": 1920,
+      "duration": 15,
+      "fps": 30
+    },
+    "records": [
+      {
+        "type": "intent",
+        "mode": "visual",
+        "subjects": [
+          {
+            "id": "sun",
+            "evidence": "matahari"
+          },
+          {
+            "id": "cup",
+            "evidence": "cangkir"
+          }
+        ]
+      },
+      {
+        "type": "storyboard",
+        "scenes": [
+          {
+            "id": "dawn",
+            "name": "Matahari terbit",
+            "subjects": [
+              "sun"
+            ],
+            "shot": "medium",
+            "before": "Matahari rendah",
+            "action": "Matahari terbit",
+            "payoff": "Matahari lebih tinggi",
+            "elements": [
+              {
+                "id": "sun",
+                "name": "Matahari jingga",
+                "kind": "shape",
+                "subjectId": "sun",
+                "x": 0.25,
+                "y": 0.36,
+                "width": 0.5,
+                "height": 0.48,
+                "color": "#FF9949",
+                "shape": "circle",
+                "keyframes": [
+                  [0, 0, 0, 1, 0, 1, 1],
+                  [100, 0, -0.105, 1, 0, 1, 1]
+                ]
+              }
+            ],
+            "weight": 3,
+            "camera": "locked",
+            "titleQuote": "Selamat pagi",
+            "titleRole": "supporting",
+            "titlePlacement": "below",
+            "subtitleAnimation": "fade-up",
+            "palette": {
+              "background": "#14223B",
+              "foreground": "#FFF0D2",
+              "accent": "#FF9949"
+            }
+          },
+          {
+            "id": "brew",
+            "name": "Kopi hangat",
+            "subjects": [
+              "cup"
+            ],
+            "shot": "medium",
+            "before": "Uap di atas cangkir",
+            "action": "Dua garis uap naik",
+            "payoff": "Uap lebih tinggi",
+            "elements": [
+              {
+                "id": "handle",
+                "name": "Gagang cangkir",
+                "kind": "shape",
+                "subjectId": "cup",
+                "x": 0.614,
+                "y": 0.427,
+                "width": 0.196,
+                "height": 0.242,
+                "color": "#FFF0D2",
+                "drawing": [
+                  {
+                    "commands": [
+                      ["M", 0.11, 0.14],
+                      ["C", 0.88, 0, 1, 0.22, 0.92, 0.5],
+                      ["C", 0.84, 0.85, 0.44, 0.99, 0.06, 0.88]
+                    ],
+                    "stroke": 0.23
+                  }
+                ]
+              },
+              {
+                "id": "bowl",
+                "name": "Badan cangkir",
+                "kind": "shape",
+                "subjectId": "cup",
+                "x": 0.18,
+                "y": 0.412,
+                "width": 0.48,
+                "height": 0.385,
+                "color": "#FFF0D2",
+                "drawing": [
+                  {
+                    "commands": [
+                      ["M", 0, 0.04],
+                      ["Q", 0.5, 0.16, 1, 0.04],
+                      ["L", 0.95, 0.66],
+                      ["Q", 0.88, 0.98, 0.58, 1],
+                      ["L", 0.38, 1],
+                      ["Q", 0.1, 0.98, 0.04, 0.66],
+                      ["Z"]
+                    ],
+                    "stroke": 0
+                  }
+                ]
+              },
+              {
+                "id": "rim",
+                "name": "Bibir cangkir",
+                "kind": "shape",
+                "subjectId": "cup",
+                "x": 0.18,
+                "y": 0.39,
+                "width": 0.48,
+                "height": 0.098,
+                "color": "#FFF0D2",
+                "shape": "ellipse"
+              },
+              {
+                "id": "drink",
+                "name": "Permukaan kopi",
+                "kind": "shape",
+                "subjectId": "cup",
+                "x": 0.205,
+                "y": 0.402,
+                "width": 0.43,
+                "height": 0.055,
+                "color": "#6B3F2B",
+                "shape": "ellipse"
+              },
+              {
+                "id": "steam1",
+                "name": "Uap 1",
+                "kind": "shape",
+                "subjectId": "cup",
+                "x": 0.36,
+                "y": 0.12,
+                "width": 0.085,
+                "height": 0.26,
+                "color": "#FFF0D2",
+                "drawing": [
+                  {
+                    "commands": [
+                      ["M", 0.46, 0.96],
+                      ["C", 0.94, 0.67, 0.02, 0.45, 0.5, 0.06]
+                    ],
+                    "stroke": 0.16
+                  }
+                ],
+                "keyframes": [
+                  [0, 0, 0, 1, 0, 1, 1],
+                  [100, 0, -0.065, 1, 0, 1, 1]
+                ]
+              },
+              {
+                "id": "steam2",
+                "name": "Uap 2",
+                "kind": "shape",
+                "subjectId": "cup",
+                "x": 0.51,
+                "y": 0.12,
+                "width": 0.085,
+                "height": 0.26,
+                "color": "#FFF0D2",
+                "drawing": [
+                  {
+                    "commands": [
+                      ["M", 0.46, 0.96],
+                      ["C", 0.94, 0.67, 0.02, 0.45, 0.5, 0.06]
+                    ],
+                    "stroke": 0.16
+                  }
+                ],
+                "keyframes": [
+                  [0, 0, 0, 1, 0, 1, 1],
+                  [100, 0, -0.065, 1, 0, 1, 1]
+                ]
+              }
+            ],
+            "weight": 3,
+            "camera": "locked",
+            "titleQuote": "Kopi Pagi",
+            "titleRole": "primary",
+            "titlePlacement": "below",
+            "subtitleAnimation": "fade-up",
+            "palette": {
+              "background": "#14223B",
+              "foreground": "#FFF0D2",
+              "accent": "#FF9949"
+            },
+            "instances": [
+              {
+                "id": "mug",
+                "parts": [
+                  "handle",
+                  "bowl",
+                  "rim",
+                  "drink"
+                ]
+              }
+            ],
+            "cutIn": "wipe"
+          },
+          {
+            "id": "lift",
+            "name": "Seduh harimu",
+            "subjects": [
+              "cup"
+            ],
+            "shot": "detail",
+            "before": "Cangkir diam",
+            "action": "Cangkir naik perlahan",
+            "payoff": "Cangkir lebih tinggi",
+            "elements": [],
+            "weight": 3,
+            "camera": "locked",
+            "titleQuote": "Seduh harimu",
+            "titleRole": "supporting",
+            "titlePlacement": "below",
+            "subtitleAnimation": "fade-up",
+            "palette": {
+              "background": "#14223B",
+              "foreground": "#FFF0D2",
+              "accent": "#FF9949"
+            },
+            "cutIn": "fade-through-color",
+            "instances": [
+              {
+                "id": "mug",
+                "fromScene": "brew",
+                "keyframes": [
+                  [0, 0, 0, 1, 0, 1, 1],
+                  [100, 0, -0.08, 1, 0, 1, 1]
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "sounds",
+        "cues": [
+          {
+            "sceneId": "dawn",
+            "at": 16,
+            "soundId": "builtin:sfx:pop"
+          },
+          {
+            "sceneId": "brew",
+            "at": 16,
+            "soundId": "builtin:sfx:pop"
+          },
+          {
+            "sceneId": "lift",
+            "at": 20,
+            "soundId": "builtin:sfx:pop"
+          }
+        ]
+      },
+      {
+        "type": "scene",
+        "id": "dawn",
+        "headline": "Selamat pagi"
+      },
+      {
+        "type": "scene",
+        "id": "brew",
+        "headline": "Kopi hangat"
+      },
+      {
+        "type": "scene",
+        "id": "lift",
+        "headline": "Seduh harimu"
+      },
+      {
+        "type": "done"
+      }
+    ],
+    "expected": {
+      "ranges": [
+        [0, 150],
+        [150, 300],
+        [300, 450]
+      ],
+      "titles": [
+        "Selamat pagi",
+        "Kopi Pagi",
+        "Seduh harimu"
+      ],
+      "soundId": "builtin:sfx:pop"
+    }
+  },
+  {
+    "id": "running-shoe",
+    "prompt": "Promo sepatu lari. Perlihatkan dua sepatu yang berbeda warna, lalu angkat sepatu jingga yang sama untuk menonjolkan diskon “30%”.",
+    "output": {
+      "width": 1080,
+      "height": 1080,
+      "duration": 15,
+      "fps": 30
+    },
+    "records": [
+      {
+        "type": "intent",
+        "mode": "visual",
+        "subjects": [
+          {
+            "id": "shoe",
+            "evidence": "sepatu"
+          }
+        ]
+      },
+      {
+        "type": "storyboard",
+        "scenes": [
+          {
+            "id": "pair",
+            "name": "Dua sepatu",
+            "subjects": [
+              "shoe"
+            ],
+            "shot": "wide",
+            "before": "Sepatu berdampingan",
+            "action": "Sepatu jingga meluncur",
+            "payoff": "Sepatu jingga di depan",
+            "elements": [
+              {
+                "id": "green",
+                "name": "Sepatu hijau",
+                "kind": "shape",
+                "subjectId": "shoe",
+                "x": 0.05,
+                "y": 0.2,
+                "width": 0.52,
+                "height": 0.36,
+                "color": "#6DAF9E",
+                "drawing": [
+                  {
+                    "commands": [
+                      ["M", 0, 0.26],
+                      ["L", 0.19, 0.28],
+                      ["Q", 0.28, 0.45, 0.4, 0.34],
+                      ["L", 0.44, 0.12],
+                      ["Q", 0.54, 0.2, 0.65, 0.52],
+                      ["L", 0.94, 0.61],
+                      ["Q", 1, 0.63, 1, 0.76],
+                      ["L", 0.94, 0.87],
+                      ["L", 0.06, 0.86],
+                      ["Q", 0, 0.74, 0, 0.53],
+                      ["Z"]
+                    ],
+                    "stroke": 0
+                  },
+                  {
+                    "commands": [
+                      ["M", 0.03, 0.72],
+                      ["Q", 0.45, 0.81, 0.98, 0.68],
+                      ["L", 0.99, 0.83],
+                      ["Q", 0.78, 1, 0.03, 0.89],
+                      ["Z"]
+                    ],
+                    "stroke": 0,
+                    "color": "#f4ede1"
+                  },
+                  {
+                    "commands": [
+                      ["M", 0.42, 0.37],
+                      ["L", 0.55, 0.31],
+                      ["M", 0.47, 0.46],
+                      ["L", 0.59, 0.39],
+                      ["M", 0.51, 0.53],
+                      ["L", 0.63, 0.46]
+                    ],
+                    "stroke": 0.04,
+                    "color": "#f0e8da"
+                  }
+                ]
+              },
+              {
+                "id": "orange",
+                "name": "Sepatu jingga",
+                "kind": "shape",
+                "subjectId": "shoe",
+                "x": 0.3,
+                "y": 0.51,
+                "width": 0.55,
+                "height": 0.38,
+                "color": "#FF7B42",
+                "drawing": [
+                  {
+                    "commands": [
+                      ["M", 0, 0.26],
+                      ["L", 0.19, 0.28],
+                      ["Q", 0.28, 0.45, 0.4, 0.34],
+                      ["L", 0.44, 0.12],
+                      ["Q", 0.54, 0.2, 0.65, 0.52],
+                      ["L", 0.94, 0.61],
+                      ["Q", 1, 0.63, 1, 0.76],
+                      ["L", 0.94, 0.87],
+                      ["L", 0.06, 0.86],
+                      ["Q", 0, 0.74, 0, 0.53],
+                      ["Z"]
+                    ],
+                    "stroke": 0
+                  },
+                  {
+                    "commands": [
+                      ["M", 0.03, 0.72],
+                      ["Q", 0.45, 0.81, 0.98, 0.68],
+                      ["L", 0.99, 0.83],
+                      ["Q", 0.78, 1, 0.03, 0.89],
+                      ["Z"]
+                    ],
+                    "stroke": 0,
+                    "color": "#f4ede1"
+                  },
+                  {
+                    "commands": [
+                      ["M", 0.42, 0.37],
+                      ["L", 0.55, 0.31],
+                      ["M", 0.47, 0.46],
+                      ["L", 0.59, 0.39],
+                      ["M", 0.51, 0.53],
+                      ["L", 0.63, 0.46]
+                    ],
+                    "stroke": 0.04,
+                    "color": "#f0e8da"
+                  }
+                ],
+                "keyframes": [
+                  [0, 0, 0, 1, 0, 1, 1],
+                  [100, 0.055, 0, 1, 0, 1, 1]
+                ]
+              }
+            ],
+            "weight": 3,
+            "camera": "locked",
+            "instances": [
+              {
+                "id": "product",
+                "parts": [
+                  "orange"
+                ]
+              }
+            ],
+            "captions": false,
+            "palette": {
+              "background": "#193A35",
+              "foreground": "#F3F2D1",
+              "accent": "#FF7B42"
+            }
+          },
+          {
+            "id": "offer",
+            "name": "Diskon",
+            "subjects": [
+              "shoe"
+            ],
+            "shot": "detail",
+            "before": "Sepatu diam",
+            "action": "Sepatu jingga naik",
+            "payoff": "Sepatu terangkat",
+            "elements": [],
+            "weight": 3,
+            "camera": "locked",
+            "palette": {
+              "background": "#193A35",
+              "foreground": "#F3F2D1",
+              "accent": "#FF7B42"
+            },
+            "titleRole": "primary",
+            "titleQuote": "30%",
+            "instances": [
+              {
+                "id": "product",
+                "fromScene": "pair",
+                "keyframes": [
+                  [0, 0, 0, 1, 0, 1, 1],
+                  [100, 0, -0.095, 1, 0, 1, 1]
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "scene",
+        "id": "offer",
+        "headline": "Penawaran"
+      },
+      {
+        "type": "done"
+      }
+    ],
+    "expected": {
+      "titles": [
+        "30%"
+      ],
+      "recurring": "orange"
+    }
+  },
+  {
+    "id": "solar-eclipse",
+    "prompt": "Jelaskan gerhana matahari tanpa teks. Tampilkan posisi Matahari, Bulan dan Bumi dari samping, lalu tunjukkan Bulan melintasi piringan Matahari dari Bumi.",
+    "output": {
+      "width": 1920,
+      "height": 1080,
+      "duration": 15,
+      "fps": 30
+    },
+    "records": [
+      {
+        "type": "intent",
+        "mode": "visual",
+        "subjects": [
+          {
+            "id": "sun",
+            "evidence": "Matahari"
+          },
+          {
+            "id": "moon",
+            "evidence": "Bulan"
+          },
+          {
+            "id": "earth",
+            "evidence": "Bumi"
+          }
+        ]
+      },
+      {
+        "type": "storyboard",
+        "scenes": [
+          {
+            "id": "orbit",
+            "name": "Dari samping",
+            "subjects": [
+              "sun",
+              "moon",
+              "earth"
+            ],
+            "shot": "wide",
+            "before": "Bulan di atas garis",
+            "action": "Bulan masuk antara Matahari dan Bumi",
+            "payoff": "Ketiganya sejajar",
+            "elements": [
+              {
+                "id": "sun",
+                "name": "Matahari",
+                "kind": "shape",
+                "subjectId": "sun",
+                "x": 0.02,
+                "y": 0.19,
+                "width": 0.34,
+                "height": 0.6,
+                "color": "#FFB74F",
+                "shape": "circle"
+              },
+              {
+                "id": "earth",
+                "name": "Bumi",
+                "kind": "shape",
+                "subjectId": "earth",
+                "x": 0.76,
+                "y": 0.37,
+                "width": 0.19,
+                "height": 0.27,
+                "color": "#62B5D1",
+                "shape": "circle"
+              },
+              {
+                "id": "moon",
+                "name": "Bulan",
+                "kind": "shape",
+                "subjectId": "moon",
+                "x": 0.54,
+                "y": 0.23,
+                "width": 0.09,
+                "height": 0.12,
+                "color": "#A3A9BD",
+                "shape": "circle",
+                "keyframes": [
+                  [0, 0, 0, 1, 0, 1, 1],
+                  [100, 0, 0.092, 1, 0, 1, 1]
+                ]
+              }
+            ],
+            "weight": 3,
+            "camera": "locked",
+            "palette": {
+              "background": "#132139",
+              "foreground": "#FFFFFF",
+              "accent": "#FBAC30"
+            }
+          },
+          {
+            "id": "disk",
+            "name": "Dari Bumi",
+            "subjects": [
+              "sun",
+              "moon"
+            ],
+            "shot": "medium",
+            "before": "Bulan di kiri",
+            "action": "Bulan melintasi Matahari",
+            "payoff": "Bulan di kanan",
+            "elements": [
+              {
+                "id": "sun",
+                "name": "Piringan Matahari",
+                "kind": "shape",
+                "subjectId": "sun",
+                "x": 0.29,
+                "y": 0.1,
+                "width": 0.42,
+                "height": 0.8,
+                "color": "#FFBC45",
+                "shape": "circle"
+              },
+              {
+                "id": "moon",
+                "name": "Bulan",
+                "kind": "shape",
+                "subjectId": "moon",
+                "x": 0.44,
+                "y": 0.22,
+                "width": 0.12,
+                "height": 0.56,
+                "color": "#1A2A45",
+                "shape": "circle",
+                "keyframes": [
+                  [0, -0.26, 0, 1, 0, 1, 1],
+                  [100, 0.26, 0, 1, 0, 1, 1]
+                ]
+              },
+              {
+                "id": "unwanted",
+                "kind": "text",
+                "name": "Label",
+                "text": "Gerhana",
+                "x": 0.1,
+                "y": 0.1,
+                "width": 0.2,
+                "height": 0.1,
+                "color": "#ffffff"
+              }
+            ],
+            "weight": 3,
+            "camera": "locked",
+            "palette": {
+              "background": "#132139",
+              "foreground": "#FFFFFF",
+              "accent": "#FBAC30"
+            }
+          }
+        ]
+      },
+      {
+        "type": "done"
+      }
+    ],
+    "expected": {
+      "titles": [],
+      "earthView": "disk"
+    }
+  },
+  {
+    "id": "concert",
+    "prompt": "Undangan konser dengan sorot lampu panggung. 0–3 detik judul “Malam Bersama”, lokasi 3–8 “Taman Kota”, tanggal 8–15 “24 Agustus”.",
+    "output": {
+      "width": 1080,
+      "height": 1920,
+      "duration": 15,
+      "fps": 30
+    },
+    "records": [
+      {
+        "type": "intent",
+        "mode": "visual",
+        "subjects": [
+          {
+            "id": "lamp",
+            "evidence": "lampu panggung"
+          }
+        ]
+      },
+      {
+        "type": "storyboard",
+        "scenes": [
+          {
+            "id": "stage",
+            "name": "Panggung",
+            "subjects": [
+              "lamp"
+            ],
+            "shot": "medium",
+            "before": "Sorot lampu ke kiri",
+            "action": "Lampu panggung bergeser",
+            "payoff": "Sorot lampu ke kanan",
+            "elements": [
+              {
+                "id": "spot",
+                "name": "Sorot lampu panggung",
+                "kind": "shape",
+                "subjectId": "lamp",
+                "x": 0.18,
+                "y": 0.06,
+                "width": 0.58,
+                "height": 0.81,
+                "color": "#C26B96",
+                "drawing": [
+                  {
+                    "commands": [
+                      ["M", 0.47, 0],
+                      ["L", 0.53, 0],
+                      ["L", 1, 0.92],
+                      ["Q", 0.5, 1, 0, 0.92],
+                      ["Z"]
+                    ],
+                    "stroke": 0
+                  }
+                ],
+                "keyframes": [
+                  [0, 0, 0, 1, 0, 1, 1],
+                  [100, 0.054, 0, 1, 0, 1, 1]
+                ]
+              }
+            ],
+            "weight": 3,
+            "camera": "locked",
+            "palette": {
+              "background": "#302045",
+              "foreground": "#FFEDDB",
+              "accent": "#FE8066"
+            },
+            "titleRole": "primary",
+            "titleQuote": "Malam Bersama",
+            "subtitleAnimation": "word-reveal"
+          },
+          {
+            "id": "location",
+            "name": "Lokasi",
+            "subjects": [
+              "lamp"
+            ],
+            "shot": "medium",
+            "before": "Sorot lampu ke kiri",
+            "action": "Lampu panggung bergeser",
+            "payoff": "Sorot lampu ke kanan",
+            "elements": [
+              {
+                "id": "spot",
+                "name": "Sorot lampu panggung",
+                "kind": "shape",
+                "subjectId": "lamp",
+                "x": 0.215,
+                "y": 0.06,
+                "width": 0.58,
+                "height": 0.81,
+                "color": "#AA85D2",
+                "drawing": [
+                  {
+                    "commands": [
+                      ["M", 0.47, 0],
+                      ["L", 0.53, 0],
+                      ["L", 1, 0.92],
+                      ["Q", 0.5, 1, 0, 0.92],
+                      ["Z"]
+                    ],
+                    "stroke": 0
+                  }
+                ],
+                "keyframes": [
+                  [0, 0, 0, 1, 0, 1, 1],
+                  [100, 0.054, 0, 1, 0, 1, 1]
+                ]
+              }
+            ],
+            "weight": 3,
+            "camera": "locked",
+            "palette": {
+              "background": "#302045",
+              "foreground": "#FFEDDB",
+              "accent": "#FE8066"
+            },
+            "titleRole": "supporting",
+            "titleQuote": "Taman Kota",
+            "subtitleAnimation": "fade-up"
+          },
+          {
+            "id": "date",
+            "name": "Tanggal",
+            "subjects": [
+              "lamp"
+            ],
+            "shot": "medium",
+            "before": "Sorot lampu ke kiri",
+            "action": "Lampu panggung bergeser",
+            "payoff": "Sorot lampu ke kanan",
+            "elements": [
+              {
+                "id": "spot",
+                "name": "Sorot lampu panggung",
+                "kind": "shape",
+                "subjectId": "lamp",
+                "x": 0.25,
+                "y": 0.06,
+                "width": 0.58,
+                "height": 0.81,
+                "color": "#EB946C",
+                "drawing": [
+                  {
+                    "commands": [
+                      ["M", 0.47, 0],
+                      ["L", 0.53, 0],
+                      ["L", 1, 0.92],
+                      ["Q", 0.5, 1, 0, 0.92],
+                      ["Z"]
+                    ],
+                    "stroke": 0
+                  }
+                ],
+                "keyframes": [
+                  [0, 0, 0, 1, 0, 1, 1],
+                  [100, 0.054, 0, 1, 0, 1, 1]
+                ]
+              }
+            ],
+            "weight": 3,
+            "camera": "locked",
+            "palette": {
+              "background": "#302045",
+              "foreground": "#FFEDDB",
+              "accent": "#FE8066"
+            },
+            "titleRole": "supporting",
+            "titleQuote": "24 Agustus",
+            "subtitleAnimation": "fade-up"
+          }
+        ]
+      },
+      {
+        "type": "scene",
+        "id": "stage",
+        "headline": "Konser"
+      },
+      {
+        "type": "scene",
+        "id": "location",
+        "headline": "Kota"
+      },
+      {
+        "type": "scene",
+        "id": "date",
+        "headline": "Agustus"
+      },
+      {
+        "type": "done"
+      }
+    ],
+    "expected": {
+      "titles": [
+        "Malam Bersama",
+        "Taman Kota",
+        "24 Agustus"
+      ],
+      "ranges": [
+        [0, 90],
+        [90, 240],
+        [240, 450]
+      ]
+    }
+  }
+]

@@ -195,8 +195,9 @@ test('sound preview uses one player and stops when the library unmounts', async 
   const pause = vi
     .spyOn(HTMLMediaElement.prototype, 'pause')
     .mockImplementation(() => undefined)
+  const sounds = BUILTIN_MEDIA.filter(asset => ['builtin:sfx:pop', 'builtin:sfx:bell'].includes(asset.id))
   const { unmount } = render(
-    <MediaLibrary {...props()} builtIns={BUILTIN_MEDIA} />,
+    <MediaLibrary {...props()} builtIns={sounds} />,
   )
 
   await userEvent.click(screen.getByRole('tab', { name: 'Sound effects' }))
@@ -208,8 +209,9 @@ test('sound preview uses one player and stops when the library unmounts', async 
   expect(pause).toHaveBeenCalled()
   expect(play).toHaveBeenCalledTimes(2)
 
+  const pausesBeforeUnmount = pause.mock.calls.length
   unmount()
-  expect(pause).toHaveBeenCalled()
+  expect(pause).toHaveBeenCalledTimes(pausesBeforeUnmount + 1)
 })
 
 test('preset search filters the active category by name', async () => {
