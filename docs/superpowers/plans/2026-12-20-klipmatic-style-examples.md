@@ -1,5 +1,11 @@
 # Klipmatic style examples implementation plan
 
+## Source-film revision
+
+1. Match the 132 Doorless source IDs and two featured Lemo IDs. Import verified upstream media with its timing and framing. Record source digests, poster frames, credits and original names.
+2. Size the selected preview from its media, search by either name and retain explicit play, retry, keyboard access and Apply. Give the planner a subject-independent treatment, palette and supported font for each style.
+3. Compare decoded output to every reference frame, test search and Apply through the editor, and exercise desktop and touch playback. Verify the release through the existing pipeline.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Deliver a distinct, playable example for every motion profile in the production Styles picker.

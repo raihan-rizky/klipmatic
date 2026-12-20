@@ -1,5 +1,9 @@
 # Real examples for the Klipmatic Styles picker
 
+## Source-film revision
+
+The user chose the published art direction of Doorless Explainer Video and Lemo-Opuscar after reviewing the illustrated examples. This revision supersedes the original storyboards and portrait render below. All 132 Doorless IDs use their matching gallery card. Diagram Animasi uses Assembly-Line Diagram and Editorial Cutout uses Red Paper-cut. Each detail view shows the original framing, a representative still, a playable silent clip and a link to its credited source. Apply carries the style's materials, motion, palette and type into the editable brief. The user's brief supplies the subject.
+
 Design for review · 20 December 2026
 
 Someone choosing a style should be able to watch five seconds and say what the style does. Today the 132 catalog entries share a preview made from a translucent rectangle, a moving shape and, in most cases, a connector. For Pembanding Geser, the catalog calls for a divider that reveals two states of the same object. The sample never performs that reveal.
