@@ -1,24 +1,36 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useRef, useState } from 'react'
-import { extractSourceLink } from '@klipmatic/shared'
-import { ArrowRight, LoaderCircle } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, Link2, LoaderCircle } from 'lucide-react'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import styles from './home/home.module.css'
 
 type Submission = { url: string; requestKey: string }
+const pendingSource = 'klipmatic:source-after-login'
 
 export function UrlForm() {
   const router = useRouter()
   const [url, setUrl] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [needsLogin, setNeedsLogin] = useState(false)
   const [submission, setSubmission] = useState<Submission | null>(null)
   const inFlight = useRef(false)
-  const submittedUrl = extractSourceLink(url)
-  const canRetry = !busy && submission?.url === submittedUrl
+  const canRetry = !busy && submission?.url === url.trim()
+
+  useEffect(() => {
+    try {
+      const source = sessionStorage.getItem(pendingSource)
+      if (source) { setUrl(source); sessionStorage.removeItem(pendingSource) }
+    } catch { /* The form also works without browser storage. */ }
+  }, [])
+
+  function rememberSource() {
+    try { sessionStorage.setItem(pendingSource, url.trim()) } catch { /* Storage is optional. */ }
+  }
 
   async function send(startNew = false) {
     if (inFlight.current) return
@@ -26,6 +38,7 @@ export function UrlForm() {
     setBusy(true)
     setError(null)
     try {
+      const submittedUrl = url.trim()
       const attempt = !startNew && submission?.url === submittedUrl
         ? submission
         : { url: submittedUrl, requestKey: crypto.randomUUID() }
@@ -38,7 +51,8 @@ export function UrlForm() {
       })
       const body = await res.json()
       if (!res.ok) {
-        if (res.status === 400) setSubmission(null)
+        if (res.status === 400 || res.status === 401) setSubmission(null)
+        setNeedsLogin(res.status === 401)
         const message = body?.error?.message
         setError(typeof message === 'string' ? message : 'Terjadi kesalahan.')
         return
@@ -61,44 +75,42 @@ export function UrlForm() {
     <form
       onSubmit={(event) => {
         event.preventDefault()
-        void send()
+        if (needsLogin) { rememberSource(); router.push('/login') }
+        else void send()
       }}
-      className="flex flex-col gap-3"
+      className={styles.form}
+      aria-busy={busy}
     >
-      <label htmlFor="url" className="text-xs font-black uppercase text-muted">
+      <label htmlFor="url" className={styles.formLabel}>
         Link video
       </label>
-      <div className="flex flex-col gap-2">
-        <Input
-          id="url"
-          type="text"
-          inputMode="url"
-          autoCapitalize="none"
-          spellCheck={false}
-          onPaste={(event) => {
-            const text = event.clipboardData.getData('text')
-            // A single-line input otherwise joins two pasted URLs at the newline.
-            const link = extractSourceLink(text).replace(/[\r\n]+/g, ' ')
-            if (link !== text.trim()) {
-              event.preventDefault()
-              setUrl(link)
+      <div className={styles.entry}>
+        <div className={styles.inputWrap}>
+          <Link2 aria-hidden="true" />
+          <Input
+            id="url"
+            type="url"
+            value={url}
+            onChange={(event) => {
+              setUrl(event.target.value)
               setError(null)
-            }
-          }}
-          value={url}
-          onChange={(event) => {
-            setUrl(event.target.value)
-            setError(null)
-          }}
-          placeholder="Tempel link atau teks berbagi video"
-          required
-          disabled={busy}
-          className="min-h-14 flex-1 border-border bg-background px-4 text-base focus-visible:border-primary"
-        />
-        <Button type="submit" disabled={busy} className="motion-cta min-h-14 w-full justify-between px-4">
+              setNeedsLogin(false)
+            }}
+            placeholder="https://youtube.com/watch?v=..."
+            required
+            disabled={busy}
+            aria-describedby={error ? 'source-help source-error' : 'source-help'}
+            autoCapitalize="none"
+            spellCheck={false}
+            className={styles.urlInput}
+          />
+        </div>
+        {needsLogin ? <Button asChild className={styles.submit}>
+          <a href="/login" onClick={rememberSource}>Masuk untuk lanjut <ArrowRight aria-hidden="true" /></a>
+        </Button> : <Button type="submit" disabled={busy} className={`motion-cta ${styles.submit}`}>
           {busy ? (
             <>
-              Menganalisis video...
+              Mengirim link...
               <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
             </>
           ) : (
@@ -107,10 +119,11 @@ export function UrlForm() {
               <ArrowRight className="motion-cta-arrow size-4" aria-hidden="true" />
             </>
           )}
-        </Button>
+        </Button>}
       </div>
+      <p id="source-help" className={styles.sourceHelp}>YouTube <span>·</span> TikTok <span>·</span> Google Drive</p>
       {error && (
-        <Alert tone="danger" role="alert" className="text-left">
+        <Alert id="source-error" tone="danger" role="alert" className="text-left">
           {error}
         </Alert>
       )}

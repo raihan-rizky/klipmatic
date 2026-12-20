@@ -24,6 +24,7 @@ export function sameDraft(a: HyperframeDraft, b: HyperframeDraft): boolean {
 }
 
 interface ProjectOptions {
+  initialStarterId?: string
   ownerId?: string
   onOwner?: (id: string) => void
   duration?: HyperframeDraft['output']['duration']
@@ -41,7 +42,7 @@ async function lookupReceipt(id: string, submission: PendingSubmission) {
 
 export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?: string, options: ProjectOptions = {}) {
   const [project, setProject] = useState(initial ?? null)
-  const [draft, setDraft] = useState<HyperframeDraft>(initial?.draft ?? { ...DEFAULT_DRAFT, assetIds: [],
+  const [draft, setDraft] = useState<HyperframeDraft>(initial?.draft ?? { ...DEFAULT_DRAFT, assetIds: [], starterId: options.initialStarterId ?? null,
     output: { ...DEFAULT_DRAFT.output, duration: options.duration ?? DEFAULT_DRAFT.output.duration } })
   const [selectedId, setSelectedId] = useState(options.initialRevisionId ?? initial?.selectedRevisionId ?? null)
   const [files, setFiles] = useState<File[]>([])

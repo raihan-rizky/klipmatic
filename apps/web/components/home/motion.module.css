@@ -1,0 +1,107 @@
+.glyph {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 24px;
+  height: 20px;
+  overflow: hidden;
+  color: inherit;
+  pointer-events: none;
+}
+[aria-pressed='true'] > .glyph { color: var(--primary); }
+.feed > span {
+  position: absolute;
+  left: -8px; top: 5px;
+  width: 40px; height: 10px;
+  border-block: 1.5px solid;
+  background: repeating-linear-gradient(90deg, currentColor 0 1.5px, transparent 1.5px 8px);
+}
+.feed::after {
+  content: '';
+  position: absolute;
+  inset: 2px 0 2px auto;
+  width: 5px;
+  border: 1.5px solid;
+  border-radius: 1px;
+  background: var(--surface);
+}
+.select > span {
+  position: absolute;
+  inset: 9px 8px auto;
+  height: 2px;
+  background: currentColor;
+}
+.select::before, .select::after {
+  content: '';
+  position: absolute;
+  top: 3px; bottom: 3px;
+  width: 5px;
+  border-block: 1.5px solid;
+}
+.select::before { left: 1px; border-left: 2px solid; --inward: 3px; }
+.select::after { right: 1px; border-right: 2px solid; --inward: -3px; }
+.eject > span {
+  position: absolute;
+  top: 3px; left: 8px;
+  width: 8px; height: 12px;
+  border: 1.5px solid;
+  border-radius: 1px;
+  background: linear-gradient(currentColor, currentColor) center 80% / 3px 1px no-repeat;
+}
+.eject::after {
+  content: '';
+  position: absolute;
+  inset: auto 4px 1px;
+  height: 4px;
+  border: 1.5px solid;
+  border-top: 0;
+}
+.reelWheel {
+  position: relative;
+  display: inline-block;
+  width: 18px; height: 18px;
+  flex: none;
+  color: var(--quiet);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 28%, var(--background) 0 1.7px, transparent 2.1px),
+    radial-gradient(circle at 30% 62%, var(--background) 0 1.7px, transparent 2.1px),
+    radial-gradient(circle at 70% 62%, var(--background) 0 1.7px, transparent 2.1px),
+    radial-gradient(circle, currentColor 0 56%, transparent 59%),
+    repeating-conic-gradient(from -9deg, currentColor 0 19deg, transparent 20deg 45deg);
+}
+.reelWheel::after {
+  content: '';
+  position: absolute;
+  top: 1px; left: 8px;
+  width: 2px; height: 3px;
+  background: var(--primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .feed[data-current='true'] > span { animation: feedFilm 1.25s linear infinite; }
+  .select[data-current='true']::before, .select[data-current='true']::after {
+    animation: selectMoment 1.6s ease-in-out infinite;
+  }
+  .eject[data-current='true'] > span { animation: liftPortrait 1.7s ease-in-out infinite; }
+  .glyph[data-running='false'] > span, .glyph[data-running='false']::before, .glyph[data-running='false']::after {
+    animation-play-state: paused;
+  }
+  .reelWheel[data-running='true'] { animation-name: indexReel; animation-timing-function: linear; animation-iteration-count: infinite; }
+}
+
+@keyframes feedFilm {
+  0%, 20% { transform: translateX(0); }
+  78%, 100% { transform: translateX(8px); }
+}
+@keyframes selectMoment {
+  0%, 18%, 100% { transform: translateX(0); }
+  46%, 70% { transform: translateX(var(--inward)); }
+}
+@keyframes liftPortrait {
+  0%, 16%, 100% { transform: translateY(3px); }
+  48%, 72% { transform: translateY(-2px); }
+}
+@keyframes indexReel {
+  to { transform: rotate(1turn); }
+}

@@ -76,6 +76,13 @@ a {
   text-decoration: none;
 }
 
+:where(a[href], button:enabled, summary, select:enabled, label[for], label:has(input:is([type="checkbox"], [type="radio"])), input:is([type="checkbox"], [type="radio"]):enabled, [role="tab"], [role="switch"], [role="button"]) {
+  cursor: pointer;
+}
+:where(button, input, select, textarea):disabled {
+  cursor: not-allowed;
+}
+
 ::selection {
   background: var(--primary);
   color: var(--primary-foreground);

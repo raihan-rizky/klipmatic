@@ -27,8 +27,9 @@ const LegacyPreview = dynamic(() => import('./SourcePreview').then(module => mod
   ssr: false, loading: () => <div className={layerStyles.shelfSkeleton} role="status" aria-label="Memuat pratinjau" />,
 })
 
-export function HyperframeEditor({ ownerId: initialOwner, initialBalance, initialProject, targetRevisionId, targetExportId, exportMode = 'legacy', generationEnabled }: {
+export function HyperframeEditor({ ownerId: initialOwner, initialBalance, initialProject, initialStarterId, targetRevisionId, targetExportId, exportMode = 'legacy', generationEnabled }: {
   initialBalance?: Allowance | null
+  initialStarterId?: string
   ownerId: string; initialProject?: HyperframeProjectDto; targetRevisionId?: string; targetExportId?: string; exportMode?: HyperframeExportMode; generationEnabled: boolean
 }) {
   const [ownerId, setOwnerId] = useState(initialOwner)
@@ -57,7 +58,7 @@ export function HyperframeEditor({ ownerId: initialOwner, initialBalance, initia
     setOpenError(false)
   }, [clipId])
   const state = useHyperframeProject(initialProject, initialProject?.id, {
-    ownerId, initialRevisionId: targetRevisionId, onOwner: setOwnerId, duration: initialBalance?.tier.duration,
+    ownerId, initialRevisionId: targetRevisionId, initialStarterId, onOwner: setOwnerId, duration: initialBalance?.tier.duration,
     onProjectCreated: project => history.replaceState(null, '', editorHref(project)),
     onRevisionSubmitted: onSubmitted,
   })

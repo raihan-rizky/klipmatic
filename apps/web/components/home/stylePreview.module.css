@@ -1,0 +1,212 @@
+.screen {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--surface);
+}
+.previewButton {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  align-items: end;
+  justify-content: end;
+  padding: 9px;
+  border: 0;
+  background: transparent;
+  color: #f5f1df;
+}
+.playTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border: 1px solid #77786b;
+  border-radius: 2px;
+  background: #171813;
+  font: 600 11px/1.15 "Archivo", sans-serif;
+}
+.playTag svg { width: 12px; height: 12px; fill: currentColor; stroke-width: 1.5; }
+.previewButton:enabled:hover .playTag, .previewButton:focus-visible .playTag { color: #171813; background: var(--primary); border-color: #171813; }
+.previewButton:disabled .playTag { color: #bbb9a8; }
+.previewButton:active .playTag { transform: translateY(1px); }
+.screen .previewButton:focus-visible { outline: 2px solid #171813; outline-offset: -4px; box-shadow: inset 0 0 0 6px #f5f1df; }
+.progress { position: absolute; inset: auto 0 0; height: 3px; background: #26271f; pointer-events: none; }
+.progress::after {
+  content: '';
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: var(--primary);
+  animation: playhead var(--sample-period) linear infinite;
+  animation-play-state: var(--sample-state, running);
+}
+@keyframes playhead { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+.screen[data-preview='paused'] { --sample-state: paused; }
+.screen[data-preview] :is([data-shape], [data-sample-title], [data-sample-title] > span),
+.screen[data-preview] [data-shape]::before, .screen[data-preview] [data-shape]::after {
+  animation-duration: var(--sample-period);
+  animation-iteration-count: infinite;
+  animation-fill-mode: both;
+  animation-play-state: var(--sample-state, running);
+}
+.screen[data-preview] [data-sample-title] > span:nth-child(2) { --beat: 135ms; }
+.screen[data-preview] [data-sample-title] > span:nth-child(3) { --beat: 270ms; }
+
+.screen[data-motion='forest'] [data-sample-title] > span {
+  transform-origin: left bottom;
+  animation-name: unfoldLine;
+  animation-delay: var(--beat, 0ms);
+}
+.screen[data-motion='forest'] [data-shape]::before { transform-origin: left; animation-name: drawRule; }
+@keyframes unfoldLine {
+  0%, 100% { clip-path: inset(0 0 95%); transform: translateY(.35em) skewY(5deg); }
+  27%, 78% { clip-path: inset(-8%); transform: none; }
+}
+@keyframes drawRule { 0%, 100% { transform: scaleX(.12); } 38%, 81% { transform: scaleX(1); } }
+
+.screen[data-motion='block'] [data-shape]::before { animation-name: pressBlock; }
+.screen[data-motion='block'] [data-sample-title] > span { animation-name: stampType; animation-delay: var(--beat, 0ms); }
+@keyframes pressBlock {
+  0%, 100% { transform: translate(4%, -6%) rotate(3deg); box-shadow: 8px 8px 0 var(--sample-ink); }
+  22%, 75% { transform: rotate(-3deg); box-shadow: 2px 2px 0 var(--sample-ink); }
+  29% { transform: rotate(-2deg); box-shadow: 4px 4px 0 var(--sample-ink); }
+}
+@keyframes stampType {
+  0%, 100% { transform: translate(-.12em, -.16em) scale(1.12); opacity: .18; }
+  19% { transform: scale(.96); opacity: 1; }
+  27%, 80% { transform: none; opacity: 1; }
+}
+
+.screen[data-motion='blue'] [data-shape]::after { animation-name: cobaltSweep; transform-origin: left bottom; }
+.screen[data-motion='blue'] [data-sample-title] { animation-name: clearWords; }
+@keyframes cobaltSweep {
+  0%, 100% { transform: scale(.08, 1); }
+  32% { transform: scale(1, 3); }
+  56%, 80% { transform: scale(1, 1); }
+}
+@keyframes clearWords {
+  0%, 100% { clip-path: inset(-8% 86% -8% 0); }
+  38%, 83% { clip-path: inset(-8%); }
+}
+
+.screen[data-motion='poster'] [data-sample-title] { transform-origin: 20% 80%; animation-name: pastePoster; }
+.screen[data-motion='poster'] [data-shape]::before { animation-name: registerBorder; }
+@keyframes pastePoster {
+  0%, 100% { transform: translate(5%, -9%) rotate(7deg) scale(.9); }
+  25% { transform: rotate(-7deg) scale(1.025); }
+  38%, 79% { transform: rotate(-4deg); }
+}
+@keyframes registerBorder {
+  0%, 100% { clip-path: inset(0 0 72% 0); }
+  34%, 80% { clip-path: inset(0); }
+}
+
+.screen[data-motion='grid'] [data-shape] { animation-name: registerGrid; animation-timing-function: steps(3, end); }
+.screen[data-motion='grid'] [data-sample-title] > span {
+  animation-name: typesetCell; animation-timing-function: steps(3, end); animation-delay: var(--beat, 0ms);
+}
+@keyframes registerGrid { 0%, 100% { background-position: 0 0; } 40%, 80% { background-position: 18px 18px; } }
+@keyframes typesetCell {
+  0%, 100% { transform: translate(18px, -6px); clip-path: inset(0 18% 0 0); }
+  28%, 78% { transform: none; clip-path: inset(-7%); }
+}
+
+.screen [data-shape='code'] [data-sample-title] > span { width: fit-content; }
+.screen[data-motion='code'] [data-sample-title] > span { animation-name: typeLine; animation-timing-function: steps(7, end); }
+.screen[data-motion='code'] [data-sample-title] > span:nth-child(2) { animation-delay: .44s; }
+.screen[data-motion='code'] [data-sample-title] > span:nth-child(3) { animation-delay: .88s; }
+@keyframes typeLine {
+  0%, 3%, 100% { clip-path: inset(-8% 100% -8% 0); }
+  20%, 67% { clip-path: inset(-8% -2%); }
+}
+
+.screen [data-shape='daisy']::after {
+  width: 21%; aspect-ratio: 1; top: 8%; right: 4%; z-index: 0;
+  background:
+    radial-gradient(circle at center, #fde68a 0 15%, transparent 17%),
+    radial-gradient(ellipse 22% 29% at 50% 28%, var(--sample-accent) 95%, transparent),
+    radial-gradient(ellipse 22% 29% at 50% 72%, var(--sample-accent) 95%, transparent),
+    radial-gradient(ellipse 29% 22% at 28% 50%, var(--sample-accent) 95%, transparent),
+    radial-gradient(ellipse 29% 22% at 72% 50%, var(--sample-accent) 95%, transparent);
+}
+.screen[data-motion='daisy'] [data-shape]::after { animation-name: openPetals; }
+.screen[data-motion='daisy'] [data-sample-title] { transform-origin: 35% 85%; animation-name: stickerBounce; }
+@keyframes openPetals {
+  0%, 100% { transform: rotate(-45deg) scale(.35); }
+  34% { transform: rotate(19deg) scale(1.1); }
+  49%, 81% { transform: rotate(8deg); }
+}
+@keyframes stickerBounce {
+  0%, 100% { transform: translateY(8%) rotate(-4deg); }
+  23% { transform: translateY(-8%) rotate(2deg); }
+  39%, 80% { transform: none; }
+}
+
+.screen[data-motion='capsule'] [data-shape]::before { animation-name: expandCapsule; }
+.screen[data-motion='capsule'] [data-sample-title] { animation-name: openCenter; }
+@keyframes expandCapsule {
+  0%, 100% { transform: scale(.22, .68); }
+  33% { transform: scale(1.04, .94); }
+  46%, 78% { transform: none; }
+}
+@keyframes openCenter {
+  0%, 100% { clip-path: inset(-5% 49%); }
+  39%, 79% { clip-path: inset(-5%); }
+}
+
+.screen[data-motion='broadside'] [data-shape]::after { animation-name: pushPlate; transform-origin: right; }
+.screen[data-motion='broadside'] [data-sample-title] > span {
+  animation-name: slideHeadline; animation-delay: var(--beat, 0ms);
+}
+@keyframes pushPlate { 0%, 100% { transform: scaleX(4); } 36%, 84% { transform: scaleX(1); } }
+@keyframes slideHeadline {
+  0%, 100% { transform: translateX(-29%) skewX(-8deg); }
+  30%, 80% { transform: none; }
+}
+
+.screen[data-motion='biennale'] [data-shape] { background-size: 165% 140%; animation-name: driftWash; }
+.screen[data-motion='biennale'] [data-sample-title] { animation-name: trackSerif; }
+@keyframes driftWash {
+  0%, 100% { background-position: right 95%; }
+  53% { background-position: left 10%; }
+}
+@keyframes trackSerif { 0%, 100% { letter-spacing: .035em; transform: translateX(2%); } 54% { letter-spacing: -.05em; transform: translateX(-2%); } }
+
+.screen[data-motion='cartesian'] [data-shape]::before { animation-name: moveAxis; }
+.screen[data-motion='cartesian'] [data-sample-title] { animation-name: plotType; animation-timing-function: linear; }
+@keyframes moveAxis { 0%, 100% { transform: translateX(-18%); } 35%, 70% { transform: translateX(14%); } }
+@keyframes plotType {
+  0%, 100% { transform: translate(0, 8%); }
+  22% { transform: translate(9%, 8%); }
+  42%, 68% { transform: translate(9%, -5%); }
+  84% { transform: translate(0, -5%); }
+}
+
+.screen[data-motion='coral'] [data-shape]::before { inset: 0; background: var(--sample-bg); animation-name: cutPanel; }
+.screen[data-motion='coral'] [data-sample-title] > span { animation-name: cutWord; animation-delay: var(--beat, 0ms); }
+.screen[data-motion='coral'] [data-sample-title] > span:nth-child(2) { --cut-edge: 0 0 0 90%; }
+@keyframes cutPanel {
+  0%, 100% { clip-path: inset(0 98% 0 0); }
+  35%, 69% { clip-path: inset(0 0 0 58%); }
+}
+@keyframes cutWord {
+  0%, 100% { clip-path: inset(var(--cut-edge, 0 90% 0 0)); }
+  26%, 78% { clip-path: inset(-10%); }
+}
+
+.screen[data-motion='creative'] [data-shape]::after {
+  right: 4%; top: 17%; width: 18%; height: 43%; background: var(--sample-accent);
+  transform-origin: bottom right; animation-name: flipPlate;
+}
+.screen[data-motion='creative'] [data-sample-title] > span {
+  animation-name: offsetPrint; animation-timing-function: steps(2, end); animation-delay: var(--beat, 0ms);
+}
+@keyframes flipPlate {
+  0%, 100% { transform: rotate(-16deg) scaleY(.3); }
+  32%, 77% { transform: rotate(8deg); }
+}
+@keyframes offsetPrint {
+  0%, 100% { transform: translate(5%, -4%); text-shadow: -3px 2px var(--sample-accent); }
+  31%, 80% { transform: none; text-shadow: 0 0 transparent; }
+}

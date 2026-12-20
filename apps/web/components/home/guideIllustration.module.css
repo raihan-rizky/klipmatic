@@ -1,0 +1,158 @@
+.frame {
+  --paper: #eee9d5;
+  --pencil: #9a9b83;
+  --lime: var(--primary);
+  display: block;
+  isolation: isolate;
+  position: relative;
+  width: 76px;
+  height: 46px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #25271f;
+  color: var(--paper);
+  pointer-events: none;
+}
+.frame :is(span, i) { position: absolute; display: block; }
+
+/* A single pass is the same length in the sequence and in step repeat. */
+.frame *, .frame *::before, .frame *::after {
+  animation-duration: 2.4s;
+  animation-iteration-count: infinite;
+  animation-fill-mode: both;
+  animation-play-state: var(--cue-playback, paused);
+}
+
+.socket {
+  inset: 17px 8px 9px 18px;
+  border: 1.5px solid var(--pencil);
+  border-radius: 3px;
+}
+.socket i {
+  top: 8px; left: 16px; right: 4px; height: 2px;
+  background: var(--paper);
+  transform-origin: left;
+  animation-name: registerLink;
+}
+.chain { left: 8px; top: 7px; width: 21px; height: 12px; animation-name: dockLink; }
+.chain::before, .chain::after {
+  content: ''; position: absolute; width: 13px; height: 8px;
+  border: 2px solid var(--lime); border-radius: 6px; transform: rotate(-32deg);
+}
+.chain::before { left: 0; bottom: 0; }
+.chain::after { right: 0; top: 0; }
+@keyframes dockLink {
+  0%, 9%, 93%, 100% { transform: none; }
+  39%, 66% { transform: translate(10px, 12px) scale(.75); }
+}
+@keyframes registerLink {
+  0%, 21%, 93%, 100% { transform: scaleX(.28); }
+  51%, 72% { transform: scaleX(1); }
+}
+
+.transcript {
+  inset: 6px 10px; border-inline-start: 2px solid var(--pencil);
+  background: linear-gradient(var(--pencil), var(--pencil)) 7px 5px / 34px 2px no-repeat,
+    linear-gradient(var(--pencil), var(--pencil)) 7px 26px / 29px 2px no-repeat;
+}
+.marker {
+  left: 5px; top: 12px; width: 44px; height: 10px;
+  background: var(--lime); transform-origin: left;
+  clip-path: polygon(3% 5%, 100% 0, 96% 90%, 0 100%);
+  animation-name: markExcerpt;
+}
+.words {
+  left: 9px; top: 16px; width: 36px; height: 2px;
+  background: linear-gradient(90deg, var(--paper) 0 26%, transparent 26% 33%, var(--paper) 33% 62%, transparent 62% 70%, var(--paper) 70%);
+  mix-blend-mode: difference;
+}
+@keyframes markExcerpt {
+  0%, 9%, 93%, 100% { transform: scaleX(.1); }
+  48%, 72% { transform: scaleX(1); }
+}
+
+.shot {
+  inset: 6px 8px; overflow: hidden; background: #555b45; border: 1px solid var(--pencil);
+}
+.mountains {
+  inset: 0; background: #abb195; clip-path: polygon(0 80%, 22% 37%, 38% 62%, 61% 18%, 100% 87%, 100% 100%, 0 100%);
+}
+.cropGate {
+  inset-block: 0; left: 50%; width: 42px; transform: translateX(-50%);
+  border: 2px solid var(--lime); box-shadow: 0 0 0 32px rgb(13 16 9 / 50%); animation-name: framePortrait;
+}
+.cropGate i { bottom: 3px; left: 50%; width: 9px; height: 2px; transform: translateX(-50%); background: #181a13; }
+@keyframes framePortrait {
+  0%, 9%, 93%, 100% { width: 42px; }
+  45%, 72% { width: 18px; }
+}
+
+.deck { left: 23px; top: 7px; width: 28px; height: 32px; }
+.deck i { inset: 0; transform-origin: 50% 95%; border: 1px solid #202219; border-radius: 1px; }
+.backSwatch {
+  background: repeating-linear-gradient(135deg, #92967f 0 3px, #767b65 3px 5px);
+  animation-name: fanSwatch;
+}
+.middleSwatch { background: var(--lime); animation-name: fanLeaf; }
+.typeSwatch {
+  padding-top: 5px; background: var(--paper); color: #23251d; text-align: center;
+  font: 800 17px/1.1 "Barlow", sans-serif; animation-name: pullSample;
+}
+@keyframes fanSwatch {
+  0%, 9%, 93%, 100% { transform: translateX(-3px) rotate(-8deg); }
+  42%, 69% { transform: translateX(-9px) rotate(-26deg); }
+}
+@keyframes fanLeaf {
+  0%, 9%, 93%, 100% { transform: translateX(3px) rotate(8deg); }
+  42%, 69% { transform: translateX(9px) rotate(25deg); }
+}
+@keyframes pullSample {
+  0%, 24%, 93%, 100% { transform: none; }
+  54%, 69% { transform: translateY(-4px); }
+}
+
+.brief { inset: 7px 10px; border: 1px solid var(--pencil); border-radius: 2px; }
+.firstLine, .newLine { left: 7px; height: 3px; }
+.firstLine { top: 8px; width: 30px; background: var(--paper); }
+.newLine {
+  top: 19px; width: 22px; background: var(--paper); transform-origin: left;
+  animation-name: insertPhrase; animation-timing-function: steps(5, end);
+}
+.insertion {
+  top: 6px; left: 39px; width: 2px; height: 9px; background: var(--lime);
+  animation-name: returnCaret;
+}
+@keyframes insertPhrase {
+  0%, 24%, 93%, 100% { transform: scaleX(0); }
+  60%, 72% { transform: scaleX(1); }
+}
+@keyframes returnCaret {
+  0%, 12%, 93%, 100% { transform: none; }
+  24% { transform: translate(-32px, 11px); animation-timing-function: steps(5, end); }
+  60%, 72% { transform: translate(-10px, 11px); }
+}
+
+.timeline {
+  inset: 8px 9px;
+  background: repeating-linear-gradient(90deg, var(--pencil) 0 1px, transparent 1px 7px) left top / 100% 3px no-repeat;
+}
+.firstCut, .secondCut, .audioTrack { height: 7px; border-radius: 1px; }
+.firstCut { left: 0; top: 9px; width: 22px; background: var(--paper); }
+.secondCut { left: 24px; right: 0; top: 9px; background: #969a83; }
+.audioTrack {
+  left: 0; right: 0; bottom: 4px; height: 4px;
+  background: repeating-linear-gradient(90deg, #8e947c 0 2px, transparent 2px 3px);
+}
+.playhead {
+  left: 4px; top: 1px; bottom: 1px; width: 2px;
+  background: var(--lime); animation-name: scrubCut; animation-timing-function: linear;
+}
+.playhead::before {
+  content: ''; position: absolute; left: -3px; top: -1px; width: 8px; height: 6px;
+  clip-path: polygon(0 0, 100% 0, 100% 40%, 50% 100%, 0 40%); background: var(--lime);
+}
+@keyframes scrubCut {
+  0%, 9%, 93%, 100% { transform: translateX(0); }
+  60%, 72% { transform: translateX(46px); }
+}
