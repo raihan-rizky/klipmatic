@@ -14,7 +14,7 @@ def vertical_bounds(layer, aspect):
     return center + min(k[2] for k in keys) - reach, center + max(k[2] for k in keys) + reach
 
 
-def title_region(role, layers, group, output, *, placement=None):
+def title_region(role, layers, group, output, *, placement=None, preserve_pose=False):
     if placement not in (None, "above", "below"):
         fail("needs a title placement above or below the artwork.")
     primary = role == "primary"
@@ -35,6 +35,8 @@ def title_region(role, layers, group, output, *, placement=None):
     gaps = {"below": regions["below"] - bottom, "above": top - regions["above"] - height}
     side = next((side for side in candidates if gaps[side] >= pad), max(candidates, key=gaps.get))
     if gaps[side] < pad:
+        if preserve_pose:
+            fail("needs a clear title band around the recurring object's incoming pose.")
         # Reserve one band. Scale the whole drawing uniformly, including motion
         # offsets, so rigid parts keep their proportions and contact points.
         low, high = (.03, regions[side] - pad) if side == "below" else (regions[side] + height + pad, .97)

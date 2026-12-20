@@ -9,6 +9,7 @@ from app.hyperframes.brief_profiles import profile_for
 from app.hyperframes.coupled_motion import MOTION_PROTOCOL, resolve_drives
 from app.hyperframes.fonts import font_manifest
 from app.hyperframes.mechanism_art import expand_mechanism
+from app.hyperframes.recurring_art import carry_pose, expand_instances
 from app.hyperframes.scene_direction import SCENE_DIRECTION, SUBTITLE_ANIMATIONS, graphic_layer, scene_camera
 from app.hyperframes.motion_graphics import motion_graphics_guidance
 from app.hyperframes.storyboard import MIN_SCENE_FRAMES, color, distribute_frames, readable_color
@@ -85,6 +86,10 @@ def direct_titles(event, prompt, schedule):
     return {**event, "scenes": directed}
 
 BRIEF_PROTOCOL = (
+    'For recurring artwork, declare instances:[{"id":"object","parts":["localPartId"]}] at its first appearance. '
+    'In a later shot use instances:[{"fromScene":"earlierSceneId","id":"object","keyframes":[...]}] instead of redrawing it. '
+    'The copied local part IDs remain available to connectors and accents. Name two distinct objects separately. '
+    'Keep changing effects outside a rigid instance. Optional translation keys start at zero with neutral scale, rotation, opacity and reveal.',
     'For a headline or offer use titleRole primary, for a greeting or closing line supporting, for explanation label. '
     'Use titleQuote for exact quoted wording from that shot. Optional titlePlacement is above or below. '
     'Put a headline in the caption record. In typography mode its editable draft text object may carry the same words. '
@@ -238,8 +243,11 @@ def check_links(items):
                 frame[1:3] = [0, 0]
 
 
-def common_pan(elements):
+def common_pan(elements, rigid):
     subjects = [item for item in elements if item["subjectId"] and item["kind"] != "text" and "link" not in item]
+    assemblies = {rigid.get(item["id"]) for item in subjects}
+    if len(assemblies) == 1 and None not in assemblies:
+        return False
     if len(subjects) < 2:
         return False
     keys = subjects[0].get("keyframes")
@@ -326,6 +334,7 @@ def scene_inputs(event, intent, assets, fonts, output, profile, starter):
     if not isinstance(source, list) or not 1 <= len(source) <= min(6, total // MIN_SCENE_FRAMES):
         fail("needs one to six scenes that fit the output duration.")
     beats, seen, coverage, couplings = [], set(), set(), set()
+    source = expand_instances(source)
     # Luna may assign several IDs to parts depicted from a single source phrase.
     source_by_id = {ref: tuple(words(phrase)) for ref, phrase in intent["subjects"].items()}
     # Reserve both sides of each interlock equally within the visual budget.
@@ -391,7 +400,13 @@ def scene_inputs(event, intent, assets, fonts, output, profile, starter):
             fail(f'scene "{key}" needs a shape or image tagged with a scene subjectId, or editable text for typography.')
         if intent["mode"] == "visual" and not describes_subject(cues, intent, refs, elements):
             fail("needs a brief subject named in the depicted objects or the action. Redraw this scene around the stated subject.")
-        if intent["mode"] == "visual" and common_pan(elements):
+        rigid = raw["rigidParts"]
+        for name in set(rigid.values()):
+            evidence = {source_by_id[item["subjectId"]] for item in elements
+                        if rigid.get(item["id"]) == name and item["subjectId"]}
+            if len(evidence) > 1:
+                fail("needs a single grounded object per rigid instance. Keep independent subjects separate.")
+        if intent["mode"] == "visual" and common_pan(elements, rigid):
             fail("gives every subject the same translation. Keep a reference fixed and show a change between the parts.")
         drives = {}
         for item, spec in zip(elements, art):
@@ -596,7 +611,7 @@ def scene_ground(beat, profile, starter):
     return color(palette.get("background"), default_ground)
 
 
-def scene_layers(beat, group, profile, output, starter, index, *, defer_labels):
+def scene_layers(beat, group, profile, output, starter, index, previous_scenes, *, defer_labels):
     start, end = group["start"], group["end"]
     length = end - start
     portrait = output["height"] > output["width"]
@@ -641,6 +656,7 @@ def scene_layers(beat, group, profile, output, starter, index, *, defer_labels):
                 place_label(part, slots, ground, output)
         placed[suffix] = stamp(part, suffix)
         slots.append(placed[suffix])
+    carry_pose(beat, placed, previous_scenes, group["camera"])
     drive_contacts = resolve_drives(placed, beat["drives"])
     if drive_contacts and not beat.get("mechanism"):
         beat["contacts"] = drive_contacts
@@ -674,7 +690,8 @@ def scene_layers(beat, group, profile, output, starter, index, *, defer_labels):
                    "color": ink, "align": profile["captionAlign"]}
         animation = beat.get("subtitleAnimation", "fade-up")
         if beat.get("titleRole") in ("primary", "supporting"):
-            caption.update(title_region(beat["titleRole"], slots, group, output, placement=beat.get("titlePlacement")))
+            caption.update(title_region(beat["titleRole"], slots, group, output, placement=beat.get("titlePlacement"),
+                                        preserve_pose=bool(beat["instanceSources"])))
             caption["align"] = "center"
             delay = 0
         if animation not in SUBTITLE_ANIMATIONS:
@@ -722,7 +739,7 @@ def compile_brief_storyboard(event, intent, output, asset_ids, fonts, request, s
         if index and cut in ("wipe", "fade-through-color") and (smooth or (isinstance(beat.get("cutReason"), str) and beat["cutReason"].strip())):
             transitions.append({"fromGroupId": scenes[-1]["group"]["id"], "toGroupId": group["id"],
                                 "style": cut, "durationFrames": min(12, max(5, output["fps"] // 3))})
-        slots, authored = scene_layers(beat, group, profile, output, starter, index, defer_labels=intent["mode"] == "visual")
+        slots, authored = scene_layers(beat, group, profile, output, starter, index, scenes, defer_labels=intent["mode"] == "visual")
         if schedule and beat["hasCaption"]:
             slots[-1]["start"] = start
         reading = max(3, (group["end"] - slots[-1]["start"] - 6) * 3 // output["fps"])
