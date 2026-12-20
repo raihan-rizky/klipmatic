@@ -1,5 +1,6 @@
 import json
 import math
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -16,6 +17,29 @@ def sound_catalog() -> dict[str, dict]:
     imports = root / "packages/hyperframes/assets/kenney-sounds.json"
     sounds = [*json.loads(originals.read_text(encoding="utf-8")), *json.loads(imports.read_text(encoding="utf-8"))["sounds"]]
     return {sound["id"]: sound for sound in sounds}
+
+
+def sound_candidates(prompt, catalog):
+    """A named cue constrains the shortlist. Generic sound direction keeps the full catalog."""
+    def normalize(text):
+        return " ".join(re.findall(r"[^\W_]+", text.casefold()))
+
+    brief = " " + normalize(prompt).replace("pop lembut", "soft pop") + " "
+    words = set(brief.split())
+    named, related = [], []
+    for sound in catalog.values():
+        name, description = normalize(sound["name"]), normalize(sound["group"])
+        if any(" " + phrase + " " in brief for phrase in (normalize(sound["id"]), name, description)):
+            named.append(sound)
+        else:
+            score = len(words.intersection((name + " " + description).split()))
+            if score:
+                related.append((score, sound))
+    if not named:
+        return list(catalog.values())
+    named.sort(key=lambda sound: sound["id"])
+    related.sort(key=lambda match: (-match[0], match[1]["id"]))
+    return named + [sound for _, sound in related[:max(0, MAX_SOUND_LAYERS - len(named))]]
 
 
 def sound_direction(guided: bool, grouped_preset: bool = False) -> str:

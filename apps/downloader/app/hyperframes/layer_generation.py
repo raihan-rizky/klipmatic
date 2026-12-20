@@ -27,7 +27,7 @@ from app.hyperframes.motion_graphics import motion_graphics_guidance
 from app.hyperframes.provider import hyperframe_provider
 from app.hyperframes.scene_direction import SUBTITLE_ANIMATIONS
 from app.hyperframes.sound_cues import (
-    apply_sound_cues, automatic_cues, plan_sound_cues, sound_catalog, sound_direction, sync_mechanical_cues,
+    apply_sound_cues, automatic_cues, plan_sound_cues, sound_candidates, sound_catalog, sound_direction, sync_mechanical_cues,
 )
 from app.hyperframes.storyboard import compile_storyboard_scene, fits_text_limit, invalid_storyboard, plan_storyboard, readable_color
 from app.queue import Job
@@ -190,11 +190,12 @@ def load_run(conn, job):
 
 
 def sound_prompt(request):
-    if request["mode"] != "scene" or not request.get("soundEffects") or "soundPlan" in request:
+    if request["mode"] != "scene" or not request.get("soundEffects") or "soundPlan" in request or request.get("resumeSceneIds"):
         return ""
     guided = bool(request.get("guided"))
     group = request.get("soundGroup") if not guided else None
-    library = [[sound[key] for key in ("id", "name", "group", "category", "duration")] for sound in sound_catalog().values()]
+    candidates = sound_candidates(request.get("prompt", ""), sound_catalog())
+    library = [[sound[key] for key in ("id", "name", "group", "category", "duration")] for sound in candidates]
     context = {"soundCatalog": library}
     if group:
         context["soundGroup"] = group

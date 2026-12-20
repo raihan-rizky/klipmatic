@@ -84,6 +84,23 @@ def test_fixed_preset_cues_follow_original_group_timing_and_respect_deletion():
     assert len(deleted["layers"]) == 1
 
 
+def test_named_sound_shortlist():
+    import json
+    def catalog(brief):
+        prompt = layer_generation.sound_prompt({"mode": "scene", "soundEffects": True, "prompt": brief})
+        return json.loads(prompt.split("Sound data: ")[1])["soundCatalog"]
+
+    broad = catalog("Musik dan efek yang sesuai untuk adegan ini")
+    shortlist = catalog("Gunakan transisi halus dan bunyi pop lembut.")
+    assert "builtin:sfx:pop" in [row[0] for row in shortlist]
+    assert len(shortlist) <= 12 and len(broad) == len(sound_catalog())
+    assert len(json.dumps(shortlist)) < len(json.dumps(broad)) / 4
+    several = [row[0] for row in catalog("Soft pop, bright bell chime, builtin:sfx:gear-mesh and whoosh")]
+    assert {"builtin:sfx:pop", "builtin:sfx:bell", "builtin:sfx:gear-mesh", "builtin:sfx:whoosh"} <= set(several)
+    assert shortlist == catalog("Bunyi pop lembut")
+    assert layer_generation.sound_prompt({"mode": "scene", "soundEffects": True, "resumeSceneIds": ["rest"]}) == ""
+
+
 def test_catalog_appears_only_in_enabled_full_revision_prompts():
     document = {"output": OUTPUT, "layers": []}
     for guided in (False, True):
