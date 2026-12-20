@@ -54,6 +54,23 @@ def zipper_records():
     ]
 
 
+def test_repeated_subject_list_across_shots_requires_actual_artwork_somewhere():
+    from app.hyperframes.brief_planner import scene_inputs
+    opening, board, *_ = zipper_records()
+    intent = brief_intent(opening, BRIEF)
+    first = board["scenes"][0]
+    second = {**first, "id": "pull", "elements": first["elements"][2:]}
+    first["elements"] = first["elements"][:2]
+    first["action"] = "Dua sisi resleting merapat"
+    board["scenes"].append(second)
+    beats = scene_inputs(board, intent, [], ["Inter"], 450)
+    assert [beat["subjects"] for beat in beats] == [["zip"], ["slider"]]
+    board["scenes"].pop()
+    from app.hyperframes.action_direction import VisualDirectionError
+    with pytest.raises(VisualDirectionError, match="missing visual action"):
+        scene_inputs(board, intent, [], ["Inter"], 450)
+
+
 @pytest.mark.parametrize("width,height", [(1080, 1920), (1920, 1080), (1080, 1080)])
 def test_each_catalog_profile_compiles_a_native_timeline(width, height):
     references = [(key, version) for (key, version), profile in profiles().items() if profile.get("sourceId")]
