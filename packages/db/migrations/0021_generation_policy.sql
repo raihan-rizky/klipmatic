@@ -21,7 +21,7 @@ with defaults as (
 )
 insert into generation_policy(settings)
 select '{"generate":true,"edit":true,"alerts":true,"cap":200,"threshold":100,
-  "zone":"Asia/Jakarta","resetDay":1,"warmup":2,"projectMiB":300,"userMiB":1024,"sharedMiB":8192,
+  "zone":"Asia/Jakarta","resetDay":1,"warmup":2,"projectMiB":300,"userMiB":1024,"sharedMiB":2048,
   "burst":12,"networkBurst":60,"signupBurst":10,"vps":25000,"ai":100000,"proxy":40000,
   "included":100,"seconds":15}'::jsonb ||
   jsonb_build_object('guest',tier || '{"videos":3,"edits":1}'::jsonb,

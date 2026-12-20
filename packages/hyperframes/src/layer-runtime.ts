@@ -3,6 +3,7 @@ import type { SceneCut, sampleSceneTransition } from './scene-transitions'
 import type { GeneratedTextLayout, TextMotion, layoutGeneratedText, paintGeneratedText } from './generated-text'
 import type { drawAction } from './action-scene/main'
 import type { drawMotion, planMotion } from './action-scene/motion-painter'
+import type { layerArtRenderer } from './layer-art-render'
 
 export type LayerTiming = Pick<Layer, 'id' | 'start' | 'end'>
 export type LayerTimingOverride = LayerTiming | readonly LayerTiming[]
@@ -15,6 +16,7 @@ interface LayerRuntimeVisuals {
   drawAction?: typeof drawAction
   drawMotion?: typeof drawMotion
   planMotion?: typeof planMotion
+  art?: ReturnType<typeof layerArtRenderer>
 }
 
 // The isolated renderer embeds this function. Keep browser dependencies inside it.
@@ -26,6 +28,7 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
   const textTargets = new Map<string, string[]>()
   const grains = new Map<string, CanvasRenderingContext2D>()
   const actions = new Map<string, CanvasRenderingContext2D>()
+  const artwork = new Map<string, CanvasRenderingContext2D>()
   const fittedText = new Map<string, { context: CanvasRenderingContext2D; layout?: GeneratedTextLayout }>()
   const stage = root.ownerDocument
   const width = scene.output.width
@@ -132,7 +135,19 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
         node.style.backgroundColor = layer.color
         break
       case 'shape':
-        if (layer.shape === 'grid') {
+        if ((layer.drawing || layer.link) && visuals?.art) {
+          const canvas = stage.createElement('canvas')
+          const w = layer.link ? width : layer.width * width
+          const h = layer.link ? height : layer.height * height
+          canvas.width = Math.ceil(w)
+          canvas.height = Math.ceil(h)
+          Object.assign(node.style, { width: w + 'px', height: h + 'px', ...(layer.link ? { left: '0', top: '0' } : {}) })
+          Object.assign(canvas.style, { display: 'block', width: '100%', height: '100%' })
+          const context = canvas.getContext('2d')
+          if (context) artwork.set(layer.id, context)
+          if (context && layer.drawing) visuals.art.drawVector(context, layer.drawing, layer.color, canvas.width, canvas.height)
+          node.append(canvas)
+        } else if (layer.shape === 'grid') {
           node.style.backgroundImage = 'linear-gradient(' + layer.color + ' 1px, transparent 1px),linear-gradient(90deg,' + layer.color + ' 1px, transparent 1px)'
           node.style.backgroundSize = length(.07, baseSize) + ' ' + length(.052, baseSize)
         } else if (layer.shape === 'shade') {
@@ -241,7 +256,24 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
       node.style.transform = ''
       node.style.opacity = String(layer.opacity)
       node.style.filter = ''
-      node.style.clipPath = layer.kind === 'shape' && layer.shape === 'triangle' ? 'polygon(50% 0, 100% 100%, 0 100%)' : ''
+      node.style.clipPath = layer.kind === 'shape' && !layer.drawing && !layer.link && layer.shape === 'triangle' ? 'polygon(50% 0, 100% 100%, 0 100%)' : ''
+      if (layer.kind === 'shape' && layer.link && visuals?.art) {
+        const art = artwork.get(layer.id)
+        if (art) {
+          const link = visuals.art.linkPoints(scene, layer, frame, preview, undefined, id => Object.hasOwn(images, id))
+          art.clearRect(0, 0, width, height)
+          if (visible(layer) && link) {
+            art.save()
+            visuals.art.drawLink(art, link, layer.color)
+            art.restore()
+          }
+        }
+      } else if (layer.keyframes && visuals?.art) {
+        const move = visuals.art.sample(layer, frame, width, height, preview)
+        node.style.transform = 'translate(' + move.dx + 'px,' + move.dy + 'px) rotate(' + move.angle + 'rad) scale(' + move.scale + ')'
+        node.style.opacity = String(layer.opacity * move.opacity)
+        if (move.reveal < 1) node.style.clipPath = 'inset(0 ' + (100 - move.reveal * 100) + '% 0 0)'
+      }
       if (layer.kind === 'action' && visible(layer)) {
         const group = layer.groupId ? scene.groups.find(item => item.id === layer.groupId) : undefined
         const ctx = actions.get(layer.id)

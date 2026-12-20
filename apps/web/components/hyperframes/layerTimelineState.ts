@@ -223,7 +223,7 @@ export function trimSoundStart(layer: SoundLayer, start: number, total: number) 
   return { start, sourceOffset: Math.max(0, Math.min(total, layer.sourceOffset + start - layer.start)) }
 }
 
-export function moveSound(layer: SoundLayer, position: number, total: number) {
+export function moveSound(layer: SoundLayer, position: number, total: number): SoundLayer {
   const length = layer.end - layer.start
   const start = Math.max(0, Math.min(total - length, position))
   return { ...layer, start, end: start + length }
@@ -252,13 +252,10 @@ export function applyLayerSuggestion(current: Layer, suggestion: LayerSuggestion
     if (manualTiming && (field === 'start' || field === 'end')) return false
     if (field === 'hidden' && current.hidden !== before.hidden) return false
     if (field === 'textFit' && before.kind === 'text') return JSON.stringify(before.textFit ?? null) !== JSON.stringify(value ?? null)
-    if (field === 'visual' && before.kind === 'action' && current.kind === 'action') {
-      const prior = JSON.stringify(before.visual)
-      return JSON.stringify(current.visual) === prior && JSON.stringify(value) !== prior
-    }
-    if (field === 'part' && before.kind === 'motion' && current.kind === 'motion') {
-      const prior = JSON.stringify(before.part)
-      return JSON.stringify(current.part) === prior && JSON.stringify(value) !== prior
+    if (typeof value === 'object' && value !== null) {
+      const key = field as keyof Layer
+      const prior = JSON.stringify(before[key])
+      return JSON.stringify(current[key]) === prior && JSON.stringify(value) !== prior
     }
     return before[field as keyof Layer] !== value
   })

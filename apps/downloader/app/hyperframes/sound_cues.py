@@ -26,12 +26,48 @@ def sound_direction(guided: bool, grouped_preset: bool = False) -> str:
         "within the preset's soundGroup frame range" if grouped_preset else "within the full composition"
     )
     return (
-        f"{scope}, you may emit one sound plan like {record}. "
+        f"{scope}, emit one sound plan like {record}. "
         f"The at value is a percentage from 0 up to 100 {position}, excluding 100. "
         "Use only exact sound IDs from soundCatalog, whose columns are ID, name, description, category, and duration in seconds. "
-        "Choose at most 12 one-shot cues for specific actions, cuts, or reveals, and leave moments quiet when no effect fits. "
-        "Time the first audible part of each effect, allowing room for the buildup of a sweep. Omit the record for a silent video."
+        "Choose 1–12 short effects for visible actions, cuts or reveals. Leave breathing room between accents. "
+        "Time the first audible part of each effect, allowing room for the buildup of a sweep."
     )
+
+
+def automatic_cues(storyboard, fps):
+    if not storyboard:
+        return [{"soundId": "builtin:sfx:pop", "at": 0}]
+
+    cues = []
+    cuts = {cut["toGroupId"]: cut["style"] for cut in storyboard.get("transitions", [])}
+    for beat in storyboard["scenes"]:
+        motions = []
+        reveals = []
+        for item in beat.get("slots", []):
+            keys = item.get("keyframes", [])
+            if item.get("hidden") or item["kind"] not in ("shape", "image"):
+                continue
+            for start, end in zip(keys, keys[1:]):
+                if start[5] * start[6] < .2 and end[5] * end[6] > .8:
+                    reveals.append(end[0])
+                distance = math.hypot(end[1] - start[1], end[2] - start[2])
+                if distance > .01 and max(start[5], end[5]) > 0 and max(start[6], end[6]) > 0:
+                    motions.append((distance, start[0], end[0]))
+
+        scene = {"sceneId": beat["id"]}
+        group = beat["group"]
+        sweep = motions or cuts.get(group["id"]) == "wipe"
+        onset = min((motion[1] for motion in motions), default=0)
+        cues.append({**scene, "soundId": "builtin:sfx:whoosh" if sweep else "builtin:sfx:pop", "at": onset})
+        if not motions and not reveals:
+            continue
+        # Leave at least a second between a sweep and its landing.
+        landing = min(reveals) if reveals else max(motions)[2]
+        gap_frames = (landing - onset) * (group["end"] - group["start"]) / 100
+        if landing < 98 and gap_frames >= fps:
+            accent = "builtin:sfx:bell" if reveals else "builtin:sfx:click"
+            cues.append({**scene, "soundId": accent, "at": landing})
+    return cues
 
 
 def plan_sound_cues(cues, output: dict, storyboard: dict | None, *, preset_group: dict | None = None,

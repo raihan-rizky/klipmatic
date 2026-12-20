@@ -13,6 +13,7 @@ from app.hyperframes.action_direction import (
     MOTION_STYLE_DIRECTION, REQUIRED_VISUAL, STAGES, VISUAL_INSTRUCTION, VisualDirectionError, normalize_actor,
     normalize_visual, requires_visual,
 )
+from app.hyperframes.brief_planner import brief_intent, brief_prompt, compile_brief_storyboard, duplicate_caption_labels
 from app.hyperframes.fonts import font_manifest
 from app.hyperframes.inputs import prepare_inputs
 from app.hyperframes.layer_modules import expand_module_plan, module_prompt
@@ -23,7 +24,7 @@ from app.hyperframes.metering import log_threshold, metered_records
 from app.hyperframes.lease import LeaseHeartbeat, assert_lease
 from app.hyperframes.motion_graphics import motion_graphics_guidance
 from app.hyperframes.provider import hyperframe_provider
-from app.hyperframes.sound_cues import apply_sound_cues, plan_sound_cues, sound_catalog, sound_direction
+from app.hyperframes.sound_cues import apply_sound_cues, automatic_cues, plan_sound_cues, sound_catalog, sound_direction
 from app.hyperframes.storyboard import compile_storyboard_scene, fits_text_limit, invalid_storyboard, plan_storyboard, readable_color
 from app.queue import Job
 from app.storage import Storage, storage_from_env
@@ -109,6 +110,8 @@ def normalize_layer(raw, expected, frames, image_ids, fonts, valid_targets, base
         opacity=number(value.get("opacity", 1), 0, 1), hidden=hidden,
     )
     kind = result["kind"]
+    if base:
+        result.update({field: base[field] for field in ("drawing", "link", "keyframes", "easing") if field in base})
     if kind in ("text", "background", "shape"):
         color = value.get("color", "#171812" if background else "#fff4df")
         if not isinstance(color, str) or not COLOR.fullmatch(color):
@@ -193,6 +196,8 @@ def sound_prompt(request):
 
 
 def prompt_for(request, document, draft, starter, parent, expected, image_ids, fonts):
+    if request.get("briefPlanner") == 1:
+        return brief_prompt(request, document["output"], starter, image_ids, fonts, ESTIMATE_INSTRUCTION, sound_prompt(request))
     fixed = bool(expected or request["mode"] != "scene")
     template = {
         "type": "layer",
@@ -498,7 +503,7 @@ def generate_group_edit(conn, job, run, ordinal, document, frames, image_ids, fo
     raise JobError("LAYER_STREAM_INCOMPLETE", "No complete starter edit was received. Retry the prompt.", terminal=True)
 
 
-def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
+def checkpoint_layer(conn, job, layer, run, ordinal, ordering, *, skip_reason=None):
     assert_lease(conn, job)
     revision_id = job.payload["revision_id"]
     recent = conn.execute("""select document,pending,suggestions,touched_layers,layer_edit_sequences from hyperframe_layer_scenes
@@ -514,7 +519,11 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
     pending = [item for item in pending if item not in waiting]
     suggested = None
     applied = False
-    if run["mode"] == "change":
+    if skip_reason and waiting and not current and layer_id not in touched:
+        conn.execute("select record_layer_generation_slots(%s,%s,null,%s)",
+                     (job.payload["run_id"], job.attempts,
+                      Jsonb([{"id": layer_id, "state": "skipped", "reason": skip_reason}])))
+    elif run["mode"] == "change":
         newer = newer_prompt_targets(conn, revision_id, ordinal, [layer_id])
         if not newer and current:
             suggestion = {
@@ -564,10 +573,13 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering):
 
 
 def checkpoint_sound_plan(conn, job, run, event, output, storyboard=None):
-    if run["mode"] != "scene" or not run.get("soundEffects") or "soundPlan" in run:
+    if run["mode"] != "scene" or not run.get("soundEffects") or run.get("soundPlan") or run.get("publishedSoundIds"):
         return
     cues = plan_sound_cues(event.get("cues"), output, storyboard, preset_group=run.get("soundGroup"),
                            run_id=job.payload["run_id"])
+    if not cues:
+        cues = plan_sound_cues(automatic_cues(storyboard, output["fps"]), output, storyboard, preset_group=run.get("soundGroup"),
+                               run_id=job.payload["run_id"])
     assert_lease(conn, job)
     conn.execute("update hyperframe_layer_runs set request=request || %s where id=%s",
                  (Jsonb({"soundPlan": cues}), job.payload["run_id"]))
@@ -596,8 +608,16 @@ def checkpoint_ready_sounds(conn, job, run, group_id=None, *, finished=False):
         conn.commit()
 
 
-def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, stream):
+def storyboard_authored(beat, layer):
+    return layer["id"] in beat.get("authoredIds", ()) or (
+        bool(beat.get("visual")) and layer["kind"] in ("background", "action", "motion")
+    )
+
+
+def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, stream, fonts=()):
     plan = run.get("storyboardPlan")
+    brief_first = run.get("briefPlanner") == 1
+    intent = None
     expected = set(run.get("resumeSceneIds", []))
     completed = set()
     if plan is not None and not expected:
@@ -618,16 +638,24 @@ def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, s
                 checkpoint_sound_plan(conn, job, run, event, document["output"], plan)
             continue
         if plan is None:
+            if brief_first and kind == "intent" and intent is None:
+                intent = brief_intent(event, run["prompt"])
+                continue
             if kind != "storyboard":
                 raise VisualDirectionError("needs a complete storyboard record before the captions.")
-            plan = plan_storyboard(event, document["output"], image_ids, style_effect=run.get("styleEffect"), starter=starter,
-                                   motion_style=run.get("motionStyleId"),
-                                   require_action=bool(run.get("actionDirection") and requires_visual(document["output"], run.get("prompt"))))
+            if brief_first:
+                plan = compile_brief_storyboard(event, intent, document["output"], image_ids, fonts, run, starter)
+            else:
+                plan = plan_storyboard(event, document["output"], image_ids, style_effect=run.get("styleEffect"), starter=starter,
+                                       motion_style=run.get("motionStyleId"),
+                                       require_action=bool(run.get("actionDirection") and requires_visual(document["output"], run.get("prompt"))))
             run["storyboardPlan"] = plan
             expected = {beat["id"] for beat in plan["scenes"]}
+            if brief_first:
+                completed.update(beat["id"] for beat in plan["scenes"] if not beat["hasCaption"])
             frames = document["output"]["duration"] * document["output"]["fps"]
             planned = [
-                {**slot(layer, frames), "authored" if beat.get("visual") and layer["kind"] in ("action", "motion", "background") else "draft": layer}
+                {**slot(layer, frames), "authored" if storyboard_authored(beat, layer) else "draft": layer}
                 for beat in plan["scenes"] for layer in beat["slots"]
             ]
             if run.get("motionStyleId") and len(planned) > MAX_LAYERS:
@@ -641,11 +669,13 @@ def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, s
                 continue
             beat = next(item for item in plan["scenes"] if item["id"] == scene_id)
             layers = compile_storyboard_scene(beat, event)
+            duplicates = duplicate_caption_labels(beat, layers) if brief_first else set()
             order = [layer["id"] for layer in layers]
             for layer in layers:
-                if beat.get("visual") and layer["kind"] in ("background", "action", "motion"):
+                if storyboard_authored(beat, layer):
                     continue
-                if not checkpoint_layer(conn, job, layer, run, ordinal, order):
+                skip = "duplicate_caption" if layer["id"] in duplicates else None
+                if not checkpoint_layer(conn, job, layer, run, ordinal, order, skip_reason=skip):
                     invalid_storyboard("exceeded the current composition budget.")
             checkpoint_ready_sounds(conn, job, run, beat["group"]["id"])
             completed.add(scene_id)
@@ -655,6 +685,8 @@ def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, s
             break
         else:
             invalid_storyboard("sent a record outside the scene contract.")
+    if plan is None and brief_first:
+        raise VisualDirectionError("needs a complete brief and storyboard.")
     return plan is not None and completed == expected
 
 
@@ -693,7 +725,7 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
     if group_edit and not 1 <= len(slots) <= MAX_LAYERS:
         invalid("The prompt must target an existing starter.")
     parent = None
-    if parent_id and run["mode"] == "scene":
+    if parent_id and run["mode"] == "scene" and not run.get("briefPlanner"):
         previous = conn.execute("select document from hyperframe_layer_scenes where revision_id=%s and project_id=%s",
                                 (parent_id, job.project_id)).fetchone()
         parent = previous[0] if previous else None
@@ -736,7 +768,8 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
     else:
         prompt = prompt_for(run, document, draft, starter, parent, originals, image_ids, fonts)
     generation_path = "group" if group_edit else "modules" if catalog else "layers"
-    effort = layer_effort(run["mode"] if generation_path == "layers" else generation_path)
+    effort = layer_effort(run["mode"] if generation_path == "layers" else generation_path,
+                          default="medium" if run.get("briefPlanner") == 1 else "max")
     checkpoint_dispatch(conn, job, prompt, effort, generation_path)
 
     def open_response(instruction):
@@ -751,7 +784,7 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
             response = open_response(prompt)
             try:
                 received_all = generate_storyboard(conn, job, run, document, starter, ordinal, image_ids,
-                                                   generation_records(conn, job, response))
+                                                   generation_records(conn, job, response), fonts)
                 break
             except VisualDirectionError as error:
                 if attempt or run.get("storyboardPlan") or not run.get("actionDirection"):
@@ -774,6 +807,8 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
             close = getattr(response, "close", None)
             if close:
                 close()
+    if received_all:
+        checkpoint_sound_plan(conn, job, run, {}, document["output"], run.get("storyboardPlan"))
     finish_generation(conn, job, run, received_all)
 
 

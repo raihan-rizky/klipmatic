@@ -269,8 +269,10 @@ def reading_units(text: str) -> int:
 
 
 def compile_storyboard_scene(planned: dict, event: dict) -> list[dict]:
+    if planned.get("hasCaption") is False:
+        return planned["slots"]
     content = {}
-    fields = [("headline", "shortHeadline", "headlineVerbatim", "title", .048 if planned.get("visual") else .058)]
+    fields = [("headline", "shortHeadline", "headlineVerbatim", "title", .048 if planned.get("visual") or planned.get("authoredIds") else .058)]
     if planned["hasBody"]:
         fields.append(("body", "shortBody", "bodyVerbatim", "body", .034))
     remaining = planned["maxReadingUnits"]
@@ -284,6 +286,8 @@ def compile_storyboard_scene(planned: dict, event: dict) -> list[dict]:
         fit = {"minSize": min_size, "maxReadingUnits": budget, "verbatim": event.get(exact) is True}
         if field == "headline":
             fit["verticalAlign"] = "bottom" if planned["hasBody"] else "center"
+            if planned.get("authoredIds") and planned["slots"][0]["kind"] == "background":
+                fit["backingColor"] = planned["slots"][0]["color"]
         if not fit["verbatim"] and fits_text_limit(alternate, 1200) and alternate.strip():
             fit["alternate"] = alternate.strip()
         content[f"{planned['group']['id']}-{suffix}"] = {"text": wording, "textFit": fit}

@@ -104,7 +104,7 @@ export function HyperframeEditor({ ownerId: initialOwner, initialBalance, initia
     finally { starting.current = false; setBlankBusy(false) }
   }
   const chooseStyle = (id: string, presentation: Presentation) => state.edit({
-    layerStyleId: id, layerPresentation: presentation, starterId: null, generationMode: undefined, motionStyleId: undefined,
+    layerStyleId: id, layerPresentation: presentation, starterId: null, generationMode: undefined, motionStyleId: undefined, styleProfileId: undefined,
   })
   const panel = <EditorPromptPanel state={state} enabled={generationEnabled} exportMode={exportMode} target={clipId ? undefined : target} collapsible={!!clipId} initiallyOpen
     onGenerate={() => void (async () => {

@@ -19,6 +19,33 @@ const headline = { ...makeLayer('text', 'headline', 30, 180), name: 'Headline' }
 const later: WaitingLayer = { id: 'caption', kind: 'text', name: 'Caption', status: 'pending', start: 30, end: 210, runId: 'caption-run', before: ['headline'] }
 const preset: LayerGroup = { id: 'preset', name: 'Preset', styleId: 'preset', start: 20, end: 220, presentation: 'grouped', x: 0, y: 0, scale: 1, opacity: 1, hidden: false }
 
+test('a returned style suggestion preserves a manual keyframe change after a server round trip', () => {
+  const before = makeLayer('shape', 'dial', 0, 90)
+  before.keyframes = [[0, 0, 0, 1, 0, 1, 1], [100, .2, 0, 1, 0, 1, 1]]
+  const current = structuredClone(before)
+  current.keyframes![1]![1] = .4
+  const layer = { ...structuredClone(before), name: 'Dial in motion' }
+  const result = applyLayerSuggestion(current, { id: 'suggest', targetId: before.id, before, layer, applied: false })
+  expect(result.name).toBe(layer.name)
+  expect(result.keyframes).toEqual(current.keyframes)
+})
+
+test('a multi-color vector exposes the actual path colors independently', () => {
+  const layer = makeLayer('shape', 'dial', 0, 90)
+  if (layer.kind !== 'shape') throw new Error('Expected a shape')
+  layer.drawing = ['#112233', '#665544'].map(color => ({ color, stroke: .03, commands: [['M', 0, 0], ['L', 1, 1]] }))
+  const change = vi.fn()
+  const noop = () => {}
+  render(<SoundInspector scene={{ ...createComposition(DEFAULT_OUTPUT), layers: [layer] }} layer={layer}
+    images={{}} pending={[]} prompt="" busy={false} generationEnabled onLayer={change}
+    onGroup={noop} onApplyStarterPrompt={noop} onGroupShift={noop} onEndEdit={noop} onMove={noop} onRemove={noop} onDetach={noop} onSelect={noop}
+    onVisibility={noop} onEditPending={noop} onRetry={noop} onPromptChange={noop} onSendPrompt={noop}
+    onAcceptSuggestion={noop} onCopySuggestion={noop} onImage={noop} />)
+  expect(screen.queryByLabelText('Color')).toBeNull()
+  fireEvent.change(screen.getByLabelText('Path 2 color'), { target: { value: '#abcdef' } })
+  expect(change.mock.calls[0]?.[1].drawing).toEqual([layer.drawing[0], { ...layer.drawing[1], color: '#abcdef' }])
+})
+
 test('searches and filters the built-in sound library for manual insertion', () => {
   const onSound = vi.fn(() => true)
   render(<AddLayerForm images={{}} targets={[]} enabled={false} busy={false} onAdd={vi.fn()} onPrompt={vi.fn()} onSound={onSound} />)

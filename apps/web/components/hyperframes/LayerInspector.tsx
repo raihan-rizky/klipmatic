@@ -7,6 +7,7 @@ import { EFFECTS, LAYER_FONTS, SHAPES, type Composition, type Layer, type LayerG
 import { actionPoses, actionShots, actionStages, type ActionActor, type ActionKey, type ActionScene } from '../../../../packages/hyperframes/src/action-scene/data'
 import type { LayerGroupSuggestion, LayerSuggestion, PromptReviewChoice } from '@/lib/hyperframes/layers'
 import type { LayerGenerationRun } from '@/lib/hyperframes/generationProgress'
+import { LAYER_EASINGS, LINK_STYLES, type ArtLink, type TransformKey } from '../../../../packages/hyperframes/src/layer-art'
 import { LayerRunStatus } from './LayerGenerationStrip'
 import { layerNames } from './LayerTimeline'
 import { getSoundEffect } from '../../../../packages/hyperframes/src/sound-catalog'
@@ -111,6 +112,50 @@ function ActorKeyControls({ actor, onChange, onEndEdit }: {
         onChange={value => changeKey([percent, x, z, value, pose], 'facing')} onBlur={() => onEndEdit(session('facing'))} />
     </div>
   </>
+}
+
+const motionFields = [
+  { name: 'Horizontal offset', index: 1, min: -.8, max: .8 },
+  { name: 'Vertical offset', index: 2, min: -.8, max: .8 },
+  { name: 'Key scale', index: 3, min: .1, max: 3 },
+  { name: 'Rotation (°)', index: 4, min: -360, max: 360 },
+  { name: 'Key opacity', index: 5, min: 0, max: 1 },
+  { name: 'Reveal', index: 6, min: 0, max: 1 },
+] as const
+
+function ArtKeyControls({ layer, keys, onChange, onEndEdit }: {
+  layer: Layer; keys: TransformKey[]; onChange: (patch: Partial<Layer>, session?: string) => void; onEndEdit: (session: string) => void
+}) {
+  const [selected, setSelected] = useState(0)
+  const index = Math.min(selected, keys.length - 1)
+  const key = keys[index]!
+  function edit(field: number, value: number) {
+    const next = [...key] as TransformKey
+    next[field] = value
+    onChange({ keyframes: keys.map((item, i) => i === index ? next : item) }, session(field))
+  }
+  const session = (field: number) => layer.id + ':transform:' + index + ':' + field
+  return <details className={styles.inspectorDetails}>
+    <summary>Object keyframes</summary>
+    <div className={styles.fields}>
+      <label className={styles.label}>Object keyframe<select className={styles.field} value={index}
+        onChange={event => setSelected(Number(event.target.value))}>
+        {keys.map(([at], i) => <option key={i} value={i}>{at}% of layer</option>)}
+      </select></label>
+      <label className={styles.label}>Interpolation<select className={styles.field} value={layer.easing ?? 'smooth'}
+        onChange={event => {
+          const easing = LAYER_EASINGS.find(value => value === event.target.value)
+          if (easing) onChange({ easing })
+        }}>{LAYER_EASINGS.map(easing => <option key={easing}>{easing}</option>)}</select></label>
+    </div>
+    <div className={styles.fields} key={index}>
+      {index > 0 && index < keys.length - 1 && <Numeric label="Key time (%)" value={key[0]}
+        min={keys[index - 1]![0] + 1} max={keys[index + 1]![0] - 1} onChange={value => edit(0, value)} onBlur={() => onEndEdit(session(0))} />}
+      {motionFields.map(field => <Numeric key={field.index} label={field.name} value={key[field.index]}
+        min={field.min} max={field.max} step="any" onChange={value => edit(field.index, value)}
+        onBlur={() => onEndEdit(session(field.index))} />)}
+    </div>
+  </details>
 }
 
 function ActionControls({ visual, onChange, onEndEdit }: {
@@ -304,6 +349,7 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
             edit({ part: { ...layer.part, type: 'actor', actor } }, session && item.id + ':' + session)}
             onEndEdit={session => onEndEdit(item.id + ':' + session)} />
         </details>}
+        {layer?.keyframes && <ArtKeyControls key={layer.id} layer={layer} keys={layer.keyframes} onChange={edit} onEndEdit={onEndEdit} />}
         <details className={styles.inspectorDetails}>
           <summary>Appearance and layout</summary>
           {nameField}
@@ -318,7 +364,14 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
               </select></label>
             </div>
           </>}
-          {layer && 'color' in layer && <label className={styles.label}>Color<input className={styles.field} type="color" value={layer.color} onChange={event => edit({ color: event.target.value })} /></label>}
+          {layer && 'color' in layer && (layer.kind !== 'shape' || !layer.drawing?.every(path => path.color)) &&
+            <label className={styles.label}>Color<input className={styles.field} type="color" value={layer.color} onChange={event => edit({ color: event.target.value })} /></label>}
+          {layer?.kind === 'shape' && layer.drawing?.map((path, index, paths) => path.color &&
+            <label key={index} className={styles.label}>Path {index + 1} color
+              <input className={styles.field} type="color" value={path.color} onChange={event => edit({
+                drawing: paths.map((part, i) => i === index ? { ...part, color: event.target.value } : part),
+              })} />
+            </label>)}
           {layer?.kind === 'motion' && layer.part.type === 'actor' && layer.part.actor.color &&
             <label className={styles.label}>Color<input className={styles.field} type="color" value={layer.part.actor.color}
               onChange={event => {
@@ -330,6 +383,11 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
               onChange={event => edit({ part: { type: 'stage', style: layer.part.style, stage: event.target.value as ActionScene['stage'] } })}>
               {actionStages.map(stage => <option key={stage} value={stage}>{stage}</option>)}
             </select></label>}
+          {layer?.kind === 'shape' && layer.link && <label className={styles.label}>Connector<select className={styles.field}
+            value={layer.link.style} onChange={event => {
+              const style = LINK_STYLES.find(value => value === event.target.value)
+              if (style) edit({ link: { ...layer.link!, style } satisfies ArtLink })
+            }}>{LINK_STYLES.map(style => <option key={style}>{style}</option>)}</select></label>}
           {layer?.kind === 'image' && <>
             <label className={styles.label}>Image<select className={styles.field} value={layer.assetId ?? ''} onChange={event => edit({ assetId: event.target.value || null })}>
               <option value="">Choose an image</option>{Object.keys(images).map((id, index) => <option key={id} value={id}>Image {index + 1}</option>)}
@@ -344,7 +402,7 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
               <option value="cover">Cover</option><option value="contain">Contain</option>
             </select></label>
           </>}
-          {layer?.kind === 'shape' && <label className={styles.label}>Shape<select className={styles.field} value={layer.shape} onChange={event => edit({ shape: event.target.value as typeof layer.shape })}>
+          {layer?.kind === 'shape' && !layer.link && !layer.drawing && <label className={styles.label}>Shape<select className={styles.field} value={layer.shape} onChange={event => edit({ shape: event.target.value as typeof layer.shape })}>
             {SHAPES.map((shape, index) => <option key={shape} value={shape}>{['Rectangle', 'Ellipse', 'Triangle', 'Grid', 'Gradient'][index]}</option>)}
           </select></label>}
           {layer?.kind === 'effect' && <>

@@ -29,3 +29,14 @@ test('supports category filtering, automatic style and Escape', () => {
   fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
   expect(close).toHaveBeenCalled()
 })
+
+test('finds a catalog profile through the picker and applies only its style ID', () => {
+  const apply = vi.fn()
+  render(<StyleGallery open value={null} onApply={apply} onClose={() => {}} allowEditableStarters />)
+  expect(screen.getByText('132 gaya 2D')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Cari gaya'), { target: { value: 'Jejak Algoritme' } })
+  expect(screen.queryByText('Gaya tidak ditemukan')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Pilih Jejak Algoritme' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Apply Jejak Algoritme' }))
+  expect(apply).toHaveBeenCalledWith('doorless-algorithm-manim-canvas')
+})

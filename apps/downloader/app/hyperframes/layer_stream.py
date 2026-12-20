@@ -15,9 +15,9 @@ MAX_RESPONSE_BYTES = 256 * 1024
 EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
 
 
-def layer_effort(mode: str) -> str:
-    setting = os.getenv(f"HYPERFRAMES_LAYER_{mode.upper()}_EFFORT", "max").strip()
-    return setting if setting in EFFORTS else "max"
+def layer_effort(mode: str, *, default: str = "max") -> str:
+    setting = os.getenv(f"HYPERFRAMES_LAYER_{mode.upper()}_EFFORT", default).strip()
+    return setting if setting in EFFORTS else default
 
 
 def records(chunks: Iterable[str]) -> Iterator[dict]:

@@ -2,6 +2,8 @@ import fonts from '../assets/fonts.json'
 import { validateOutput } from './bundle'
 import type { OutputSettings } from './contracts'
 import { getSoundEffect } from './sound-catalog'
+import { LAYER_EASINGS, LINK_STYLES, parseDrawing, parseTransformKeys, type ArtLink, type LayerEasing,
+  type TransformKey, type VectorPath } from './layer-art'
 import { parseActionScene, type ActionScene } from './action-scene/data'
 import { parseMotionPart, parseMotionShots, type MotionPart, type MotionShot } from './action-scene/motion-data'
 import { MAX_SCENE_TRANSITION_FRAMES, MIN_SCENE_TRANSITION_FRAMES, SCENE_TRANSITION_STYLES, sceneTransitionKey,
@@ -32,6 +34,8 @@ export interface LayerBase extends Timing {
   opacity: number
   hidden: boolean
   groupId: string | null
+  keyframes?: TransformKey[]
+  easing?: LayerEasing
 }
 
 export interface GeneratedTextFit {
@@ -55,6 +59,9 @@ export interface TextLayer extends LayerBase {
 }
 
 export type MotionLayer = LayerBase & { kind: 'motion'; part: MotionPart }
+export type ShapeLayer = LayerBase & {
+  kind: 'shape'; shape: typeof SHAPES[number]; color: string; drawing?: VectorPath[]; link?: ArtLink
+}
 
 export interface SoundLayer extends LayerBase {
   kind: 'sound'
@@ -69,7 +76,7 @@ export type Layer =
   | (LayerBase & { kind: 'action'; visual: ActionScene })
   | MotionLayer
   | (LayerBase & { kind: 'image'; assetId: string | null; fit: 'cover' | 'contain' })
-  | (LayerBase & { kind: 'shape'; shape: typeof SHAPES[number]; color: string })
+  | ShapeLayer
   | (LayerBase & { kind: 'background'; color: string })
   | (LayerBase & { kind: 'effect'; effect: LayerEffect; targetId: string | null; intensity: number })
 
@@ -176,6 +183,9 @@ export function parseLayer(input: unknown, frames: number): Layer {
       opacity: number(value.opacity, 0, 1),
     }),
     hidden: flag(value.hidden), groupId: value.groupId == null ? null : id(value.groupId),
+    ...((kind === 'shape' || kind === 'image' || kind === 'text') && value.keyframes !== undefined ? {
+      keyframes: parseTransformKeys(value.keyframes), easing: option(value.easing ?? 'smooth', LAYER_EASINGS),
+    } : {}),
   }
   switch (kind) {
     case 'sound': {
@@ -199,8 +209,16 @@ export function parseLayer(input: unknown, frames: number): Layer {
       return { ...base, kind, visual: parseActionScene(value.visual) }
     case 'motion':
       return { ...base, kind, part: parseMotionPart(value.part) }
-    case 'shape':
-      return { ...base, kind, color: color(value.color), shape: option(value.shape, SHAPES) }
+    case 'shape': {
+      const shape = { ...base, kind, color: color(value.color), shape: option(value.shape, SHAPES) }
+      if (value.link !== undefined) {
+        const link = object(value.link)
+        const from = id(link.from), to = id(link.to)
+        if (from === to || from === base.id || to === base.id || value.drawing !== undefined) throw new Error('Invalid vector link.')
+        return { ...shape, link: { from, to, style: option(link.style, LINK_STYLES) } }
+      }
+      return value.drawing === undefined ? shape : { ...shape, drawing: parseDrawing(value.drawing) }
+    }
     case 'background':
       return { ...base, kind, color: color(value.color) }
     case 'effect':
@@ -291,7 +309,8 @@ export function changedLayerFields(before: Layer, after: Layer): string[] {
   const previous = new Map(Object.entries(before))
   const fields = new Set(Object.entries(after).flatMap(([field, value]) => {
     const prior = previous.get(field)
-    if (field === 'textFit' || (field === 'visual' || field === 'part' ? JSON.stringify(prior) === JSON.stringify(value) : prior === value)) return []
+    if (field === 'textFit' || prior === value) return []
+    if (typeof value === 'object' && JSON.stringify(prior) === JSON.stringify(value)) return []
     return [field]
   }))
   if (before.kind === 'text' && after.kind === 'text' && JSON.stringify(before.textFit ?? null) !== JSON.stringify(after.textFit ?? null)) {

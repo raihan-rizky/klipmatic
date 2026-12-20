@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FEATURED_STARTERS, getStarter } from '@klipmatic/hyperframes/catalogue'
 import { findLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { findMotionStyle } from '../../../../packages/hyperframes/src/motion-styles'
+import { findLunaProfile } from '../../../../packages/hyperframes/src/luna-profiles'
 import type { HyperframeDraft } from '@/lib/hyperframes/types'
 import { EDITABLE_STARTERS, StyleGallery } from './StyleGallery'
 import { StyleSample } from './StyleSample'
@@ -22,9 +23,10 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
   const opener = useRef<HTMLButtonElement>(null)
   const starter = getStarter(draft.starterId)
   const motionStyle = findMotionStyle(draft.motionStyleId)
+  const profile = findLunaProfile(draft.styleProfileId)
   const layerStyle = draft.layerStyleId ? findLayerStyle(draft.layerStyleId) : undefined
   const editableStarters = draft.generationMode === 'modules'
-  const styleName = editableStarters ? ['Editable starters', layerStyle?.name].filter(Boolean).join(' · ') : motionStyle?.name ?? layerStyle?.name ?? starter?.name
+  const styleName = editableStarters ? ['Editable starters', layerStyle?.name].filter(Boolean).join(' · ') : profile?.name ?? motionStyle?.name ?? layerStyle?.name ?? starter?.name
   const ratio = draft.output.width === draft.output.height ? 'square' : draft.output.width > draft.output.height ? 'landscape' : 'portrait'
   const format = ratio === 'square' ? '1:1' : ratio === 'landscape' ? '16:9' : '9:16'
   const attachments = files.length + draft.assetIds.length
@@ -34,8 +36,10 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
   const canSubmit = interactive && canGenerate && hasCredit && allowed && !disabled && (!compact || Boolean(draft.prompt.trim()))
   const selectStyle = (id: string | null) => {
     const motion = findMotionStyle(id)
-    if (id === EDITABLE_STARTERS) onChange({ generationMode: 'modules', motionStyleId: undefined })
-    else onChange({ starterId: motion ? null : id, layerStyleId: null, layerPresentation: undefined, generationMode: undefined, motionStyleId: motion?.id })
+    const catalog = findLunaProfile(id)
+    if (id === EDITABLE_STARTERS) onChange({ generationMode: 'modules', motionStyleId: undefined, styleProfileId: undefined })
+    else onChange({ starterId: motion || catalog ? null : id, layerStyleId: null, layerPresentation: undefined,
+      generationMode: undefined, motionStyleId: motion?.id, styleProfileId: catalog?.sourceId ? catalog.id : undefined })
   }
   return <form aria-label="Buat animasi" className={compact ? `${styles.composer} ${styles.compactComposer}` : styles.composer} onSubmit={event => {
     event.preventDefault()
@@ -46,7 +50,7 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
       <label htmlFor="hyperframes-prompt">{compact ? 'Project prompt' : 'Ide video'}</label>
       <textarea id="hyperframes-prompt" rows={compact ? 3 : 6} maxLength={prompt} value={draft.prompt} onChange={event => onChange({ prompt: event.target.value })} placeholder="Contoh: Video pembuka Kopi Pagi. Teks ‘Seduh hari baikmu’, warna hangat, dengan gerakan yang tenang." aria-describedby="prompt-help" />
       <div className={styles.promptMeta}><p id="prompt-help">{compact ? 'Describe the message, sequence, and motion.' : 'Ceritakan pesan, urutan, dan gerakan yang kamu inginkan.'}</p><span>{draft.prompt.length}/{prompt}</span></div>
-      {draft.baseRevisionId && <p className={styles.muted}>Revisi ini memakai animasi yang dipilih sebagai dasar.</p>}
+      {draft.baseRevisionId && editableStarters && <p className={styles.muted}>Luna menambahkan starter ke timeline yang dipilih.</p>}
       {compact && <div className={styles.composerOptions}>
         <button ref={opener} type="button" className={styles.secondary} aria-haspopup="dialog" aria-expanded={galleryOpen}
           onClick={() => setGalleryOpen(true)}>Style · {styleName ?? 'Auto'}</button>
@@ -81,7 +85,7 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
           const selected = !editableStarters && draft.starterId === id
           return <button key={id} type="button" className={styles.starterCard} aria-label={`Pakai ${item.name}`} aria-pressed={selected} onClick={() => selectStyle(id)}><StyleSample starter={item} ratio={1.7} /><span className={styles.starterName}>{item.name}{selected && <span aria-hidden="true">✓</span>}</span></button>
         })}</div>
-        <p className={styles.starterSummary} aria-live="polite"><strong>{styleName ?? 'Auto dari prompt'}</strong><span>{motionStyle?.description ?? layerStyle?.description ?? starter?.description ?? 'Palet dan tipografi mengikuti idemu.'}</span></p>
+        <p className={styles.starterSummary} aria-live="polite"><strong>{styleName ?? 'Auto dari prompt'}</strong><span>{profile?.direction ?? motionStyle?.description ?? layerStyle?.description ?? starter?.description ?? 'Palet dan tipografi mengikuti idemu.'}</span></p>
       </>}
       <div className={styles.settings}>
         <label>Format<select value={ratio} onChange={event => { const value = event.target.value; onChange({ output: { ...draft.output, width: value === 'landscape' ? 1920 : 1080, height: value === 'portrait' ? 1920 : 1080 } }) }}><option value="portrait">9:16 · Portrait</option><option value="landscape">16:9 · Landscape</option><option value="square">1:1 · Square</option></select></label>
@@ -96,7 +100,7 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
       <AllowanceStatus />
       <button type="submit" className={styles.primary} disabled={!canSubmit}>{busy ?? (compact ? (hasRevisions ? 'Generate new version' : 'Generate preview') : (hasRevisions ? 'Buat pratinjau baru' : 'Buat pratinjau'))}</button>
     </fieldset>
-    <StyleGallery open={galleryOpen} value={editableStarters ? EDITABLE_STARTERS : draft.motionStyleId ?? draft.starterId} allowEditableStarters={compact}
+    <StyleGallery open={galleryOpen} value={editableStarters ? EDITABLE_STARTERS : draft.styleProfileId ?? draft.motionStyleId ?? draft.starterId} allowEditableStarters={compact}
       onApply={selectStyle} onClose={() => setGalleryOpen(false)} returnFocus={opener} />
   </form>
 }
