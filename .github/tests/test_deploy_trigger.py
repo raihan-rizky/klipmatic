@@ -44,6 +44,27 @@ def browser_staging_receipt(commit, profile='browser-only'):
 
 
 class TriggerTests(unittest.TestCase):
+    @patch.object(trigger.time, 'sleep')
+    @patch.object(trigger.subprocess, 'check_output')
+    def test_web_identity_retries_only_a_timed_out_read(self, read, sleep):
+        container, revision = '1' * 64, 'a' * 40
+        timeout = subprocess.TimeoutExpired('docker ps', 20)
+        read.side_effect = [timeout, f'{container} {revision}\n']
+        self.assertEqual(trigger.web_identity('app'), (container, revision))
+        self.assertEqual([call.kwargs['timeout'] for call in read.call_args_list], [20, 60])
+        sleep.assert_called_once()
+        read.side_effect = [timeout, timeout]
+        with self.assertRaises(subprocess.TimeoutExpired):
+            trigger.web_identity('app')
+
+    @patch.object(trigger.subprocess, 'check_output')
+    def test_web_identity_requires_one_container_and_a_valid_revision(self, read):
+        row = '1' * 64 + ' ' + 'a' * 40 + '\n'
+        for output, expected in [('', (None, None)), (row * 2, (None, None)),
+                                 ('1' * 64 + ' bad\n', ('1' * 64, None))]:
+            read.return_value = output
+            self.assertEqual(trigger.web_identity('app'), expected)
+
     def test_browser_receipt_requires_playable_output_and_zero_server_render_jobs(self):
         commit = 'a' * 40
         receipt = browser_staging_receipt(commit)

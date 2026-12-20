@@ -208,8 +208,27 @@ def container_revision(container):
 
 
 def web_identity(app_id):
-    web = container_ids(app_id, 'web')
-    return (web[0], container_revision(web[0])) if len(web) == 1 else (None, None)
+    # The list response already carries both the container ID and its labels.
+    command = [
+        'docker', 'ps', '--no-trunc', '--filter', 'label=com.docker.compose.project=' + app_id,
+        '--filter', 'label=com.docker.compose.service=web',
+        '--format', '{{.ID}} {{.Label "' + REVISION_LABEL + '"}}',
+    ]
+    for timeout in (20, 60):
+        try:
+            rows = subprocess.check_output(command, timeout=timeout, text=True).splitlines()
+            break
+        except subprocess.TimeoutExpired:
+            if timeout == 60:
+                raise
+            print('Docker web identity lookup timed out; retrying once', flush=True)
+            time.sleep(3)
+    if len(rows) != 1:
+        return None, None
+    container, _, revision = rows[0].partition(' ')
+    if not re.fullmatch(r'[0-9a-f]{64}', container):
+        return None, None
+    return container, revision if re.fullmatch(r'[0-9a-f]{40}', revision) else None
 
 
 def prune_release_images(live_revision, staged_revision=None, *, dry_run=False):
