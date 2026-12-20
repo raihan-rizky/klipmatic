@@ -41,6 +41,7 @@ export interface LayerBase extends Timing {
 }
 
 export interface GeneratedTextFit {
+  preserveWhole?: boolean
   minSize: number
   maxReadingUnits: number
   alternate?: string
@@ -166,6 +167,7 @@ function parseTextFit(input: unknown): GeneratedTextFit | null {
     maxReadingUnits: number(fit.maxReadingUnits, 1, 1200, true),
     ...(fit.alternate === undefined ? {} : { alternate: text(fit.alternate, 1200) }),
     ...(fit.verbatim === undefined ? {} : { verbatim: flag(fit.verbatim) }),
+    ...(fit.preserveWhole === undefined ? {} : { preserveWhole: flag(fit.preserveWhole) }),
     ...(fit.backingColor === undefined ? {} : { backingColor: color(fit.backingColor) }),
     ...(fit.verticalAlign === undefined ? {} : { verticalAlign: option(fit.verticalAlign, ['center', 'bottom'] as const) }),
   }

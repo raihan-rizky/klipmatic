@@ -67,6 +67,23 @@ def test_title_quote_survives_caption_fill(quoted):
     assert "alternate" not in title["textFit"]
 
 
+@pytest.mark.parametrize("width,height", [(1080, 1920), (1920, 1080), (1080, 1080)])
+def test_role_title_clears_moving_subject(width, height):
+    opening, board, _, _ = zipper_records()
+    board["scenes"][0]["titleRole"] = "primary"
+    output = {**OUTPUT, "width": width, "height": height}
+    plan = compile_brief_storyboard(board, brief_intent(opening, BRIEF), output, [], ["Inter"], REQUEST, None)
+    title = plan["scenes"][0]["slots"][-1]
+    assert title["size"] == .15 and title["width"] == .70
+    assert title["start"] == 0 and title["y"] > .5
+    assert title["x"] + title["width"] / 2 == pytest.approx(.5)
+    assert title["y"] + title["height"] <= 1
+    for part in plan["scenes"][0]["slots"][1:-1]:
+        for key in part["keyframes"]:
+            bottom = part["y"] + key[2] + part["height"]
+            assert title["y"] > .5 + (bottom - .5) * 1.08
+
+
 def test_shared_seconds_unit_for_complete_schedule():
     from app.hyperframes.brief_planner import requested_durations
     output = {**OUTPUT, "duration": 15}

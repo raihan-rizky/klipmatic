@@ -53,8 +53,18 @@ export function layoutGeneratedText(layer: TextLayer, box: TextBox, measure: Tex
         }
         if (line && !push(line.trimEnd())) return null
         line = ''
-        if (measure(segment, size).width > box.width) return null
-        line = segment
+        if (measure(segment, size).width <= box.width) {
+          line = segment
+        } else {
+          if (!fit?.preserveWhole) return null
+          for (const letter of letters.segment(segment)) {
+            if (line && measure(line + letter.segment, size).width > box.width) {
+              if (!push(line)) return null
+              line = ''
+            }
+            line += letter.segment
+          }
+        }
       }
       if (!push(line.trimEnd())) return null
     }
@@ -99,8 +109,9 @@ export function layoutGeneratedText(layer: TextLayer, box: TextBox, measure: Tex
   }
 
   const copy = layer.text.trim()
-  const whole = fitCopy(copy)
+  const whole = fitCopy(copy, fit?.preserveWhole ? Infinity : limit)
   if (whole) return whole
+  if (fit?.preserveWhole) return { lines: [], fontSize: min, needsReview: true }
   const alternate = !fit?.verbatim && fit?.alternate?.trim()
   const shorter = alternate ? fitCopy(alternate) : null
   if (shorter) return shorter

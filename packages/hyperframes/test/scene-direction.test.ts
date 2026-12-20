@@ -6,6 +6,24 @@ import { canvasLayerGeometry } from '../src/layer-canvas-geometry'
 import { createComposition, makeLayer, parseComposition, parseLayer, type LayerGroup } from '../src/layers'
 import { sampleSceneCamera } from '../src/scene-camera'
 
+test('whole quoted copy wraps an oversized token without substituting an excerpt', () => {
+  const layer = { ...makeLayer('text', 'title', 0, 150), text: 'PanggungUtama', size: .10,
+    textFit: { minSize: .10, maxReadingUnits: 1, verbatim: true, preserveWhole: true } }
+  const layout = layoutGeneratedText(layer, { width: 65, height: 50, unit: 100 },
+    (text, size) => ({ width: text.length * size, ascent: size * .8, descent: size * .2 }))
+  expect(layout.lines.map(line => line.text).join('')).toBe(layer.text)
+  expect(layout.needsReview).toBe(false)
+})
+
+test('keeps every word of a quoted two-line title despite the reading estimate', () => {
+  const layer = { ...makeLayer('text', 'title', 0, 150), text: 'Panggung Utama Malam Ini', size: .10,
+    textFit: { minSize: .10, maxReadingUnits: 1, verbatim: true, preserveWhole: true } }
+  const layout = layoutGeneratedText(layer, { width: 140, height: 34, unit: 100 },
+    (text, size) => ({ width: text.length * size, ascent: size * .8, descent: size * .2 }))
+  expect(layout.lines.map(line => line.text)).toEqual(['Panggung Utama', 'Malam Ini'])
+  expect(layout.needsReview).toBe(false)
+})
+
 test('camera framing and editor hit boxes follow the shot timing while the subtitle stays pinned', () => {
   const group: LayerGroup = { id: 'shot', scene: true, name: 'Detail', styleId: 'auto', start: 0, end: 90,
     hidden: false, opacity: 1, scale: 1, x: 0, y: 0, presentation: 'separate', camera: { move: 'push-in', amount: .12 } }

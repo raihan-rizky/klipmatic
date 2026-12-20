@@ -12,6 +12,7 @@ from app.hyperframes.mechanism_art import expand_mechanism
 from app.hyperframes.scene_direction import SCENE_DIRECTION, SUBTITLE_ANIMATIONS, graphic_layer, scene_camera
 from app.hyperframes.motion_graphics import motion_graphics_guidance
 from app.hyperframes.storyboard import MIN_SCENE_FRAMES, color, distribute_frames, readable_color
+from app.hyperframes.title_layout import title_region
 
 
 MAX_TRACKS = 48
@@ -85,7 +86,8 @@ def direct_titles(event, prompt, schedule):
 
 BRIEF_PROTOCOL = (
     'For a headline or offer use titleRole primary, for a greeting or closing line supporting, for explanation label. '
-    'Use titleQuote for exact quoted wording from that shot. A title is a caption record. Avoid duplicating it in elements. '
+    'Use titleQuote for exact quoted wording from that shot. Optional titlePlacement is above or below. '
+    'Put a headline in the caption record. In typography mode its editable draft text object may carry the same words. '
     'Use captions:false and omit all text objects when the brief asks for no text. Use subtitleAnimation none for still type.',
     'Write one {"type":"intent","mode":"visual","action":null,"subjects":[]} record before planning shots. '
     'Set action to a verbatim action phrase from the brief when it provides one. '
@@ -671,6 +673,10 @@ def scene_layers(beat, group, profile, output, starter, index, *, defer_labels):
                    "font": family, "weight": weight, "size": .059,
                    "color": ink, "align": profile["captionAlign"]}
         animation = beat.get("subtitleAnimation", "fade-up")
+        if beat.get("titleRole") in ("primary", "supporting"):
+            caption.update(title_region(beat["titleRole"], slots, group, output, placement=beat.get("titlePlacement")))
+            caption["align"] = "center"
+            delay = 0
         if animation not in SUBTITLE_ANIMATIONS:
             fail("needs a supported subtitle animation.")
         slots.append({**stamp(caption, "title"), "start": start + delay, "subtitleAnimation": animation})

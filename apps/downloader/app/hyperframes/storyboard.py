@@ -286,6 +286,8 @@ def compile_storyboard_scene(planned: dict, event: dict) -> list[dict]:
         alternate = event.get(shorter)
         fit = {"minSize": min_size, "maxReadingUnits": budget, "verbatim": literal is not None or event.get(exact) is True}
         if field == "headline":
+            if literal is not None:
+                fit["preserveWhole"] = True
             fit["verticalAlign"] = "bottom" if planned["hasBody"] else "center"
             if planned.get("authoredIds") and planned["slots"][0]["kind"] == "background":
                 fit["backingColor"] = planned["slots"][0]["color"]
