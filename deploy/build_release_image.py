@@ -55,6 +55,7 @@ WORKER_FILES = {
     f'apps/downloader/{path}': f'/work/apps/downloader/{path}'
     for path in (
         'app/handlers/analyze.py',
+        'app/browser_protocol.py',
         'app/hyperframes/layer_generation.py',
         'app/hyperframes/layer_stream.py',
         'app/hyperframes/metering.py',
@@ -67,7 +68,10 @@ WORKER_FILES = {
         'app/source_runtime.py',
         'app/source_session.py',
         'app/worker.py',
+        'browser-runtime/browser.mjs',
         'browser-runtime/preflight.mjs',
+        'browser-runtime/proxy.mjs',
+        'browser-runtime/runner.mjs',
         'scripts/fixtures/browser-smoke.mp4',
         'scripts/release_smoke.py',
         'scripts/verify_worker_image.py',
@@ -89,8 +93,9 @@ REPOSITORY_LABEL = 'org.opencontainers.image.source=https://github.com/raihan-ri
 
 def worker_changes(changes):
     shared = {'.dockerignore', 'packages/hyperframes/assets/fonts.json', 'packages/shared/src/workerEvents.ts'}
+    tests = ('apps/downloader/tests/', 'apps/downloader/browser-runtime/test/')
     return {path for path in changes if path in shared or
-            (path.startswith('apps/downloader/') and not path.startswith('apps/downloader/tests/'))}
+            (path.startswith('apps/downloader/') and not path.startswith(tests))}
 
 
 def uses_worker_recipe(revision):

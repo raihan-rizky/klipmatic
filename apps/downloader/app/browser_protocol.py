@@ -118,6 +118,7 @@ class BrowserHandle:
         self.identity = process_identity(process.pid)
         self.ready = None
         self.closed = False
+        self.proxy_bytes = 0
         self._frames = queue.Queue(maxsize=16)
         self._rpc_lock, self._close_lock = threading.Lock(), threading.Lock()
         self._sequence = 0
@@ -144,6 +145,12 @@ class BrowserHandle:
                 except (TypeError, ValueError, UnicodeDecodeError):
                     self._publish(session_error('PROTOCOL'))
                     return
+                # A relay can close between RPCs, including on SIGTERM or a bootstrap retry.
+                if frame.get('event') == 'proxy_bytes':
+                    count = frame.get('bytes')
+                    if type(count) is int and 0 <= count < 2**53:
+                        self.proxy_bytes += count
+                    continue
                 self._publish(frame)
         except (OSError, ValueError):
             pass
@@ -230,10 +237,10 @@ class BrowserHandle:
                     stop_owned(owned)
                     self.process.wait(timeout=2)
             stop_owned(owned + discover_owned(self.profile, []))
-            for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
-                stream.close()
             for thread in self._threads:
                 thread.join(timeout=1)
+            for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
+                stream.close()
             self.closed = True
 
 
@@ -281,6 +288,10 @@ class BrowserRunner:
             handle = self._handle
         if handle is not None:
             handle.close()
+
+    @property
+    def proxy_bytes(self):
+        return self._handle.proxy_bytes if self._handle else 0
 
     @property
     def identity(self):

@@ -76,6 +76,10 @@ class CoolifyDeploymentTests(unittest.TestCase):
 
     def test_source_memory_and_luna_worker_updates_reuse_the_production_layers(self):
         changes = {
+            'apps/downloader/app/browser_protocol.py',
+            'apps/downloader/browser-runtime/browser.mjs',
+            'apps/downloader/browser-runtime/proxy.mjs',
+            'apps/downloader/browser-runtime/runner.mjs',
             'apps/downloader/app/handlers/analyze.py',
             'apps/downloader/app/hyperframes/layer_generation.py',
             'apps/downloader/app/hyperframes/layer_stream.py',

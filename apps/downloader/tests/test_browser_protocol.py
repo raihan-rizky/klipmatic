@@ -30,6 +30,7 @@ def test_real_ipc_drains_stderr_and_acknowledges_persisted_lease(tmp_path, caplo
             json.dumps(handle.ready)
     finally:
         handle.close()
+    assert runner.proxy_bytes == 768
     assert (tmp_path/'fixture-closed').exists()
     assert 'private-password' not in caplog.text and 'a'*64 not in caplog.text
 

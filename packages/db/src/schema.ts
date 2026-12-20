@@ -580,6 +580,7 @@ export const generationPeriods = pgTable('generation_periods', {
   starts: timestamp('starts', { withTimezone: true }).primaryKey(),
   ends: timestamp('ends', { withTimezone: true }).notNull().unique(),
   zone: text('zone').notNull(),
+  proxyBytes: bigint('proxy_bytes', { mode: 'number' }).notNull().default(0),
 }).enableRLS()
 
 export const generationHistory = pgTable('generation_history', {

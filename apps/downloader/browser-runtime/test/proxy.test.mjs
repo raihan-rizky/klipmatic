@@ -53,6 +53,22 @@ test('proxy authorization stays on CONNECT and never reaches the tunneled origin
   assert.equal(fixture.originHeaders[0]['proxy-authorization'], undefined);
 });
 
+test('reports upstream bytes once per closed relay including discarded allocations', async t => {
+  const { allocateLease } = await import('../proxy.mjs');
+  const server = await upstream(t, { fixedIp: '203.0.113.9' });
+  const totals = [];
+  const onProxyBytes = bytes => totals.push(bytes);
+  const lease = await allocateLease(server.config, { onProxyBytes });
+  await lease.close();
+  await lease.close();
+  assert.equal(totals.length, 1);
+  assert.equal(totals[0], lease.metrics().upstreamRxBytes + lease.metrics().upstreamTxBytes);
+  await assert.rejects(allocateLease(server.config, { excludedEgress: [lease.fingerprint], onProxyBytes }),
+    { category: 'PROXY_UNAVAILABLE' });
+  assert.equal(totals.length, 3);
+  assert.ok(totals.every(bytes => Number.isSafeInteger(bytes) && bytes > 0));
+});
+
 test('repeated exit IP exhausts only two allocations', async t => {
   const { allocateLease } = await import('../proxy.mjs');
   const server = await upstream(t, { fixedIp: '203.0.113.9' });

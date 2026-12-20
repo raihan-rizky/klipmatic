@@ -35,6 +35,7 @@ create table if not exists generation_history (
 );
 create table if not exists generation_periods (
   starts timestamptz primary key, ends timestamptz not null unique, zone text not null,
+  proxy_bytes bigint not null default 0 check (proxy_bytes >= 0),
   check (ends > starts)
 );
 create table if not exists generation_alerts (
@@ -85,7 +86,7 @@ begin
     boundary := date_trunc('month',local_start) + make_interval(days => (cfg->>'resetDay')::int - 1);
     if boundary <= local_start then boundary := boundary + interval '1 month'; end if;
     p.ends := boundary at time zone p.zone;
-    insert into generation_periods values (p.starts,p.ends,p.zone);
+    insert into generation_periods(starts,ends,zone) values (p.starts,p.ends,p.zone);
   end loop;
   return p.starts;
 end $$;

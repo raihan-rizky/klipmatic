@@ -119,7 +119,9 @@ test('shared pool serializes the last slot, releases failures and alerts once', 
 test('new limits apply on save, retries respect the same token balance, schedule moves at the boundary', async () => {
   const user = await makeUser(sql, 'schedule@example.test')
   const { revisionId } = await (await prepare(user))()
+  await sql`update generation_periods set proxy_bytes=1024 where starts=generation_period()`
   const before = await readOperator(sql)
+  expect(before.proxyBytes).toBe(1024)
   const updated = { ...before.settings, threshold: 150, resetDay: 16, zone: 'Asia/Makassar', concurrency: 1,
     warmup: 0, networkBurst: 1, registered: { ...before.settings.registered, tokens: 6000 } }
   await savePolicy(sql, owner, before.version, updated)
@@ -135,6 +137,7 @@ test('new limits apply on save, retries respect the same token balance, schedule
     ends=date_trunc('second',now())-interval '1 second'+interval '123456 microseconds'`
   const rollover = await allowance(sql, user)
   expect(rollover.left).toBe(5)
+  expect((await readOperator(sql)).proxyBytes).toBe(0)
   await finish(revisionId)
   expect((await readOperator(sql)).completed).toBe(0)
   const [previous] = await sql`select period,status from generation_usage where owner_id=${user}`

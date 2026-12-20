@@ -198,6 +198,7 @@ export function OperatorControls() {
       </details>
       <details className="border-t border-border pb-3">
         <summary className={summary}>Estimasi biaya bulanan · Rp{number.format(draft.vps + draft.ai + draft.proxy)}</summary>
+        <p className="my-3">Trafik proksi sumber yang terukur bulan ini · {number.format(live.proxyBytes)} byte</p>
         <Numbers fields={costs} values={draft} change={change} />
         {draft.cap > draft.included && <p>{draft.cap-draft.included} video di atas paket acuan. Biaya tambahan belum diketahui.</p>}
       </details>

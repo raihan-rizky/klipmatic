@@ -349,5 +349,19 @@ def job_source_session(conn, job, url, *, runner=None, limits=None):
     if limits is None:
         root = Path(os.environ.get('SOURCE_SESSION_ROOT', '/tmp/klipmatic-source-sessions'))
         limits = SessionLimits(root=root, heartbeat_sec=5)
-    with source_session(request, runner=runner or BrowserRunner(), limits=limits, heartbeat=beat, observe=observe) as session:
-        yield session
+    runner = runner or BrowserRunner()
+    try:
+        with source_session(request, runner=runner, limits=limits, heartbeat=beat, observe=observe) as session:
+            yield session
+    finally:
+        # Count closed relay traffic even for failed downloads. Direct media transfers
+        # bypass the paid relay and are tracked independently by DownloadContext.
+        proxy_bytes = getattr(runner, 'proxy_bytes', 0)
+        if proxy_bytes:
+            try:
+                with state_connection() as state:
+                    period, = state.execute('select generation_period()').fetchone()
+                    state.execute('''update generation_periods set proxy_bytes=proxy_bytes+%s
+                        where starts=%s''', (proxy_bytes, period))
+            except JobError:
+                emit(log, 'source.traffic.unavailable', level=logging.WARNING)

@@ -65,6 +65,7 @@ export type OperatorState = {
   tokens: number
   estimated: number
   refused: number
+  proxyBytes: number
   storage: number
   workers: number
   enabled: boolean

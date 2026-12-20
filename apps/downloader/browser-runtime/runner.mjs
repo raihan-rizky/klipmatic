@@ -44,6 +44,7 @@ try {
         if (inputEnded) controller.abort();
         session = await start(request.payload, {
           signal: controller.signal,
+          onProxyBytes: bytes => write({ event: 'proxy_bytes', bytes }),
           onEvent: async (event, data) => {
             if (!request.payload?.requireLeaseAck || event !== 'lease_verified') {
               write({ id, event, data }); return;

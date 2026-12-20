@@ -140,7 +140,7 @@ async function readEgress(target, proxyUrl, timeoutMs, signal, connectError) {
 
 /** A template is supplied only after validating its syntax in the account UI. */
 export async function allocateLease(config, { excludedEgress = [], maxAllocations = 2,
-  deadlineEpochMs = Date.now() + 120_000, signal, sourceUrl } = {}) {
+  deadlineEpochMs = Date.now() + 120_000, signal, sourceUrl, onProxyBytes } = {}) {
   validateConfig(config);
   if (![1, 2].includes(maxAllocations) || !Array.isArray(excludedEgress)) throw new SessionError('PROXY_CONFIG');
   const target = new URL(config.egressUrl);
@@ -203,6 +203,10 @@ export async function allocateLease(config, { excludedEgress = [], maxAllocation
       clearTimeout(expiryTimer);
       try { await relay.close(true); }
       catch { throw new SessionError('BROWSER_CLEANUP'); }
+      finally {
+        const { upstreamRxBytes, upstreamTxBytes } = metrics();
+        onProxyBytes?.(upstreamRxBytes + upstreamTxBytes);
+      }
     })();
     try {
       await relay.listen();

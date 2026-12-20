@@ -33,7 +33,7 @@ export async function readOperator(sql: Sql): Promise<OperatorState> {
         coalesce(sum(tokens),0)::float8 as tokens, count(*) filter(where estimated)::int as estimated,
         count(*) filter(where refused)::int as refused
       from generation_calls join generation_usage using(run_id) where period=${period}::text::timestamptz`
-    const [stats] = await tx`select ends,
+    const [stats] = await tx`select ends, proxy_bytes::float8 as "proxyBytes",
       (select count(*)::int from worker_capacity where ready and 'hyperframes_layers'=any(supported_types)
         and reported_at > now()-interval '30 seconds') as workers,
       (select coalesce(sum(bytes),0)::float8 from media_assets where source='upload' and status in ('uploading','ready')) +

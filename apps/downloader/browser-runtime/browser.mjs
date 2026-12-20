@@ -107,7 +107,9 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     profileReal = await realpath(input.profileDir);
     checkCancelled();
     phase = 'allocate_proxy';
-    lease = await allocateLease(config, { excludedEgress, maxAllocations: 1, deadlineEpochMs, signal, sourceUrl: input.url });
+    lease = await allocateLease(config, {
+      excludedEgress, maxAllocations: 1, deadlineEpochMs, signal, sourceUrl: input.url, onProxyBytes: options.onProxyBytes,
+    });
     checkCancelled();
     phase = 'persist_egress';
     await options.onEvent?.('lease_verified', { egressFingerprint: lease.fingerprint });
