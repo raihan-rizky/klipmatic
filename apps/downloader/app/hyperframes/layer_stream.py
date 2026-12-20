@@ -100,13 +100,13 @@ def usage_total(usage) -> int | None:
 
 
 def output_chunks(response: httpx.Response, on_text: Callable[[], None] | None = None,
-                  on_usage: Callable[[int], None] | None = None) -> Iterator[str]:
+                  on_usage: Callable[[int], None] | None = None, *, lines: Iterable[str] | None = None) -> Iterator[str]:
     if "text/event-stream" not in response.headers.get("content-type", ""):
         raise JobError("LAYER_STREAM_UNAVAILABLE", "Layanan generasi tidak mengirim hasil lapisan secara bertahap.", terminal=True)
     data: list[str] = []
     received = 0
     deadline = time.monotonic() + 240
-    for line in response.iter_lines():
+    for line in lines if lines is not None else response.iter_lines():
         received += len(line) + 1
         if received > 8 * 1024 * 1024 or time.monotonic() > deadline:
             raise JobError("LAYER_STREAM_INCOMPLETE", "Aliran melampaui batas layanan.", terminal=True)

@@ -120,12 +120,13 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
     from hyperframe_layer_scenes s join projects p on p.id=s.project_id
     left join lateral (
       select coalesce(jsonb_agg(jsonb_build_object(
-        'run_id',r.id,'target_id',r.target_id,'mode',r.mode,'status',r.status,'created_at',r.created_at,
+        'run_id',r.id,'target_id',r.target_id,'mode',r.mode,'personal',r.personal,'status',r.status,'created_at',r.created_at,
+        'failure',case when r.status='failed' then jsonb_build_object('code',j.error_code,'message',r.error_message) end,
         'job_at',j.updated_at,'job_attempt',j.attempts,'job_running',j.status='running','attempt_data',to_jsonb(a),
         'timed_out_at',case when j.status='running' and j.worker_deadline_at <= statement_timestamp() then j.worker_deadline_at end
       ) order by r.target_id),'[]') as runs
       from (
-        select distinct on (scope.target_id) r.id,scope.target_id,scope.mode,r.status,r.created_at
+        select distinct on (scope.target_id) r.id,scope.target_id,scope.mode,r.request->'personalVideo' as personal,r.status,r.created_at,r.error_message
         from hyperframe_layer_runs r
         cross join lateral (select r.request->>'mode' as mode,
           case when r.request->>'mode'='scene' then '' else coalesce(r.target_id,r.request->'slots'->0->>'id') end as target_id) scope
@@ -360,7 +361,7 @@ export async function promptLayer(sql: Sql, userId: string, projectId: string, r
   const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : ''
   if (!prompt || prompt.length > 4000) throw new HyperframeError('INVALID_PROMPT', 'Masukkan instruksi lapisan hingga 4.000 karakter.')
   return sql.begin(async tx => {
-    const receipt = await reserveRequest(tx, userId, requestKey, 'layers-prompt', { projectId, revisionId, input })
+    const receipt = await reserveRequest(tx, userId, requestKey, 'layers-prompt', { projectId, revisionId, input }, input.fundingId)
     await lockProject(tx, userId, projectId)
     if (receipt.result) return receipt.result as { jobId: string; layerId: string }
     const [row] = await tx`select document from hyperframe_layer_scenes where revision_id=${revisionId} and project_id=${projectId} for update`
@@ -406,12 +407,12 @@ export async function promptLayer(sql: Sql, userId: string, projectId: string, r
   })
 }
 
-export async function retryLayerRun(sql: Sql, userId: string, projectId: string, revisionId: string, runId: string | null, requestKey: string) {
+export async function retryLayerRun(sql: Sql, userId: string, projectId: string, revisionId: string, runId: string | null, requestKey: string, fundingId?: string) {
   requireId(revisionId)
   requireId(projectId)
   if (runId !== null) requireId(runId)
   return sql.begin(async tx => {
-    const receipt = await reserveRequest(tx, userId, requestKey, 'layers-retry', { projectId, revisionId, runId })
+    const receipt = await reserveRequest(tx, userId, requestKey, 'layers-retry', { projectId, revisionId, runId }, fundingId)
     if (receipt.result) {
       await lockProject(tx, userId, projectId)
       return receipt.result
@@ -421,12 +422,12 @@ export async function retryLayerRun(sql: Sql, userId: string, projectId: string,
         and case when p.request->>'mode'='scene' then newer.request->>'mode'='scene'
           else newer.request->>'mode'<>'scene' and coalesce(newer.target_id,newer.request->'slots'->0->>'id')
             =coalesce(p.target_id,p.request->'slots'->0->>'id') end)`
-    const [activeRun] = await tx`select p.id from hyperframe_layer_runs p
+    const [activeRun] = await tx`select p.id,p.request->'personalVideo' as personal from hyperframe_layer_runs p
       where p.project_id=${projectId} and p.revision_id=${revisionId} and p.status in ('queued','running')
         and (p.id=${runId}::uuid or (${runId}::uuid is null and p.request->>'mode'='scene'))
         and ${latest}
       order by p.ordinal desc limit 1`
-    if (activeRun) {
+    if (activeRun && !activeRun.personal && !fundingId) {
       const recovered = await recoverOwnedWorkerJob(tx, userId, projectId, 'run_id', String(activeRun.id), ['hyperframes_layers'])
       if (recovered) {
         const result = { jobId: recovered.jobId }

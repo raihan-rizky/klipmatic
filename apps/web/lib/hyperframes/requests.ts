@@ -21,9 +21,13 @@ function canonical(value: unknown): string {
   return JSON.stringify(value)
 }
 
-export async function reserveRequest(tx: TransactionSql, userId: string, key: string, action: string, payload: unknown): Promise<{id: string; result: any}> {
+export async function reserveRequest(tx: TransactionSql, userId: string, key: string, action: string, payload: unknown, fundingId?: unknown): Promise<{id: string; result: any}> {
   requireId(key)
-  const hash = createHash('sha256').update(canonical(payload)).digest('hex')
+  if (fundingId !== undefined) {
+    requireId(fundingId)
+    await tx`select set_config('klipmatic.video_key',${fundingId},true)`
+  }
+  const hash = createHash('sha256').update(canonical(fundingId ? { payload, fundingId } : payload)).digest('hex')
   await tx`insert into hyperframe_requests (user_id, request_key, action, payload_hash) values (${userId}, ${key}, ${action}, ${hash}) on conflict (user_id, request_key) do nothing`
   const [row] = await tx`select id, action, payload_hash, result from hyperframe_requests where user_id = ${userId} and request_key = ${key} for update`
   if (row!.action !== action || row!.payload_hash !== hash) throw new HyperframeError('REQUEST_CONFLICT', 'This request key was already used for a different action. Refresh and try again.', 409)

@@ -99,8 +99,8 @@ export const POST = hyperframeRoute(async (request, path, userId) => {
     }
     requireGenerationEnabled()
     if (action === 'prompt') return NextResponse.json(await promptLayer(sql, userId, projectId!, revisionId!, body), { status: 202 })
-    if (action === 'retry') return NextResponse.json(await retryLayerRun(sql, userId, projectId!, revisionId!, body.runId, body.requestKey), { status: 202 })
-    if (action === 'resume') return NextResponse.json(await retryLayerRun(sql, userId, projectId!, revisionId!, null, body.requestKey), { status: 202 })
+    if (action === 'retry') return NextResponse.json(await retryLayerRun(sql, userId, projectId!, revisionId!, body.runId, body.requestKey, body.fundingId), { status: 202 })
+    if (action === 'resume') return NextResponse.json(await retryLayerRun(sql, userId, projectId!, revisionId!, null, body.requestKey, body.fundingId), { status: 202 })
   }
   if (path.length === 2 && path[1] === 'revisions') {
     requireGenerationEnabled()
@@ -119,7 +119,7 @@ export const POST = hyperframeRoute(async (request, path, userId) => {
       return NextResponse.json(await retryHyperframeRender(sql, userId, path[0]!, path[2]!, body.requestKey), { status: 202 })
     }
     requireGenerationEnabled()
-    if (path[3] === 'retry-generation') return NextResponse.json(await retryHyperframeGeneration(sql, userId, path[0]!, path[2]!, body.requestKey), { status: 202 })
+    if (path[3] === 'retry-generation') return NextResponse.json(await retryHyperframeGeneration(sql, userId, path[0]!, path[2]!, body.requestKey, body.fundingId), { status: 202 })
   }
   notFound()
 })

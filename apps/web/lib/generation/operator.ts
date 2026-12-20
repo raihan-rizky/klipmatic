@@ -26,10 +26,14 @@ export async function readOperator(sql: Sql): Promise<OperatorState> {
     const period = meta!.period
     const [usage] = await tx`select
         count(*) filter(where is_video and exempt and status='done')::int as "operatorVideos",
-        count(*) filter(where is_video and not exempt and status='done')::int as completed,
-        count(*) filter(where is_video and not exempt and status='held')::int as held
+        count(*) filter(where is_video and personal and status='done')::int as "personalVideos",
+        count(*) filter(where is_video and not exempt and not personal and status='done')::int as completed,
+        count(*) filter(where is_video and not exempt and not personal and status='held')::int as held
       from generation_usage where period=${period}::text::timestamptz`
-    const [activity] = await tx`select count(*)::int as calls, count(*) filter(where not is_video)::int as edits,
+    const [activity] = await tx`select count(*) filter(where personal)::int as "personalCalls",
+        coalesce(sum(tokens) filter(where personal),0)::float8 as "personalTokens",
+        count(*) filter(where personal and estimated)::int as "personalEstimated", count(*) filter(where personal and refused)::int as "personalRefused",
+        count(*)::int as calls, count(*) filter(where not is_video)::int as edits,
         coalesce(sum(tokens),0)::float8 as tokens, count(*) filter(where estimated)::int as estimated,
         count(*) filter(where refused)::int as refused
       from generation_calls join generation_usage using(run_id) where period=${period}::text::timestamptz`

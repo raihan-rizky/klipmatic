@@ -173,6 +173,7 @@ export function OperatorControls() {
       <Button type="button" disabled={busy} onClick={() => void load({ ack: alert.id })}>Tandai dibaca</Button>
     </div>)}
     <p className="mb-2 text-muted">{live.operatorVideos} video operator di luar kuota publik</p>
+    <p>Key pribadi · {live.personalVideos} video · {live.personalCalls} panggilan · {live.personalTokens} token · {live.personalEstimated} estimasi · {live.personalRefused} ditolak</p>
     <p className="mb-4 leading-6 text-muted">{live.calls} permintaan AI, termasuk {live.edits} edit · {number.format(live.tokens)} token · {live.estimated} estimasi · {live.refused} ditolak</p>
     <fieldset disabled={busy} className="min-w-0">
       <fieldset className={group}>
@@ -184,6 +185,7 @@ export function OperatorControls() {
         </div>
         {!live.enabled && <p role="status">Server sedang menjeda semua generasi AI.</p>}
         <Numbers fields={sharedFields} values={draft} change={change} />
+        {(['openai_compat','gemini','anthropic_compat'] as const).map(provider => <Toggle key={provider} title={'Key pribadi · ' + provider} checked={draft[provider]} change={value => update({ [provider]: value })} />)}
         <label className={label}>Zona waktu (IANA)
           <Input className="mt-1 min-h-11" value={draft.zone} required onChange={event => update({ zone: event.target.value })} />
         </label>

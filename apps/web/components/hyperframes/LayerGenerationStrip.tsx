@@ -1,4 +1,5 @@
 'use client'
+import { PersonalVideoButton } from './PersonalVideoButton'
 
 import { useEffect, useState } from 'react'
 import type { GenerationStage, LayerGenerationRun, LayerGenerationSlot } from '@/lib/hyperframes/generationProgress'
@@ -45,11 +46,12 @@ function runTime(run: LayerGenerationRun, now: number, reconnecting: boolean) {
   const lower = eta ? Math.max(0, Math.floor((Date.parse(eta.lowerAt) - estimateClock) / 5000) * 5) : 0
   const upper = remaining !== null && remaining > 0 ? Math.ceil(remaining / 5000) * 5 : 0
   const since = Math.max(0, Math.floor((end - Date.parse(run.lastProgressAt ?? run.stageAt)) / 1000))
-  const stage = run.stage === 'generating_layers' && run.mode === 'change' ? 'Generating changes' : generationLabels[run.stage]
+  const label = generationLabels[run.stage]
+  const stage = run.stage === 'generating_layers' && run.mode === 'change' ? 'Generating changes' : run.personal ? label.replace('Luna',run.personal.model) : label
   return {
     elapsed,
     since: !run.finishedAt && since >= 10 ? 'Last update ' + since + ' s ago' : null,
-    estimate: upper ? 'Luna estimates ' + (lower && lower < upper ? lower + '–' : '') + upper + ' s left' : null,
+    estimate: upper ? (run.personal?.model ?? 'Luna') + ' estimates ' + (lower && lower < upper ? lower + '–' : '') + upper + ' s left' : null,
     lastStage: reconnecting && !run.finishedAt ? stage : null,
     title: reconnecting && !run.finishedAt ? 'Reconnecting' : slow ? 'Still generating' : stage,
     hasEstimate: Boolean(eta && !run.finishedAt),
@@ -65,7 +67,7 @@ export function LayerGenerationStrip({ run, reconnecting, observedAt, layerNames
   selectedId: string | null
   availability?: React.ReactNode
   onSelectSlot: (id: string) => void
-  onRetry: (id: string) => void
+  onRetry: (id: string, fundingId?: string) => void
 }) {
   const [detail, setDetail] = useState<{ runId: string; id: string } | null>(null)
   const now = useRunClock(observedAt, Boolean(run && !run.finishedAt))
@@ -80,10 +82,12 @@ export function LayerGenerationStrip({ run, reconnecting, observedAt, layerNames
   return <section className={styles.generationStrip} data-stage={time.slow ? 'slow' : run.stage} aria-label="Generation progress">
     <div className={styles.generationLabel}>
       <strong>{time.title}</strong>
+      {run.failure && <span>{run.failure.message || 'The worker could not determine the cause.'}</span>}
       {run.stage === 'queued' && availability}
       {run.retryable && <button className={styles.button} type="button" onClick={() => onRetry(run.runId)}>
-        {run.slots ? 'Retry unfinished layers' : 'Retry generation'}
+        Retry with Luna
       </button>}
+      {run.retryable && !/^(CONTENT_BLOCKED|STORAGE|UPLOAD|RENDER)/.test(run.failure?.code ?? '') && <PersonalVideoButton label="Retry with my key" onConfirm={id => onRetry(run.runId,id)} />}
     </div>
     {slots && <div className={styles.generationSummary}>
       <div className={styles.generationMarks} role="group" aria-label="Layers in this generation">
@@ -101,7 +105,7 @@ export function LayerGenerationStrip({ run, reconnecting, observedAt, layerNames
       {time.lastStage && <span>{time.lastStage}</span>}
       {time.since && <span>{time.since}</span>}</div>
     <p role="status" className={styles.generationAnnouncement}>{[time.title, summary].filter(Boolean).join('. ')}</p>
-    <span role="status" className={styles.generationAnnouncement}>{time.hasEstimate ? 'Luna’s estimate is available.' : ''}</span>
+    <span role="status" className={styles.generationAnnouncement}>{time.hasEstimate ? (run.personal?.model ?? 'Luna') + '’s estimate is available.' : ''}</span>
   </section>
 }
 

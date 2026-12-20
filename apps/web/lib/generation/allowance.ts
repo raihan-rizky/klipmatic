@@ -28,7 +28,7 @@ export async function allowance(sql: Sql, owner: string | null, revision?: strin
     monthly as (select count(*)::int as total, count(*) filter(where status='done')::int as done,
       count(*) filter(where owner_id=${owner})::int as personal,
       count(*) filter(where owner_id=${owner} and status='held')::int as pending
-      from generation_usage where period=(select start from current_period) and is_video and not exempt and status<>'failed'),
+      from generation_usage where period=(select start from current_period) and is_video and not exempt and not personal and status<>'failed'),
     work as (select bool_or(is_video and status='done') as started, bool_or(is_video and status='held') as starting,
       count(*) filter(where not is_video and status<>'failed')::int as edits
       from generation_usage join video using(origin)),
@@ -48,7 +48,7 @@ export async function allowance(sql: Sql, owner: string | null, revision?: strin
     ...(notice && { notice: { completed: notice.completed, cap: notice.cap, threshold: notice.threshold,
       period: new Date(notice.period).toISOString() } }),
     unlimited, guest: row!.guest, tier: unlimited ? {
-      ...tier, access: true, generate: true, edit: true, manual: true, preview: true, export: true, history: true,
+      ...tier, personalKeys: true, access: true, generate: true, edit: true, manual: true, preview: true, export: true, history: true,
       download: true, edits: null, durations: [10, 15, 30], images: 5, imageMiB: 10, prompt: 4000, layerPrompt: 4000,
     } : { ...tier, generate: tier.generate && cfg.generate, edit: tier.edit && cfg.edit },
     left, pending: row!.pending, reset: new Date(row!.ends ?? (await sql`select ends from generation_periods order by starts desc limit 1`)[0]!.ends).toISOString(),

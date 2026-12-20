@@ -32,7 +32,7 @@ interface ProjectOptions {
   onRevisionSubmitted?: (projectId: string, revisionId: string, layered?: boolean) => void
 }
 
-type PendingSubmission = { originRevisionId?: string | null; url: string; body: { requestKey: string; draft?: HyperframeDraft; expectedVersion?: number } }
+type PendingSubmission = { originRevisionId?: string | null; url: string; body: { requestKey: string; fundingId?: string; draft?: HyperframeDraft; expectedVersion?: number } }
 
 async function lookupReceipt(id: string, submission: PendingSubmission) {
   const { receipt } = await request<{ receipt: SubmittedRevision | null }>(`/api/hyperframes/projects/${id}/requests/${submission.body.requestKey}`)
@@ -195,9 +195,13 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     finally { locked.current = false; setBusy(null) }
   }
 
-  const sendSubmission = async (id: string, submission: PendingSubmission, recovering = false) => {
+  const sendSubmission = async (id: string, submission: PendingSubmission, recovering = false, selectedFunding: string | null = submission.body.fundingId ?? null) => {
     let result: SubmittedRevision
     const receipt = recovering && owner.current ? await lookupReceipt(id, submission) : null
+    if (!receipt && selectedFunding !== (submission.body.fundingId ?? null)) {
+      remember(id, null)
+      throw new RequestError('The previous request could not be confirmed. Check version history, then submit with your selected provider.', 'FUNDING_CHANGED')
+    }
     try {
       result = receipt ?? await request<SubmittedRevision>(submission.url, 'POST', submission.body)
     } catch (cause) {
@@ -286,12 +290,12 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     setFiles([])
   })
 
-  const generate = (baseRevisionId?: string) => perform(async () => {
+  const generate = (baseRevisionId?: string, fundingId?: string) => perform(async () => {
     const existingId = projectRef.current?.id
     const outstanding = existingId && recover(existingId)
     if (existingId && outstanding) {
       setBusy('Memulihkan permintaan')
-      await sendSubmission(existingId, outstanding, true)
+      await sendSubmission(existingId, outstanding, true, fundingId ?? null)
       const next = await refresh()
       if (next && outstanding.body.draft && sameDraft(draftRef.current, outstanding.body.draft)) {
         draftVersion.current = outstanding.body.expectedVersion! + 1
@@ -309,7 +313,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     const snapshot = { ...uploadedDraft, baseRevisionId: baseRevisionId ?? (uploadedDraft.generationMode ? null : uploadedDraft.baseRevisionId) }
     const signature = JSON.stringify(snapshot)
     await save(snapshot)
-    remember(id, { originRevisionId: selectedId, url: `/api/hyperframes/projects/${id}/revisions`, body: { draft: snapshot, expectedVersion: draftVersion.current, requestKey: crypto.randomUUID() } })
+    remember(id, { originRevisionId: selectedId, url: `/api/hyperframes/projects/${id}/revisions`, body: { draft: snapshot, expectedVersion: draftVersion.current, requestKey: crypto.randomUUID(), fundingId } })
     setBusy('Mengirim prompt')
     const submission = pending.current!
     await sendSubmission(id, submission)
@@ -321,13 +325,13 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     await refresh()
   })
 
-  const retry = (revision: HyperframeRevisionDto, kind: 'generation' | 'render') => perform(async () => {
+  const retry = (revision: HyperframeRevisionDto, kind: 'generation' | 'render', fundingId?: string) => perform(async () => {
     setBusy(kind === 'generation' ? 'Mengulang generasi' : 'Mengulang render')
     const url = `/api/hyperframes/projects/${projectRef.current!.id}/revisions/${revision.id}/retry-${kind}`
     const id = projectRef.current!.id
     const outstanding = recover(id)
-    if (!outstanding) remember(id, { originRevisionId: revision.id, url, body: { requestKey: crypto.randomUUID() } })
-    await sendSubmission(id, pending.current!, !!outstanding)
+    if (!outstanding) remember(id, { originRevisionId: revision.id, url, body: { requestKey: crypto.randomUUID(), fundingId } })
+    await sendSubmission(id, pending.current!, !!outstanding, fundingId ?? null)
     await refresh()
   })
 

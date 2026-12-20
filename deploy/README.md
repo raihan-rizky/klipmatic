@@ -1,5 +1,11 @@
 # Coolify deployment
 
+## Personal video keys
+
+Apply migration 0022 and start the compatible generation worker before serving personal-key confirmations from the new web image. Both services use the same 4 MiB Docker tmpfs volume at `/run/klipmatic-video-keys` and the installation's existing `BYOK_MASTER_KEY`. The web service checks the filesystem type before accepting a one-time key. The worker consumes the sealed handoff at dispatch and its reaper removes expired handoffs. A creator can re-enter a key lost during a host restart.
+
+For rollback, pause personal-key admissions in Operator Controls, drain or cancel personally funded jobs and then restore older worker code. The Luna quota and alert count only sponsored public videos.
+
 ## Hyperframes
 
 The production stack includes the generation worker and a HyperFrames coordinator for private previews and artifact cleanup. Editors encode final MP4s on their own devices. `HYPERFRAMES_ENABLED=false` pauses new generations. `HYPERFRAMES_EXPORT_MODE=paused` pauses HyperFrames layer exports while keeping projects and Saved Videos accessible.
