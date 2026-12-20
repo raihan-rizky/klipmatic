@@ -233,12 +233,17 @@ def brief_prompt(run, output, starter, asset_ids, fonts, estimate, sounds):
         durations = requested_durations(run["prompt"], output)
         if durations:
             data["sceneFrameDurations"] = durations
-        data["styleRules"] = {key: profile[key] for key in ("framing", "rhythm", "direction")}
+        data["styleRules"] = {key: profile[key] for key in ("framing", "rhythm", "direction", "palette", "background", "ink", "accent") if key in profile}
+        if profile.get("display") in fonts:
+            data["styleRules"]["display"] = profile["display"]
         if starter:
             data["typography"] = {key: starter[key] for key in ("palette", "display", "weight") if key in starter}
         media = ("Allowed element kinds: shape, image and text. Use only an assetId from availableImageIds for each image."
                  if asset_ids else "Allowed element kinds: shape and text only. No photos are attached. Draw every object with shapes or vector paths.")
         direction = (*BRIEF_PROTOCOL, *MOTION_PROTOCOL, *SCENE_DIRECTION, media)
+        if "palette" in profile:
+            direction += ("Apply styleRules.direction to the subjects in the brief. Show its materials, silhouettes and "
+                          "motion with editable artwork. Use its palette and type unless the brief or starter specifies them.",)
         if durations:
             direction += ("Use exactly one scene per sceneFrameDurations entry, in brief order. "
                           "Use its specified artwork and headline. These frame durations are fixed.",)
@@ -452,7 +457,8 @@ def scene_inputs(event, intent, assets, fonts, output, profile, starter):
             art = [*parts, *art]
             mechanical.update(part["id"] for part in parts)
             couplings.add(config["type"])
-        elements = [element(item, refs, assets, fonts) for item in art]
+        display = (starter or {}).get("display", profile.get("display"))
+        elements = [element(item, refs, assets, fonts, default_font=display if display in fonts else "Inter") for item in art]
         check_links(elements)
         represented = {item["subjectId"] for item in elements if "link" not in item
                        and (intent["mode"] == "typography" or item["kind"] in ("shape", "image"))}
@@ -737,7 +743,7 @@ def scene_layers(beat, group, profile, output, starter, index, previous_scenes, 
                 layer["keyframes"] = [key.copy() for key in keys]
                 layer["easing"] = "linear"
     if beat.get("graphic") is not None:
-        accent = readable_color(ground, color(palette.get("accent"), ink))
+        accent = readable_color(ground, color(palette.get("accent"), profile.get("accent", ink)))
         graphic = graphic_layer(beat, placed, group, output, accent)
         # Place the accent over the artwork, below all labels and subtitles.
         first_label = next((i for i, item in enumerate(slots) if item["kind"] == "text"), len(slots))
@@ -756,7 +762,7 @@ def scene_layers(beat, group, profile, output, starter, index, previous_scenes, 
         left = 72 / 1080 if portrait else .07
         width = 888 / 1080 if portrait else .86
         delay = min(length // 4, round((.72 if not index else .30) * output["fps"]))
-        family = starter.get("display", "Inter") if starter else "Inter"
+        family = (starter or {}).get("display", profile.get("display", "Inter"))
         weight = font_weight(family, starter.get("weight", 700) if starter else 700)
         caption = {"kind": "text", "name": "Caption", "text": "", "x": left, "y": top,
                    "width": width, "height": bottom - top, "opacity": 1, "hidden": False,
@@ -802,6 +808,8 @@ def compile_brief_storyboard(event, intent, output, asset_ids, fonts, request, s
     if intent is None:
         fail("needs a grounded intent before the storyboard.")
     profile = profile_for(request.get("profile"))
+    if profile.get("display") not in fonts:
+        profile = {**profile, "display": "Inter"}
     prompt = request.get("prompt", "")
     intervals = scene_schedule(prompt, output)
     event = direct_titles(event, prompt, intervals)

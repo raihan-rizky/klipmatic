@@ -103,7 +103,7 @@ def drawing(raw):
     return paths
 
 
-def element(raw, subjects, assets, fonts):
+def element(raw, subjects, assets, fonts, *, default_font="Inter"):
     if not isinstance(raw, dict):
         fail("contains an invalid scene object.")
     key = identifier(raw.get("id"))
@@ -157,7 +157,7 @@ def element(raw, subjects, assets, fonts):
             fail("uses an image that was not attached to this brief. Use kind shape and draw the missing object with vector paths.")
         data.update(assetId=asset_id, fit="contain")
     else:
-        font = raw.get("font", "Inter")
+        font = raw.get("font", default_font)
         align = raw.get("align", "center")
         if font not in fonts or align not in ("left", "center", "right"):
             fail("uses an unavailable font or alignment.")

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { STARTERS, getStarter } from '@klipmatic/hyperframes/catalogue'
 import { MOTION_STYLES } from '../../../../packages/hyperframes/src/motion-styles'
-import { findLunaProfile } from '../../../../packages/hyperframes/src/luna-profiles'
+import { findLunaProfile, matchesLunaProfile } from '../../../../packages/hyperframes/src/luna-profiles'
 import { StyleProfileList } from './StyleProfileList'
 import { MotionStyleSample } from './MotionStyleSample'
 import { Palette, StarterFonts, StyleSample } from './StyleSample'
@@ -29,7 +29,9 @@ export function StyleGallery({ open, value, onApply, onClose, returnFocus, allow
   const profile = findLunaProfile(choice)
   const selected = editable || profile ? null : getStarter(choice)
   const name = editable ? 'Editable starters' : profile?.name ?? selected?.name ?? 'Auto dari prompt'
-  const matches = STARTERS.filter(starter => (category === 'Semua' || starter.category === category) && [starter.name, starter.description, ...starter.fonts].join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  const search = query.trim().toLocaleLowerCase()
+  const featured = MOTION_STYLES.filter(style => matchesLunaProfile(findLunaProfile(style.id)!, search))
+  const matches = STARTERS.filter(starter => (category === 'Semua' || starter.category === category) && [starter.name, starter.description, ...starter.fonts].join(' ').toLocaleLowerCase().includes(search))
   return <Dialog.Root open={open} onOpenChange={next => { if (!next) onClose() }}>
     <Dialog.Portal>
       <Dialog.Overlay className={styles.backdrop} />
@@ -51,12 +53,12 @@ export function StyleGallery({ open, value, onApply, onClose, returnFocus, allow
                 onClick={() => setChoice(EDITABLE_STARTERS)}>Editable starters</button>
             </div>}
             <div className={styles.filters} role="group" aria-label="Gaya gerak 2D">
-              {MOTION_STYLES.map(style => <button key={style.id} type="button" aria-label={`Pilih ${style.name}`}
+              {featured.map(style => <button key={style.id} type="button" aria-label={`Pilih ${style.name}`}
                 aria-pressed={choice === style.id} onClick={() => choose(style.id)}>{style.name}</button>)}
             </div>
             <label htmlFor="starter-search">Cari gaya</label>
             <input id="starter-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nama, kategori, atau font" />
-            {open && <StyleProfileList query={query.trim().toLocaleLowerCase()} value={choice} onChoose={choose} hasStarterMatches={matches.length > 0} />}
+            {open && <StyleProfileList query={search} value={choice} onChoose={choose} hasOtherMatches={matches.length > 0 || featured.length > 0} />}
             <div className={styles.filters} role="group" aria-label="Kategori gaya">
               {['Semua', 'Editorial', 'Bold', 'Minimal', 'Playful'].map(item => <button key={item} type="button" aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</button>)}
             </div>
@@ -70,7 +72,7 @@ export function StyleGallery({ open, value, onApply, onClose, returnFocus, allow
           </div>
           <aside ref={detail} className={styles.galleryDetail} aria-label="Detail gaya yang dipilih">
             <h3>{name}</h3>
-            <p>{editable ? 'Luna builds the timeline from editable starter layouts.' : profile?.direction ?? selected?.description ?? 'Palet dan tipografi mengikuti ide videomu.'}</p>
+            {!profile && <p>{editable ? 'Luna builds the timeline from editable starter layouts.' : selected?.description ?? 'Palet dan tipografi mengikuti ide videomu.'}</p>}
             {profile ? <MotionStyleSample profile={profile} /> : <StyleSample starter={selected} />}
             {selected && <><Palette colors={selected.palette} /><p className={styles.fontDetail}>{selected.fonts.join(' · ')}</p><a className={styles.textLink} href={selected.source} target="_blank" rel="noreferrer">Lihat sumber FRAME</a></>}
             {!allowEditableStarters && <button type="button" className={styles.secondary} aria-pressed={choice === null} onClick={() => setChoice(null)}>Auto dari prompt</button>}

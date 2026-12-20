@@ -54,6 +54,29 @@ def zipper_records():
     ]
 
 
+@pytest.mark.parametrize("style", ["animation-diagram", "editorial-cutout", "doorless-before-after-ux-slider"])
+def test_source_style_reaches_prompt_and_editable_scene_defaults(style):
+    import json
+    reference = {"id": style, "version": 1}
+    profile = profile_for(reference)
+    request = {**REQUEST, "profile": reference}
+    families = [item["family"] for item in font_manifest()]
+    prompt = layer_generation.prompt_for(request, {"output": OUTPUT, "layers": []}, {}, None, None, {}, [], families)
+    rules = json.loads(prompt.split("Input: ")[-1])["styleRules"]
+    assert rules["palette"] == profile["palette"] and rules["direction"] == profile["direction"]
+    assert "sourceFile" not in rules and "description" not in rules
+    intent, board, *_ = zipper_records()
+    def compile(starter=None):
+        result = compile_brief_storyboard(board, brief_intent(intent, BRIEF), OUTPUT, [], families, request, starter)
+        return result["scenes"][0]["slots"]
+    layers = compile()
+    assert layers[0]["color"].lower() == profile["background"].lower()
+    assert layers[-1]["font"] == rules["display"] == profile["display"]
+    board["scenes"][0]["palette"] = {"background": "#e2d2c2"}
+    layers = compile({"display": "Inter", "palette": ["#d1c1b1"]})
+    assert layers[0]["color"] == "#e2d2c2" and layers[-1]["font"] == "Inter"
+
+
 @pytest.mark.parametrize("quoted", ['"Panggung Utama"', '“Panggung\nUtama”', '‘Panggung Utama’', "'Today's Stage'"])
 def test_title_quote_survives_caption_fill(quoted):
     from app.hyperframes.storyboard import compile_storyboard_scene

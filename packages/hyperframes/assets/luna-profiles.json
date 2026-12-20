@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sourceCommit": "47369c4ae24036b039a5edf14ee260b03a516355",
+  "sourceCommit": "54a75ec737d3f184998b5efeff1e823d6253c048",
   "profiles": [
     {
       "id": "auto",
@@ -22,9 +22,20 @@
       "rhythm": "trace",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#f1f2e9",
-      "ink": "#203649",
-      "direction": "Hold a shared reference while distance, direction, amount or another visible state changes. Attach only useful markers. Keep both parts of a relationship visible."
+      "background": "#EAE3D5",
+      "ink": "#2E3147",
+      "direction": "Susun proses sebagai potongan melintang dengan stasiun kerja yang terhubung. Pakai tinta biru tua di atas kertas krem, aksen mesin oker, dan label sans tebal di dekat bagiannya.",
+      "sourceName": "Assembly-Line Diagram",
+      "sourceUrl": "https://github.com/lemomo-ai/lemo-opuscar/tree/439b98af08b04400f8fd8a8dd19cd773c0c96532/styles/assembly-line-diagram",
+      "display": "Archivo",
+      "palette": [
+        "#EAE3D5",
+        "#F4F1E7",
+        "#2E3147",
+        "#DCA771",
+        "#887666"
+      ],
+      "accent": "#DCA771"
     },
     {
       "id": "editorial-cutout",
@@ -34,9 +45,20 @@
       "rhythm": "rapid",
       "easing": "ease-out",
       "captionAlign": "center",
-      "background": "#28282f",
-      "ink": "#fff3dc",
-      "direction": "Stagger foreground and background silhouettes. Cut on a visible reaction or shape correspondence. Use short transitions in focus followed by a readable pause."
+      "background": "#3B3F6D",
+      "ink": "#F5D4A4",
+      "direction": "Bentuk karakter dari siluet kertas merah berlubang hias. Susun bidang nila dari jauh ke dekat, gerakkan dengan paralaks, dan tembuskan cahaya hangat melalui pola guntingannya.",
+      "sourceName": "Red Paper-cut",
+      "sourceUrl": "https://github.com/lemomo-ai/lemo-opuscar/tree/439b98af08b04400f8fd8a8dd19cd773c0c96532/styles/papercut-red",
+      "display": "Instrument Serif",
+      "palette": [
+        "#10142B",
+        "#3B3F6D",
+        "#801723",
+        "#C77C74",
+        "#F5D4A4"
+      ],
+      "accent": "#C77C74"
     },
     {
       "id": "doorless-before-after-ux-slider",
@@ -47,9 +69,20 @@
       "rhythm": "compare",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#eaece5",
-      "ink": "#203132",
-      "direction": "Sejajarkan dua keadaan objek. Pembatas yang bergerak membuka perubahan di posisi yang sama."
+      "background": "#EAE5DC",
+      "ink": "#14161C",
+      "direction": "Jaga dua keadaan tetap sejajar di panggung putih gading. Gerakkan pemindai kaca berujung kuningan, dengan perubahan setiap bagian tepat saat pemindai melewatinya.",
+      "sourceName": "Before & After Split Wipe",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/before-after-ux-slider",
+      "display": "Archivo",
+      "palette": [
+        "#FBF9F5",
+        "#EAE5DC",
+        "#2563EB",
+        "#94A3B8",
+        "#14161C"
+      ],
+      "accent": "#2563EB"
     },
     {
       "id": "doorless-bento-keynote",
@@ -60,9 +93,20 @@
       "rhythm": "steps",
       "easing": "ease-out",
       "captionAlign": "center",
-      "background": "#ecebe1",
-      "ink": "#263a43",
-      "direction": "Objek utama maju dari petak, detail mengisi petak lain, lalu susunan kembali ke tinjauan."
+      "background": "#FBF9F5",
+      "ink": "#18181B",
+      "direction": "Tata isi di dalam baki enam ceruk dengan bibir keramik dan bayangan pendek. Angkat tiap komponen dari ceruknya, lalu putar pandangan agar keseluruhan susunan terbaca.",
+      "sourceName": "Keynote Bento Grid",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/bento-keynote",
+      "display": "Archivo",
+      "palette": [
+        "#FBF9F5",
+        "#E5E0D5",
+        "#18181B",
+        "#D4AF37",
+        "#2563EB"
+      ],
+      "accent": "#2563EB"
     },
     {
       "id": "doorless-founder-mrr-milestone",
@@ -73,9 +117,20 @@
       "rhythm": "steps",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Naik pijakan menurut tonggak yang diberikan. Tahan pada titik yang mengubah tren."
+      "background": "#1E4E8C",
+      "ink": "#FFFFFF",
+      "direction": "Wujudkan pencapaian sebagai langkah arsitektur berurutan. Tinggikan sudut kamera bersama langkah yang aktif dan sisakan bentuk puncak berlapis emas sebagai acuan.",
+      "sourceName": "Founder Revenue Milestone",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/founder-mrr-milestone",
+      "display": "Archivo",
+      "palette": [
+        "#DCEAF7",
+        "#1E4E8C",
+        "#FFFFFF",
+        "#D4AF37",
+        "#0F172A"
+      ],
+      "accent": "#D4AF37"
     },
     {
       "id": "doorless-github-3d-skyline",
@@ -86,9 +141,20 @@
       "rhythm": "build",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Buka petak waktu berurutan. Kolom di atasnya menunjukkan volume pada skala yang sama."
+      "background": "#060D14",
+      "ink": "#E2E8F0",
+      "direction": "Ubah kisi data menjadi deret menara tiga dimensi. Naikkan tinggi mengikuti nilai, sorot satu puncak, lalu lalukan kamera rendah di antara kolom.",
+      "sourceName": "Commit Skyline",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/github-3d-skyline",
+      "display": "Space Grotesk",
+      "palette": [
+        "#060D14",
+        "#10B981",
+        "#34D399",
+        "#FACC15",
+        "#E2E8F0"
+      ],
+      "accent": "#FACC15"
     },
     {
       "id": "doorless-iphone-spatial-reel",
@@ -99,9 +165,20 @@
       "rhythm": "rapid",
       "easing": "smooth",
       "captionAlign": "center",
-      "background": "#ecebe1",
-      "ink": "#263a43",
-      "direction": "Persempit siluet perangkat generik ke detail layar. Penunjuk mengikuti detail yang aktif."
+      "background": "#F5EFE6",
+      "ink": "#111827",
+      "direction": "Bingkai perangkat seperti foto produk. Pertahankan isi layar pada bidang yang miring dan sejajarkan kartu informasi dengan gerak kamera.",
+      "sourceName": "Mobile Studio Reel",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/iphone-spatial-reel",
+      "display": "Hanken Grotesk",
+      "palette": [
+        "#F5EFE6",
+        "#111827",
+        "#2563EB",
+        "#EC4899",
+        "#10B981"
+      ],
+      "accent": "#2563EB"
     },
     {
       "id": "doorless-macbook-3d-showcase",
@@ -112,9 +189,20 @@
       "rhythm": "hold",
       "easing": "ease-out",
       "captionAlign": "center",
-      "background": "#ecebe1",
-      "ink": "#263a43",
-      "direction": "Dua bidang berayun pada sumbu yang sama, lalu perubahan di layar muncul setelah bukaan selesai."
+      "background": "#FBF9F5",
+      "ink": "#18181B",
+      "direction": "Mulai dari siluet tertutup di panggung porselen. Buka bagian berengsel, tangkap kilap tepinya, lalu dorong kamera masuk ke bidang isi yang aktif.",
+      "sourceName": "Titanium Laptop Reveal",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/macbook-3d-showcase",
+      "display": "Archivo",
+      "palette": [
+        "#FBF9F5",
+        "#D4D4D8",
+        "#18181B",
+        "#2563EB",
+        "#52525B"
+      ],
+      "accent": "#2563EB"
     },
     {
       "id": "doorless-pricing-tier-magnet",
@@ -125,9 +213,20 @@
       "rhythm": "build",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Butir manfaat menuju kelompok yang memilikinya. Fokus mengikuti manfaat yang relevan."
+      "background": "#EAE5DC",
+      "ink": "#14161C",
+      "direction": "Bangun setiap opsi sebagai alas beralur. Tarik perhatian lewat butiran yang bergerak ke pilihan utama dan tertahan di bibirnya.",
+      "sourceName": "SaaS Pricing & Pro-Tier Spotlight",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/pricing-tier-magnet",
+      "display": "Archivo",
+      "palette": [
+        "#FBF9F5",
+        "#EAE5DC",
+        "#2563EB",
+        "#D4AF37",
+        "#14161C"
+      ],
+      "accent": "#2563EB"
     },
     {
       "id": "doorless-product-hunt-teaser",
@@ -138,9 +237,20 @@
       "rhythm": "build",
       "easing": "step",
       "captionAlign": "center",
-      "background": "#ecebe1",
-      "ink": "#263a43",
-      "direction": "Penghitung berganti pada pencapaian yang diberikan. Elemen penanda terkumpul membentuk hasil."
+      "background": "#F2EFE9",
+      "ink": "#18181B",
+      "direction": "Gunakan angka bilah balik dan keping fisik untuk menunjukkan kemajuan. Balik digit berurutan termasuk limpahan ke kolom berikut saat hitungan berubah.",
+      "sourceName": "Launch Day Reel",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/product-hunt-teaser",
+      "display": "Archivo Black",
+      "palette": [
+        "#F2EFE9",
+        "#DDD7CC",
+        "#EA580C",
+        "#D4AF37",
+        "#18181B"
+      ],
+      "accent": "#EA580C"
     },
     {
       "id": "doorless-saas-spatial-tour",
@@ -151,9 +261,20 @@
       "rhythm": "flow",
       "easing": "smooth",
       "captionAlign": "center",
-      "background": "#ecebe1",
-      "ink": "#263a43",
-      "direction": "Pisahkan tumpukan bidang dari latar. Majukan panel yang menjalankan tahap aktif pada alur tugas."
+      "background": "#EAE5DC",
+      "ink": "#14161C",
+      "direction": "Pisahkan antarmuka menjadi lapisan kaca optik di dalam bingkai anodisasi. Susuri sumbu kedalaman sehingga pembiasan dan bayangan menandai jarak tiap panel.",
+      "sourceName": "Spatial Glass Walkthrough",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/saas-spatial-tour",
+      "display": "Space Grotesk",
+      "palette": [
+        "#FBF9F5",
+        "#EAE5DC",
+        "#2563EB",
+        "#93C5FD",
+        "#14161C"
+      ],
+      "accent": "#2563EB"
     },
     {
       "id": "doorless-spatial-command-k",
@@ -164,9 +285,20 @@
       "rhythm": "rapid",
       "easing": "step",
       "captionAlign": "center",
-      "background": "#ecebe1",
-      "ink": "#263a43",
-      "direction": "Satu pemicu terlihat mengaktifkan jalur. Tahan pada perubahan hasil yang terjadi di ujungnya."
+      "background": "#F2EFE9",
+      "ink": "#18181B",
+      "direction": "Gerakkan tombol keramik pada pegas yang terlihat. Selaraskan tekanan tombol dengan nyala jalur menuju pilihan yang dipanggil.",
+      "sourceName": "Command-K Spotlight",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/spatial-command-k",
+      "display": "Archivo",
+      "palette": [
+        "#F2EFE9",
+        "#DDD7CC",
+        "#18181B",
+        "#D97706",
+        "#2563EB"
+      ],
+      "accent": "#2563EB"
     },
     {
       "id": "doorless-casually-minimal-doodle",
@@ -177,9 +309,24 @@
       "rhythm": "hold",
       "easing": "step",
       "captionAlign": "center",
-      "background": "#e6eee4",
-      "ink": "#243441",
-      "direction": "Gestur garis yang singkat disusul jeda. Bentuk di sekitar figur berubah sebagai akibatnya."
+      "background": "#F7BA61",
+      "ink": "#000000",
+      "direction": "Gunakan garis tangan sederhana, pose reaksi yang berganti mendadak, dan diagram bertingkat. Sisakan jeda setelah detail yang menjadi lelucon muncul.",
+      "sourceName": "Deadpan Minimalist Stick Doodle",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/casually-minimal-doodle",
+      "display": "Fredoka One",
+      "palette": [
+        "#FFFFFF",
+        "#000000",
+        "#79C9FF",
+        "#F40000",
+        "#F7BA61",
+        "#C5ECFD",
+        "#FAFF0C",
+        "#BB3EE0",
+        "#75FF59"
+      ],
+      "accent": "#F40000"
     },
     {
       "id": "doorless-day30-challenge-tracker",
@@ -190,9 +337,20 @@
       "rhythm": "steps",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Balik petak saat kondisi hari berubah. Tahan pada pencapaian penting dan tunjukkan lompatan waktu."
+      "background": "#F2EFE9",
+      "ink": "#18181B",
+      "direction": "Pasang kisi ubin dua sisi dalam bingkai kayu. Setiap kemajuan membalik satu ubin tepat setengah putaran sehingga urutan dapat dibaca dari jauh.",
+      "sourceName": "30-Day Experiment Scoreboard",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/day30-challenge-tracker",
+      "display": "Archivo",
+      "palette": [
+        "#F2EFE9",
+        "#DDD7CC",
+        "#D97706",
+        "#059669",
+        "#18181B"
+      ],
+      "accent": "#D97706"
     },
     {
       "id": "doorless-infographics-flat-motion",
@@ -203,9 +361,22 @@
       "rhythm": "rapid",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Piktogram berkelompok menjadi kategori yang terlihat. Angka mengikuti kelompok saat jumlah berubah."
+      "background": "#6FE0CC",
+      "ink": "#0D0C2B",
+      "direction": "Pakai figur geometris datar, blok warna besar, dan pose yang jelas. Ganti susunan papan kata dan gestur tepat saat hubungan data berubah.",
+      "sourceName": "Bold Flat Motion Infographic",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/infographics-flat-motion",
+      "display": "Archivo Black",
+      "palette": [
+        "#2DC9B3",
+        "#6FE0CC",
+        "#D9A947",
+        "#AD3131",
+        "#6C8782",
+        "#0D0C2B",
+        "#F5F3E7"
+      ],
+      "accent": "#AD3131"
     },
     {
       "id": "doorless-kinetic-stomp-drums",
@@ -216,9 +387,20 @@
       "rhythm": "rapid",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#222b2d",
-      "ink": "#fff4d8",
-      "direction": "Kata kunci dan aksen masuk pada hentakan berbeda. Komposisi berhenti pada pesan utama."
+      "background": "#FB7185",
+      "ink": "#09090B",
+      "direction": "Potong frasa menjadi hentakan. Perbesar kata tepat pada ketukan di atas bidang warna datar, lalu tahan satu komposisi agar frasa utuh terbaca.",
+      "sourceName": "Percussion Type Stomp",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/kinetic-stomp-drums",
+      "display": "Archivo Black",
+      "palette": [
+        "#BEF264",
+        "#09090B",
+        "#2563EB",
+        "#FB7185",
+        "#FFFFFF"
+      ],
+      "accent": "#2563EB"
     },
     {
       "id": "doorless-quiz-countdown-hook",
@@ -229,9 +411,20 @@
       "rhythm": "steps",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#222b2d",
-      "ink": "#fff4d8",
-      "direction": "Munculkan pertanyaan atau objek, kurangi waktu dalam langkah terbaca, lalu potong ke jawaban."
+      "background": "#EAE5DC",
+      "ink": "#14161C",
+      "direction": "Bangun antisipasi melalui ayunan penunjuk yang teratur. Jadikan pilihan sebagai wadah berbeda dan ungkap jawaban melalui gerak tutup dan cahaya dari dalam.",
+      "sourceName": "5-Second Brain-Teaser Quiz Reel",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/quiz-countdown-hook",
+      "display": "Archivo Black",
+      "palette": [
+        "#FBF9F5",
+        "#EAE5DC",
+        "#2563EB",
+        "#D97706",
+        "#14161C"
+      ],
+      "accent": "#2563EB"
     },
     {
       "id": "doorless-quote-highlighter-reel",
@@ -242,9 +435,20 @@
       "rhythm": "trace",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#222b2d",
-      "ink": "#fff4d8",
-      "direction": "Sorot bergerak dari frasa ke frasa mengikuti urutan baca dan berhenti pada kata terpenting."
+      "background": "#382B22",
+      "ink": "#FAEBCB",
+      "direction": "Susun huruf serif seperti halaman buku. Ikuti baris dengan sapuan mata pena bertepi tidak rata dan pertahankan serat kertas di bawah tinta.",
+      "sourceName": "Editorial Book Quote Highlighter",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/quote-highlighter-reel",
+      "display": "EB Garamond",
+      "palette": [
+        "#372E2B",
+        "#D79A35",
+        "#438E73",
+        "#FAEBCB",
+        "#382B22"
+      ],
+      "accent": "#D79A35"
     },
     {
       "id": "doorless-receipt-expose-scroll",
@@ -255,9 +459,20 @@
       "rhythm": "trace",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Baris keluar bertahap dari satu bukaan. Jeda pada item yang mengubah total sebelum memperlihatkan jumlahnya."
+      "background": "#211D22",
+      "ink": "#FFF0CE",
+      "direction": "Majukan kertas melalui celah cetak. Tampilkan angka baris demi baris dengan grain termal lalu lingkari komponen penentu ketika barisnya berhenti.",
+      "sourceName": "Itemized Cost Receipt Unroll",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/receipt-expose-scroll",
+      "display": "DM Mono",
+      "palette": [
+        "#211D22",
+        "#FF5C68",
+        "#EABB84",
+        "#FFF0CE",
+        "#75696C"
+      ],
+      "accent": "#FF5C68"
     },
     {
       "id": "doorless-satire-punch-explainer",
@@ -268,9 +483,23 @@
       "rhythm": "rapid",
       "easing": "step",
       "captionAlign": "center",
-      "background": "#e6eee4",
-      "ink": "#243441",
-      "direction": "Satu tindakan menghasilkan konsekuensi berantai. Potong ke reaksi setelah hasilnya terlihat."
+      "background": "#020202",
+      "ink": "#F8F8F4",
+      "direction": "Gabungkan ilustrasi spidol kasar dengan instrumen yang bereaksi berlebihan. Jatuhkan aksen visual pada ketukan dan tahan akibatnya untuk memberi ruang pada humor.",
+      "sourceName": "Satire Punch Explainer",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/satire-punch-explainer",
+      "display": "Archivo Black",
+      "palette": [
+        "#020202",
+        "#5DDDE5",
+        "#F8F8F4",
+        "#FF3D41",
+        "#4DE983",
+        "#62A6FF",
+        "#FF863D",
+        "#FFD454"
+      ],
+      "accent": "#FF3D41"
     },
     {
       "id": "doorless-social-thread-viral",
@@ -281,9 +510,20 @@
       "rhythm": "build",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#222b2d",
-      "ink": "#fff4d8",
-      "direction": "Pesan utama tetap jadi jangkar. Balasan membuka cabang dengan konektor dan waktu sendiri."
+      "background": "#FBF9F5",
+      "ink": "#14161C",
+      "direction": "Jadikan lipatan kertas sebagai pembawa pesan. Bentuk percabangan melalui lintasan terbang dan tunjukkan urutannya dengan bayangan di lantai.",
+      "sourceName": "Thread & Chat Breakdown",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/social-thread-viral",
+      "display": "Space Grotesk",
+      "palette": [
+        "#FBF9F5",
+        "#EAE5DC",
+        "#0284C7",
+        "#F43F5E",
+        "#14161C"
+      ],
+      "accent": "#0284C7"
     },
     {
       "id": "doorless-viral-retention-hook",
@@ -294,9 +534,20 @@
       "rhythm": "rapid",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Objek mulai bergerak menuju perubahan tak terduga. Tahan tepat setelah akibat terlihat."
+      "background": "#FBF9F5",
+      "ink": "#14161C",
+      "direction": "Buat jeda visual melalui celah nyata pada lintasan. Buka penghubung berengsel ketika subjek tiba sehingga gerak berikutnya terlihat sebagai akibat.",
+      "sourceName": "3-Second Pattern-Interrupt Hook",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/viral-retention-hook",
+      "display": "Archivo Black",
+      "palette": [
+        "#FBF9F5",
+        "#EAE5DC",
+        "#E11D48",
+        "#2563EB",
+        "#14161C"
+      ],
+      "accent": "#2563EB"
     },
     {
       "id": "doorless-year-wrapped-recap",
@@ -307,9 +558,20 @@
       "rhythm": "build",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Angka, ikon, dan bentuk merombak susunan saat ukuran atau topik rekap berganti."
+      "background": "#1E0038",
+      "ink": "#CCFF00",
+      "direction": "Buat rekap dari angka bergulir, pita holografis, dan bidang geometris cerah. Ganti komposisi pada angka kunci lalu tahan statistik terakhir.",
+      "sourceName": "Annual Wrapped Reel",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/year-wrapped-recap",
+      "display": "Space Grotesk",
+      "palette": [
+        "#1E0038",
+        "#FF007F",
+        "#CCFF00",
+        "#00F5D4",
+        "#FF6D00"
+      ],
+      "accent": "#FF007F"
     },
     {
       "id": "doorless-agent-swarm-orch",
@@ -320,9 +582,20 @@
       "rhythm": "build",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#202f3b",
-      "ink": "#f9e8ce",
-      "direction": "Pulsa dari pusat menyebar ke simpul peran, lalu hasil bergabung pada titik tujuan."
+      "background": "#1B1F2A",
+      "ink": "#F8FAFC",
+      "direction": "Bangun bentuk dari banyak bidang kecil. Gerakkan kelompok berlawanan warna mengitari pusat bercahaya sampai ritmenya menyatu.",
+      "sourceName": "Multi-Agent Topology",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/agent-swarm-orch",
+      "display": "Space Grotesk",
+      "palette": [
+        "#0F1117",
+        "#1B1F2A",
+        "#F59E0B",
+        "#38BDF8",
+        "#F8FAFC"
+      ],
+      "accent": "#F59E0B"
     },
     {
       "id": "doorless-ai-automation-pipeline",
@@ -333,9 +606,20 @@
       "rhythm": "flow",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#202f3b",
-      "ink": "#f9e8ce",
-      "direction": "Satu item berpindah dari masukan ke keluaran. Cabang terbuka hanya di titik keputusan brief."
+      "background": "#DDD7CC",
+      "ink": "#18181B",
+      "direction": "Susun tahapan sebagai alat peraga mekanis di meja terang. Gerakan melewati tiap dudukan secara berurutan, dengan logam sikat, kaca bening, dan bayangan kontak.",
+      "sourceName": "Autonomous Content & Lead Pipeline",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/ai-automation-pipeline",
+      "display": "Archivo",
+      "palette": [
+        "#F2EFE9",
+        "#D4AF37",
+        "#2563EB",
+        "#18181B",
+        "#DDD7CC"
+      ],
+      "accent": "#2563EB"
     },
     {
       "id": "doorless-ai-risk-creature-fable",
@@ -346,9 +630,21 @@
       "rhythm": "rapid",
       "easing": "ease-out",
       "captionAlign": "center",
-      "background": "#e6eee4",
-      "ink": "#243441",
-      "direction": "Satu keputusan mengubah pose dan menimbulkan dua akibat yang terlihat. Fokus kembali ke subjek."
+      "background": "#599F95",
+      "ink": "#0D0A12",
+      "direction": "Pakai tokoh bersiluet tegas, bayangan cel, dan tekstur sablon. Belah panggung menjadi dua pilihan dan ubah pose tokoh saat akibatnya muncul.",
+      "sourceName": "Illustrated Thought-Experiment Fable",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/ai-risk-creature-fable",
+      "display": "Archivo Black",
+      "palette": [
+        "#0D0A12",
+        "#FA202C",
+        "#741526",
+        "#FFF0CB",
+        "#FFC34D",
+        "#599F95"
+      ],
+      "accent": "#741526"
     },
     {
       "id": "doorless-algorithm-manim-canvas",
@@ -359,9 +655,22 @@
       "rhythm": "trace",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#202f3b",
-      "ink": "#f9e8ce",
-      "direction": "Status sel berubah menurut langkah. Tahan pada titik keputusan sebelum menampilkan jejak akhir."
+      "background": "#361080",
+      "ink": "#FFFBFF",
+      "direction": "Gambar simpul dan lintasan di atas bidang ungu. Biarkan gelombang penelusuran tumbuh satu langkah per ketukan dan pertahankan dua keadaan pada skala yang sama.",
+      "sourceName": "Animated Algorithm Visualizer",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/algorithm-manim-canvas",
+      "display": "IBM Plex Mono",
+      "palette": [
+        "#100D25",
+        "#361080",
+        "#7B32E3",
+        "#D9C6FF",
+        "#A7C5FF",
+        "#FFF568",
+        "#FFFBFF"
+      ],
+      "accent": "#FFF568"
     },
     {
       "id": "doorless-api-cost-showdown",
@@ -372,9 +681,20 @@
       "rhythm": "hold",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Bandingkan dua masukan pada titik tumpu yang sama. Kemiringan mengikuti nilai yang diberikan."
+      "background": "#FBF9F5",
+      "ink": "#18181B",
+      "direction": "Wujudkan perbandingan sebagai alat ukur kuningan dan kristal. Perubahan nilai harus mengubah posisi keseimbangan, lalu mereda dengan sedikit ayunan.",
+      "sourceName": "SaaS vs. Open-Source Cost Breakdown",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/api-cost-showdown",
+      "display": "Instrument Serif",
+      "palette": [
+        "#FBF9F5",
+        "#EAE5DC",
+        "#18181B",
+        "#0284C7",
+        "#E11D48"
+      ],
+      "accent": "#E11D48"
     },
     {
       "id": "doorless-branch-hardware-3d",
@@ -385,9 +705,22 @@
       "rhythm": "trace",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Buka lapisan pada lokasi terkait dan ikuti satu sinyal sampai ke komponen tujuan."
+      "background": "#58615E",
+      "ink": "#FBEC65",
+      "direction": "Sorot bahan tembaga, substrat, dan jalur mikro dari sudut makro. Ikuti satu lintasan terang menembus lapisan sementara komponen di sekelilingnya memberi skala.",
+      "sourceName": "3D Microchip & Silicon Cutaway",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/branch-hardware-3d",
+      "display": "IBM Plex Mono",
+      "palette": [
+        "#1E1E1E",
+        "#BEBFBA",
+        "#58615E",
+        "#AAA9A3",
+        "#C77B4E",
+        "#FBEC65",
+        "#30D7F4"
+      ],
+      "accent": "#30D7F4"
     },
     {
       "id": "doorless-cinema-code-diff",
@@ -398,9 +731,20 @@
       "rhythm": "steps",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#202f3b",
-      "ink": "#f9e8ce",
-      "direction": "Sejajarkan blok sebelum dan sesudah. Hubungkan baris yang berubah ke grafik waktu jika tersedia."
+      "background": "#F2EFE9",
+      "ink": "#18181B",
+      "direction": "Jadikan perbedaan sebagai benda cetak yang dapat bergeser di atas rel. Selaraskan langkah lama dan baru, lalu keluarkan bagian yang berubah dari barisannya.",
+      "sourceName": "Code Diff & Flamegraph",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/cinema-code-diff",
+      "display": "DM Mono",
+      "palette": [
+        "#F2EFE9",
+        "#DDD7CC",
+        "#DC2626",
+        "#059669",
+        "#18181B"
+      ],
+      "accent": "#DC2626"
     },
     {
       "id": "doorless-cli-terminal-launch",
@@ -411,9 +755,20 @@
       "rhythm": "steps",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#202f3b",
-      "ink": "#f9e8ce",
-      "direction": "Perintah dan keluarannya tampil terpisah. Tahan pada baris hasil yang penting sebelum cut berikutnya."
+      "background": "#F2EFE9",
+      "ink": "#18181B",
+      "direction": "Bangun terminal sebagai instrumen fisik dengan layar cekung dan tombol berjarak. Tekanan tombol, perubahan karakter monospasi, dan indikator menyala dalam satu ketukan.",
+      "sourceName": "Frosted CLI Walkthrough",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/cli-terminal-launch",
+      "display": "JetBrains Mono",
+      "palette": [
+        "#F2EFE9",
+        "#D4D4D8",
+        "#18181B",
+        "#EA580C",
+        "#059669"
+      ],
+      "accent": "#EA580C"
     },
     {
       "id": "doorless-intuitive-3d-physics",
@@ -424,9 +779,21 @@
       "rhythm": "hold",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Objek jadi referensi saat arah atau panjang panah berubah. Buka medan lebih luas setelah pembanding terlihat."
+      "background": "#000000",
+      "ink": "#75E5FF",
+      "direction": "Susun lapisan mekanisme pada latar hitam dengan nama bagian kecil. Tampilkan perubahan keadaan lewat partikel diskret dan garis penampang yang selalu terdaftar.",
+      "sourceName": "Intuitive 3D Physics",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/intuitive-3d-physics",
+      "display": "IBM Plex Mono",
+      "palette": [
+        "#000000",
+        "#FFCA22",
+        "#FF1018",
+        "#173DFF",
+        "#28ED42",
+        "#75E5FF"
+      ],
+      "accent": "#FF1018"
     },
     {
       "id": "doorless-kinetic-data-poster",
@@ -437,9 +804,21 @@
       "rhythm": "steps",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Ukuran piktogram menunjukkan data, lalu unsur menyusun ulang mengikuti peringkat pada skala tetap."
+      "background": "#211E36",
+      "ink": "#F9F7EF",
+      "direction": "Susun angka utama dan potret subjek menjadi poster kontras tinggi. Ikat perubahan ruang angka, sorotan, dan panjang garis data ke ritme yang sama.",
+      "sourceName": "Kinetic Data Poster",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/kinetic-data-poster",
+      "display": "Bebas Neue",
+      "palette": [
+        "#211E36",
+        "#FFCF49",
+        "#F9F7EF",
+        "#EA2643",
+        "#829BCD",
+        "#100F19"
+      ],
+      "accent": "#FFCF49"
     },
     {
       "id": "doorless-llm-transformer-3d",
@@ -450,9 +829,22 @@
       "rhythm": "steps",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#202f3b",
-      "ink": "#f9e8ce",
-      "direction": "Letakkan masukan pada kisi. Nyalakan hubungan relevan secara urut hingga keluaran yang terkait."
+      "background": "#080808",
+      "ink": "#FAF9F5",
+      "direction": "Pisahkan matriks menjadi bidang transparan di kedalaman. Ikuti aktivasi berwarna antarlapisan dengan kamera menyamping dan label pada tiap bidang.",
+      "sourceName": "3D Neural & Math Matrix",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/llm-transformer-3d",
+      "display": "IBM Plex Mono",
+      "palette": [
+        "#080808",
+        "#FAF9F5",
+        "#58C4DD",
+        "#83C167",
+        "#FC6255",
+        "#FFFF00",
+        "#FFE36A"
+      ],
+      "accent": "#FFFF00"
     },
     {
       "id": "doorless-local-vs-cloud-stack",
@@ -463,9 +855,20 @@
       "rhythm": "compare",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#202f3b",
-      "ink": "#f9e8ce",
-      "direction": "Ikuti satu permintaan pada dua rute. Titik waktu dan jalur bergerak tersinkron untuk menunjukkan perbedaan."
+      "background": "#F2EFE9",
+      "ink": "#18181B",
+      "direction": "Bedakan komponen lokal yang padat dan volume jauh yang ringan melalui material. Ikuti sinyal yang sama merambat melalui kedua jalur fisik.",
+      "sourceName": "Cloud vs. Local AI Architecture",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/local-vs-cloud-stack",
+      "display": "Space Grotesk",
+      "palette": [
+        "#F2EFE9",
+        "#DDD7CC",
+        "#18181B",
+        "#059669",
+        "#DC2626"
+      ],
+      "accent": "#DC2626"
     },
     {
       "id": "doorless-old-vs-new-workflow",
@@ -476,9 +879,20 @@
       "rhythm": "compare",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#eaece5",
-      "ink": "#203132",
-      "direction": "Jaga titik awal sejajar. Nyalakan tahap tiap proses sesuai urutan dan bandingkan hasil di satu frame."
+      "background": "#F2EFE9",
+      "ink": "#18181B",
+      "direction": "Letakkan dua jalur fisik dengan awal dan tujuan yang sejajar. Gerakkan benda sesuai panjang lintasan agar waktu tempuh memperlihatkan perbedaannya.",
+      "sourceName": "Manual vs. AI Split Comparison",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/old-vs-new-workflow",
+      "display": "Space Grotesk",
+      "palette": [
+        "#F2EFE9",
+        "#DDD7CC",
+        "#DC2626",
+        "#2563EB",
+        "#18181B"
+      ],
+      "accent": "#2563EB"
     },
     {
       "id": "doorless-prompt-to-profit-loop",
@@ -489,9 +903,20 @@
       "rhythm": "flow",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#202f3b",
-      "ink": "#f9e8ce",
-      "direction": "Pulsa mengitari tahap produksi lalu kembali ke masukan. Cabang tumbuh pada tahap yang benar-benar terhubung."
+      "background": "#EAE5DC",
+      "ink": "#14161C",
+      "direction": "Tunjukkan siklus melalui cincin dengan sumbu putar berbeda. Percepat geraknya secara bertahap sambil mempertahankan poros luar sebagai acuan.",
+      "sourceName": "Multi-Channel Content Flywheel",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/prompt-to-profit-loop",
+      "display": "Instrument Serif",
+      "palette": [
+        "#FBF9F5",
+        "#EAE5DC",
+        "#D4AF37",
+        "#2563EB",
+        "#14161C"
+      ],
+      "accent": "#2563EB"
     },
     {
       "id": "doorless-side-hustle-scoreboard",
@@ -502,9 +927,20 @@
       "rhythm": "build",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Kolom naik menuju kelompok hasil berbeda. Sisakan jeda ketika satu kelompok berubah posisi."
+      "background": "#DCEAF7",
+      "ink": "#0F172A",
+      "direction": "Jadikan peringkat sebagai kolom teleskopik dengan material berbeda. Susul setiap kenaikan dengan gerak beban dan pantulan kecil sebelum menahan urutan akhir.",
+      "sourceName": "ROI Tier & Ranking Scoreboard",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/side-hustle-scoreboard",
+      "display": "Archivo",
+      "palette": [
+        "#DCEAF7",
+        "#1E4E8C",
+        "#FFFFFF",
+        "#D4AF37",
+        "#0F172A"
+      ],
+      "accent": "#1E4E8C"
     },
     {
       "id": "doorless-stat-chart-race",
@@ -515,9 +951,22 @@
       "rhythm": "rapid",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Batang berubah panjang dan bertukar posisi seiring waktu. Label mengikuti batang pada sumbu tetap."
+      "background": "#40B6B3",
+      "ink": "#131D32",
+      "direction": "Animasikan panjang, label, dan urutan peringkat secara bersamaan. Pertahankan warna tiap seri saat dua batang bertukar posisi.",
+      "sourceName": "Animated Bar Chart Race",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/stat-chart-race",
+      "display": "Barlow",
+      "palette": [
+        "#FFFFFF",
+        "#131D32",
+        "#40B6B3",
+        "#F47358",
+        "#DA407C",
+        "#265AF1",
+        "#FFB734"
+      ],
+      "accent": "#265AF1"
     },
     {
       "id": "doorless-system-arch-iso",
@@ -528,9 +977,21 @@
       "rhythm": "trace",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#202f3b",
-      "ink": "#f9e8ce",
-      "direction": "Susun simpul pada bidang isometrik 2D. Satu jalur membawa permintaan dan respons ke posisi berbeda."
+      "background": "#71E1BE",
+      "ink": "#050505",
+      "direction": "Gambar komponen isometris dengan pewarnaan bidang yang konsisten. Bawa satu permintaan melalui jalur bernomor dan sorot simpul saat aliran tiba.",
+      "sourceName": "Isometric Cloud Diagram",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/system-arch-iso",
+      "display": "IBM Plex Mono",
+      "palette": [
+        "#FFFFFF",
+        "#050505",
+        "#71E1BE",
+        "#80CBFF",
+        "#EED48B",
+        "#DC362E"
+      ],
+      "accent": "#DC362E"
     },
     {
       "id": "doorless-tool-stack-blueprint",
@@ -541,9 +1002,20 @@
       "rhythm": "trace",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#202f3b",
-      "ink": "#f9e8ce",
-      "direction": "Pisahkan tumpukan secara sejajar. Sambungan antarbagian terlihat sebelum bagian dirakit kembali."
+      "background": "#0B1832",
+      "ink": "#EFF7FC",
+      "direction": "Pisahkan fungsi menjadi pelat kaca aksonometris. Sorot lintasan aktif dan hubungkan titik yang cocok di antara lapisan dengan berkas cahaya tipis.",
+      "sourceName": "Solo Creator Tech Stack Layers",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/tool-stack-blueprint",
+      "display": "IBM Plex Mono",
+      "palette": [
+        "#0B1832",
+        "#7DE7FF",
+        "#C8FF7A",
+        "#EFF7FC",
+        "#AC9FFF"
+      ],
+      "accent": "#C8FF7A"
     },
     {
       "id": "doorless-aviation-blackbox-radar",
@@ -554,9 +1026,22 @@
       "rhythm": "steps",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Bekukan titik pada jejak bergerak. Garis waktu tersinkron menyorot data pada saat yang sama."
+      "background": "#15376E",
+      "ink": "#FFFCF2",
+      "direction": "Padukan tampak luar yang tenang dengan rekaman instrumen. Sinkronkan sapuan radar, profil ketinggian, dan penanda waktu pada kejadian yang sama.",
+      "sourceName": "Flight Radar & Black-Box Timeline",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/aviation-blackbox-radar",
+      "display": "DM Mono",
+      "palette": [
+        "#15376E",
+        "#91C0EA",
+        "#FF3436",
+        "#FFFCF2",
+        "#061823",
+        "#65F3BA",
+        "#FFB655"
+      ],
+      "accent": "#FFB655"
     },
     {
       "id": "doorless-aviation-design-chronicle",
@@ -567,9 +1052,21 @@
       "rhythm": "hold",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Jaga garis acuan saat objek berganti dari tampak luar ke penampang. Bandingkan bagian sejenis pada skala rata."
+      "background": "#144555",
+      "ink": "#F6FBF3",
+      "direction": "Selang-selingkan tampak logam dari dekat dan gambar teknik ortografis. Sejajarkan dua versi pada skala tetap dan warnai hanya bagian yang berubah.",
+      "sourceName": "Cinematic 3D Aviation Cutaway",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/aviation-design-chronicle",
+      "display": "IBM Plex Mono",
+      "palette": [
+        "#141426",
+        "#144555",
+        "#77CEC7",
+        "#F6FBF3",
+        "#FFC662",
+        "#CD502B"
+      ],
+      "accent": "#FFC662"
     },
     {
       "id": "doorless-coldfusion-empire",
@@ -580,9 +1077,23 @@
       "rhythm": "flow",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Match cut menghubungkan bentuk di potongan arsip dengan fungsi teknis yang muncul setelahnya."
+      "background": "#343438",
+      "ink": "#FEFEFE",
+      "direction": "Potong antara lembar gambar teknis, perangkat bercahaya redup, dan detail arsip. Pertahankan grain tipis dan gunakan perubahan fokus untuk menghubungkan skala.",
+      "sourceName": "Dark Tech Empire Documentary",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/coldfusion-empire",
+      "display": "Instrument Serif",
+      "palette": [
+        "#07111E",
+        "#343438",
+        "#CDCDCE",
+        "#FEFEFE",
+        "#83BDD1",
+        "#FFC728",
+        "#C50035",
+        "#62330D"
+      ],
+      "accent": "#FFC728"
     },
     {
       "id": "doorless-dayone-docu-essay",
@@ -593,9 +1104,22 @@
       "rhythm": "steps",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Siluet muncul, lalu bidang menyempit ke satu tanda waktu atau gerak yang menjelaskan perubahan."
+      "background": "#040404",
+      "ink": "#EEE9D5",
+      "direction": "Gunakan siluet tinta pucat, gelap yang luas, dan satu aksen merah tua. Goresan tangan serta cahaya lokal menandai perubahan waktu pada benda di dalam adegan.",
+      "sourceName": "Monochrome Ink & Crimson Essay",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/dayone-docu-essay",
+      "display": "Barlow",
+      "palette": [
+        "#0C0C0C",
+        "#040404",
+        "#2B2C3E",
+        "#646470",
+        "#DFDECD",
+        "#EEE9D5",
+        "#CF2D32"
+      ],
+      "accent": "#CF2D32"
     },
     {
       "id": "doorless-epichistory-3d-campaign",
@@ -606,9 +1130,23 @@
       "rhythm": "flow",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Telusuri panorama relief netral, potong ke detail, lalu kembali melalui landmark yang sama."
+      "background": "#1A303C",
+      "ink": "#F6EEE2",
+      "direction": "Potong dari potret karakter bercahaya samping ke peta relief dan bentang atmosferis. Gunakan arah cahaya dan gerak awan untuk menyambungkan tiga skala pandang.",
+      "sourceName": "Atmospheric 3D Historical Campaign",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/epichistory-3d-campaign",
+      "display": "EB Garamond",
+      "palette": [
+        "#DCECF4",
+        "#535660",
+        "#420F45",
+        "#661D26",
+        "#D7AB64",
+        "#1A303C",
+        "#457267",
+        "#F6EEE2"
+      ],
+      "accent": "#D7AB64"
     },
     {
       "id": "doorless-fern-3d-crime-room",
@@ -619,9 +1157,21 @@
       "rhythm": "flow",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Berpindah dari interior isometrik ke denah ruang publik biasa melalui garis yang berimpit."
+      "background": "#0A1420",
+      "ink": "#F4F4EC",
+      "direction": "Bangun ruang seperti maket tanpa atap. Gunakan sorot sempit, bayangan kontak, dan sudut isometris yang perlahan mendekat ke satu detail.",
+      "sourceName": "3D Isometric Crime Scene",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/fern-3d-crime-room",
+      "display": "Barlow",
+      "palette": [
+        "#0A1420",
+        "#90A4AF",
+        "#72E6FF",
+        "#FFAA42",
+        "#FF3752",
+        "#F4F4EC"
+      ],
+      "accent": "#FF3752"
     },
     {
       "id": "doorless-kento-bento-blueprint",
@@ -632,9 +1182,22 @@
       "rhythm": "rapid",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Gestur potret terpisah mengarahkan perhatian dari denah bergaris ke detail arsitektur."
+      "background": "#4E2B4B",
+      "ink": "#FAF3ED",
+      "direction": "Rangkai potongan karakter bergaris tebal, foto berbingkai, dan cap waktu. Potong dari gestur karakter ke benda yang sedang mereka perhatikan.",
+      "sourceName": "Paper-Cut Heist Blueprint",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/kento-bento-blueprint",
+      "display": "Barlow",
+      "palette": [
+        "#18171F",
+        "#EEB474",
+        "#38452B",
+        "#476C96",
+        "#4E2B4B",
+        "#FAF3ED",
+        "#B53031"
+      ],
+      "accent": "#EEB474"
     },
     {
       "id": "doorless-lemmino-noir-dossier",
@@ -645,9 +1208,21 @@
       "rhythm": "hold",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Tampilkan satu objek dalam sorotan sempit. Penanda waktu mengungkap hubungannya dengan temuan berikutnya."
+      "background": "#C7AD79",
+      "ink": "#101010",
+      "direction": "Buat rekonstruksi monokrom dengan tepi bingkai gelap. Isolasi satu bagian dengan merah pekat dan pindah fokus dari keseluruhan maket ke potongannya.",
+      "sourceName": "Dark Minimalist Mystery Dossier",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/lemmino-noir-dossier",
+      "display": "DM Mono",
+      "palette": [
+        "#101010",
+        "#EAE9E5",
+        "#C9CDD0",
+        "#D83D43",
+        "#98B7BA",
+        "#C7AD79"
+      ],
+      "accent": "#D83D43"
     },
     {
       "id": "doorless-macmave-3d-mystery",
@@ -658,9 +1233,23 @@
       "rhythm": "hold",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Cahaya menyapu lanskap berlapis. Perlambat ketika objek terungkap, lalu tahan pada bentuk yang terbaca."
+      "background": "#46120C",
+      "ink": "#E5CF99",
+      "direction": "Sapukan cahaya lokal melalui ruang gelap. Ungkap subjek sepotong demi sepotong lewat kabut, pantulan, dan perpindahan fokus ke wajah atau benda.",
+      "sourceName": "Noir 3D Night Mystery Scene",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/macmave-3d-mystery",
+      "display": "Newsreader",
+      "palette": [
+        "#021627",
+        "#1F3A53",
+        "#3C5E7D",
+        "#82A1B9",
+        "#062024",
+        "#46120C",
+        "#CC8C48",
+        "#E5CF99"
+      ],
+      "accent": "#CC8C48"
     },
     {
       "id": "doorless-magnates-corkboard",
@@ -671,9 +1260,20 @@
       "rhythm": "trace",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Potongan bahan tersusun dalam satu bidang. Benang dan fokus bergerak ke simpul yang mengaitkan keduanya."
+      "background": "#171213",
+      "ink": "#FFF4DC",
+      "direction": "Pasang bukti seperti foto dan kertas melengkung pada papan gabus. Ikuti benang di antara pin melalui perubahan fokus dan cahaya spot.",
+      "sourceName": "Investigative Evidence Board",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/magnates-corkboard",
+      "display": "Source Serif 4",
+      "palette": [
+        "#171213",
+        "#855736",
+        "#E7AC51",
+        "#F32238",
+        "#FFF4DC"
+      ],
+      "accent": "#F32238"
     },
     {
       "id": "doorless-ponzi-pyramid-collapse",
@@ -684,9 +1284,23 @@
       "rhythm": "trace",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Susunan balok netral berubah bertahap setelah salah satu penyangga beralih posisi."
+      "background": "#FFD450",
+      "ink": "#090909",
+      "direction": "Mulai dari diagram pelaku sederhana, lalu wujudkan aliran nilai sebagai piramida kaca berlapis bertepi emas. Perubahan pada alas mengubah keseimbangan tingkat atas.",
+      "sourceName": "3D Ponzi Liquidity Collapse",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/ponzi-pyramid-collapse",
+      "display": "Archivo",
+      "palette": [
+        "#BC2026",
+        "#FFFFFF",
+        "#090909",
+        "#ED554C",
+        "#28A6D9",
+        "#AACA35",
+        "#FFD450",
+        "#D49B33"
+      ],
+      "accent": "#BC2026"
     },
     {
       "id": "doorless-split-timeline-heist",
@@ -697,9 +1311,22 @@
       "rhythm": "compare",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#eaece5",
-      "ink": "#203132",
-      "direction": "Dua urutan peristiwa netral berjalan dalam panel sejajar dengan satu penanda waktu dan titik temu."
+      "background": "#C5B8A4",
+      "ink": "#17232B",
+      "direction": "Perlihatkan satu kejadian dari dua kamera ortografis serempak. Jaga posisi benda, arah bayangan, dan cap waktu agar dapat dicocokkan di kedua sisi.",
+      "sourceName": "Split Timeline Heist",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/split-timeline-heist",
+      "display": "DM Mono",
+      "palette": [
+        "#C5B8A4",
+        "#F5EBD6",
+        "#17232B",
+        "#EAB565",
+        "#FF560B",
+        "#F32809",
+        "#FFFFFF"
+      ],
+      "accent": "#F32809"
     },
     {
       "id": "doorless-sunnyv2-rise-fall",
@@ -710,9 +1337,20 @@
       "rhythm": "hold",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Ganti ilustrasi saat kurva yang diberikan mencapai tonggak. Cut mengikuti perubahan arah tren."
+      "background": "#000000",
+      "ink": "#FFFFFF",
+      "direction": "Satukan judul dokumenter padat, kurva waktu, dan benda simbolis bercahaya. Pisahkan benda di sepanjang sambungannya saat data mencapai titik balik.",
+      "sourceName": "Creator Rise & Fall Documentary",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/sunnyv2-rise-fall",
+      "display": "Bebas Neue",
+      "palette": [
+        "#000000",
+        "#FFFFFF",
+        "#CC0714",
+        "#F8BE58",
+        "#E9A28A"
+      ],
+      "accent": "#F8BE58"
     },
     {
       "id": "doorless-vox-halftone",
@@ -723,9 +1361,22 @@
       "rhythm": "trace",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Peta bercorak cetak masuk lewat bidang besar. Jendela pembesaran tetap terikat ke lokasi yang sama."
+      "background": "#8FB4B4",
+      "ink": "#131313",
+      "direction": "Potong antara relief cetak, pembesaran tekstur foto, dan maket arsitektur ortografis. Pakai satu bentuk geografis sebagai acuan selama skala berubah.",
+      "sourceName": "Editorial Halftone & Relief Map",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/vox-halftone",
+      "display": "Archivo",
+      "palette": [
+        "#FFDB26",
+        "#FFFDF7",
+        "#131313",
+        "#E9DBBE",
+        "#8FB4B4",
+        "#183953",
+        "#231425"
+      ],
+      "accent": "#FFDB26"
     },
     {
       "id": "doorless-3d-globe-network",
@@ -736,9 +1387,21 @@
       "rhythm": "flow",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Ikuti sinyal dari peta datar ke penampang medium dan kembali. Ujung jalur berimpit saat cut."
+      "background": "#142235",
+      "ink": "#ECF2F6",
+      "direction": "Ikuti satu sinyal dari pandangan luas ke penampang benda. Beri jalurnya cahaya sian, kulit luar berlapis, dan label kecil yang terkunci pada bagian yang ditunjuk.",
+      "sourceName": "3D Subsea & Orbital Network",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/3d-globe-network",
+      "display": "IBM Plex Mono",
+      "palette": [
+        "#142235",
+        "#344A61",
+        "#ECF2F6",
+        "#1761AB",
+        "#65CEDD",
+        "#FFAD52"
+      ],
+      "accent": "#FFAD52"
     },
     {
       "id": "doorless-ancient-civ-mapboard",
@@ -749,9 +1412,21 @@
       "rhythm": "trace",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Jaga landmark di dua skala peta. Gambar hubungan progresif dan tampilkan rincian pada inset."
+      "background": "#FCF8EE",
+      "ink": "#211711",
+      "direction": "Buat peta seperti lembar atlas cat air. Pertemukan potret tinta, bidang wilayah transparan, dan rute melengkung di atas serat perkamen.",
+      "sourceName": "Ancient Civilization Mapboard",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/ancient-civ-mapboard",
+      "display": "EB Garamond",
+      "palette": [
+        "#FCF8EE",
+        "#211711",
+        "#E61710",
+        "#E4BD78",
+        "#87B9BB",
+        "#203D62"
+      ],
+      "accent": "#E61710"
     },
     {
       "id": "doorless-battle-map-tactics",
@@ -762,9 +1437,22 @@
       "rhythm": "flow",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Ikuti kelompok sipil pada peta relief. Sorot persimpangan, perubahan kepadatan, dan perbedaan waktu tiba."
+      "background": "#312016",
+      "ink": "#FFF4D7",
+      "direction": "Tata penanda miniatur dua warna di atas meja peta perkamen. Tunjukkan perbedaan kedalaman lewat kontur terukir, bayangan kecil, dan pandangan miring dari atas.",
+      "sourceName": "Tactical Battle Maps",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/battle-map-tactics",
+      "display": "Source Serif 4",
+      "palette": [
+        "#E5CB99",
+        "#9F192C",
+        "#184C98",
+        "#F5C765",
+        "#FFF4D7",
+        "#488F91",
+        "#312016"
+      ],
+      "accent": "#F5C765"
     },
     {
       "id": "doorless-bazbattles-war-parchment",
@@ -775,9 +1463,22 @@
       "rhythm": "flow",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Gambar kontur bertahap pada kertas, lalu gunakan simbol tempat netral dan rute bergaris tinta."
+      "background": "#181509",
+      "ink": "#FFFCD7",
+      "direction": "Beri permukaan peta serat tua, arsiran bukit, dan tepi gelap. Pakai lambang heraldik serta potret tinta sebagai penanda yang ikut berpindah di atas kertas.",
+      "sourceName": "Parchment Heraldry Battle Map",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/bazbattles-war-parchment",
+      "display": "Libre Baskerville",
+      "palette": [
+        "#681B20",
+        "#44151B",
+        "#485D5B",
+        "#181509",
+        "#375328",
+        "#C8B8A9",
+        "#FFFCD7"
+      ],
+      "accent": "#C8B8A9"
     },
     {
       "id": "doorless-billion-dark-cinema",
@@ -788,9 +1489,20 @@
       "rhythm": "hold",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Buka dari siluet benda. Geser detail ke cahaya dan sisakan satu shot panjang untuk mengamati perubahan."
+      "background": "#08090B",
+      "ink": "#FFF3D9",
+      "direction": "Gunakan panggung obsidian gelap, kuningan poles, dan cahaya menyamping. Biarkan material bergerak perlahan di dekat judul serif yang tetap terdaftar pada bingkai.",
+      "sourceName": "Dark Minimalist Wealth Essay",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/billion-dark-cinema",
+      "display": "Bodoni Moda",
+      "palette": [
+        "#08090B",
+        "#222329",
+        "#895024",
+        "#E7B665",
+        "#FFF3D9"
+      ],
+      "accent": "#E7B665"
     },
     {
       "id": "doorless-border-microcartography",
@@ -801,9 +1513,21 @@
       "rhythm": "trace",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Lensa mengikuti tepi wilayah lalu pindah ke perbandingan bentuk. Penanda tetap terikat ke lokasi."
+      "background": "#0D304E",
+      "ink": "#FFFFFF",
+      "direction": "Gunakan batas tipis di atas relief berarsir dan lingkar pembesar yang tertambat pada lokasi asal. Pertahankan orientasi saat membandingkan luas dua wilayah.",
+      "sourceName": "Border Microcartography",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/border-microcartography",
+      "display": "Archivo",
+      "palette": [
+        "#0D304E",
+        "#768445",
+        "#DFCB96",
+        "#D00D30",
+        "#050507",
+        "#FFFFFF"
+      ],
+      "accent": "#D00D30"
     },
     {
       "id": "doorless-eastory-frontline-map",
@@ -814,9 +1538,23 @@
       "rhythm": "trace",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Perlihatkan kontur kawasan netral berubah pada tanggal yang diberikan. Fokus tetap pada pergerakan batas."
+      "background": "#E8B598",
+      "ink": "#742F28",
+      "direction": "Gerakkan kontur di atas potongan atlas kertas. Pasangkan tanggal tetap, warna bidang transparan, dan simbol kecil dengan bingkai waktu yang sedang terlihat.",
+      "sourceName": "Animated Frontline War Map",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/eastory-frontline-map",
+      "display": "DM Mono",
+      "palette": [
+        "#736E5B",
+        "#B56548",
+        "#E9EDED",
+        "#557093",
+        "#D3675E",
+        "#E8B598",
+        "#742F28",
+        "#F3DF69"
+      ],
+      "accent": "#B56548"
     },
     {
       "id": "doorless-empire-rank-timeline",
@@ -827,9 +1565,23 @@
       "rhythm": "steps",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Tonggak waktu mengubah urutan peringkat dan aktifkan wilayah terkait. Tahan puncak pada skala tetap."
+      "background": "#393E41",
+      "ink": "#EBEBEB",
+      "direction": "Bagi bingkai antara peta bersiluet dan daftar peringkat. Setiap perpindahan tahun memperbarui luas bidang dan panjang batang secara serempak.",
+      "sourceName": "Empire Rank Timeline",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/empire-rank-timeline",
+      "display": "Archivo",
+      "palette": [
+        "#393E41",
+        "#5CABCB",
+        "#EBEBEB",
+        "#FF8083",
+        "#F5B840",
+        "#389672",
+        "#9369BA",
+        "#E94C58"
+      ],
+      "accent": "#F5B840"
     },
     {
       "id": "doorless-empire-territory-timelapse",
@@ -840,9 +1592,21 @@
       "rhythm": "build",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Perluas cakupan dari simpul layanan pada peta. Potong dari perubahan luas ke dampak pada satu lokasi."
+      "background": "#C99865",
+      "ink": "#070707",
+      "direction": "Tumbuhkan wilayah layanan dari simpul nyata pada relief. Beri rangkaian waktu di tepi dan sambungkan perubahan pada peta ke inset objek fisik.",
+      "sourceName": "Market Conquest Map Timelapse",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/empire-territory-timelapse",
+      "display": "Barlow",
+      "palette": [
+        "#070707",
+        "#FF8A00",
+        "#FFFFFF",
+        "#FFEA19",
+        "#C99865",
+        "#176575"
+      ],
+      "accent": "#FFEA19"
     },
     {
       "id": "doorless-finance-diorama-3d",
@@ -853,9 +1617,22 @@
       "rhythm": "hold",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Gerakkan bidang dengan laju berbeda. Potong dari tindakan figur ke indikator yang dipengaruhinya."
+      "background": "#19191F",
+      "ink": "#F9F2D9",
+      "direction": "Susun tokoh bergaya cel di beberapa lapisan kedalaman. Jadikan lampu dalam adegan sebagai sumber warna dan pakai detail kertas berukir untuk menyambungkan potongan.",
+      "sourceName": "Stylized Finance History Diorama",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/finance-diorama-3d",
+      "display": "Source Serif 4",
+      "palette": [
+        "#19191F",
+        "#1C2335",
+        "#614136",
+        "#AB7954",
+        "#F9F2D9",
+        "#45635D",
+        "#C95356"
+      ],
+      "accent": "#C95356"
     },
     {
       "id": "doorless-flotilla-track-diagram",
@@ -866,9 +1643,21 @@
       "rhythm": "steps",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Catat posisi kendaraan sipil pada interval terukur. Lingkar pembanding menonjolkan satu belokan."
+      "background": "#041524",
+      "ink": "#FAFBEE",
+      "direction": "Gunakan bagan laut bertekstur, siluet terang, dan cap waktu yang tetap. Munculkan penanda peristiwa mengikuti urutan waktu dengan angka ringkas di pinggir peta.",
+      "sourceName": "Flotilla Track Diagram",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/flotilla-track-diagram",
+      "display": "Archivo Black",
+      "palette": [
+        "#041524",
+        "#FFD21B",
+        "#33CFFA",
+        "#FAFBEE",
+        "#F76410",
+        "#56BC2C"
+      ],
+      "accent": "#F76410"
     },
     {
       "id": "doorless-geo-puzzle-diagram",
@@ -879,9 +1668,21 @@
       "rhythm": "compare",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Pisahkan dua siluet yang bertemu. Inset menjelaskan sebab sambungan sebelum tampil utuh."
+      "background": "#E4CBA9",
+      "ink": "#151419",
+      "direction": "Ubah garis datar peta menjadi potongan relief yang masih sebangun. Gunakan arsiran, warna lapisan yang berbeda, dan satu label untuk menjelaskan perubahan skala.",
+      "sourceName": "Geography Puzzles",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/geo-puzzle-diagram",
+      "display": "Archivo Black",
+      "palette": [
+        "#E4CBA9",
+        "#4866A4",
+        "#548479",
+        "#FFDA16",
+        "#151419",
+        "#DA4328"
+      ],
+      "accent": "#DA4328"
     },
     {
       "id": "doorless-geohistory-map-chronicle",
@@ -892,9 +1693,21 @@
       "rhythm": "steps",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Jaga kisi peta tetap. Titik kota aktif sesuai urutan waktu dan perubahan wilayah terlihat bertahap."
+      "background": "#F2F2F2",
+      "ink": "#1585AB",
+      "direction": "Pertahankan proyeksi atlas datar serta posisi kota. Animasikan batas dan isi wilayah secara terikat dengan penanggalan cetak di tepi bingkai.",
+      "sourceName": "Flat Atlas & Border Timelapse",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/geohistory-map-chronicle",
+      "display": "Source Serif 4",
+      "palette": [
+        "#1585AB",
+        "#F2F2F2",
+        "#F55464",
+        "#8EA2F9",
+        "#F690F6",
+        "#FFDE14"
+      ],
+      "accent": "#F55464"
     },
     {
       "id": "doorless-geopolitics-chokepoint",
@@ -905,9 +1718,21 @@
       "rhythm": "trace",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Ikuti satu jalur dari kawasan luas ke celah penghubung. Penanda ukur tetap terkunci ketika diperbesar."
+      "background": "#0B2531",
+      "ink": "#F4EBD4",
+      "direction": "Dekatkan kamera dari globe relief ke peta terukur. Bentangkan kaliper di permukaan bertingkat dan biarkan gradasi kedalaman tetap terlihat di bawah anotasi.",
+      "sourceName": "3D Geopolitical Map & Globe",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/geopolitics-chokepoint",
+      "display": "Archivo Black",
+      "palette": [
+        "#0B2531",
+        "#DBC39A",
+        "#F4EBD4",
+        "#FFDA36",
+        "#71E9ED",
+        "#FF4A32"
+      ],
+      "accent": "#FF4A32"
     },
     {
       "id": "doorless-inflation-basket-shrink",
@@ -918,9 +1743,20 @@
       "rhythm": "steps",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Keranjang jadi pembanding tetap saat kuantitas berubah. Plot mengikuti besaran yang diberikan."
+      "background": "#101116",
+      "ink": "#FFF6DE",
+      "direction": "Susun potret produk, timbangan, dan label harga seperti bukti belanja. Pertahankan sudut kamera ketika isi atau ukuran berubah agar selisihnya terbaca langsung.",
+      "sourceName": "Purchasing Power & Shrinkflation",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/inflation-basket-shrink",
+      "display": "Archivo Black",
+      "palette": [
+        "#FFCF36",
+        "#101116",
+        "#FFF6DE",
+        "#C42021",
+        "#AB732B"
+      ],
+      "accent": "#FFCF36"
     },
     {
       "id": "doorless-macro-cycle-clock",
@@ -931,9 +1767,21 @@
       "rhythm": "flow",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Segmen fase bergerak melalui dial. Perlambat di titik balik dan tunjukkan indikator yang terhubung."
+      "background": "#030921",
+      "ink": "#FBF8EE",
+      "direction": "Wujudkan siklus sebagai roda gigi bertaut dan dial berlapis enamel. Selaraskan fase putaran dan tempatkan huruf tangan ramping di sisi instrumen.",
+      "sourceName": "Macroeconomic Gear Train",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/macro-cycle-clock",
+      "display": "Instrument Serif",
+      "palette": [
+        "#030921",
+        "#FBF8EE",
+        "#D7BD83",
+        "#9D6230",
+        "#B35132",
+        "#274263"
+      ],
+      "accent": "#B35132"
     },
     {
       "id": "doorless-metro-line-growth",
@@ -944,9 +1792,22 @@
       "rhythm": "build",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Garis rute tumbuh satu segmen per waktu. Stasiun terkunci pada letaknya dan penanda jarak mengikuti ujung."
+      "background": "#ACCCDF",
+      "ink": "#101216",
+      "direction": "Bentangkan tiap rute mengikuti lengkung jalan. Tambah stasiun saat ujung jalur mencapainya dan samakan perubahan tahun dengan panjang lintasan.",
+      "sourceName": "Metro Line Growth",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/metro-line-growth",
+      "display": "Barlow",
+      "palette": [
+        "#ACCCDF",
+        "#DEDEDC",
+        "#EC1625",
+        "#1244C7",
+        "#008949",
+        "#E7AA00",
+        "#101216"
+      ],
+      "accent": "#1244C7"
     },
     {
       "id": "doorless-military-toe-cards",
@@ -957,9 +1818,21 @@
       "rhythm": "build",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#202f3b",
-      "ink": "#f9e8ce",
-      "direction": "Buka satu cabang organisasi sipil per beat. Peran dan konektor punya track terpisah di pohon."
+      "background": "#F8EBC7",
+      "ink": "#101913",
+      "direction": "Susun unit sebagai kartu inventaris cetak dengan ikon berukuran tetap. Gunakan kepala kartu gelap, grain halus, dan pohon hubungan yang terbuka per tingkat.",
+      "sourceName": "Military TO&E Cards",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/military-toe-cards",
+      "display": "Archivo Black",
+      "palette": [
+        "#101913",
+        "#F8EBC7",
+        "#697345",
+        "#0B3531",
+        "#F6A435",
+        "#C33922"
+      ],
+      "accent": "#C33922"
     },
     {
       "id": "doorless-nation-animated-chronicle",
@@ -970,9 +1843,21 @@
       "rhythm": "steps",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Bidang atlas terbuka ketika bab berubah. Cocokkan garis tepi dan pertahankan landmark sebagai orientasi."
+      "background": "#20151E",
+      "ink": "#EED4A1",
+      "direction": "Gunakan atlas berengsel sebagai panggung cerita. Ubah batas yang berbagi tepi, sisipkan karakter potongan, dan geser penggaris waktu di bawah halaman.",
+      "sourceName": "Nation Animated Chronicle",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/nation-animated-chronicle",
+      "display": "EB Garamond",
+      "palette": [
+        "#A32140",
+        "#E6B15B",
+        "#36567B",
+        "#428575",
+        "#EED4A1",
+        "#20151E"
+      ],
+      "accent": "#E6B15B"
     },
     {
       "id": "doorless-naval-convoy-chart",
@@ -983,9 +1868,21 @@
       "rhythm": "trace",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Gerakkan objek sipil sepanjang rute. Jejak memudar seiring waktu dan cuaca bergerak pada bidang sendiri."
+      "background": "#121725",
+      "ink": "#F4EDDA",
+      "direction": "Padukan panorama laut berlapis kabut dengan bagan rute berukir. Jadikan jejak di air dan cap waktu sebagai sambungan antara dua pandangan.",
+      "sourceName": "Naval Convoy Chart",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/naval-convoy-chart",
+      "display": "Source Serif 4",
+      "palette": [
+        "#121725",
+        "#454F65",
+        "#B6B9C2",
+        "#F4EDDA",
+        "#AB3026",
+        "#EBA755"
+      ],
+      "accent": "#EBA755"
     },
     {
       "id": "doorless-ops-room-track",
@@ -996,9 +1893,22 @@
       "rhythm": "flow",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Sapuan radial membaca objek netral. Informasi posisi dan waktu tampil sesuai titik yang tersapu."
+      "background": "#071C29",
+      "ink": "#FFF9E9",
+      "direction": "Bangun meja peta gelap dari kontur kedalaman, cincin jarak, dan dial waktu. Gerakkan penanda sambil meninggalkan jejak tipis yang memudar.",
+      "sourceName": "Tactical Radar & Naval Unit Tracks",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/ops-room-track",
+      "display": "DM Mono",
+      "palette": [
+        "#071C29",
+        "#226065",
+        "#81905A",
+        "#64DBFF",
+        "#FF6552",
+        "#FFCF78",
+        "#FFF9E9"
+      ],
+      "accent": "#FF6552"
     },
     {
       "id": "doorless-oversimplified-history-stage",
@@ -1009,9 +1919,23 @@
       "rhythm": "rapid",
       "easing": "ease-out",
       "captionAlign": "center",
-      "background": "#e6eee4",
-      "ink": "#243441",
-      "direction": "Gestur menyebabkan cut ke perubahan peta. Kembali ke reaksi singkat pada posisi yang mudah diikuti."
+      "background": "#646043",
+      "ink": "#FAF0E7",
+      "direction": "Tempatkan karakter potongan berkostum pada panggung datar. Potong dari gerak tubuh sederhana ke pembesaran ekspresi tepat pada ketukan cerita.",
+      "sourceName": "Comic Character & Map History",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/oversimplified-history-stage",
+      "display": "Fredoka One",
+      "palette": [
+        "#FAF0E7",
+        "#393536",
+        "#538B34",
+        "#5DAA2A",
+        "#646043",
+        "#3B51B7",
+        "#C31136",
+        "#BC682A"
+      ],
+      "accent": "#5DAA2A"
     },
     {
       "id": "doorless-polity-year-morph",
@@ -1022,9 +1946,23 @@
       "rhythm": "steps",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Batas dua waktu menyatu mulus pada peta. Inset menyorot area yang berubah pada label tahun yang tetap."
+      "background": "#151516",
+      "ink": "#61F345",
+      "direction": "Ubah tepi wilayah secara kontinu pada proyeksi peta gelap yang tetap. Sinkronkan pembesar bundar dengan batas pada tampak luas.",
+      "sourceName": "Year-by-Year Political Atlas",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/polity-year-morph",
+      "display": "DM Mono",
+      "palette": [
+        "#151516",
+        "#535355",
+        "#61F345",
+        "#198DE4",
+        "#38D7F5",
+        "#F73E85",
+        "#F29A24",
+        "#E02134"
+      ],
+      "accent": "#F29A24"
     },
     {
       "id": "doorless-polymatter-vector-econ",
@@ -1035,9 +1973,23 @@
       "rhythm": "steps",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Ikuti satu simbol melalui beberapa tahap. Perubahan bentuk menjaga arah saat beralih ke makna berikutnya."
+      "background": "#192D49",
+      "ink": "#F0F7EF",
+      "direction": "Ikuti perjalanan benda dari peta udara pastel ke potongan produk bertepi tajam. Sambung adegan melalui kesamaan bentuk dan arah gerak.",
+      "sourceName": "Pastel Vector Economics",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/polymatter-vector-econ",
+      "display": "Barlow",
+      "palette": [
+        "#191F18",
+        "#F0F7EF",
+        "#13359D",
+        "#F9F4E8",
+        "#D56242",
+        "#64AEA5",
+        "#192D49",
+        "#64C66A"
+      ],
+      "accent": "#D56242"
     },
     {
       "id": "doorless-realdata-3d-columns",
@@ -1048,9 +2000,23 @@
       "rhythm": "compare",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Sejajarkan pengukuran beberapa objek pada garis dasar. Geser fokus sambil menjaga acuan tinggi."
+      "background": "#899FB2",
+      "ink": "#10151D",
+      "direction": "Gunakan model bersiluet khas sebagai satuan perbandingan. Gerakkan kamera sejajar landasan dan tempatkan angka ukuran pada kaki tiap model.",
+      "sourceName": "3D Monument Scale Comparison",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/realdata-3d-columns",
+      "display": "Barlow",
+      "palette": [
+        "#DDF9FA",
+        "#899FB2",
+        "#384F77",
+        "#10151D",
+        "#FFFFFF",
+        "#F9D525",
+        "#DD8D32",
+        "#68A997"
+      ],
+      "accent": "#F9D525"
     },
     {
       "id": "doorless-rich-vs-broke-cashflow",
@@ -1061,9 +2027,22 @@
       "rhythm": "flow",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Masukan setara melewati dua rute berbeda. Batang hasil menjumlahkan data sesudah token tiba."
+      "background": "#60275F",
+      "ink": "#FFFFFF",
+      "direction": "Jadikan aliran nilai sebagai saluran terbuka yang dilalui keping berukir. Hubungkan gerak koin, pose karakter, dan putaran roda dengan arah yang konsisten.",
+      "sourceName": "Dual-Path Cashflow Diagram",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/rich-vs-broke-cashflow",
+      "display": "Archivo Black",
+      "palette": [
+        "#60275F",
+        "#FFD51B",
+        "#FFFFFF",
+        "#504B92",
+        "#EB1764",
+        "#14345A",
+        "#27D699"
+      ],
+      "accent": "#FFD51B"
     },
     {
       "id": "doorless-rise-fall-map-essay",
@@ -1074,9 +2053,24 @@
       "rhythm": "hold",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Mulai dari aksi figur. Perubahan cakupan peta menandai pergantian periode sebelum kembali ke konteks."
+      "background": "#067447",
+      "ink": "#FFF6D9",
+      "direction": "Gerakkan karakter potongan bersendi di depan blok warna tegas. Potong dari percakapan ke peta bersiluet dengan perubahan wilayah yang mengikuti cerita.",
+      "sourceName": "Bold Flat History Character & Map",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/rise-fall-map-essay",
+      "display": "Barlow",
+      "palette": [
+        "#F57783",
+        "#067447",
+        "#F5CD4B",
+        "#010026",
+        "#3CD96C",
+        "#F3B351",
+        "#181419",
+        "#FFF6D9",
+        "#679FA4"
+      ],
+      "accent": "#F5CD4B"
     },
     {
       "id": "doorless-siege-fortress-diagram",
@@ -1087,9 +2081,20 @@
       "rhythm": "trace",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Garis denah bangunan netral jadi acuan saat dinding dan lantai terurai menjadi penampang."
+      "background": "#699342",
+      "ink": "#201A1C",
+      "direction": "Gambar tempat sebagai denah relief berwarna dengan tepi tinta dan arsiran ukir. Pertahankan orientasinya saat tahun dan kondisi lingkungan berubah.",
+      "sourceName": "Siege Fortress Diagram",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/siege-fortress-diagram",
+      "display": "EB Garamond",
+      "palette": [
+        "#209FE4",
+        "#699342",
+        "#F5E3BD",
+        "#91232B",
+        "#201A1C"
+      ],
+      "accent": "#91232B"
     },
     {
       "id": "doorless-spotlight-map-flyover",
@@ -1100,9 +2105,22 @@
       "rhythm": "hold",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Sorot menyusuri relief 2D. Tahan di bentuk medan yang menerangkan belokan pada jalur."
+      "background": "#061827",
+      "ink": "#FFFDF6",
+      "direction": "Gunakan relief topografi malam dan sorot yang bergerak bersama subjek. Perlihatkan rute lewat jejak di permukaan lalu dekatkan kamera ke tempat tiba.",
+      "sourceName": "Dark Topographic Spotlight Map",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/spotlight-map-flyover",
+      "display": "Archivo Black",
+      "palette": [
+        "#061827",
+        "#137384",
+        "#55DDD3",
+        "#FFC134",
+        "#FA4939",
+        "#FFFDF6",
+        "#050506"
+      ],
+      "accent": "#FFC134"
     },
     {
       "id": "doorless-token-senate-diagram",
@@ -1113,9 +2131,21 @@
       "rhythm": "build",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Token berpindah ke kelompok hasil. Penghitung bertambah saat masing-masing tiba."
+      "background": "#EDE4CF",
+      "ink": "#201D19",
+      "direction": "Jadikan pilihan sebagai keping yang mengisi petak terukir. Hitung dari posisi keping yang terlihat dan gerakkan penentu hasil ketika susunannya berubah.",
+      "sourceName": "Senate Token Diagram",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/token-senate-diagram",
+      "display": "EB Garamond",
+      "palette": [
+        "#94B2CD",
+        "#DAC169",
+        "#201D19",
+        "#EDE4CF",
+        "#366BA5",
+        "#C14D3E"
+      ],
+      "accent": "#C14D3E"
     },
     {
       "id": "doorless-wealth-compounding",
@@ -1126,9 +2156,20 @@
       "rhythm": "trace",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Pita proporsional membawa jumlah ke periode berikutnya. Tahan di titik silang jika data menunjukkannya."
+      "background": "#395E3D",
+      "ink": "#FFFDF7",
+      "direction": "Campur tepi kertas sobek, goresan rapat, dan angka tinggi padat. Bangun kurva atau tumpukan menurut nilainya sambil memperlihatkan titik ketika dua besaran bersilangan.",
+      "sourceName": "Editorial Finance & Compounding",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/wealth-compounding",
+      "display": "Bebas Neue",
+      "palette": [
+        "#395E3D",
+        "#051B14",
+        "#FFFDF7",
+        "#F6C15A",
+        "#86BBA0"
+      ],
+      "accent": "#F6C15A"
     },
     {
       "id": "doorless-amerra-medical-3d",
@@ -1139,9 +2180,25 @@
       "rhythm": "hold",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Buka ilustrasi anatomi umum berlapis. Perbesar satu komponen dengan label yang mengikuti irisan."
+      "background": "#745F5E",
+      "ink": "#E4FFF6",
+      "direction": "Gunakan sudut makro klinis, permukaan halus, dan latar terang yang lembut. Singkap satu lapisan untuk memperlihatkan hubungan antara bagian dalam dan luar.",
+      "sourceName": "Clinical 3D Tissue Cutaway",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/amerra-medical-3d",
+      "display": "Barlow",
+      "palette": [
+        "#E4FFF6",
+        "#81C8B8",
+        "#204C3D",
+        "#FDD0C5",
+        "#FBD4DA",
+        "#FBEF56",
+        "#A7364F",
+        "#502628",
+        "#BBDFE6",
+        "#745F5E"
+      ],
+      "accent": "#FBEF56"
     },
     {
       "id": "doorless-anatomy-orbit-tutorial",
@@ -1152,9 +2209,21 @@
       "rhythm": "steps",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Perlihatkan dua tampak ilustrasi dengan penunjuk yang menempel pada bagian yang sama di tiap sudut."
+      "background": "#206E6B",
+      "ink": "#F2E4CB",
+      "direction": "Putar pandangan mengitari bentuk berlapis. Bedakan serat, selaput tembus cahaya, dan permukaan keras. Pertahankan garis keterangan pada bagiannya selama orbit.",
+      "sourceName": "3D Anatomy Orbit Tutorial",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/anatomy-orbit-tutorial",
+      "display": "Hanken Grotesk",
+      "palette": [
+        "#343C46",
+        "#B6C3D8",
+        "#F2E4CB",
+        "#AC3929",
+        "#FFDA43",
+        "#206E6B"
+      ],
+      "accent": "#FFDA43"
     },
     {
       "id": "doorless-ancient-athens-3d",
@@ -1165,9 +2234,22 @@
       "rhythm": "build",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Tumbuhkan garis denah menjadi tampak arsitektur 2D. Bagian muncul saat lokasi rujukannya aktif."
+      "background": "#9D8F75",
+      "ink": "#312429",
+      "direction": "Bangun tampak rekonstruksi dengan batu pucat, ritme kolom, dan tanah bertekstur. Turunkan kamera dari keseluruhan bangunan ke detail konstruksi yang diterangi matahari.",
+      "sourceName": "3D Classical Temple Reconstruction",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/ancient-athens-3d",
+      "display": "Libre Baskerville",
+      "palette": [
+        "#EEF2F5",
+        "#C4DBF2",
+        "#9094C0",
+        "#9D8F75",
+        "#312429",
+        "#3E2512",
+        "#483B46"
+      ],
+      "accent": "#3E2512"
     },
     {
       "id": "doorless-astrum-space-odyssey",
@@ -1178,9 +2260,22 @@
       "rhythm": "flow",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#e9ecdb",
-      "ink": "#243942",
-      "direction": "Mulai dengan gerak relatif benda. Penanda cahaya menuntun perhatian sebelum skala jarak diperluas."
+      "background": "#404A57",
+      "ink": "#F5FCFD",
+      "direction": "Buat lintasan kamera panjang melalui ruang hampa dengan sumber cahaya tunggal. Perlihatkan ukuran lewat siluet, atmosfer tipis, dan perpindahan dari benda dekat ke latar jauh.",
+      "sourceName": "Deep Space Planetary Flyby",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/astrum-space-odyssey",
+      "display": "Barlow",
+      "palette": [
+        "#04060A",
+        "#141C35",
+        "#404A57",
+        "#828377",
+        "#D5EEFD",
+        "#563A3C",
+        "#F5FCFD"
+      ],
+      "accent": "#D5EEFD"
     },
     {
       "id": "doorless-bio-cellular-micro",
@@ -1191,9 +2286,21 @@
       "rhythm": "build",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Cocokkan bentuk batas ketika berpindah dari ilustrasi jaringan umum ke potongan dan pembesaran sel."
+      "background": "#F2ACA3",
+      "ink": "#414990",
+      "direction": "Tampilkan permukaan organ lembut dalam potongan berlapis. Sambungkan skala organ ke jaringan lewat pembesaran bertahap dengan satu penunjuk yang tetap terbaca.",
+      "sourceName": "Clinical Anatomy & Cellular Cutaways",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/bio-cellular-micro",
+      "display": "Hanken Grotesk",
+      "palette": [
+        "#CDE7FA",
+        "#9F4225",
+        "#F2ACA3",
+        "#EBC184",
+        "#922E48",
+        "#414990"
+      ],
+      "accent": "#9F4225"
     },
     {
       "id": "doorless-blackhole-glsl",
@@ -1204,9 +2311,23 @@
       "rhythm": "flow",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Garis ilustratif melengkung di sekitar pusat yang tetap. Perbesar saat pembelokan terlihat."
+      "background": "#090519",
+      "ink": "#FFFDEB",
+      "direction": "Lengkungkan pita cahaya mengitari pusat gelap. Beri sisi yang bergerak berlawanan warna hangat dan dingin, lalu geser sudut pandang untuk memperlihatkan kedalaman.",
+      "sourceName": "Relativistic Black Hole",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/blackhole-glsl",
+      "display": "Space Grotesk",
+      "palette": [
+        "#090519",
+        "#56245E",
+        "#FF5321",
+        "#FFBF52",
+        "#3865FC",
+        "#8EEBFF",
+        "#FFFDEB",
+        "#FF1015"
+      ],
+      "accent": "#FF1015"
     },
     {
       "id": "doorless-canon-ship-turntable",
@@ -1217,9 +2338,20 @@
       "rhythm": "steps",
       "easing": "step",
       "captionAlign": "center",
-      "background": "#ecebe1",
-      "ink": "#263a43",
-      "direction": "Gantikan beberapa tampak vektor melalui satu posisi acuan. Versi samping menunjukkan jarak yang diberikan."
+      "background": "#101722",
+      "ink": "#D5D2BF",
+      "direction": "Letakkan subjek seperti model industri di hanggar. Orbitkan kamera melewati sambungan panel dan goresan halus, lalu luruskan ke tampak samping dengan kisi ukur.",
+      "sourceName": "Cinematic Ship Turntable",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/canon-ship-turntable",
+      "display": "Barlow",
+      "palette": [
+        "#101722",
+        "#718499",
+        "#D5D2BF",
+        "#EB4828",
+        "#FFC256"
+      ],
+      "accent": "#EB4828"
     },
     {
       "id": "doorless-cellular-bio-3d",
@@ -1230,9 +2362,24 @@
       "rhythm": "hold",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Partikel abstrak bergerak pada dua sisi tepi. Tahan pada perbedaan kepadatan yang terlihat."
+      "background": "#95C9C2",
+      "ink": "#4F0A1E",
+      "direction": "Susun membran tembus cahaya, isi granular, dan kontur yang berpendar dari belakang. Geser fokus antara permukaan dan lapisan dalam ketika kamera mendekat.",
+      "sourceName": "Bioluminescent Microscopic 3D Biology",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/cellular-bio-3d",
+      "display": "Hanken Grotesk",
+      "palette": [
+        "#4F0A1E",
+        "#E7C1C3",
+        "#032B34",
+        "#176864",
+        "#95C9C2",
+        "#C8ECF4",
+        "#29424E",
+        "#628997",
+        "#183643"
+      ],
+      "accent": "#176864"
     },
     {
       "id": "doorless-civic-infra-exploded",
@@ -1243,9 +2390,21 @@
       "rhythm": "trace",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Buka satu simpul jaringan, ikuti sinyal melintasi rakitan, lalu tunjukkan fungsi bagian pada skala kawasan."
+      "background": "#041626",
+      "ink": "#F6FAFF",
+      "direction": "Pisahkan susunan konsentris sepanjang satu sumbu. Jaga urutan lapisan, lalu ikuti satu garis cahaya saat melintas dari tampak potongan ke keseluruhan sistem.",
+      "sourceName": "Civic Infrastructure Exploded",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/civic-infra-exploded",
+      "display": "Barlow",
+      "palette": [
+        "#041626",
+        "#126479",
+        "#73DDE8",
+        "#FF9845",
+        "#FFE0A1",
+        "#F6FAFF"
+      ],
+      "accent": "#FF9845"
     },
     {
       "id": "doorless-clean-vector-explainer",
@@ -1256,9 +2415,21 @@
       "rhythm": "flow",
       "easing": "ease-out",
       "captionAlign": "center",
-      "background": "#e6eee4",
-      "ink": "#243441",
-      "direction": "Ubah posisi dan pose dengan perhentian lembut. Siluet dan bidang paralaks mengatur perpindahan fokus."
+      "background": "#162A45",
+      "ink": "#FFF8E6",
+      "direction": "Gunakan bidang vektor bersih, siluet bulat, dan gradasi senja. Gerakkan bagian yang terhubung dari sendinya dan pisahkan lapisan lanskap dengan paralaks lembut.",
+      "sourceName": "Clean Vector Explainer",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/clean-vector-explainer",
+      "display": "Quicksand",
+      "palette": [
+        "#B9E6F7",
+        "#162A45",
+        "#FF7848",
+        "#3677F6",
+        "#16B994",
+        "#FFF8E6"
+      ],
+      "accent": "#FF7848"
     },
     {
       "id": "doorless-clinical-procedure-3d",
@@ -1269,9 +2440,20 @@
       "rhythm": "steps",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Tunjukkan perubahan bentuk pada ilustrasi anatomi umum. Isi penampang dan pointer bergerak terpisah."
+      "background": "#072A34",
+      "ink": "#FFF6E9",
+      "direction": "Gunakan model anatomi halus di depan latar hijau kebiruan. Tampilkan perubahan tahap dari sudut tetap, dengan kedalaman lapisan terlihat melalui tepi potongan.",
+      "sourceName": "Clinical Procedures & Childbirth in 3D",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/clinical-procedure-3d",
+      "display": "Barlow",
+      "palette": [
+        "#072A34",
+        "#12666B",
+        "#ECA378",
+        "#D87561",
+        "#FFF6E9"
+      ],
+      "accent": "#D87561"
     },
     {
       "id": "doorless-cosmos-ambient-odyssey",
@@ -1282,9 +2464,21 @@
       "rhythm": "hold",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Bidang latar hanyut pada laju berbeda. Shot panjang memperjelas jarak terhadap benda yang sudah bergerak."
+      "background": "#02040C",
+      "ink": "#FFF6E9",
+      "direction": "Susun partikel pada beberapa kedalaman dan hubungkan gugus rapat dengan serabut cahaya. Lewatkan kamera perlahan di antara gugus dengan pijar aditif lembut.",
+      "sourceName": "Ambient Cosmos Odyssey",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/cosmos-ambient-odyssey",
+      "display": "Space Grotesk",
+      "palette": [
+        "#02040C",
+        "#235796",
+        "#91DFFF",
+        "#856ACD",
+        "#FE948E",
+        "#FFF6E9"
+      ],
+      "accent": "#FE948E"
     },
     {
       "id": "doorless-crash-physics-3d",
@@ -1295,9 +2489,22 @@
       "rhythm": "compare",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Ikuti dua balok netral sampai kontak. Bekukan arah sebelum dan sesudah dengan vektor sendiri."
+      "background": "#24272B",
+      "ink": "#FBF3B7",
+      "direction": "Pakai tayangan ulang gerak dalam ruang tiga dimensi, garis lintasan yang tertinggal, dan jeda pada saat kontak. Jaga orientasi agar arah perubahan gerak tetap jelas.",
+      "sourceName": "3D Vehicle Trajectory & Impact Physics",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/crash-physics-3d",
+      "display": "Barlow",
+      "palette": [
+        "#D8E233",
+        "#A8D3EA",
+        "#C4BDB7",
+        "#24272B",
+        "#5A181F",
+        "#FBF3B7",
+        "#A0E9CF"
+      ],
+      "accent": "#D8E233"
     },
     {
       "id": "doorless-dopamine-brain-spike",
@@ -1308,9 +2515,23 @@
       "rhythm": "rapid",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Pulsa ilustratif berjalan di jalur. Grafik umum merespons pada skala waktu yang sama."
+      "background": "#000000",
+      "ink": "#FFFFFF",
+      "direction": "Gambarkan ruang antarlapisan secara tembus pandang. Pakai penanda partikel terang dan hubungkan perubahan alirannya dengan kurva respons yang bergerak serempak.",
+      "sourceName": "Neural Pathway Medical Diagram",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/dopamine-brain-spike",
+      "display": "IBM Plex Mono",
+      "palette": [
+        "#000000",
+        "#081478",
+        "#244BFF",
+        "#FFF576",
+        "#48C474",
+        "#FFA36D",
+        "#81E6CA",
+        "#FFFFFF"
+      ],
+      "accent": "#244BFF"
     },
     {
       "id": "doorless-engineering-force-diagram",
@@ -1321,9 +2542,21 @@
       "rhythm": "compare",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Panah berubah arah atau panjang pada garis ukur tetap. Inset menunjukkan akibat pada bagian terhubung."
+      "background": "#080F28",
+      "ink": "#FAFCFF",
+      "direction": "Gambar penampang ortografis, panah besaran, dan kurva pengukuran pada koordinat yang sama. Ubah panjang panah seiring perubahan geometri bagian yang diukur.",
+      "sourceName": "Engineering Force Diagram",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/engineering-force-diagram",
+      "display": "IBM Plex Mono",
+      "palette": [
+        "#073782",
+        "#080F28",
+        "#900037",
+        "#49DEFF",
+        "#FFD458",
+        "#FAFCFF"
+      ],
+      "accent": "#49DEFF"
     },
     {
       "id": "doorless-evolution-agent-blobs",
@@ -1334,9 +2567,21 @@
       "rhythm": "flow",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Kelompok token abstrak berubah ukuran. Kurva mencatat perubahan jumlah pada waktu yang sama."
+      "background": "#1B1C1E",
+      "ink": "#F6F3EB",
+      "direction": "Gerakkan populasi figur mungil di arena terbuka dengan variasi pose per individu. Sinkronkan pertemuan mereka dan kurva jumlah tiap kelompok.",
+      "sourceName": "Evolutionary Blob Agents",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/evolution-agent-blobs",
+      "display": "Quicksand",
+      "palette": [
+        "#1B1C1E",
+        "#F6F3EB",
+        "#F4EC66",
+        "#4799BF",
+        "#EF705B",
+        "#FFBD29"
+      ],
+      "accent": "#FFBD29"
     },
     {
       "id": "doorless-exploded-3d",
@@ -1347,9 +2592,21 @@
       "rhythm": "build",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Urutkan komponen pada satu poros lalu buka irisan. Kembalikan komponen satu per satu dengan penunjuk terikat."
+      "background": "#101C29",
+      "ink": "#63F5BD",
+      "direction": "Uraikan satu konstruksi menjadi lapisan yang terdaftar pada sumbu sama. Tunjukkan sirip, rongga, dan bidang potong dengan garis aliran serta label tertambat.",
+      "sourceName": "3D Compute Node Cutaway",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/exploded-3d",
+      "display": "IBM Plex Mono",
+      "palette": [
+        "#101C29",
+        "#C7D4DE",
+        "#E58649",
+        "#42D7FF",
+        "#63F5BD",
+        "#FFC266"
+      ],
+      "accent": "#42D7FF"
     },
     {
       "id": "doorless-globaldata-3d-scale",
@@ -1360,9 +2617,22 @@
       "rhythm": "compare",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Ikuti deret objek pada bidang pembanding. Berhenti dengan objek kecil dan besar di frame yang sama."
+      "background": "#343434",
+      "ink": "#F4F4F4",
+      "direction": "Tempatkan subjek pada alas reflektif dan garis tanah yang sama. Gerakkan kamera sejajar deretan ukuran sambil menjaga label ukuran menempel pada setiap siluet.",
+      "sourceName": "Dark Studio 3D Scale Arena",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/globaldata-3d-scale",
+      "display": "Bebas Neue",
+      "palette": [
+        "#000000",
+        "#545454",
+        "#343434",
+        "#C0B9B3",
+        "#BABDC4",
+        "#C3B09C",
+        "#F4F4F4"
+      ],
+      "accent": "#C3B09C"
     },
     {
       "id": "doorless-heritage-architecture-walk",
@@ -1373,9 +2643,22 @@
       "rhythm": "flow",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Bidang terbuka mengikuti urutan ruang. Detail muncul pada lokasi yang bisa dikenali dari denah."
+      "background": "#342924",
+      "ink": "#F0E3CB",
+      "direction": "Bawa kamera menyusuri ruang arsitektur pada tinggi mata. Perlihatkan tekstur tiap bahan dan buka atap dalam urutan yang mengikuti struktur penyangganya.",
+      "sourceName": "Heritage Architecture Walk",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/heritage-architecture-walk",
+      "display": "EB Garamond",
+      "palette": [
+        "#F0E3CB",
+        "#CBB494",
+        "#AA5032",
+        "#762F2B",
+        "#C99C51",
+        "#394638",
+        "#342924"
+      ],
+      "accent": "#C99C51"
     },
     {
       "id": "doorless-hoog-3d-monolith",
@@ -1386,9 +2669,21 @@
       "rhythm": "hold",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Buka satu bagian dari profil struktur besar. Penunjuk memperlihatkan hubungan penopang dengan bagian utuh."
+      "background": "#1F2520",
+      "ink": "#F3F6F5",
+      "direction": "Bangun maket sipil dari massa geometris bersih, dengan air atau lantai yang memantul. Tunjukkan satu perubahan konstruksi dari sudut stabil dan beri garis penunjuk pendek.",
+      "sourceName": "Stylized 3D Civil Engineering",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/hoog-3d-monolith",
+      "display": "Hanken Grotesk",
+      "palette": [
+        "#DEDBCD",
+        "#944347",
+        "#C98A37",
+        "#12181E",
+        "#1F2520",
+        "#F3F6F5"
+      ],
+      "accent": "#C98A37"
     },
     {
       "id": "doorless-industrial-flow-cutaway",
@@ -1399,9 +2694,20 @@
       "rhythm": "flow",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Pita aliran melewati beberapa ruang. Buka perubahan pada simpul tertentu dengan dinding tetap sebagai acuan."
+      "background": "#030608",
+      "ink": "#FFF126",
+      "direction": "Buka dinding alat pada satu sisi. Tunjukkan aliran dengan partikel berarah serta perbedaan warna antarfase, sambil mempertahankan bentuk luarnya.",
+      "sourceName": "Industrial Flow Cutaway",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/industrial-flow-cutaway",
+      "display": "Barlow",
+      "palette": [
+        "#030608",
+        "#94DFE9",
+        "#D7DFE6",
+        "#FF941B",
+        "#FFF126"
+      ],
+      "accent": "#FF941B"
     },
     {
       "id": "doorless-kurzgesagt-cosmos",
@@ -1412,9 +2718,23 @@
       "rhythm": "build",
       "easing": "ease-out",
       "captionAlign": "center",
-      "background": "#e6eee4",
-      "ink": "#243441",
-      "direction": "Utamakan siluet datar dan ukuran berjenjang. Satu perubahan bentuk membawa penonton dari penyebab ke akibat."
+      "background": "#78EBF9",
+      "ink": "#3D1662",
+      "direction": "Susun karakter serta lingkungan dari siluet vektor bulat bertingkat. Berpindah dari bentang luas ke detail kecil lewat paralaks lembut.",
+      "sourceName": "Flat Vector Science Cosmos",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/kurzgesagt-cosmos",
+      "display": "Quicksand",
+      "palette": [
+        "#78EBF9",
+        "#56FFE8",
+        "#153E32",
+        "#3D1662",
+        "#FF5770",
+        "#ED278F",
+        "#FFD349",
+        "#F2FFFA"
+      ],
+      "accent": "#ED278F"
     },
     {
       "id": "doorless-lesics-engineering-3d",
@@ -1425,9 +2745,24 @@
       "rhythm": "steps",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Penanda fase berputar sementara tiap komponen aktif pada waktunya. Tahan perubahan sebelum berlanjut."
+      "background": "#BFC1C3",
+      "ink": "#29292C",
+      "direction": "Buka selubung untuk memperlihatkan hubungan bagian bergerak. Pasangkan gerak mekanis dan grafik sinyal di panel sebelah pada fase yang sama.",
+      "sourceName": "3D Electromechanical Cutaway",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/lesics-engineering-3d",
+      "display": "IBM Plex Mono",
+      "palette": [
+        "#F2F2F2",
+        "#9E9E9E",
+        "#29292C",
+        "#BFC1C3",
+        "#CB733B",
+        "#00F2FA",
+        "#F4AC19",
+        "#00C848",
+        "#FFED16"
+      ],
+      "accent": "#FFED16"
     },
     {
       "id": "doorless-machine-cutaway-3d",
@@ -1438,9 +2773,21 @@
       "rhythm": "trace",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Pertahankan poros sebagai acuan. Bagian bergerak masing-masing sesuai sambungannya di penampang."
+      "background": "#090A0C",
+      "ink": "#C6CDD2",
+      "direction": "Sejajarkan kulit luar dan bagian bergerak pada satu sumbu. Kunci sambungan pada pivot, bedakan ruang aktif dengan warna, dan lacak geraknya dengan penunjuk.",
+      "sourceName": "3D Engineering Cutaway",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/machine-cutaway-3d",
+      "display": "Barlow",
+      "palette": [
+        "#090A0C",
+        "#F4B633",
+        "#C6CDD2",
+        "#40C363",
+        "#169BFF",
+        "#FF5627"
+      ],
+      "accent": "#169BFF"
     },
     {
       "id": "doorless-motorsport-crash-replay",
@@ -1451,9 +2798,21 @@
       "rhythm": "steps",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Putar ulang lintasan netral dari atas. Tautkan waktu ke grafik laju dan tahan dekat perubahan arah."
+      "background": "#58595D",
+      "ink": "#F7FAFF",
+      "direction": "Tautkan kamera replay pada lintasan. Tampilkan pita jejak, titik kontak, dan telemetri tepat pada waktu kejadian saat gerakan diperlambat.",
+      "sourceName": "Motorsport Crash Replay",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/motorsport-crash-replay",
+      "display": "Barlow",
+      "palette": [
+        "#E71024",
+        "#1353C7",
+        "#FFC328",
+        "#58595D",
+        "#0B1018",
+        "#F7FAFF"
+      ],
+      "accent": "#FFC328"
     },
     {
       "id": "doorless-nasa-cosmos-sim",
@@ -1464,9 +2823,23 @@
       "rhythm": "trace",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Jejak orbit dan plot bergerak bersama. Detail melekat ke posisi awal saat berpindah dari sistem ke objek."
+      "background": "#060606",
+      "ink": "#FDF8B1",
+      "direction": "Sisakan ruang hitam luas di sekitar fenomena terang. Gunakan geometri orbit dan pembelokan cahaya untuk menentukan pergerakan kamera dan bentuk jejak.",
+      "sourceName": "Scientific Orbital & Space Simulation",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/nasa-cosmos-sim",
+      "display": "IBM Plex Mono",
+      "palette": [
+        "#060606",
+        "#1B1C30",
+        "#80604E",
+        "#9991B8",
+        "#E1D6E7",
+        "#F67720",
+        "#F9D972",
+        "#FDF8B1"
+      ],
+      "accent": "#F67720"
     },
     {
       "id": "doorless-nautical-diagram-cutaway",
@@ -1477,9 +2850,22 @@
       "rhythm": "hold",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Garis permukaan tetap saat objek dan isi bergeser. Irisan memperlihatkan perubahan relatif terhadap garis."
+      "background": "#04224A",
+      "ink": "#F6FBFF",
+      "direction": "Tahan permukaan air sebagai garis acuan. Putar penampang terhadap garis itu dan bedakan besaran dengan panah yang berawal tepat dari titik ukurnya.",
+      "sourceName": "Nautical Engineering Cutaways",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/nautical-diagram-cutaway",
+      "display": "Barlow",
+      "palette": [
+        "#04224A",
+        "#007ACE",
+        "#67E5FF",
+        "#F6FBFF",
+        "#FF9827",
+        "#FF303A",
+        "#B5FF32"
+      ],
+      "accent": "#FF9827"
     },
     {
       "id": "doorless-organ-physiology-anim",
@@ -1490,9 +2876,24 @@
       "rhythm": "trace",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Gerakkan unsur ilustratif di saluran umum. Inset memberi tahu apa yang berubah pada cabang terpilih."
+      "background": "#4D767A",
+      "ink": "#FFFFFF",
+      "direction": "Pertahankan satu lintasan berwarna yang terbaca dari luar. Bawa kamera masuk ke potongan pembuluh dengan sel, lapisan cairan, dan label tertambat.",
+      "sourceName": "Clean Clinical Anatomy & Bloodflow",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/organ-physiology-anim",
+      "display": "Hanken Grotesk",
+      "palette": [
+        "#FFFFFF",
+        "#0D0306",
+        "#AA060D",
+        "#D9B078",
+        "#101010",
+        "#213EB2",
+        "#FEAA9C",
+        "#783B91",
+        "#4D767A"
+      ],
+      "accent": "#FEAA9C"
     },
     {
       "id": "doorless-pharma-moa-whiteboard",
@@ -1503,9 +2904,22 @@
       "rhythm": "steps",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Penanda mengikuti pertemuan dua bentuk abstrak. Tahan sampai perubahan keadaan kedua bentuk terlihat."
+      "background": "#FFFFFF",
+      "ink": "#131315",
+      "direction": "Gambar hubungan seperti spidol di atas papan putih. Gunakan bentuk yang saling pas untuk sambungan dan hubungkan tampak luas ke detail melalui inset.",
+      "sourceName": "Pharmacology MOA Whiteboard",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/pharma-moa-whiteboard",
+      "display": "Hanken Grotesk",
+      "palette": [
+        "#FFFFFF",
+        "#131315",
+        "#39B7F6",
+        "#F3B4A7",
+        "#247E55",
+        "#8346B5",
+        "#C82B39"
+      ],
+      "accent": "#C82B39"
     },
     {
       "id": "doorless-science-scale-journeys",
@@ -1516,9 +2930,24 @@
       "rhythm": "build",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Benda referensi yang sama menjembatani detail kecil dan konteks besar. Label skala mengikuti tiap pembesaran."
+      "background": "#000000",
+      "ink": "#F9F6E8",
+      "direction": "Lewati beberapa orde skala dengan gerak kamera yang berlanjut. Bedakan lapisan lewat relief awan, kilap permukaan, dan filamen berpijar.",
+      "sourceName": "3D Aerospace & Cosmic Scale",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/science-scale-journeys",
+      "display": "Barlow",
+      "palette": [
+        "#CFD4C4",
+        "#525E69",
+        "#F9F6E8",
+        "#B1110C",
+        "#E87F36",
+        "#483C6C",
+        "#3D84B2",
+        "#112732",
+        "#000000"
+      ],
+      "accent": "#E87F36"
     },
     {
       "id": "doorless-speculative-ship-systems",
@@ -1529,9 +2958,21 @@
       "rhythm": "build",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Isolasi satu subsistem kendaraan netral. Jejak ilustratif meneruskan fokus ke koneksi sebelum susunan dirakit."
+      "background": "#DA2139",
+      "ink": "#F4F6F8",
+      "direction": "Gunakan kulit panel keras, potongan melintang, dan komponen bercahaya. Tambatkan anotasi ke modul terbuka dan orbitkan kamera untuk memperlihatkan kedudukannya.",
+      "sourceName": "Speculative Ship Systems",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/speculative-ship-systems",
+      "display": "Space Grotesk",
+      "palette": [
+        "#FFCC00",
+        "#0A0B0D",
+        "#F9E3C7",
+        "#DA2139",
+        "#71E8FF",
+        "#F4F6F8"
+      ],
+      "accent": "#FFCC00"
     },
     {
       "id": "doorless-structural-load-sketch",
@@ -1542,9 +2983,22 @@
       "rhythm": "trace",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Buka jalur dari titik gaya ke penyangga pada sketsa. Plot hanya mengikuti besaran yang diberikan."
+      "background": "#1C618D",
+      "ink": "#FFE451",
+      "direction": "Gambar penampang pada skala tetap. Hubungkan arsiran bahan, panah gaya, dan garis momen sehingga perubahan beban terbaca pada gambar yang sama.",
+      "sourceName": "Structural Load Sketches",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/structural-load-sketch",
+      "display": "IBM Plex Mono",
+      "palette": [
+        "#0B4067",
+        "#1C618D",
+        "#A6592E",
+        "#D3D6D8",
+        "#FF493C",
+        "#FFE451",
+        "#79F591"
+      ],
+      "accent": "#79F591"
     },
     {
       "id": "doorless-wealth-scale-skyscraper",
@@ -1555,9 +3009,21 @@
       "rhythm": "compare",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Cocokkan objek dan pembanding perkotaan. Penggaris terpisah menempel pada ukuran yang sedang dibandingkan."
+      "background": "#040710",
+      "ink": "#FAFCFF",
+      "direction": "Susun nilai dari unit berulang berukuran tetap. Mulai dari satu unit lalu tarik kamera hingga benda, gedung, dan kota menjadi acuan skala berurutan.",
+      "sourceName": "3D City-Scale Size Comparison",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/wealth-scale-skyscraper",
+      "display": "Archivo Black",
+      "palette": [
+        "#040710",
+        "#1467D3",
+        "#FFEA19",
+        "#FF2010",
+        "#FAFCFF",
+        "#E8A62C"
+      ],
+      "accent": "#FF2010"
     },
     {
       "id": "doorless-cgpgrey-stick-logic",
@@ -1568,9 +3034,25 @@
       "rhythm": "rapid",
       "easing": "step",
       "captionAlign": "center",
-      "background": "#e6eee4",
-      "ink": "#243441",
-      "direction": "Satu gestur memperlihatkan keputusan. Cut ke hasil, lalu tarik sambungan ke cabang yang disebabkan."
+      "background": "#B4B4B4",
+      "ink": "#050505",
+      "direction": "Gambar figur hitam tipis pada kertas polos. Bedakan pilihan dengan satu warna per kelompok dan pindah cepat antara papan logika dan pose reaksi.",
+      "sourceName": "Monochrome Stick-Figure Logic",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/cgpgrey-stick-logic",
+      "display": "Archivo",
+      "palette": [
+        "#050505",
+        "#D4D4D4",
+        "#B4B4B4",
+        "#393F49",
+        "#487EA4",
+        "#6C8F59",
+        "#183998",
+        "#C21223",
+        "#087458",
+        "#F9CE49"
+      ],
+      "accent": "#183998"
     },
     {
       "id": "doorless-desktop-stickman-studio",
@@ -1581,9 +3063,21 @@
       "rhythm": "rapid",
       "easing": "ease-out",
       "captionAlign": "center",
-      "background": "#e6eee4",
-      "ink": "#243441",
-      "direction": "Figur menggerakkan alat pada kanvas generik. Tunjukkan perubahan alat segera setelah interaksi."
+      "background": "#191732",
+      "ink": "#F8F5FF",
+      "direction": "Jadikan batas jendela desktop sebagai bagian dari panggung. Gerakkan figur dari sendi dan teruskan aksinya melintasi bingkai antarmuka.",
+      "sourceName": "Desktop Stickman Animation",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/desktop-stickman-studio",
+      "display": "Space Grotesk",
+      "palette": [
+        "#191732",
+        "#FF5724",
+        "#FFBD54",
+        "#10E6DC",
+        "#346CFA",
+        "#F8F5FF"
+      ],
+      "accent": "#FF5724"
     },
     {
       "id": "doorless-domain-knowledge-poster",
@@ -1594,9 +3088,21 @@
       "rhythm": "trace",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#202f3b",
-      "ink": "#f9e8ce",
-      "direction": "Tinjauan bergerak dari pusat konsep ke simpul di bidang yang sama. Jejak kunjungan mengikat konteks."
+      "background": "#DAADE2",
+      "ink": "#211B23",
+      "direction": "Gambar satu poster penuh cabang dengan huruf tangan dan ikon kecil. Gerakkan kamera sepanjang hubungan antaride sambil mempertahankan letak cabang sebelumnya.",
+      "sourceName": "Subject Map & Knowledge Poster",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/domain-knowledge-poster",
+      "display": "Quicksand",
+      "palette": [
+        "#FFBDA8",
+        "#A9D9EF",
+        "#DAADE2",
+        "#ACD488",
+        "#FFF6DD",
+        "#211B23"
+      ],
+      "accent": "#FFBDA8"
     },
     {
       "id": "doorless-domino-chain-3d",
@@ -1607,9 +3113,21 @@
       "rhythm": "build",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Bagian bergerak setelah bersentuhan. Perlambat satu kontak lalu percepat setelah polanya jelas."
+      "background": "#908547",
+      "ink": "#22282D",
+      "direction": "Susun benda berulang dalam skala yang terus membesar, dengan takik dan bayangan kontak. Teruskan gerakan melalui pertemuan tepi dan ikuti perbesarannya dari samping.",
+      "sourceName": "Exponential Domino Chain",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/domino-chain-3d",
+      "display": "Archivo Black",
+      "palette": [
+        "#D9DEDA",
+        "#596976",
+        "#EFD9AC",
+        "#908547",
+        "#91BEED",
+        "#22282D"
+      ],
+      "accent": "#EFD9AC"
     },
     {
       "id": "doorless-illustrated-civilization-story",
@@ -1620,9 +3138,24 @@
       "rhythm": "steps",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Garis tangan menggambar objek yang diperlukan. Figur dan simbol masuk pada peralihan bab."
+      "background": "#232726",
+      "ink": "#DCDCDC",
+      "direction": "Gambar sejarah sebagai panel tinta dan kapur dengan karakter potongan. Sisipkan detail artefak seperti cetakan pada kertas, lalu buka satu panel per ketukan.",
+      "sourceName": "Hand-Drawn Chalkboard History",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/illustrated-civilization-story",
+      "display": "Source Serif 4",
+      "palette": [
+        "#232726",
+        "#242328",
+        "#DCDCDC",
+        "#171219",
+        "#F3C441",
+        "#E6C68B",
+        "#BD2A3A",
+        "#27728B",
+        "#614B78"
+      ],
+      "accent": "#F3C441"
     },
     {
       "id": "doorless-mindset-minimal-ink",
@@ -1633,9 +3166,20 @@
       "rhythm": "hold",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Satu bentuk berkembang lewat perubahan kecil di bidang lapang. Beri jeda setelah setiap keadaan."
+      "background": "#30302F",
+      "ink": "#FAF7EF",
+      "direction": "Gunakan garis kapur terang dan satu tanda merah di atas bidang arang. Beri isyarat lewat gestur kecil dan bentuk tulisan tangan di ruang kosong.",
+      "sourceName": "Minimal Ink Mindset Essays",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/mindset-minimal-ink",
+      "display": "Quicksand",
+      "palette": [
+        "#30302F",
+        "#FAF7EF",
+        "#FF6461",
+        "#B6B5AD",
+        "#454542"
+      ],
+      "accent": "#FF6461"
     },
     {
       "id": "doorless-pareto-80-20-lever",
@@ -1646,9 +3190,20 @@
       "rhythm": "compare",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#f1eadf",
-      "ink": "#28252b",
-      "direction": "Tuas dan token menunjukkan data yang diberikan. Pindah penekanan ketika distribusi berubah."
+      "background": "#F5B638",
+      "ink": "#101013",
+      "direction": "Jadikan daya ungkit sebagai dasar komposisi. Beri garis luar tinta dan ubah posisi beban terhadap satu poros yang terlihat.",
+      "sourceName": "Minimalist Productivity & Lever Diagram",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/pareto-80-20-lever",
+      "display": "Archivo Black",
+      "palette": [
+        "#F8F8F8",
+        "#009ECC",
+        "#E9090B",
+        "#F5B638",
+        "#101013"
+      ],
+      "accent": "#E9090B"
     },
     {
       "id": "doorless-schooloflife-vintage-collage",
@@ -1659,9 +3214,25 @@
       "rhythm": "hold",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Samakan satu bentuk pada potongan bertekstur ketika berpindah shot. Pakai reaksi singkat untuk menjelaskan akibat."
+      "background": "#FCFCFC",
+      "ink": "#0F0E0D",
+      "direction": "Satukan potret cetak, siluet potongan, dan tinta dua warna di atas serat kertas. Sambung dua adegan lewat benda dengan bentuk atau arah putar yang sama.",
+      "sourceName": "Vintage Paper-Collage Essay",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/schooloflife-vintage-collage",
+      "display": "Newsreader",
+      "palette": [
+        "#CE9E54",
+        "#F8D5B5",
+        "#8C4845",
+        "#8A6F42",
+        "#60493B",
+        "#C8ACDD",
+        "#F74F0E",
+        "#13E3CB",
+        "#0F0E0D",
+        "#FCFCFC"
+      ],
+      "accent": "#F74F0E"
     },
     {
       "id": "doorless-stick-qa-history",
@@ -1672,9 +3243,21 @@
       "rhythm": "steps",
       "easing": "step",
       "captionAlign": "center",
-      "background": "#e6eee4",
-      "ink": "#243441",
-      "direction": "Figur menunjuk properti saat bertanya. Jawaban muncul lewat perubahan properti atau peta."
+      "background": "#0B2B51",
+      "ink": "#FFFCF1",
+      "direction": "Ajukan pertanyaan dengan pose karakter sederhana dan huruf besar. Potong ke jawaban berbentuk benda atau peta lalu kembalikan reaksi tokoh dalam tempo singkat.",
+      "sourceName": "Stick-Figure History Q&A",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/stick-qa-history",
+      "display": "Quicksand",
+      "palette": [
+        "#507B9D",
+        "#0B2B51",
+        "#FFFCF1",
+        "#D63245",
+        "#F9C34D",
+        "#17171D"
+      ],
+      "accent": "#F9C34D"
     },
     {
       "id": "doorless-cyberpunk-glitch",
@@ -1685,9 +3268,20 @@
       "rhythm": "rapid",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#202f3b",
-      "ink": "#f9e8ce",
-      "direction": "Perubahan status memicu pergeseran panel dan jejak singkat. Tahan grafik setelah status terbaca."
+      "background": "#0F1117",
+      "ink": "#F8FAFC",
+      "direction": "Potong massa obsidian menjadi lapisan miring. Geser irisan sedikit demi sedikit sehingga inti merah, tepi mengilap, dan pantulan lantai bergantian terlihat.",
+      "sourceName": "Industrial Glitch HUD",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/cyberpunk-glitch",
+      "display": "Space Grotesk",
+      "palette": [
+        "#0F1117",
+        "#1B1F2A",
+        "#F43F5E",
+        "#22D3EE",
+        "#F8FAFC"
+      ],
+      "accent": "#22D3EE"
     },
     {
       "id": "doorless-liquid-glass-manifesto",
@@ -1698,9 +3292,20 @@
       "rhythm": "hold",
       "easing": "linear",
       "captionAlign": "left",
-      "background": "#312b2a",
-      "ink": "#fff0ce",
-      "direction": "Bidang transparan 2D melewati fokus untuk mengungkap informasi. Teks tetap selama lapisan bergerak."
+      "background": "#FBF9F5",
+      "ink": "#14161C",
+      "direction": "Tumpuk kaca bening, bidang buram, dan aksen warna murni. Gerakkan bidang optik melalui subjek sehingga pembiasan dan fokus menjadi transisinya.",
+      "sourceName": "Liquid Glass & Serif Manifesto",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/liquid-glass-manifesto",
+      "display": "Instrument Serif",
+      "palette": [
+        "#FBF9F5",
+        "#14161C",
+        "#E11D48",
+        "#93C5FD",
+        "#5A5E6B"
+      ],
+      "accent": "#E11D48"
     },
     {
       "id": "doorless-quantum-fluid-shader",
@@ -1711,9 +3316,20 @@
       "rhythm": "flow",
       "easing": "smooth",
       "captionAlign": "left",
-      "background": "#e8efef",
-      "ink": "#193745",
-      "direction": "Pola gelombang tumbuh dari pusat. Tahan pada pertemuan simpul agar perubahan terbaca."
+      "background": "#1B1F2A",
+      "ink": "#E2E8F0",
+      "direction": "Gunakan banyak partikel reflektif untuk memperlihatkan simpul dan perut gelombang. Geser pola di atas bidang gelap yang tetap diam.",
+      "sourceName": "Iridescent Wavefield",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/quantum-fluid-shader",
+      "display": "Space Grotesk",
+      "palette": [
+        "#0F1117",
+        "#1B1F2A",
+        "#38BDF8",
+        "#E2E8F0",
+        "#F59E0B"
+      ],
+      "accent": "#F59E0B"
     },
     {
       "id": "doorless-sports-telestrator",
@@ -1724,9 +3340,22 @@
       "rhythm": "steps",
       "easing": "step",
       "captionAlign": "left",
-      "background": "#eaece5",
-      "ink": "#203132",
-      "direction": "Bekukan gerak pada titik keputusan dalam olahraga aman. Gambar jejak lalu lanjutkan dengan pembanding."
+      "background": "#128455",
+      "ink": "#FFFEF2",
+      "direction": "Bekukan aksi saat hubungan posisi terbaca, gambar garis analisis di atasnya, lalu lanjutkan dari pose yang sama. Pertahankan perspektif lapangan pada anotasi.",
+      "sourceName": "3D Sports Tactical Telestrator",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/sports-telestrator",
+      "display": "Barlow",
+      "palette": [
+        "#2BCE7D",
+        "#128455",
+        "#FFDA59",
+        "#101827",
+        "#F5FF40",
+        "#ED3651",
+        "#FFFEF2"
+      ],
+      "accent": "#F5FF40"
     },
     {
       "id": "doorless-swiss-kinetic",
@@ -1737,9 +3366,20 @@
       "rhythm": "compare",
       "easing": "ease-out",
       "captionAlign": "left",
-      "background": "#222b2d",
-      "ink": "#fff4d8",
-      "direction": "Dua tingkat teks bergerak dari arah berbeda dan mengunci pada kisi sebelum hierarki berganti."
+      "background": "#F4F1EA",
+      "ink": "#0D0D0D",
+      "direction": "Kunci huruf dan bidang ke kolom modular yang sama. Geser dua baris ke arah berlawanan lalu hentikan tepat di garis kisi.",
+      "sourceName": "Swiss Grid Typography",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/swiss-kinetic",
+      "display": "Archivo Black",
+      "palette": [
+        "#F4F1EA",
+        "#0D0D0D",
+        "#FF3B00",
+        "#2563EB",
+        "#78716C"
+      ],
+      "accent": "#2563EB"
     },
     {
       "id": "doorless-teded-editorial-cutout",
@@ -1750,9 +3390,30 @@
       "rhythm": "hold",
       "easing": "smooth",
       "captionAlign": "center",
-      "background": "#e6eee4",
-      "ink": "#243441",
-      "direction": "Siluet kertas bergerak pada kedalaman berbeda. Bentuk satu properti menyambung ke shot berikutnya."
+      "background": "#F4AC9C",
+      "ink": "#321F19",
+      "direction": "Bangun karakter dari kertas berengsel di antara lapisan lanskap berbutir. Gunakan lintasan lengkung dan beda kecepatan antarlapisan untuk menunjukkan jarak.",
+      "sourceName": "Storybook Paper-Cut Animation",
+      "sourceUrl": "https://github.com/doorlessai/explainer-video/tree/54a75ec737d3f184998b5efeff1e823d6253c048/styles/teded-editorial-cutout",
+      "display": "Source Serif 4",
+      "palette": [
+        "#86AEA2",
+        "#5FB7A5",
+        "#A5AF9D",
+        "#5C6D45",
+        "#F4AC9C",
+        "#D76343",
+        "#B5DAE3",
+        "#DACD7E",
+        "#F3AF45",
+        "#272849",
+        "#321F19"
+      ],
+      "accent": "#D76343"
     }
-  ]
+  ],
+  "sourceRevisions": {
+    "doorlessai/explainer-video": "54a75ec737d3f184998b5efeff1e823d6253c048",
+    "lemomo-ai/lemo-opuscar": "439b98af08b04400f8fd8a8dd19cd773c0c96532"
+  }
 }

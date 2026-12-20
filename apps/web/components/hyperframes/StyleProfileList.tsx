@@ -1,19 +1,19 @@
 'use client'
 
 import { useState } from 'react'
-import { CATALOG_PROFILES } from '../../../../packages/hyperframes/src/luna-profiles'
+import { CATALOG_PROFILES, matchesLunaProfile } from '../../../../packages/hyperframes/src/luna-profiles'
 import styles from './hyperframes.module.css'
 
 const categories = Array.from(new Set(CATALOG_PROFILES.map(profile => profile.category)))
 const pageSize = 18
 
-export function StyleProfileList({ query, value, onChoose, hasStarterMatches }: {
-  query: string; value: string | null; onChoose: (id: string) => void; hasStarterMatches: boolean
+export function StyleProfileList({ query, value, onChoose, hasOtherMatches }: {
+  query: string; value: string | null; onChoose: (id: string) => void; hasOtherMatches: boolean
 }) {
   const [category, setCategory] = useState('')
   const [limit, setLimit] = useState(pageSize)
   const results = CATALOG_PROFILES.filter(profile => (!category || profile.category === category) &&
-    [profile.name, profile.category, profile.sourceId].join(' ').toLocaleLowerCase().includes(query))
+    matchesLunaProfile(profile, query))
   return <section aria-label="Gaya animasi 2D">
     <p className={styles.muted} aria-live="polite">{query || category ? results.length + ' hasil gaya 2D' : CATALOG_PROFILES.length + ' gaya 2D'}</p>
     <label className={styles.galleryCategory}>Kategori gaya 2D
@@ -28,7 +28,7 @@ export function StyleProfileList({ query, value, onChoose, hasStarterMatches }: 
         <span className={styles.starterName}>{profile.name}</span>
       </button>)}
     </div>
-    {!results.length && !hasStarterMatches && <p className={styles.muted}>Gaya tidak ditemukan</p>}
+    {!results.length && !hasOtherMatches && <p className={styles.muted}>Gaya tidak ditemukan</p>}
     {results.length > limit && <button type="button" className={styles.secondary} onClick={() => setLimit(limit + pageSize)}>Lihat lebih banyak</button>}
   </section>
 }

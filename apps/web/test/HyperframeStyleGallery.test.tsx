@@ -5,6 +5,22 @@ import { StyleGallery } from '../components/hyperframes/StyleGallery'
 
 afterEach(cleanup)
 
+test.each([
+  ['Before & After Split Wipe', 'Pembanding Geser', 'doorless-before-after-ux-slider'],
+  ['Red Paper-cut', 'Editorial Cutout', 'editorial-cutout'],
+])('finds the published %s style, credits its source and applies its saved ID', (title, name, id) => {
+  const apply = vi.fn()
+  render(<StyleGallery open value={null} onApply={apply} onClose={() => {}} allowEditableStarters />)
+  fireEvent.change(screen.getByLabelText('Cari gaya'), { target: { value: title } })
+  expect(screen.queryByText('Gaya tidak ditemukan')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Pilih ' + name }))
+  expect(screen.getByRole('link', { name: title }).getAttribute('href')).toContain('/styles/')
+  const poster = screen.getByRole('img')
+  expect(Number(poster.getAttribute('width'))).toBeGreaterThan(Number(poster.getAttribute('height')))
+  fireEvent.click(screen.getByRole('button', { name: 'Apply ' + name }))
+  expect(apply).toHaveBeenCalledWith(id)
+})
+
 test('searches all starters, handles no matches, and applies the previewed choice', () => {
   const apply = vi.fn()
   render(<StyleGallery open value="blockframe" onApply={apply} onClose={() => {}} />)

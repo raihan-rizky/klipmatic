@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import puppeteer from 'puppeteer-core'
-import {root,profiles} from './catalog.mjs'
+const root=new URL('../../../../',import.meta.url)
+const {profiles}=JSON.parse(await readFile(new URL('packages/hyperframes/assets/luna-profiles.json',root),'utf8'))
 
 const origin=new URL(process.argv[2]).origin
 const all=process.argv.includes('--all'), errors=process.argv.includes('--errors')
@@ -35,13 +36,13 @@ async function openGallery(page) {
   await page.waitForSelector('[role="dialog"] #starter-search',{visible:true})
 }
 async function choose(page,profile){
-  if(profile.sourceId) {
-    await page.focus('#starter-search')
-    await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control')
-    await page.keyboard.sendCharacter(profile.name)
-  }
+  await page.focus('#starter-search')
+  await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control')
+  await page.keyboard.sendCharacter(profile.sourceName)
   await click(page,'Pilih '+profile.name)
-  await page.waitForFunction(url=>[...document.querySelectorAll('aside img')].some(im=>new URL(im.src).pathname===url&&im.naturalWidth===432),{},manifest[profile.id].poster)
+  await page.waitForFunction(({poster,width,height})=>[...document.querySelectorAll('aside img')].some(im=>
+    new URL(im.src).pathname===poster&&im.naturalWidth===width&&im.naturalHeight===height),{},manifest[profile.id])
+  assert.equal(await page.$eval('aside a',a=>a.href),profile.sourceUrl)
   assert.equal(await page.$('aside video'),null)
 }
 async function exercise(selected,mobile){
@@ -85,8 +86,10 @@ async function exercise(selected,mobile){
         await click(page,'Coba lagi')
       }else await click(page,'Putar contoh',input)
       await page.waitForFunction(url=>{const v=document.querySelector('[role="dialog"] aside video');return v?.currentSrc&&new URL(v.currentSrc).pathname===url&&v.currentTime>0&&v.readyState>=2}, {},expected)
-      const metadata=await page.$eval('aside video',v=>({w:v.videoWidth,h:v.videoHeight,d:v.duration,m:v.muted,inline:v.playsInline,display:v.getBoundingClientRect().width}))
-      assert.ok(metadata.w===432&&metadata.h===768&&Math.abs(metadata.d-5)<.02&&metadata.m&&metadata.inline&&metadata.display>=160,JSON.stringify(metadata))
+      const metadata=await page.$eval('aside video',v=>({w:v.videoWidth,h:v.videoHeight,d:v.duration,m:v.muted,inline:v.playsInline,display:v.getBoundingClientRect().width,displayHeight:v.getBoundingClientRect().height}))
+      const example=manifest[profile.id]
+      assert.ok(metadata.w===example.width&&metadata.h===example.height&&Math.abs(metadata.d-example.durationMs/1000)<.02
+        &&metadata.m&&metadata.inline&&metadata.display>280&&Math.abs(metadata.display/metadata.displayHeight-metadata.w/metadata.h)<.02,JSON.stringify(metadata))
       if(!played){
         await click(page,'Jeda');await click(page,'Lanjutkan')
       }
@@ -95,14 +98,14 @@ async function exercise(selected,mobile){
         await click(page,'Putar ulang')
         await page.waitForFunction(()=>{const v=document.querySelector('aside video');return v&&!v.paused&&v.currentTime>0&&v.currentTime<2})
       }
+      await click(page,'Apply '+profile.name)
+      await page.waitForSelector('[role="dialog"]',{hidden:true})
+      await openGallery(page)
+      await page.waitForFunction(url=>[...document.querySelectorAll('aside img')].some(im=>new URL(im.src).pathname===url),{},example.poster)
       played++
       if(played%12===0)console.log((mobile?'mobile':'desktop'),played,'played')
     }
     assert.deepEqual(unexpected,[])
-    await click(page,'Apply '+selected.at(-1).name)
-    await page.waitForSelector('[role="dialog"]',{hidden:true})
-    await openGallery(page)
-    await page.waitForFunction(url=>[...document.querySelectorAll('aside img')].some(im=>new URL(im.src).pathname===url),{},manifest[selected.at(-1).id].poster)
     await page.keyboard.press('Escape')
     await page.waitForFunction(()=>!document.querySelector('[role=dialog]'))
     console.log((mobile?'mobile':'desktop'),played,'complete playbacks, pause, replay, Apply and reopen passed')
