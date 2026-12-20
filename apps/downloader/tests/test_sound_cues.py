@@ -29,7 +29,7 @@ def test_sound_plan_validates_sources_and_keeps_subframe_cues():
         {**cue, "soundId": "https://example.com/a.wav"}, {**cue, "at": True},
         {**cue, "at": 100}, {**cue, "sceneId": "missing"}, cue, cue,
     ], OUTPUT, STORYBOARD)
-    assert len(sound_catalog()) == 147
+    assert len(sound_catalog()) == 197
     assert len(plan) == 1
     assert plan[0]["layer"]["start"] == 89
     assert plan[0]["layer"]["end"] == 90

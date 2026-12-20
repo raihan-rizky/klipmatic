@@ -24,7 +24,9 @@ from app.hyperframes.metering import log_threshold, metered_records
 from app.hyperframes.lease import LeaseHeartbeat, assert_lease
 from app.hyperframes.motion_graphics import motion_graphics_guidance
 from app.hyperframes.provider import hyperframe_provider
-from app.hyperframes.sound_cues import apply_sound_cues, automatic_cues, plan_sound_cues, sound_catalog, sound_direction
+from app.hyperframes.sound_cues import (
+    apply_sound_cues, automatic_cues, plan_sound_cues, sound_catalog, sound_direction, sync_mechanical_cues,
+)
 from app.hyperframes.storyboard import compile_storyboard_scene, fits_text_limit, invalid_storyboard, plan_storyboard, readable_color
 from app.queue import Job
 from app.storage import Storage, storage_from_env
@@ -575,7 +577,8 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering, *, skip_reason=No
 def checkpoint_sound_plan(conn, job, run, event, output, storyboard=None):
     if run["mode"] != "scene" or not run.get("soundEffects") or run.get("soundPlan") or run.get("publishedSoundIds"):
         return
-    cues = plan_sound_cues(event.get("cues"), output, storyboard, preset_group=run.get("soundGroup"),
+    selected = sync_mechanical_cues(event.get("cues"), storyboard, output["fps"])
+    cues = plan_sound_cues(selected, output, storyboard, preset_group=run.get("soundGroup"),
                            run_id=job.payload["run_id"])
     if not cues:
         cues = plan_sound_cues(automatic_cues(storyboard, output["fps"]), output, storyboard, preset_group=run.get("soundGroup"),

@@ -9,8 +9,8 @@ describe('bundled sound layers', () => {
   const popId = 'builtin:sfx:pop'
 
   test('keeps every catalog ID unique and preserves the original asset URLs', () => {
-    expect(SOUND_CATALOG).toHaveLength(147)
-    expect(new Set(SOUND_CATALOG.map(sound => sound.id)).size).toBe(147)
+    expect(SOUND_CATALOG).toHaveLength(197)
+    expect(new Set(SOUND_CATALOG.map(sound => sound.id)).size).toBe(SOUND_CATALOG.length)
     expect(getSoundEffect(clickId)).toMatchObject({ name: 'Click', url: '/presets/sfx/click.wav', duration: .08 })
     expect(getSoundEffect('https://example.com/sound.wav')).toBeUndefined()
   })

@@ -56,9 +56,13 @@ WORKER_FILES = {
     for path in (
         'app/handlers/analyze.py',
         'app/browser_protocol.py',
+        'app/hyperframes/brief_planner.py',
+        'app/hyperframes/coupled_motion.py',
         'app/hyperframes/layer_generation.py',
         'app/hyperframes/layer_stream.py',
+        'app/hyperframes/mechanism_art.py',
         'app/hyperframes/metering.py',
+        'app/hyperframes/sound_cues.py',
         'app/reaper.py',
         'app/hyperframes/layer_modules.py',
         'app/hyperframes/layer_prompt.py',
@@ -77,6 +81,7 @@ WORKER_FILES = {
         'scripts/verify_worker_image.py',
     )
 }
+WORKER_FILES.update({path: f'/work/{path}' for path in SOUND_CATALOGS})
 RELEASE_FILES = {
     '.github/tests/test_coolify_deployment.py',
     '.github/tests/test_deploy_trigger.py',
@@ -92,7 +97,8 @@ REPOSITORY_LABEL = 'org.opencontainers.image.source=https://github.com/raihan-ri
 
 
 def worker_changes(changes):
-    shared = {'.dockerignore', 'packages/hyperframes/assets/fonts.json', 'packages/shared/src/workerEvents.ts'}
+    shared = {'.dockerignore', 'packages/hyperframes/assets/fonts.json', 'packages/shared/src/workerEvents.ts',
+              *SOUND_CATALOGS, STYLE_CATALOG}
     tests = ('apps/downloader/tests/', 'apps/downloader/browser-runtime/test/')
     return {path for path in changes if path in shared or
             (path.startswith('apps/downloader/') and not path.startswith(tests))}

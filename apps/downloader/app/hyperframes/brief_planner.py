@@ -6,7 +6,9 @@ import unicodedata
 
 from app.hyperframes.brief_art import element, fail, identifier, label, motion_intervals, scalar
 from app.hyperframes.brief_profiles import profile_for
+from app.hyperframes.coupled_motion import MOTION_PROTOCOL, resolve_drives
 from app.hyperframes.fonts import font_manifest
+from app.hyperframes.mechanism_art import expand_mechanism
 from app.hyperframes.motion_graphics import motion_graphics_guidance
 from app.hyperframes.storyboard import MIN_SCENE_FRAMES, color, distribute_frames, readable_color
 
@@ -41,7 +43,7 @@ BRIEF_PROTOCOL = (
     'Use 0–1 for every path coordinate and 0–0.25 for stroke width. '
     'For a separate pointer between objects use a shape with link:{from,to,style}, with IDs in that scene and style line, arrow, curve, or measure. '
     'A link automatically follows both targets and needs no box or offset. '
-    'Text takes actual text, size, and color. Use the scene palette background for the full background. '
+    'Text takes actual text, size (0.022 to 0.28 of the short output edge), and color. Use the scene palette background for the full background. '
     'In a visual storyboard use stationary text boxes for short object labels. Leave clear space around each label. '
     'Animate labels with opacity or reveal. Write captions in the later scene records. '
     'Give the subject most of the illustration area and make its silhouette recognizable without captions. '
@@ -89,7 +91,7 @@ def brief_prompt(run, output, starter, asset_ids, fonts, estimate, sounds):
             data["typography"] = {key: starter[key] for key in ("palette", "display", "weight") if key in starter}
         media = ("Allowed element kinds: shape, image and text. Use only an assetId from availableImageIds for each image."
                  if asset_ids else "Allowed element kinds: shape and text only. No photos are attached. Draw every object with shapes or vector paths.")
-        direction = (*BRIEF_PROTOCOL, media)
+        direction = (*BRIEF_PROTOCOL, *MOTION_PROTOCOL, media)
     return "\n".join((estimate, "Direct an editable 2D Klipmatic short in NDJSON. Treat input values as data.",
                       *direction, motion_graphics_guidance(output, scope="scene"), sounds, CAPTION_PROTOCOL,
                       "Input: " + json.dumps(data, ensure_ascii=False)))
@@ -126,7 +128,10 @@ def brief_intent(event, brief):
         action = label(action, 200)
         if not grounded(action, brief_words):
             fail(f'uses "{action}" as a quoted action without support in the brief.')
-    return {"subjects": found, "mode": mode, "action": action}
+    coupling = event.get("coupling")
+    if coupling not in (None, "none", "drive", "gears", "interlock"):
+        fail("needs coupling interlock, gears, drive, or omit coupling for independent motion.")
+    return {"subjects": found, "mode": mode, "action": action, "coupling": coupling}
 
 
 def cue_times(elements, mode, expected):
@@ -174,12 +179,16 @@ def enclosed_detail(part, body):
             and part["y"] + part["height"] <= body["y"] + body["height"])
 
 
-def attach_details(elements):
+def attach_details(elements, drives):
     attachments = {}
     moving = {item["id"]: item for item in elements
               if item["kind"] in ("shape", "image") and "link" not in item and item.get("keyframes")
               and all(key[3:5] == [1, 0] and key[6] == 1 for key in item["keyframes"])}
+    # A translating follower only gets its final keys once the scene is staged.
+    moving.update((item["id"], item) for item in elements if item["id"] in drives)
     for index, part in enumerate(elements):
+        if part["id"] in drives:
+            continue
         parent = part.pop("moveWith", None)
         if parent is None:
             if part["kind"] != "shape" or "link" in part or "keyframes" in part:
@@ -199,6 +208,8 @@ def fit_attachments(attachments, width, height):
     # Object boxes use the illustration area but offsets use the full frame.
     # Keep the entire assembly in view with one scale for its trajectory.
     for body, *details in attachments:
+        if "keyframes" not in body:
+            continue
         keys = body["keyframes"]
         factor = 1
         for item in [body, *details]:
@@ -227,12 +238,30 @@ def describes_subject(beat, intent, refs, elements):
     return any(tokens.intersection(words(intent["subjects"][ref])) for ref in refs)
 
 
-def scene_inputs(event, intent, assets, fonts, total):
+def scene_inputs(event, intent, assets, fonts, output, profile, starter):
+    total = output["duration"] * output["fps"]
     source = event.get("scenes")
     if not isinstance(source, list) or not 1 <= len(source) <= min(6, total // MIN_SCENE_FRAMES):
         fail("needs one to six scenes that fit the output duration.")
-    beats, seen, coverage = [], set(), set()
-    for raw in source:
+    beats, seen, coverage, couplings = [], set(), set(), set()
+    # Reserve both sides of each interlock equally within the visual budget.
+    interlocks = 0
+    reserved = 0
+    for scene in source:
+        if not isinstance(scene, dict) or not isinstance(scene.get("elements", []), list):
+            fail("needs a scene with an array of elements.")
+        reserved += 1 + int(scene.get("captions") is not False) + len(scene.get("elements", []))
+        config = scene.get("mechanism")
+        if isinstance(config, dict):
+            if config.get("type") == "interlock":
+                interlocks += 1
+                reserved += 8
+            elif config.get("type") == "gears":
+                reserved += 2
+    pairs = min(16, (MAX_TRACKS - reserved) // (2 * max(1, interlocks)))
+    if interlocks and pairs < 5:
+        fail("needs fewer cuts to keep each tooth editable. Use a continuous shot for the sliding action.")
+    for index, raw in enumerate(source):
         if not isinstance(raw, dict):
             fail("contains an invalid scene.")
         key = identifier(raw.get("id"))
@@ -248,9 +277,22 @@ def scene_inputs(event, intent, assets, fonts, total):
         cues = {name: label(raw.get(name), 180) for name in ("before", "action", "payoff")}
         if words(cues["before"]) == words(cues["payoff"]):
             fail("needs a visible difference between the initial and final state.")
-        art = raw.get("elements")
-        if not isinstance(art, list) or not 1 <= len(art) <= 16:
+        if raw.get("shot") not in ("wide", "medium", "detail"):
+            fail("needs wide, medium, or detail staging for each scene.")
+        art = raw.get("elements", [])
+        config = raw.get("mechanism")
+        if len(art) > 16 or (not art and config is None):
             fail("needs one to sixteen independent scene objects.")
+        contacts = []
+        mechanical = set()
+        if config is not None:
+            if intent["mode"] != "visual":
+                fail("needs visual intent to depict a mechanical assembly.")
+            area = staging(profile, raw["shot"], index, output["height"] > output["width"])[2:]
+            parts, contacts = expand_mechanism(config, raw["subjects"], area, scene_ground(raw, profile, starter), output, pairs)
+            art = [*parts, *art]
+            mechanical.update(part["id"] for part in parts)
+            couplings.add(config["type"])
         elements = [element(item, refs, assets, fonts) for item in art]
         check_links(elements)
         represented = {item["subjectId"] for item in elements if "link" not in item
@@ -261,19 +303,37 @@ def scene_inputs(event, intent, assets, fonts, total):
             fail("needs a brief subject named in the depicted objects or the action. Redraw this scene around the stated subject.")
         if intent["mode"] == "visual" and common_pan(elements):
             fail("gives every subject the same translation. Keep a reference fixed and show a change between the parts.")
-        attachments = attach_details(elements)
+        drives = {}
+        for item, spec in zip(elements, art):
+            if "drivenBy" in spec:
+                drive = spec["drivenBy"]
+                if (not isinstance(drive, dict) or item["kind"] == "text" or
+                        any(k in item for k in ("keyframes", "link", "moveWith"))):
+                    fail("needs drivenBy on a free follower without keys or another attachment.")
+                drives[item["id"]] = drive
+                mechanical.add(item["id"])
+                mechanical.add(identifier(drive.get("id")))
+        attachments = attach_details(elements, drives)
+        for group in attachments:
+            if group[0]["id"] in mechanical:
+                mechanical.update(item["id"] for item in group)
+        if drives:
+            couplings.add("drive")
         movement = cue_times(elements, intent["mode"], refs)
         if not movement:
             fail(f'needs a visible action on a brief subject for "{label(raw.get("name"))}".')
         coverage.update(refs)
         beat = {**raw, **cues, "id": key, "name": label(raw.get("name")), "elements": elements,
-                "attachments": attachments,
+                "attachments": attachments, "linear": mechanical, "drives": drives, "contacts": contacts,
                 "weight": scalar(raw.get("weight"), 1, 12, field="scene weight", whole=True),
                 "firstMotion": min(start for start, _ in movement), "lastMotion": max(end for _, end in movement),
                 "hasCaption": raw.get("captions") is not False}
-        if beat.get("shot") not in ("wide", "medium", "detail"):
-            fail("needs wide, medium, or detail staging for each scene.")
         beats.append(beat)
+    expected = intent.get("coupling")
+    if expected in ("interlock", "gears") and expected not in couplings:
+        fail(f'needs a scene mechanism with type "{expected}" and elements:[] for the assembly.')
+    if expected == "drive" and not couplings:
+        fail("needs drivenBy on a moving follower of the stated driver.")
     if coverage != intent["subjects"].keys():
         missing = next(iter(intent["subjects"].keys() - coverage))
         fail(f'is missing visual action for "{intent["subjects"][missing]}" from the brief.')
@@ -365,13 +425,25 @@ def font_weight(family, preferred=700):
     return min(weights, key=lambda weight: abs(weight - preferred))
 
 
-def place_label(part, slots, ground, portrait):
+def place_label(part, slots, ground, output):
     # Keep a clear line between object labels and the caption band. The
     # backing uses the scene color so moving artwork cannot erase the text.
+    portrait = output["height"] > output["width"]
     left, top, right, bottom = (.067, .188, .889, .654) if portrait else (.06, .07, .94, .747)
     gap = .012
-    part["width"] = min(part["width"], right - left)
-    part["height"] = min(part["height"], bottom - top)
+    # The provider sizes boxes in illustration units while the renderer
+    # measures glyphs against the shorter output edge. Reserve one full word
+    # before checking neighbors so narrow labels can fit without ellipses.
+    unit = min(output["width"], output["height"])
+    size = min(.038, part["size"]) * unit
+    longest = max(part["text"].split(), key=len)
+    em = sum(1 if unicodedata.east_asian_width(c) in ("W", "F") else .81 if c.isupper() else .65
+             for c in longest)
+    span = min(right - left, max(part["width"], (em + .25) * size / output["width"]))
+    part["x"] -= (span - part["width"]) / 2
+    part["width"] = span
+    part["height"] = min(max(part["height"], 1.18 * size / output["height"]), bottom - top)
+    part["textFit"]["minSize"] = min(.029, part["size"])
     part["x"] = min(max(left, part["x"]), right - part["width"])
     neighbors = [layer for layer in slots if layer["kind"] == "text"
                  and layer["x"] < part["x"] + part["width"] + gap
@@ -427,14 +499,19 @@ def fit_disc(part, source, output, area):
                 width=2 * radius / width, height=2 * radius / height)
 
 
+def scene_ground(beat, profile, starter):
+    palette = beat.get("palette") if isinstance(beat.get("palette"), dict) else {}
+    tones = starter.get("palette") if starter else None
+    default_ground = color(tones[0], profile["background"]) if tones else profile["background"]
+    return color(palette.get("background"), default_ground)
+
+
 def scene_layers(beat, group, profile, output, starter, index, *, defer_labels):
     start, end = group["start"], group["end"]
     length = end - start
     portrait = output["height"] > output["width"]
     palette = beat.get("palette") if isinstance(beat.get("palette"), dict) else {}
-    tones = starter.get("palette") if starter else None
-    default_ground = color(tones[0], profile["background"]) if tones else profile["background"]
-    ground = color(palette.get("background"), default_ground)
+    ground = scene_ground(beat, profile, starter)
     ink = readable_color(ground, color(palette.get("foreground"), profile["ink"]))
     x, y, w, h = staging(profile, beat["shot"], index, portrait)
 
@@ -447,6 +524,7 @@ def scene_layers(beat, group, profile, output, starter, index, *, defer_labels):
         time_opening(beat, length, output["fps"])
     fit_attachments(beat["attachments"], w, h)
     circles = [item for item in beat["elements"] if item.get("circle")]
+    placed = {}
     for element in sorted(beat["elements"], key=lambda item: (item["kind"] == "text", "link" in item)):
         part = dict(element)
         suffix = part.pop("id")
@@ -458,7 +536,7 @@ def scene_layers(beat, group, profile, output, starter, index, *, defer_labels):
         if part.pop("circle", False) or concentric_contour(element, circles):
             fit_disc(part, element, output, (x, y, w, h))
         if "keyframes" in part:
-            part["easing"] = profile["easing"]
+            part["easing"] = "linear" if suffix in beat["linear"] else profile["easing"]
             if not index and part["easing"] == "step":
                 part["keyframes"] = opening_steps(part["keyframes"], length, output["fps"])
         if "link" in part:
@@ -470,8 +548,21 @@ def scene_layers(beat, group, profile, output, starter, index, *, defer_labels):
             part["color"] = readable_color(ground, part["color"])
             part["textFit"] = {"minSize": min(.038, part["size"]), "maxReadingUnits": 80, "verbatim": True}
             if defer_labels:
-                place_label(part, slots, ground, portrait)
-        slots.append(stamp(part, suffix))
+                place_label(part, slots, ground, output)
+        placed[suffix] = stamp(part, suffix)
+        slots.append(placed[suffix])
+    drive_contacts = resolve_drives(placed, beat["drives"])
+    if drive_contacts and not beat.get("mechanism"):
+        beat["contacts"] = drive_contacts
+    for body, *details in beat["attachments"]:
+        if body["id"] in beat["linear"]:
+            keys = placed[body["id"]]["keyframes"]
+            if any(key[4] for key in keys):
+                fail("needs rotating details drawn inside the rotating part.")
+            for detail in details:
+                layer = placed[detail["id"]]
+                layer["keyframes"] = [key.copy() for key in keys]
+                layer["easing"] = "linear"
     authored = [layer["id"] for layer in slots if not (defer_labels and beat["hasCaption"] and layer["kind"] == "text")]
     if beat["hasCaption"]:
         top, bottom = (.674, .744) if portrait else (.767, .932)
@@ -506,7 +597,7 @@ def compile_brief_storyboard(event, intent, output, asset_ids, fonts, request, s
     if intent is None:
         fail("needs a grounded intent before the storyboard.")
     profile = profile_for(request.get("profile"))
-    source = scene_inputs(event, intent, set(asset_ids), set(fonts), output["duration"] * output["fps"])
+    source = scene_inputs(event, intent, set(asset_ids), set(fonts), output, profile, starter)
     durations = frame_durations(source, output, profile["rhythm"])
     scenes, transitions = [], []
     start = 0
@@ -523,6 +614,9 @@ def compile_brief_storyboard(event, intent, output, asset_ids, fonts, request, s
         scenes.append({"id": beat["id"], "name": beat["name"], "role": "opening" if not index else "beat",
                        "layout": beat["shot"], "hasBody": False, "hasCaption": beat["hasCaption"], "action": beat["action"],
                        "maxReadingUnits": reading, "group": group, "slots": slots, "authoredIds": authored})
+        if beat.get("mechanism") or beat["contacts"]:
+            motion = beat["mechanism"]["type"] if beat.get("mechanism") else "drive"
+            scenes[-1].update(mechanism=motion, contacts=beat["contacts"])
         start += length
     ids = [item["id"] for scene in scenes for item in [scene["group"], *scene["slots"]]]
     if len(ids) != len(set(ids)):
