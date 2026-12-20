@@ -1,4 +1,5 @@
 'use client'
+import { ModelPicker } from './ModelPicker'
 
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
@@ -147,22 +148,7 @@ export function ApiKeyForm() {
                 onChange={(event) => setForm({ ...form, label: event.target.value })}
               />
             </div>
-            <div className="space-y-2">
-              <label htmlFor="model" className="text-sm font-bold">Nama model</label>
-              <Input
-                id="model"
-                value={form.model}
-                required
-                list="model-suggestions"
-                placeholder="gpt-5-nano"
-                onChange={(event) => setForm({ ...form, model: event.target.value })}
-              />
-              <datalist id="model-suggestions">
-                {(preset?.models ?? PRESETS.flatMap((item) => item.models)).map((model) => (
-                  <option key={model} value={model} />
-                ))}
-              </datalist>
-            </div>
+            <ModelPicker credential={{provider,baseUrl:form.baseUrl,secret:form.secret}} model={form.model} onChange={model => setForm(current => ({...current,model}))} indonesian />
 
             {provider !== 'gemini' && (
               <div className="space-y-2 sm:col-span-2">

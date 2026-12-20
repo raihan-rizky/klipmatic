@@ -6,6 +6,16 @@ import type { LayerGenerationRun } from '../lib/hyperframes/generationProgress'
 
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
+test('Luna retry stays available alongside the optional personal key', () => {
+  const retry = vi.fn()
+  render(<LayerGenerationStrip run={{...run,stage:'failed',finishedAt:observedAt,retryable:true}}
+    reconnecting={false} observedAt={observedAt} layerNames={{}} selectedId={null} onSelectSlot={() => {}} onRetry={retry}/>)
+  expect(screen.getByRole('button',{name:'Retry with my key'})).toBeTruthy()
+  fireEvent.click(screen.getByRole('button',{name:'Retry with Luna'}))
+  expect(retry).toHaveBeenCalledTimes(1)
+  expect(retry).toHaveBeenCalledWith('run')
+})
+
 const observedAt = '2026-12-16T10:00:00.000Z'
 const run: LayerGenerationRun = {
   runId: 'run', attempt: 1, mode: 'scene', stage: 'generating_layers', queuedAt: '2026-12-16T09:59:24.000Z',

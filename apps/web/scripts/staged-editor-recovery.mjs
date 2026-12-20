@@ -167,7 +167,7 @@ export async function exerciseEditorRecovery(browser, origin, cookies, db) {
     const firstEditableMs = Math.round(firstEditableAt - checkpoint.queued_at.getTime())
     const firstLayerPollMs = Math.round(firstEditableAt - checkpoint.first_layer_at.getTime())
     await page.waitForSelector(readySelector('beat-47'))
-    await click('Retry unfinished layers')
+    await page.locator('::-p-xpath(//*[@aria-label="Generation progress"]//button[normalize-space(.)="Retry with Luna"])').click()
     retry = workerFixture(fixture, 'retry')
     await retry.done
     const scene = async () => page.evaluate(async path => (await (await fetch(path)).json()).document, api)

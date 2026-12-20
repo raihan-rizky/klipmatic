@@ -199,7 +199,13 @@ class CoolifyDeploymentTests(unittest.TestCase):
         for service, spec in production["services"].items():
             if spec.get("ports"):
                 self.assertEqual(overlay["services"][service]["ports"], [], service)
-        for volume in production["volumes"].values():
+        volumes = dict(production["volumes"])
+        self.assertEqual(volumes.pop("video-key-handoff"), {
+            "driver": "local",
+            "driver_opts": {"type": "tmpfs", "device": "tmpfs",
+                            "o": "size=4m,uid=1000,gid=1000,mode=0770,nosuid,nodev,noexec"},
+        })
+        for volume in volumes.values():
             self.assertIsNone(volume)
         self.assertEqual({name: entry["environment"]["R2_BUCKET"] for name, entry in overlay["services"].items()
                           if "R2_BUCKET" in entry.get("environment", {})},

@@ -32,7 +32,8 @@ export async function getHyperframeProject(sql: Sql, userId: string, projectId: 
   requireId(projectId)
   const [row] = await sql`select h.*, p.title from hyperframe_projects h join projects p on p.id = h.project_id where p.id = ${projectId} and p.user_id = ${userId}`
   if (!row) notFound()
-  const revisions = await sql`select r.*, cl.id as clip_id, s.state as layer_state, s.error_message as layer_error
+  const revisions = await sql`select r.*, cl.id as clip_id, s.state as layer_state, s.error_message as layer_error,
+    (select request->'personalVideo' from hyperframe_layer_runs latest where latest.revision_id=r.id and request->>'mode'='scene' order by ordinal desc limit 1) as personal_video
     from hyperframe_revisions r left join clips cl on cl.origin_revision_id = r.id
     left join hyperframe_layer_scenes s on s.revision_id=r.id where r.project_id = ${projectId} order by r.number desc`
   const workerProgress = row.active_revision_id ? await ownedWorkerProgress(sql, userId, projectId, 'revision_id',
@@ -49,6 +50,7 @@ export async function getHyperframeProject(sql: Sql, userId: string, projectId: 
       return {
         id: String(revision.id), number: Number(revision.number), input: revision.input as HyperframeDraft,
         starterVersion: revision.starter?.version ?? null,
+        ...(revision.personal_video && {personalVideo:revision.personal_video}),
         sourceStatus: revision.layer_state ?? revision.source_status, renderStatus: revision.render_status,
         posterUrl: revision.source_status === 'ready' ? `${base}/poster` : null,
         videoUrl: revision.render_status === 'ready' ? `${base}/video` : null,
