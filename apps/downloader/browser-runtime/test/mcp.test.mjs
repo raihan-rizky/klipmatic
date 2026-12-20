@@ -61,7 +61,8 @@ test('MCP crash closes a detached browser process group owned by its profile', {
   const deadline = Date.now() + 3_000;
   while (true) {
     const stat = await readFile(`/proc/${descendant}/stat`, 'utf8').catch(error => {
-      if (error.code === 'ENOENT') return null;
+      // Linux reports ESRCH if the process disappears between open and read.
+      if (error.code === 'ENOENT' || error.code === 'ESRCH') return null;
       throw error;
     });
     if (stat === null || /^\d+ \(.*\) Z /.test(stat)) break;
