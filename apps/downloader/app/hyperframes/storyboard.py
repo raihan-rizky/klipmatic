@@ -293,5 +293,8 @@ def compile_storyboard_scene(planned: dict, event: dict) -> list[dict]:
                 fit["backingColor"] = planned["slots"][0]["color"]
         if not fit["verbatim"] and fits_text_limit(alternate, 1200) and alternate.strip():
             fit["alternate"] = alternate.strip()
-        content[f"{planned['group']['id']}-{suffix}"] = {"text": wording, "textFit": fit}
+        slot_id = f"{planned['group']['id']}-{suffix}"
+        if field == "headline":
+            slot_id = planned.get("titleLayerId", slot_id)
+        content[slot_id] = {"text": wording, "textFit": fit}
     return [{**layer, **content.get(layer["id"], {})} for layer in planned["slots"]]

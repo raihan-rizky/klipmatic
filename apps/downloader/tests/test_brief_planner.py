@@ -54,7 +54,7 @@ def zipper_records():
     ]
 
 
-@pytest.mark.parametrize("quoted", ['"Panggung Utama"', '“Panggung\nUtama”'])
+@pytest.mark.parametrize("quoted", ['"Panggung Utama"', '“Panggung\nUtama”', '‘Panggung Utama’', "'Today's Stage'"])
 def test_title_quote_survives_caption_fill(quoted):
     from app.hyperframes.storyboard import compile_storyboard_scene
     opening, board, caption, _ = zipper_records()
@@ -100,6 +100,41 @@ def test_shared_seconds_unit_for_complete_schedule():
     output = {**OUTPUT, "duration": 15}
     assert requested_durations("Judul 0–3 detik, lokasi 3–8, tanggal 8–15", output) == [90, 150, 210]
     assert requested_durations("Usia 0–3, 3–8 dan 8–15 tahun", output) == []
+    assert requested_durations("0–3 detik, usia 3–8 dan 8–15 tahun", output) == []
+    assert requested_durations("0–" + "9" * 450 + " detik", output) == []
+
+
+def test_no_text_applies_only_to_the_requested_time_clause():
+    from app.hyperframes.brief_planner import direct_titles, scene_schedule
+    brief = '0–4 detik tanpa teks. 4–10 detik judul “No text here”, teks statis.'
+    event = {"scenes": [{"elements": [{"kind": "text"}]}, {"elements": []}]}
+    first, second = direct_titles(event, brief, scene_schedule(brief, OUTPUT))["scenes"]
+    assert first["elements"] == [] and not first["captions"]
+    assert second.get("captions", True) and second["titleQuote"] == "No text here"
+    assert "subtitleAnimation" not in first and second["subtitleAnimation"] == "none"
+    event["scenes"][0]["titleQuote"] = "No text here"
+    with pytest.raises(JobError, match="matching shot"):
+        direct_titles(event, brief, scene_schedule(brief, OUTPUT))
+
+
+@pytest.mark.parametrize("captions", [False, True])
+def test_typography_role_binds_to_one_editable_title(captions):
+    from app.hyperframes.storyboard import compile_storyboard_scene
+    brief = 'Tipografi dengan judul “Buka Panggung”. Teks statis.'
+    intent = {"mode": "typography", "subjects": [{"id": "copy", "evidence": "Buka Panggung"}]}
+    _, board, _, _ = zipper_records()
+    scene = board["scenes"][0]
+    scene.update(subjects=["copy"], titleRole="primary", titleQuote="Buka Panggung", captions=captions, elements=[{
+        "id": "sign", "name": "Judul", "subjectId": "copy", "kind": "text", "text": "Alternate wording",
+        "x": .1, "y": .25, "width": .8, "height": .3, "color": "#242424"}])
+    if captions:
+        scene["elements"][0]["keyframes"] = [[0, 0, .04, 1, 0, .2, 1], [100, 0, 0, 1, 0, 1, 1]]
+    beat = compile_brief_storyboard(board, brief_intent(intent, brief), OUTPUT, [], ["Inter"], {**REQUEST, "prompt": brief}, None)["scenes"][0]
+    layers = compile_storyboard_scene(beat, {"headline": "Different"})
+    only, = [layer for layer in layers if layer["kind"] == "text"]
+    assert only["text"] == "Buka Panggung" and only["textFit"]["preserveWhole"]
+    assert only["size"] == .15 and only["subtitleAnimation"] == "none" and "keyframes" not in only
+    assert only["start"] == beat["group"]["start"]
 
 
 def test_handwashing_subject_repetitions_still_compile_editable_hand_layers():
@@ -175,7 +210,7 @@ def test_each_catalog_profile_compiles_a_native_timeline(width, height):
         assert 0 < beat["slots"][-1]["start"] < output["fps"]
 
 
-def run_brief(conn, monkeypatch, responses, request=REQUEST):
+def run_brief(conn, monkeypatch, responses, request=REQUEST, *, output=OUTPUT):
     user = conn.execute("insert into auth.users(email) values ('brief-planner@example.test') returning id").fetchone()[0]
     conn.execute("insert into profiles(user_id) values (%s)", (user,))
     project = conn.execute("""insert into projects(user_id,kind,title)
@@ -184,7 +219,7 @@ def run_brief(conn, monkeypatch, responses, request=REQUEST):
     revision = conn.execute("""insert into hyperframe_revisions(project_id,number,input)
         values (%s,1,'{}') returning id""", (project,)).fetchone()[0]
     conn.execute("""insert into hyperframe_layer_scenes(revision_id,project_id,document,state)
-        values (%s,%s,%s,'pending')""", (revision, project, Jsonb({"version": 1, "output": OUTPUT, "layers": [], "groups": []})))
+        values (%s,%s,%s,'pending')""", (revision, project, Jsonb({"version": 1, "output": output, "layers": [], "groups": []})))
     run = conn.execute("""insert into hyperframe_layer_runs(id,revision_id,project_id,ordinal,request)
         values (gen_random_uuid(),%s,%s,1,%s) returning id""", (revision, project, Jsonb(request))).fetchone()[0]
     conn.execute("""insert into jobs(type,user_id,project_id,payload,max_attempts)

@@ -23,7 +23,11 @@ MAX_TRACKS = 48
 _SECONDS = r"(?:detik|seconds?|secs?|s)"
 _RANGE = r"(\d+(?:\.\d+)?)\s*[-–—]\s*(\d+(?:\.\d+)?)"
 _SCENE_RANGE = re.compile(rf"(?<![\w.])(?:(?P<prefix>{_SECONDS})\s+)?{_RANGE}(?:\s*(?P<suffix>{_SECONDS})\b)?(?![\w.]\d)", re.I)
-_QUOTE = re.compile(r'"([^"]+)"|“([^”]+)”')
+_QUOTE = re.compile(r'''"([^"]+)"|“([^”]+)”|(?<!\w)‘((?:[^’]|(?<=\w)’(?=\w))+)’(?!\w)|(?<!\w)'((?:[^']|(?<=\w)'(?=\w))+)'(?!\w)''')
+_OTHER_RANGE_PREFIX = re.compile(r"\b(?:ages?|usia|umur|harga|rp|idr)\s*$", re.I)
+_OTHER_RANGE_UNIT = re.compile(r"\s*(?:%|(?:years?|tahun|rupiah|kg|km|orang|buah|pieces|items)\b)", re.I)
+_NO_TEXT = re.compile(r"\b(?:tanpa teks|no text)\b", re.I)
+_STILL_TEXT = re.compile(r"\b(?:teks diam|teks statis|still text|static text)\b", re.I)
 
 
 def scene_schedule(prompt, output):
@@ -40,47 +44,56 @@ def scene_schedule(prompt, output):
 
 
 def contiguous_schedule(matches, output, prompt):
+    if len(matches) > 6:
+        return []
     frames = []
     cursor = 0
     for index, match in enumerate(matches):
-        start, end = (round(float(n) * output["fps"]) for n in match.group(2, 3))
+        if not (match["prefix"] or match["suffix"]) and (
+                _OTHER_RANGE_PREFIX.search(prompt[:match.start()]) or _OTHER_RANGE_UNIT.match(prompt[match.end():])):
+            return []
+        seconds = [float(n) for n in match.group(2, 3)]
+        if max(seconds) > output["duration"]:
+            return []
+        start, end = (round(n * output["fps"]) for n in seconds)
         if start != cursor or end - start < MIN_SCENE_FRAMES:
             return []
         stop = matches[index + 1].start() if index + 1 < len(matches) else len(prompt)
-        frames.append((end - start, prompt[match.end():stop]))
+        frames.append((end - start, prompt[match.end():stop], match.start()))
         cursor = end
-    return frames if cursor == output["duration"] * output["fps"] and len(frames) <= 6 else []
+    return frames if cursor == output["duration"] * output["fps"] else []
 
 
 def requested_durations(prompt, output):
-    return [duration for duration, _ in scene_schedule(prompt, output)]
+    return [item[0] for item in scene_schedule(prompt, output)]
 
 
 def direct_titles(event, prompt, schedule):
     scenes = event.get("scenes")
     if not isinstance(scenes, list) or not all(isinstance(scene, dict) for scene in scenes):
         return event
-    instructions = _QUOTE.sub("", prompt)
-    omit = re.search(r"\b(?:tanpa teks|no text)\b", instructions, re.I)
-    still = re.search(r"\b(?:teks diam|teks statis|still text|static text)\b", instructions, re.I)
+    timed = bool(schedule) and len(schedule) == len(scenes)
+    preamble = prompt[:schedule[0][2]] if timed else ""
     directed = []
     for index, original in enumerate(scenes):
         scene = dict(original)
         role = scene.get("titleRole")
         if role is not None and role not in ("primary", "supporting", "label"):
             fail("needs a supported title role.")
-        if omit:
+        clause = schedule[index][1] if timed else prompt
+        instructions = _QUOTE.sub("", preamble + " " + clause)
+        if _NO_TEXT.search(instructions):
             scene["captions"] = False
             if isinstance(scene.get("elements"), list):
                 scene["elements"] = [item for item in scene["elements"] if not isinstance(item, dict) or item.get("kind") != "text"]
-        if still:
+        if _STILL_TEXT.search(instructions):
             scene["subtitleAnimation"] = "none"
-        clause = schedule[index][1] if len(schedule) == len(scenes) else prompt
-        quotes = [m[1] or m[2] for m in _QUOTE.finditer(clause)]
+        quotes = [match[match.lastindex] for match in _QUOTE.finditer(clause)]
         quote = scene.get("titleQuote")
         if quote is not None and (not isinstance(quote, str) or quote not in quotes):
             fail("needs titleQuote copied exactly from the matching shot in the brief.")
-        if role and len(quotes) == 1 and (schedule or len(scenes) == 1):
+        literal_title = role or re.search(r'''\b(?:judul|tulisan|teks|title|headline|caption)\s*[:=]?\s*["“'‘]''', clause, re.I)
+        if literal_title and len(quotes) == 1 and (timed or len(scenes) == 1):
             scene["titleQuote"] = quotes[0]
         directed.append(scene)
     return {**event, "scenes": directed}
@@ -102,7 +115,7 @@ BRIEF_PROTOCOL = (
     'subjects visible in that shot, and tag at least one editable shape or image with each visible subjectId. '
     'Use short IDs (letters, digits, underscores or hyphens, at most 32 characters), and a name of 1–6 words for each scene and layer. '
     'Keep those subjects and the stated facts throughout the material. Name each subject explicitly in its own layer name or in the visible action description. '
-    'Use mode typography only for a brief whose subject is its copy.',
+    'Use mode typography only for a brief whose subject is its copy. A kinetic promo depicting a product uses visual mode.',
     'Apply styleRules to the brief’s own subjects and action as rules for framing, pacing, and motion. '
     'When a direction names an unrelated object or setting, apply the technique to the subject of the brief.',
     'Next write one {"type":"storyboard","scenes":[]} record, then the caption records. '
@@ -425,6 +438,10 @@ def scene_inputs(event, intent, assets, fonts, output, profile, starter):
         if drives:
             couplings.add("drive")
         movement = cue_times(elements, intent["mode"], refs)
+        if not movement and intent["mode"] == "typography" and raw.get("titleRole") and any(
+                item["kind"] == "text" and item["subjectId"] in refs for item in elements):
+            # The native title entrance, including an explicitly still hold, owns this beat.
+            movement = [(0, 100)]
         if not movement:
             fail(f'needs a visible action on a brief subject for "{label(raw.get("name"))}".')
         coverage.update(source_by_id[ref] for ref in refs)
@@ -675,9 +692,16 @@ def scene_layers(beat, group, profile, output, starter, index, previous_scenes, 
         # Place the accent over the artwork, below all labels and subtitles.
         first_label = next((i for i, item in enumerate(slots) if item["kind"] == "text"), len(slots))
         slots.insert(first_label, graphic)
+    typeset = None
+    if not defer_labels and beat.get("titleRole"):
+        text = [layer for layer in slots if layer["kind"] == "text"]
+        matches = [layer for layer in text if layer["text"] == beat.get("titleQuote")]
+        if len(matches) == 1 or len(text) == 1:
+            typeset = (matches or text)[0]
+            slots.remove(typeset)
     authored = [layer["id"] for layer in slots if not ((defer_labels or beat.get("titleRole"))
                 and beat["hasCaption"] and layer["kind"] == "text")]
-    if beat["hasCaption"]:
+    if beat["hasCaption"] or typeset:
         top, bottom = (.674, .744) if portrait else (.767, .932)
         left = 72 / 1080 if portrait else .07
         width = 888 / 1080 if portrait else .86
@@ -688,6 +712,8 @@ def scene_layers(beat, group, profile, output, starter, index, previous_scenes, 
                    "width": width, "height": bottom - top, "opacity": 1, "hidden": False,
                    "font": family, "weight": weight, "size": .059,
                    "color": ink, "align": profile["captionAlign"]}
+        if typeset:
+            caption.update({field: typeset[field] for field in ("name", "font", "weight", "color")})
         animation = beat.get("subtitleAnimation", "fade-up")
         if beat.get("titleRole") in ("primary", "supporting"):
             caption.update(title_region(beat["titleRole"], slots, group, output, placement=beat.get("titlePlacement"),
@@ -696,14 +722,22 @@ def scene_layers(beat, group, profile, output, starter, index, previous_scenes, 
             delay = 0
         if animation not in SUBTITLE_ANIMATIONS:
             fail("needs a supported subtitle animation.")
-        slots.append({**stamp(caption, "title"), "start": start + delay, "subtitleAnimation": animation})
+        title = {**stamp(caption, "title"), "start": start + delay, "subtitleAnimation": animation}
+        if typeset:
+            title["id"] = typeset["id"]
+            if not beat["hasCaption"]:
+                title["text"] = beat.get("titleQuote", typeset["text"])
+                title["textFit"] = {"minSize": .048, "maxReadingUnits": 80, "verbatim": True, "verticalAlign": "center",
+                                    "preserveWhole": "titleQuote" in beat}
+                authored.append(title["id"])
+        slots.append(title)
     return slots, authored
 
 
 def duplicate_caption_labels(beat, layers):
     if not beat["hasCaption"]:
         return set()
-    caption_id = beat["group"]["id"] + "-title"
+    caption_id = beat.get("titleLayerId", beat["group"]["id"] + "-title")
     caption = next(layer for layer in layers if layer["id"] == caption_id)
 
     def normalized(text):
@@ -722,7 +756,7 @@ def compile_brief_storyboard(event, intent, output, asset_ids, fonts, request, s
     intervals = scene_schedule(prompt, output)
     event = direct_titles(event, prompt, intervals)
     source = scene_inputs(event, intent, set(asset_ids), set(fonts), output, profile, starter)
-    schedule = [duration for duration, _ in intervals]
+    schedule = [item[0] for item in intervals]
     if schedule and len(source) != len(schedule):
         fail(f"needs exactly {len(schedule)} scenes, one for each requested time range.")
     durations = schedule or frame_durations(source, output, profile["rhythm"])
@@ -749,6 +783,8 @@ def compile_brief_storyboard(event, intent, output, asset_ids, fonts, request, s
         for key in ("titleQuote", "titleRole"):
             if key in beat:
                 scenes[-1][key] = beat[key]
+        if beat["hasCaption"] and slots[-1]["id"] != group["id"] + "-title":
+            scenes[-1]["titleLayerId"] = slots[-1]["id"]
         if beat.get("mechanism") or beat["contacts"]:
             motion = beat["mechanism"]["type"] if beat.get("mechanism") else "drive"
             scenes[-1].update(mechanism=motion, contacts=beat["contacts"])

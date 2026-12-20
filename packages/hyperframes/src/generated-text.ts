@@ -23,7 +23,7 @@ export function layoutGeneratedText(layer: TextLayer, box: TextBox, measure: Tex
   )
   const limit = fit?.maxReadingUnits ?? Infinity
 
-  function linesAt(text: string, size: number, readingLimit = limit): GeneratedTextLayout['lines'] | null {
+  function linesAt(text: string, size: number, readingLimit = limit, splitWords = false): GeneratedTextLayout['lines'] | null {
     if (cost(text) > readingLimit) return null
     const lines: GeneratedTextLayout['lines'] = []
     let bottom = 0
@@ -56,7 +56,7 @@ export function layoutGeneratedText(layer: TextLayer, box: TextBox, measure: Tex
         if (measure(segment, size).width <= box.width) {
           line = segment
         } else {
-          if (!fit?.preserveWhole) return null
+          if (!splitWords) return null
           for (const letter of letters.segment(segment)) {
             if (line && measure(line + letter.segment, size).width > box.width) {
               if (!push(line)) return null
@@ -73,14 +73,14 @@ export function layoutGeneratedText(layer: TextLayer, box: TextBox, measure: Tex
     return lines.map(line => ({ ...line, baseline: line.baseline + offset }))
   }
 
-  function fitCopy(text: string, readingLimit = limit): GeneratedTextLayout | null {
-    const atMin = linesAt(text, min, readingLimit)
+  function fitCopy(text: string, readingLimit = limit, splitWords = false): GeneratedTextLayout | null {
+    const atMin = linesAt(text, min, readingLimit, splitWords)
     if (!atMin) return null
     let best = { lines: atMin, fontSize: min, needsReview: false }
     let low = Math.ceil(min), high = Math.floor(layer.size * box.unit)
     while (low <= high) {
       const fontSize = Math.floor((low + high) / 2)
-      const lines = linesAt(text, fontSize, readingLimit)
+      const lines = linesAt(text, fontSize, readingLimit, splitWords)
       if (lines) {
         best = { lines, fontSize, needsReview: false }
         low = fontSize + 1
@@ -88,7 +88,7 @@ export function layoutGeneratedText(layer: TextLayer, box: TextBox, measure: Tex
     }
     // Balance centered two-line subtitles once, at their final font size.
     // An explicit line break belongs to the author and takes precedence.
-    if (layer.subtitleAnimation != null && layer.align === 'center' && best.lines.length === 2 && !/[\r\n]/u.test(text)) {
+    if (!splitWords && layer.subtitleAnimation != null && layer.align === 'center' && best.lines.length === 2 && !/[\r\n]/u.test(text)) {
       const upper = best.lines[0]!.text, lower = best.lines[1]!.text
       const widthOf = (line: string) => measure(line, best.fontSize).width
       let widest = Math.max(widthOf(upper), widthOf(lower))
@@ -111,11 +111,14 @@ export function layoutGeneratedText(layer: TextLayer, box: TextBox, measure: Tex
   const copy = layer.text.trim()
   const whole = fitCopy(copy, fit?.preserveWhole ? Infinity : limit)
   if (whole) return whole
-  if (fit?.preserveWhole) return { lines: [], fontSize: min, needsReview: true }
-  const alternate = !fit?.verbatim && fit?.alternate?.trim()
+  if (fit?.preserveWhole) {
+    const wrapped = fitCopy(copy, Infinity, true)
+    if (wrapped) return wrapped
+  }
+  const alternate = !fit?.preserveWhole && !fit?.verbatim && fit?.alternate?.trim()
   const shorter = alternate ? fitCopy(alternate) : null
   if (shorter) return shorter
-  if (!fit?.verbatim) {
+  if (!fit?.preserveWhole && !fit?.verbatim) {
     const sentence = Array.from(new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(copy))[0]?.segment.trim()
     const complete = sentence && sentence !== copy ? fitCopy(sentence) : null
     if (complete) return complete

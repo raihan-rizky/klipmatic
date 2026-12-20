@@ -118,17 +118,17 @@ def carry_pose(beat, placed, previous_scenes, camera):
     scale, x, y = camera_endpoint(camera, False)
     for local_id, scene_id in beat["instanceSources"].items():
         part = placed[local_id]
-        if "link" in part:  # Its scene-local endpoints already carry the pose.
-            continue
         source = previous[scene_id]
         old_id = source["group"]["id"] + "-" + local_id
         old = next(layer for layer in source["slots"] if layer["id"] == old_id)
+        if "color" in old:
+            part["color"] = old["color"]
+        if "link" in part:  # Its scene-local endpoints already carry the pose.
+            continue
         old_scale, old_x, old_y = camera_endpoint(source["group"]["camera"], True)
         terminal = old.get("keyframes", [[100, 0, 0]])[-1]
         part.update(x=((old["x"] + terminal[1]) * old_scale + old_x - x) / scale,
                     y=((old["y"] + terminal[2]) * old_scale + old_y - y) / scale,
                     width=old["width"] * old_scale / scale, height=old["height"] * old_scale / scale)
-        if "color" in old:
-            part["color"] = old["color"]
         if not (.005 <= part["width"] <= 1 and .005 <= part["height"] <= 1):
             fail("needs more space in the new framing for the recurring object's terminal pose.")

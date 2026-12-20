@@ -76,3 +76,17 @@ def test_invalid_instance_reference_fails_before_publication(problem):
         use["keyframes"][-1][4] = 30
     with pytest.raises(JobError):
         compile_shoes(brief, intent, board)
+
+
+def test_resolved_connector_keeps_its_paint_and_uses_only_local_targets():
+    brief, intent, board = shoe_records()
+    first, second, _ = board["scenes"]
+    first["palette"] = {"background": "#101010", "foreground": "#ff8844"}
+    second["palette"] = {"background": "#ffffff", "foreground": "#253040"}
+    first["elements"].append({"kind": "shape", "name": "Trim connector", "id": "stitch",
+                              "link": {"from": "right", "to": "trim", "style": "line"}})
+    first["instances"][0]["parts"].append("stitch")
+    scenes = compile_shoes(brief, intent, board)["scenes"]
+    before, after = [next(layer for layer in s["slots"] if layer.get("link")) for s in scenes[:2]]
+    assert after["color"] == before["color"]
+    assert after["link"]["from"] == "scene-lift-right" and after["link"]["to"] == "scene-lift-trim"

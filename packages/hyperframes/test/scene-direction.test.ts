@@ -24,6 +24,17 @@ test('keeps every word of a quoted two-line title despite the reading estimate',
   expect(layout.needsReview).toBe(false)
 })
 
+test('fits a long word whole before splitting graphemes and flags an infeasible excerpt', () => {
+  const layer = { ...makeLayer('text', 'title', 0, 150), text: 'PanggungUtama', size: .10,
+    textFit: { minSize: .06, maxReadingUnits: 1, verbatim: true, preserveWhole: true } }
+  const measure = (text: string, size: number) => ({ width: text.length * size, ascent: size * .8, descent: size * .2 })
+  const fit = layoutGeneratedText(layer, { width: 84, height: 30, unit: 100 }, measure)
+  expect(fit.lines.map(line => line.text)).toEqual([layer.text])
+  const tiny = layoutGeneratedText(layer, { width: 22, height: 7, unit: 100 }, measure)
+  expect(tiny.needsReview).toBe(true)
+  expect(tiny.lines[0]?.text).toMatch(/.+…$/u)
+})
+
 test('camera framing and editor hit boxes follow the shot timing while the subtitle stays pinned', () => {
   const group: LayerGroup = { id: 'shot', scene: true, name: 'Detail', styleId: 'auto', start: 0, end: 90,
     hidden: false, opacity: 1, scale: 1, x: 0, y: 0, presentation: 'separate', camera: { move: 'push-in', amount: .12 } }
