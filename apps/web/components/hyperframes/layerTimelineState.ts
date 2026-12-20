@@ -1,3 +1,4 @@
+import { findSceneCuts } from '../../../../packages/hyperframes/src/scene-transitions'
 import type { LayerSceneDto, LayerSuggestion } from '@/lib/hyperframes/layers'
 import { makeLayer, type Composition, type Layer, type LayerGroup, type SoundLayer } from '../../../../packages/hyperframes/src/layers'
 
@@ -6,7 +7,7 @@ export type TrimEdge = 'start' | 'end'
 export type LayerTrim = { id: string; edge: TrimEdge; frame: number }
 export type LayerTimingChange = { id: string; start: number; end: number }
 export type TimelineGestureKind = 'move' | TrimEdge
-type SnapCandidate = { frame: number; playhead: boolean }
+type SnapCandidate = { frame: number; playhead: boolean; cut?: boolean }
 
 export interface TimelineGesture {
   id: string
@@ -90,14 +91,14 @@ function bestSnap(
   edges: Array<{ frame: number; min: number; max: number }>,
 ): { delta: number; frame: number } | null {
   if (!gesture.snap || gesture.pixelsPerFrame <= 0) return null
-  const matches: Array<{ delta: number; frame: number; distance: number; playhead: boolean }> = []
+  const matches: Array<{ delta: number; frame: number; distance: number; playhead: boolean; cut?: boolean }> = []
   for (const edge of edges) for (const target of gesture.snapFrames) {
     const delta = target.frame - edge.frame
     if (delta < edge.min || delta > edge.max) continue
     const distance = Math.abs((edge.frame + rawDelta - target.frame) * gesture.pixelsPerFrame)
-    if (distance <= 8) matches.push({ delta, frame: target.frame, distance, playhead: target.playhead })
+    if (distance <= 8) matches.push({ delta, frame: target.frame, distance, playhead: target.playhead, cut: target.cut })
   }
-  matches.sort((left, right) => left.distance - right.distance || Number(right.playhead) - Number(left.playhead) || left.frame - right.frame)
+  matches.sort((left, right) => Number(!!right.cut) - Number(!!left.cut) || left.distance - right.distance || Number(right.playhead) - Number(left.playhead) || left.frame - right.frame)
   return matches[0] ?? null
 }
 
@@ -109,6 +110,7 @@ export function beginTimelineGesture(
   playhead: number,
   trackWidth: number,
   snap: boolean,
+  cuts: readonly number[] = findSceneCuts(scene).map(cut => cut.frame),
 ): TimelineGesture | null {
   const total = Math.round(scene.output.duration * scene.output.fps)
   if (total < 1 || trackWidth <= 0) return null
@@ -145,12 +147,19 @@ export function beginTimelineGesture(
     originals = [{ id: item.id, start: item.start, end: item.end }]
     minDelta = kind === 'start' ? -item.start : item.start + 1 - item.end
     maxDelta = kind === 'start' ? item.end - 1 - item.start : total - item.end
+    const parent = layer?.groupId && scene.groups.find(group => group.id === layer.groupId)
+    if (parent && kind === 'start') minDelta = Math.max(minDelta, parent.start - item.start)
+    if (parent && kind === 'end') maxDelta = Math.min(maxDelta, parent.end - item.end)
+    if (minDelta > maxDelta) movable = false
   }
 
   return {
     id, kind, originals, total,
     pixelsPerFrame: trackWidth / total,
-    snap, snapFrames: snapTargets(scene, total, playhead, new Set(originals.map(range => range.id))),
+    snap, snapFrames: [
+      ...snapTargets(scene, total, playhead, new Set(originals.map(range => range.id))),
+      ...cuts.map(frame => ({frame, playhead: false, cut: true})),
+    ],
     minDelta, maxDelta, movable,
   }
 }
@@ -158,8 +167,8 @@ export function beginTimelineGesture(
 /** Pure integer-frame preview for a move or edge trim. */
 export function previewTimelineGesture(gesture: TimelineGesture, dx: number): TimelineTimingPreview {
   if (!gesture.movable || !Number.isFinite(dx) || gesture.pixelsPerFrame <= 0) return { ranges: [], snappedFrame: null }
-  const rawDelta = Math.round(dx / gesture.pixelsPerFrame)
-  const constrained = Math.max(gesture.minDelta, Math.min(gesture.maxDelta, rawDelta))
+  const rawDelta = dx / gesture.pixelsPerFrame
+  const constrained = Math.max(gesture.minDelta, Math.min(gesture.maxDelta, Math.round(rawDelta)))
   let snappedFrame: number | null = null
   let delta = constrained
 
@@ -260,4 +269,36 @@ export function applyLayerSuggestion(current: Layer, suggestion: LayerSuggestion
     return before[field as keyof Layer] !== value
   })
   return { ...current, ...Object.fromEntries(changes) }
+}
+
+export function reorderSceneItem(current: Composition, selected: string | null, direction: number): Composition {
+  const layer = current.layers.find(item => item.id === selected)
+  const group = current.groups.find(item => item.id === selected)
+  if (layer?.groupId) {
+    const next = [...current.layers]
+    const neighbors = next.filter(item => item.groupId === layer.groupId)
+    const other = neighbors[neighbors.findIndex(item => item.id === layer.id) + direction]
+    if (!other) return current
+    const from = next.findIndex(item => item.id === layer.id)
+    const to = next.findIndex(item => item.id === other.id)
+    ;[next[from], next[to]] = [next[to]!, next[from]!]
+    return { ...current, layers: next }
+  }
+  if (group || layer) {
+    const blocks = new Map<string, Layer[]>()
+    for (const item of current.layers) {
+      const id = item.groupId ?? item.id
+      const block = blocks.get(id)
+      if (block) block.push(item)
+      else blocks.set(id, [item])
+    }
+    const ids = [...blocks.keys()]
+    const index = ids.indexOf((group ?? layer)!.id)
+    const neighbor = ids[index + direction]
+    if (index < 0 || !neighbor) return current
+    ids[index + direction] = ids[index]!
+    ids[index] = neighbor
+    return { ...current, layers: ids.flatMap(id => blocks.get(id)!) }
+  }
+  return current
 }

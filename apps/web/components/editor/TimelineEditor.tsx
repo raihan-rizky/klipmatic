@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState, type MutableRefObject } from 'react'
+import { Fragment, type ReactNode, useEffect, useMemo, useState, type MutableRefObject } from 'react'
 import {
   findTransitionJoints,
   type TransitionJoint,
@@ -24,6 +24,8 @@ export interface TimelineTransport {
 }
 
 export interface TimelineEditorProps {
+  sceneRows?: (trackId:string, pixelsPerSecond:number)=>ReactNode
+  onEditScene?: (trackId:string, clipId:string)=>void
   spec: EditSpecV3
   candidateDuration: number
   playhead: number
@@ -130,8 +132,8 @@ export function TimelineEditor(props: TimelineEditorProps) {
             style={{ left: 192 + props.playhead * pixelsPerSecond }}
           />
           {props.spec.timeline.tracks.map((track) => (
-            <TimelineTrack
-              key={track.id}
+            <Fragment key={track.id}><TimelineTrack
+              onEditScene={props.onEditScene && (clipId=>props.onEditScene!(track.id,clipId))}
               track={track}
               candidateDuration={props.candidateDuration}
               timelineDuration={props.spec.timeline.duration}
@@ -155,7 +157,7 @@ export function TimelineEditor(props: TimelineEditorProps) {
               }
               onOpenPopover={setPopoverJoint}
               onClosePopover={() => setPopoverJoint(null)}
-            />
+            />{props.sceneRows?.(track.id,pixelsPerSecond)}</Fragment>
           ))}
         </div>
       </div>

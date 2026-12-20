@@ -1,7 +1,7 @@
 import type { ClipStylePresetId, EditSpecV3, TranscriptWord } from '@klipmatic/engine'
 import type { MediaAssetDto } from './mediaAssets'
 
-export type ResolvedMediaAsset = MediaAssetDto
+export type ResolvedMediaAsset = MediaAssetDto & { scene?: import('@klipmatic/engine').ScenePlacement & { images: Record<string, string> } }
 
 export interface ClipEditRevision {
   editSpec: EditSpecV3
@@ -19,6 +19,7 @@ export interface ClipPreviewStatus {
 }
 
 export interface ClipEditorPayload {
+  manualEditing?: boolean
   clip: ClipEditRevision & {
     id: string
     projectId: string

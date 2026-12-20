@@ -1,3 +1,4 @@
+import type { Composition } from '../../../hyperframes/src/layers'
 import type { EditSpecV1 } from '../types'
 import type { ClipStyle } from '../clipStyle'
 
@@ -110,6 +111,8 @@ export type TransitionCommand =
     }
   | { type: 'deleteTransition'; transitionId: string }
 
+export interface ScenePlacement { sourceId: string; document: Composition }
+
 export interface EditSpecV3 {
   version: 3
   output: EditSpecV1['output']
@@ -120,6 +123,7 @@ export interface EditSpecV3 {
     primaryTrackId: string
     duration: number
     tracks: TimelineTrack[]
+    scenePlacements?: Record<string, ScenePlacement>
     transitions: TimelineTransition[]
   }
 }
@@ -145,7 +149,14 @@ export type AssetTimelineCommand =
   | { type: 'setClipMuted'; trackId: string; clipId: string; muted: boolean }
   | { type: 'replaceAsset'; fromAssetId: string; toAssetId: string }
 
+export type ScenePlacementCommand =
+  | (Omit<Extract<AssetTimelineCommand, { type: 'insertAsset' }>, 'type' | 'assetId'> & {
+      type: 'insertScenePlacement'; placementId: string; placement: ScenePlacement; inFrame: number; outFrame: number
+    })
+  | { type: 'setPlacementScene'; trackId: string; clipId: string; document: Composition; convert?: { placementId: string; sourceId: string } }
+
 export type TimelineCommand =
+  | ScenePlacementCommand
   | {
       type: 'trimClip'
       trackId: string

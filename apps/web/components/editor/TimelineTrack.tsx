@@ -23,7 +23,7 @@ export function TimelineTrack({
   pixelsPerSecond,
   playhead,
   selected,
-  onSelectionChange,
+  onSelectionChange, onEditScene,
   onCommand,
   onAssetDrop,
   primary,
@@ -38,6 +38,7 @@ export function TimelineTrack({
   onInvalidTransitionDrop,
 }: {
   track: TimelineTrackType
+  onEditScene?: (clipId:string)=>void
   candidateDuration: number
   timelineDuration: number
   pixelsPerSecond: number
@@ -151,6 +152,7 @@ export function TimelineTrack({
               target !== clip.timelineStart + clip.sourceOut - clip.sourceIn
             )}
             selected={selected?.kind === 'clip' && selected.trackId === track.id && selected.clipId === clip.id}
+            onEditScene={onEditScene && (() => onEditScene(clip.id))}
             onSelect={() => onSelectionChange({ kind: 'clip', trackId: track.id, clipId: clip.id })}
             onCommand={onCommand}
           />

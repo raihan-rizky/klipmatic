@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { canvasLayerGeometry } from '../../../packages/hyperframes/src/layer-canvas-geometry'
 import { createComposition, makeLayer, type Composition } from '../../../packages/hyperframes/src/layers'
 import { DEFAULT_OUTPUT } from '../../../packages/hyperframes/src/contracts'
 import LayerCanvasSelection from '../components/hyperframes/LayerCanvasSelection'
@@ -20,13 +19,19 @@ function setup(scene: Composition, { selected = null, expanded = new Set<string>
   const onSelect = vi.fn()
   const onPause = vi.fn()
   const onPosition = vi.fn()
-  const props = { scene, geometry: canvasLayerGeometry(scene, frame, { hasImage: () => true }), selected, expanded,
-    frame, onSelect, onPause, onPosition }
+  const props = { scene, images: {}, selected, expanded,
+    frame, onSelect, onPause, onExpand: vi.fn(), onPreview: vi.fn(),
+    onCommit: (edit: (current: Composition) => Composition) => {
+      const after = edit(scene)
+      const oldItems = [...scene.layers, ...scene.groups]
+      const item = [...after.layers, ...after.groups].find(next => oldItems.some(old => old.id === next.id && (old.x !== next.x || old.y !== next.y)))
+      if (item) onPosition({ id: item.id, x: item.x, y: item.y })
+    } }
   const view = render(<LayerCanvasSelection {...props} />)
   const surface = view.container.firstElementChild as HTMLElement
   vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ width: 360, height: 200 }))
   const rerender = (nextScene: Composition, nextSelected = selected) => view.rerender(<LayerCanvasSelection {...props}
-    scene={nextScene} geometry={canvasLayerGeometry(nextScene, frame, { hasImage: () => true })} selected={nextSelected} />)
+    scene={nextScene} selected={nextSelected} />)
   return { ...props, surface, onSelect, onPause, onPosition, rerender }
 }
 

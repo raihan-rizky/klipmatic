@@ -724,3 +724,15 @@ export const hyperframeExports = pgTable('hyperframe_exports', {
   index('hyperframe_exports_shelf_idx').on(t.userId, t.completedAt.desc()).where(sql`status = 'ready'`),
   uniqueIndex('hyperframe_exports_layer_snapshot_idx').on(t.revisionId, t.contentHash).where(sql`kind = 'layers'`),
 ]).enableRLS()
+
+export const clipSceneSources = pgTable('clip_scene_sources', {
+  id: id(),
+  clipId: uuid('clip_id').notNull().references(() => clips.id, { onDelete: 'cascade' }),
+  requestKey: uuid('request_key').notNull(),
+  originKind: text('origin_kind').notNull(),
+  originId: uuid('origin_id').notNull(),
+  groupId: text('group_id'),
+  document: jsonb('document').notNull(),
+  images: jsonb('images').notNull().default({}),
+  ready: boolean('ready').notNull().default(false),
+}, t => [unique().on(t.clipId, t.requestKey), check('clip_scene_sources_origin_kind_check', sql`${t.originKind} in ('revision','export')`)]).enableRLS()

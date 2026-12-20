@@ -25,7 +25,7 @@ import type { StarterChoices } from './LayerStyleBrowser'
 import { LayerTimeline } from './LayerTimeline'
 import { LayerGenerationStrip, LayerRowProgress } from './LayerGenerationStrip'
 import { changedLayerFields, layerCommand, LayerRequestError, layerRequest } from './layerEditorClient'
-import { applyTimelineTiming, makePendingLayerEditable, timelineRows, toggleLayerVisibility, trimLayer,
+import { applyTimelineTiming, reorderSceneItem, makePendingLayerEditable, timelineRows, toggleLayerVisibility, trimLayer,
   type LayerTimingChange, type LayerTrim, type TimelineTimingPreview } from './layerTimelineState'
 import { SceneCutControls } from './SceneCutControls'
 import { SceneStrip } from './SceneStrip'
@@ -434,32 +434,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   }
 
   function move(direction: number) {
-    if (layer?.groupId) change(current => {
-      const next = [...current.layers]
-      const neighbors = next.filter(item => item.groupId === layer.groupId)
-      const other = neighbors[neighbors.findIndex(item => item.id === layer.id) + direction]
-      if (!other) return current
-      const from = next.findIndex(item => item.id === layer.id)
-      const to = next.findIndex(item => item.id === other.id)
-      ;[next[from], next[to]] = [next[to]!, next[from]!]
-      return { ...current, layers: next }
-    })
-    else if (group || layer) change(current => {
-      const blocks = new Map<string, Layer[]>()
-      for (const item of current.layers) {
-        const id = item.groupId ?? item.id
-        const block = blocks.get(id)
-        if (block) block.push(item)
-        else blocks.set(id, [item])
-      }
-      const ids = [...blocks.keys()]
-      const index = ids.indexOf((group ?? layer)!.id)
-      const neighbor = ids[index + direction]
-      if (index < 0 || !neighbor) return current
-      ids[index + direction] = ids[index]!
-      ids[index] = neighbor
-      return { ...current, layers: ids.flatMap(id => blocks.get(id)!) }
-    })
+    change(current => reorderSceneItem(current, selected, direction))
   }
   async function renderNow() {
     const snapshot = editor.current()
@@ -639,10 +614,9 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
         <div className={styles.monitorWell}>
           <div className={styles.previewFrame} style={{ '--frame-ratio': output.width / output.height } as React.CSSProperties}>
             {preview && previewScene ? <Canvas scene={previewScene} images={images} frame={previewFrame} timing={timing} onTextReview={setTextReview}
-              selected={selected} expanded={expanded} onSelect={setSelected} onPause={() => setPlaying(false)}
-              onPosition={({ id, x, y }) => {
-                if (editor.current()?.groups.some(candidate => candidate.id === id)) updateGroup(id, { x, y })
-                else updateLayer(id, { x, y })
+              interaction={tier?.manual === false ? undefined : {
+                selected, expanded, onSelect: selectLayer, onExpand: id => setExpanded(old => new Set(old).add(id)),
+                onPause: () => { setPlaying(false); setCutPlayback(null) }, onCommit: change,
               }} />
               : (!scene && !editor.error) || promptsPending ? <div className={styles.canvasSkeleton} role="status" aria-label="Preparing preview" />
                 : <p className={styles.previewEmpty}>{scene ? 'Add a layer to start the preview.' : 'Preview unavailable.'}</p>}
@@ -682,7 +656,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
         </div>
         {scene ? <LayerTimeline scene={scene} pending={pending} loading={Boolean(promptsPending)} frame={previewFrame} selected={selected} expanded={expanded} trim={trim}
           timingPreview={timingPreview} onTimingPreview={next => { if (next) setPlaying(false); setTimingPreview(next) }}
-          onTimingCommit={finishTiming} rowStatuses={rowStatuses}
+          onTimingCommit={finishTiming} rowStatuses={rowStatuses} readOnly={tier?.manual === false}
           sceneStrip={<SceneStrip scene={scene} cuts={cuts} frame={previewFrame} selectedCut={activeCut ? keyForCut(activeCut) : null}
             reviewIds={textReview} onSelectScene={selectScene} onSelectCut={selectSceneCut} />}
           onSeek={next => { setCutPlayback(null); setPlaying(false); setFrame(next) }} onSelect={selectLayer}

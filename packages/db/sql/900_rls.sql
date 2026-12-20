@@ -124,3 +124,13 @@ create policy hyperframe_runs_read on hyperframe_generation_runs for select usin
 );
 drop policy if exists hyperframe_requests_read on hyperframe_requests;
 create policy hyperframe_requests_read on hyperframe_requests for select using (user_id = auth.uid());
+
+do $$ begin
+  if to_regclass('public.clip_scene_sources') is not null then
+    alter table clip_scene_sources enable row level security;
+    drop policy if exists clip_scene_sources_read on clip_scene_sources;
+    create policy clip_scene_sources_read on clip_scene_sources for select using (
+      exists (select 1 from clips c join projects p on p.id=c.project_id where c.id=clip_id and p.user_id=auth.uid())
+    );
+  end if;
+end $$;

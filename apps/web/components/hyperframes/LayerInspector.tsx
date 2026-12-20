@@ -205,7 +205,7 @@ interface InspectorProps {
   onVisibility: (id: string) => void; onEditPending: () => void; onRetry: (runId: string) => void
   onPromptChange: (value: string) => void; onSendPrompt: () => void
   onAcceptSuggestion: (suggestion: LayerSuggestion) => void; onCopySuggestion: (suggestion: LayerSuggestion) => void
-  onImage: (file: File) => void; busy: boolean; generationEnabled: boolean
+  onImage?: (file: File) => void; busy: boolean; generationEnabled: boolean
 }
 
 export default function LayerInspector({ scene, layer, group, waiting, images, pending, prompt, suggestion, starterSuggestion, onApplyStarterPrompt, generation,
@@ -417,12 +417,12 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
             <label className={styles.label}>Image<select className={styles.field} value={layer.assetId ?? ''} onChange={event => edit({ assetId: event.target.value || null })}>
               <option value="">Choose an image</option>{Object.keys(images).map((id, index) => <option key={id} value={id}>Image {index + 1}</option>)}
             </select></label>
-            <label className={styles.label}>Upload image<input className={styles.field} disabled={busy} type="file" accept="image/png,image/jpeg,image/webp"
+            {onImage && <label className={styles.label}>Upload image<input className={styles.field} disabled={busy} type="file" accept="image/png,image/jpeg,image/webp"
               onChange={event => {
                 const file = event.currentTarget.files?.[0]
                 event.currentTarget.value = ''
                 if (file) onImage(file)
-              }} /></label>
+              }} /></label>}
             <label className={styles.label}>Fit<select className={styles.field} value={layer.fit} onChange={event => edit({ fit: event.target.value as typeof layer.fit })}>
               <option value="cover">Cover</option><option value="contain">Contain</option>
             </select></label>

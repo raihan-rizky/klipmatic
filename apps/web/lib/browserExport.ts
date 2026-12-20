@@ -13,6 +13,7 @@ import {
 } from '@klipmatic/engine'
 import type { ResolvedMediaAsset } from './clipTypes'
 import { createClipStyleSampler, type ClipStyleSampler } from './clipStyle/runtime'
+import { openScenePlacement } from './scenePlacementMedia'
 import { openBrowserMp4 } from './browserMp4'
 
 type ExportArgs = {
@@ -138,7 +139,7 @@ export function createTimelineExporter(runtime: TimelineExportRuntime) {
       const existing = sources.get(assetId)
       if (existing) return existing
       const asset = assetById.get(assetId)
-      if (!asset || asset.status !== 'ready' || !asset.url) {
+      if (!asset || asset.status !== 'ready' || (!asset.url && !asset.scene)) {
         throw new Error('Ada media timeline yang belum siap atau sudah kedaluwarsa.')
       }
       const source = await runtime.open(asset)
@@ -251,6 +252,7 @@ function createBrowserRuntime(): TimelineExportRuntime {
 
   return {
     async open(asset) {
+      if (asset.scene) return openScenePlacement(asset.scene.document, asset.scene.images, new AbortController().signal)
       if (!asset.url) throw new Error(`${asset.name} belum siap diekspor.`)
       const response = await fetch(asset.url)
       if (!response.ok) {

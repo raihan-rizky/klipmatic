@@ -118,6 +118,27 @@ function captionTextBand(
   }
 }
 
+export function visualLayerGeometry(spec: CompositeSpec, layer: Pick<TimelineVisualLayer, 'primary' | 'transform' | 'fit'>,
+  width: number, height: number, style?: Pick<ClipStyleFrame,'style' | 'zoom'>) {
+  const out = spec.output
+  const aperture = clipStyleAperture(style?.style.frameId ?? 'full', out.width, out.height)
+  const radius = Math.min(out.width, out.height) * .022
+  let crop = { sx: 0, sy: 0, sw: width, sh: height }
+  let destination
+  if (style && isDeviceFrame(style.style.frameId) && style.style.deviceFit === 'contain') {
+    destination = containInAperture({ x: aperture.x + radius, y: aperture.y + radius,
+      width: aperture.width - radius * 2, height: aperture.height - radius * 2 }, width, height)
+  } else if (layer.primary && (layer.fit !== 'contain' || (style && isInsetFrame(style.style.frameId)))) {
+    crop = coverCrop(width, height, { output: { ...out, width: aperture.width, height: aperture.height },
+      crop: { ...spec.crop, zoom: spec.crop.zoom * (style?.zoom ?? 1) } })
+    destination = aperture
+  } else {
+    const t = layer.transform ?? { x: .2, y: .2, width: .6, height: .6 }
+    destination = containInAperture({ x: t.x * out.width, y: t.y * out.height, width: t.width * out.width, height: t.height * out.height }, width, height)
+  }
+  return { crop, destination }
+}
+
 function drawVisualLayer(
   context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   layer: TimelineVisualLayer,
@@ -142,51 +163,9 @@ function drawVisualLayer(
     context.fillStyle = '#0C141B'
     context.fillRect(aperture.x, aperture.y, aperture.width, aperture.height)
   }
-  if (deviceFit) {
-    const fitted = containInAperture({
-      x: aperture.x + frameRadius,
-      y: aperture.y + frameRadius,
-      width: aperture.width - frameRadius * 2,
-      height: aperture.height - frameRadius * 2,
-    }, width, height)
-    context.drawImage(media, fitted.x, fitted.y, fitted.width, fitted.height)
-  } else if (layer.primary && (layer.fit !== 'contain' || inset)) {
-    const crop = coverCrop(width, height, {
-      output: { ...spec.output, width: aperture.width, height: aperture.height },
-      crop: { ...spec.crop, zoom: spec.crop.zoom * (style?.zoom ?? 1) },
-    })
-    context.drawImage(
-      media,
-      crop.sx,
-      crop.sy,
-      crop.sw,
-      crop.sh,
-      aperture.x,
-      aperture.y,
-      aperture.width,
-      aperture.height,
-    )
-  } else {
-    const transform = layer.transform ?? { x: 0.2, y: 0.2, width: 0.6, height: 0.6 }
-    const boxX = transform.x * outWidth
-    const boxY = transform.y * outHeight
-    const boxWidth = transform.width * outWidth
-    const boxHeight = transform.height * outHeight
-    const scale = Math.min(boxWidth / width, boxHeight / height)
-    const destinationWidth = width * scale
-    const destinationHeight = height * scale
-    context.drawImage(
-      media,
-      0,
-      0,
-      width,
-      height,
-      boxX + (boxWidth - destinationWidth) / 2,
-      boxY + (boxHeight - destinationHeight) / 2,
-      destinationWidth,
-      destinationHeight,
-    )
-  }
+  const { crop, destination } = visualLayerGeometry(spec, layer, width, height, style)
+  if (deviceFit) context.drawImage(media, destination.x, destination.y, destination.width, destination.height)
+  else context.drawImage(media, crop.sx, crop.sy, crop.sw, crop.sh, destination.x, destination.y, destination.width, destination.height)
   if (style?.style.film) drawClipFilm(context, aperture, style.grainPhase)
   if (inset) context.restore()
   if (style) drawClipFrameChrome(context, aperture, style, outWidth, outHeight, spec.output.frameRate)

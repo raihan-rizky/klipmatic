@@ -1,3 +1,4 @@
+import { forkPlacements, linkDuplicatedSceneAudio, placementAssets } from './placements'
 import { normalizeEditSpecV3 } from './normalize'
 import { normalizeTransitions, transitionTargetKey } from './transitions'
 import type {
@@ -35,9 +36,9 @@ function moveClip(
       )
   const delta = timelineStart - selected.timelineStart
   if (Math.abs(delta) < 1e-9) return spec
-  const targets = primary
-    ? linkedClipIds(spec, selected.linkGroupId)
-    : new Set([selected.id])
+  const placed = Boolean(spec.timeline.scenePlacements?.[selected.assetId])
+  const targets = (primary || placed) && selected.linkGroupId ? linkedClipIds(spec, selected.linkGroupId) : new Set([selected.id])
+  if (placed && spec.timeline.tracks.some(row => row.locked && row.clips.some(clip => targets.has(clip.id)))) return spec
   if (targets.size === 0) targets.add(selected.id)
 
   return replaceTracks(
@@ -153,9 +154,9 @@ function trim(
   ) return spec
 
   const primary = track.id === spec.timeline.primaryTrackId
-  const targets = primary
-    ? linkedClipIds(spec, selected.linkGroupId)
-    : new Set([selected.id])
+  const placed = Boolean(spec.timeline.scenePlacements?.[selected.assetId])
+  const targets = (primary || placed) && selected.linkGroupId ? linkedClipIds(spec, selected.linkGroupId) : new Set([selected.id])
+  if (placed && spec.timeline.tracks.some(row => row.locked && row.clips.some(clip => targets.has(clip.id)))) return spec
   const oldDuration = selected.sourceOut - selected.sourceIn
   const newDuration =
     command.edge === 'start'
@@ -198,9 +199,9 @@ function split(
   ) return spec
 
   const primary = track.id === spec.timeline.primaryTrackId
-  const targets = primary
-    ? linkedClipIds(spec, selected.linkGroupId)
-    : new Set([selected.id])
+  const placed = Boolean(spec.timeline.scenePlacements?.[selected.assetId])
+  const targets = (primary || placed) && selected.linkGroupId ? linkedClipIds(spec, selected.linkGroupId) : new Set([selected.id])
+  if (placed && spec.timeline.tracks.some(row => row.locked && row.clips.some(clip => targets.has(clip.id)))) return spec
   const marker = Math.round(command.outputTime * 1000)
   const baseGroup = selected.linkGroupId ?? selected.id
   const leftGroup = `${baseGroup}:left@${marker}`
@@ -240,9 +241,9 @@ function deleteClip(
   const selected = track && findClip(track, command.clipId)
   if (!track || !selected || track.locked) return spec
   const primary = track.id === spec.timeline.primaryTrackId
-  const targets = primary
-    ? linkedClipIds(spec, selected.linkGroupId)
-    : new Set([selected.id])
+  const placed = Boolean(spec.timeline.scenePlacements?.[selected.assetId])
+  const targets = (primary || placed) && selected.linkGroupId ? linkedClipIds(spec, selected.linkGroupId) : new Set([selected.id])
+  if (placed && spec.timeline.tracks.some(row => row.locked && row.clips.some(clip => targets.has(clip.id)))) return spec
   const duration = selected.sourceOut - selected.sourceIn
   const end = selected.timelineStart + duration
 
@@ -528,6 +529,36 @@ export function applyTimelineCommand(
   command: TimelineCommand,
   context: TimelineContext,
 ): EditSpecV3 {
+  if (spec.timeline.scenePlacements) context = { ...context, assets: { ...context.assets, ...placementAssets(spec.timeline.scenePlacements) } }
+  if (command.type === 'insertScenePlacement') {
+    const { placementId, placement, inFrame, outFrame } = command
+    if (!placementId.startsWith('scene:') || context.assets[placementId]) return spec
+    const { duration, fps } = placement.document.output
+    if (!Number.isInteger(inFrame) || !Number.isInteger(outFrame) || inFrame < 0 || outFrame > duration * fps || outFrame <= inFrame) return spec
+    const withSource = { ...context, assets: { ...context.assets, ...placementAssets({ [placementId]: placement }) } }
+    const inserted = assetCommand(spec, { ...command, type: 'insertAsset', assetId: placementId }, withSource)
+    if (inserted === spec) return spec
+    const tracks = inserted.timeline.tracks.map(track => ({ ...track, clips: track.clips.map(clip =>
+      clip.assetId === placementId ? { ...clip, sourceIn: inFrame / fps,
+        sourceOut: Math.min(outFrame / fps, inFrame / fps + clip.sourceOut), muted: false } : clip) }))
+    return normalizeEditSpecV3({ ...inserted, timeline: { ...inserted.timeline, tracks,
+      scenePlacements: { ...spec.timeline.scenePlacements, [placementId]: placement } } }, context)
+  }
+  if (command.type === 'setPlacementScene') {
+    const track = findTrack(spec, command.trackId)
+    const clip = track && findClip(track, command.clipId)
+    if (!track || track.locked || track.type !== 'video' || !clip) return spec
+    const existing = spec.timeline.scenePlacements?.[clip.assetId]
+    const id = existing ? clip.assetId : command.convert?.placementId
+    const sourceId = existing?.sourceId ?? command.convert?.sourceId
+    if (!id || !sourceId || (!existing && context.assets[id])) return spec
+    const linked = (item: TimelineClip) => item.id === clip.id || Boolean(clip.linkGroupId && item.linkGroupId === clip.linkGroupId && item.assetId === clip.assetId)
+    if (spec.timeline.tracks.some(row => row.locked && row.clips.some(linked))) return spec
+    const tracks = existing ? spec.timeline.tracks : spec.timeline.tracks.map(row => ({ ...row,
+      clips: row.clips.map(item => linked(item) ? { ...item, assetId: id } : item) }))
+    return normalizeEditSpecV3({ ...spec, timeline: { ...spec.timeline, tracks, scenePlacements: { ...spec.timeline.scenePlacements,
+      [id]: { sourceId, document: command.document } } } }, context)
+  }
   let changed: EditSpecV3
   if (command.type === 'trimClip') changed = trim(spec, command)
   else if (command.type === 'splitClip') changed = split(spec, command)
@@ -556,5 +587,7 @@ export function applyTimelineCommand(
   } else {
     changed = simpleTrackCommand(spec, command)
   }
+  if (command.type === 'duplicateTrack') changed = linkDuplicatedSceneAudio(spec, changed, command.trackId, command.newTrackId)
+  if (command.type === 'duplicateTrack' || command.type === 'splitClip') changed = forkPlacements(spec, changed)
   return changed === spec ? spec : normalizeEditSpecV3(changed, context)
 }

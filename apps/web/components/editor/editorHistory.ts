@@ -9,7 +9,7 @@ export interface EditorHistoryState {
 }
 
 export type EditorHistoryAction =
-  | { type: 'push'; spec: EditSpecV3 }
+  | { type: 'push'; spec: EditSpecV3; continueEdit?: boolean }
   | { type: 'undo' }
   | { type: 'redo' }
   | { type: 'reset'; spec: EditSpecV3 }
@@ -25,7 +25,7 @@ export function editorHistoryReducer(
   if (action.type === 'push') {
     if (action.spec === state.present) return state
     return {
-      past: [...state.past, state.present].slice(-HISTORY_LIMIT),
+      past: action.continueEdit ? state.past : [...state.past, state.present].slice(-HISTORY_LIMIT),
       present: action.spec,
       future: [],
     }

@@ -1,3 +1,4 @@
+import { placementAssets, readPlacements } from './placements'
 import { normalizeEditSpec } from '../types'
 import { normalizeClipStyle } from '../clipStyle'
 import { createDefaultEditSpecV2, createDefaultEditSpecV3 } from './defaults'
@@ -309,6 +310,8 @@ export function normalizeEditSpecV3(
 
   const root = record(input)
   const timeline = record(root.timeline)
+  const placements = readPlacements(timeline.scenePlacements)
+  Object.assign(safeContext.assets, placementAssets(placements))
   let tracks = normalizeTracksV3(timeline.tracks, safeContext, migrateV2)
   if (!tracks.some((track) => track.type === 'video' && track.clips.length > 0)) {
     tracks = createDefaultEditSpecV3(
@@ -334,6 +337,8 @@ export function normalizeEditSpecV3(
   const rawCaptions = record(root.captions)
   const clipStyle = context.allowClipStyle === false ? undefined : normalizeClipStyle(root.clipStyle)
 
+  const used = new Set(tracks.flatMap(track => track.clips.map(clip => clip.assetId)))
+  const retained = Object.entries(placements).filter(([id]) => used.has(id))
   const normalized: EditSpecV3 = {
     version: 3,
     output: styling.output,
@@ -352,6 +357,7 @@ export function normalizeEditSpecV3(
       primaryTrackId: primary.id,
       duration,
       tracks,
+      ...(retained.length ? { scenePlacements: Object.fromEntries(retained) } : {}),
       transitions: [],
     },
   }

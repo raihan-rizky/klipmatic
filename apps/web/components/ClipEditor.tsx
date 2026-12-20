@@ -30,6 +30,9 @@ import {
 } from '@/components/editor/editorHistory'
 import { editorViewState } from '@/components/editor/editorViewState'
 import { LayerInspector } from '@/components/editor/LayerInspector'
+import { SceneSourcePicker, type ScenePin } from '@/components/editor/SceneSourcePicker'
+import { useScenePlacementEditor } from '@/components/editor/ScenePlacementEditor'
+import { sceneMediaAssets } from '@/lib/scenePlacementMedia'
 import { MediaLibrary } from '@/components/editor/MediaLibrary'
 import { GeneratedMedia } from '@/components/editor/GeneratedMedia'
 import { SavedEditorPrompt } from '@/components/hyperframes/EditorPromptPanel'
@@ -305,9 +308,10 @@ function ReadyClipEditor({
   const transportRef = useRef<TimelineTransport | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const primaryVideoRef = useRef<HTMLVideoElement | null>(null)
-  const candidateAssetId = payload.clip.editSpec.timeline.tracks
+  const initialAssetId = payload.clip.editSpec.timeline.tracks
     .find((track) => track.id === payload.clip.editSpec.timeline.primaryTrackId)
     ?.clips[0]?.assetId ?? payload.assets[0]!.id
+  const candidateAssetId = payload.assets.some(asset=>asset.id===initialAssetId) ? initialAssetId : payload.assets[0]!.id
   const assetsRef = useRef(assets)
   assetsRef.current = assets
 
@@ -339,10 +343,11 @@ function ReadyClipEditor({
     // Rebuild hanya saat metadata berubah (assetMetaKey), bukan tiap identitas array.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assetMetaKey, candidateAssetId, payload.clip.durationSec, payload.clip.id])
+  const placedMedia = useMemo(()=>sceneMediaAssets(clipId,history.present.timeline.scenePlacements),[clipId,history.present.timeline.scenePlacements])
   const assetNames = useMemo(() => Object.fromEntries([
     ...BUILTIN_MEDIA.map((asset) => [asset.id, asset.name] as const),
-    ...assets.map((asset) => [asset.id, asset.name] as const),
-  ]), [assets])
+    ...[...assets,...placedMedia].map((asset) => [asset.id, asset.name] as const),
+  ]), [assets,placedMedia])
   const selectFirstClip = useCallback(() => {
     const primary = history.present.timeline.tracks.find(
       (track) => track.id === history.present.timeline.primaryTrackId,
@@ -360,7 +365,7 @@ function ReadyClipEditor({
   })
   const [recoveryWorking, setRecoveryWorking] = useState(false)
   const [recoveryError, setRecoveryError] = useState<string | null>(null)
-  const editingLocked = recoveryWorking || Boolean(autosave.recovery && autosave.recovery !== 'review')
+  const editingLocked = payload.manualEditing === false || recoveryWorking || Boolean(autosave.recovery && autosave.recovery !== 'review')
   const [returning, setReturning] = useState(false)
   const linkedAnalysis = Boolean(payload.clip.candidateId)
 
@@ -400,7 +405,7 @@ function ReadyClipEditor({
         for (const asset of [...assets, ...BUILTIN_MEDIA]) {
           if (draftIds.has(asset.id) && !nextAssets.has(asset.id)) nextAssets.set(asset.id, asset)
         }
-        if ([...draftIds].some(id => !nextAssets.has(id))) {
+        if ([...draftIds].some(id => !nextAssets.has(id) && !draftSpec.timeline.scenePlacements?.[id])) {
           const response = await fetch(`/api/projects/${next.clip.projectId}/assets`, { cache: 'no-store' })
           if (!response.ok) throw new Error('Media draf belum dapat dimuat.')
           const library = await response.json() as Pick<ClipEditorPayload, 'assets'>
@@ -484,8 +489,9 @@ function ReadyClipEditor({
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Timeline gagal dibuka.') }
   }
 
+  const typing = useRef<{key:string; spec:typeof history.present} | null>(null)
   const dispatchCommand = useCallback(
-    (command: TimelineCommand) => {
+    (command: TimelineCommand, session?: string) => {
       if (editingLocked) return
       const next = applyTimelineCommand(
         history.present,
@@ -493,7 +499,9 @@ function ReadyClipEditor({
         timelineContext,
       )
       if (next === history.present) return
-      historyDispatch({ type: 'push', spec: next })
+      const continueEdit = Boolean(session && typing.current?.key===session && typing.current.spec===history.present)
+      typing.current = session ? {key:session,spec:next} : null
+      historyDispatch({ type: 'push', spec: next, continueEdit })
       if (
         (command.type === 'deleteClip' || command.type === 'deleteTrack') &&
         (selected?.kind === 'track' || selected?.kind === 'clip') &&
@@ -511,6 +519,55 @@ function ReadyClipEditor({
     },
     [editingLocked, history.present, selected, timelineContext],
   )
+
+  const sceneEditor = useScenePlacementEditor({
+    clipId,
+    spec: history.present,
+    assets,
+    context: timelineContext,
+    time: playhead,
+    locked: editingLocked,
+    select: setSelected,
+    seek: setPlayhead,
+    pause: () => setPlaying(false),
+    commit: dispatchCommand,
+    endEdit: () => { typing.current = null },
+    report: setError,
+  })
+  const previewScenes = useMemo(
+    () => sceneMediaAssets(clipId, sceneEditor.previewSpec.timeline.scenePlacements),
+    [clipId, sceneEditor.previewSpec.timeline.scenePlacements],
+  )
+
+  function insertScene(pin: ScenePin, name: string) {
+    const timeline = history.present.timeline
+    const trackId = 'media-visuals'
+    const audioTrackId = 'media-audio'
+    if (editingLocked || timeline.tracks.some(track => (track.id === trackId || track.id === audioTrackId) && track.locked)) {
+      throw Error('Unlock the media tracks before adding a scene.')
+    }
+    if (timeline.duration - playhead < 1 / 30) throw Error('Place the playhead before the end of the cut.')
+    const id = crypto.randomUUID()
+    const occurrenceId = 'clip:' + id
+    dispatchCommand({
+      type: 'insertScenePlacement',
+      placementId: 'scene:' + id,
+      placement: { sourceId: pin.sourceId, document: pin.document },
+      inFrame: pin.inFrame,
+      outFrame: pin.outFrame,
+      trackId,
+      trackName: 'Media visual',
+      clipId: occurrenceId,
+      timelineStart: playhead,
+      initialTransform: { x: 0, y: 0, width: 1, height: 1 },
+      linkGroupId: 'link:' + id,
+      linkedAudio: { trackId: audioTrackId, trackName: 'Media audio', clipId: occurrenceId + ':audio' },
+    })
+    sceneEditor.cancel()
+    setSelected({ kind: 'clip', trackId, clipId: occurrenceId })
+    setPlaying(false)
+    showToast(name)
+  }
 
   const frameRate = history.present.output.frameRate
   const timelineDuration = history.present.timeline.duration
@@ -593,7 +650,7 @@ function ReadyClipEditor({
       (track.id !== history.present.timeline.primaryTrackId || clip?.fit === 'contain') &&
       clip?.transform
     ) {
-      const asset = assets.find((item) => item.id === clip.assetId)
+      const asset = [...assets,...placedMedia].find((item) => item.id === clip.assetId)
       return {
         kind: 'asset',
         trackId: track.id,
@@ -610,7 +667,7 @@ function ReadyClipEditor({
           positionY: history.present.captions.positionY,
         }
       : null
-  }, [assets, history.present, selected])
+  }, [assets, placedMedia, history.present, selected])
 
   const commitCanvasSelection = useCallback((commit: CanvasSelectionCommit) => {
     if (commit.kind === 'caption') {
@@ -731,7 +788,7 @@ function ReadyClipEditor({
         await markRenderStatus('rendering')
       }
       await exportClipMp4({
-        assets: assets.map((asset) =>
+        assets: [...assets,...placedMedia].map((asset) =>
           asset.id === candidateAssetId ? { ...asset, url: mediaUrl } : asset,
         ),
         spec: snapshot,
@@ -792,11 +849,11 @@ function ReadyClipEditor({
     [assets],
   )
   const previewAssets = useMemo(
-    () => assetsRef.current.map((asset) =>
+    () => [...assetsRef.current,...previewScenes].map((asset) =>
       asset.id === candidateAssetId ? { ...asset, url: mediaUrl } : asset,
     ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed oleh previewAssetsKey + mediaUrl.
-    [previewAssetsKey, mediaUrl, candidateAssetId],
+    [previewAssetsKey, mediaUrl, candidateAssetId, previewScenes],
   )
   const expiringAssets = useMemo(() => uploadedAssets.filter((asset) => asset.expiresSoon), [uploadedAssets])
   const expiredAssets = useMemo(() => uploadedAssets.filter((asset) => asset.status === 'expired'), [uploadedAssets])
@@ -823,6 +880,8 @@ function ReadyClipEditor({
   const showGeneralControls = !selected || selected.kind === 'track' || selected.kind === 'clip'
   const inspector = (
     <div className="divide-y divide-border">
+      {selected?.kind==='clip' && sceneEditor.canOpen(selected) && !sceneEditor.isOpen && <Button type="button" disabled={sceneEditor.loading}
+        onClick={()=>void sceneEditor.enter(selected)}>{sceneEditor.loading?'Opening scene…':'Edit scene'}</Button>}
       <LayerInspector
         spec={history.present}
         selected={selected}
@@ -905,7 +964,9 @@ function ReadyClipEditor({
               </div>
             </section>)}
             <TimelinePreview
-              spec={history.present}
+              spec={sceneEditor.previewSpec}
+              sceneSelection={sceneEditor.interaction && sceneEditor.clip && sceneEditor.track ? {interaction:sceneEditor.interaction,clip:sceneEditor.clip,primary:sceneEditor.track.id===history.present.timeline.primaryTrackId} : undefined}
+              sceneOverride={sceneEditor.override}
               assets={previewAssets}
               words={payload.words}
               playhead={playhead}
@@ -917,7 +978,7 @@ function ReadyClipEditor({
               onPrimaryVideoChange={(video) => {
                 primaryVideoRef.current = video
               }}
-              canvasSelection={canvasSelection}
+              canvasSelection={sceneEditor.isOpen ? null : canvasSelection}
               onCanvasCommit={commitCanvasSelection}
               onAssetDrop={insertAsset}
               errorBanner={visibleError ? (
@@ -961,6 +1022,7 @@ function ReadyClipEditor({
           {payload.clip.originRevisionId && <GeneratedMedia projectId={payload.clip.projectId} originRevisionId={payload.clip.originRevisionId} layeredOrigin={payload.clip.layeredOrigin} revisions={generatedRevisions}
             onAppend={(mediaId, savedExport) => void appendRevision({ mediaId, savedExport, requestKey: crypto.randomUUID() })}
             onOpen={(mediaId, savedExport) => void openRevisionTimeline(mediaId, savedExport)} />}
+          <SceneSourcePicker clipId={clipId} disabled={editingLocked} onInsert={insertScene} />
           <MediaLibrary
             projectId={payload.clip.projectId}
             assets={uploadedAssets}
@@ -1001,15 +1063,19 @@ function ReadyClipEditor({
           />
           </div>
         }
-        inspector={inspector}
+        inspector={sceneEditor.inspector ?? inspector}
         timeline={
           <TimelineEditor
+            onEditScene={(trackId,clipId)=>void sceneEditor.enter({trackId,clipId})} sceneRows={sceneEditor.rows}
             spec={history.present}
             candidateDuration={payload.clip.durationSec}
             playhead={playhead}
             selected={selected}
             onPlayheadChange={setPlayhead}
-            onSelectionChange={setSelected}
+            onSelectionChange={next=>{
+              if (next?.kind!=='clip' || next.clipId!==sceneEditor.clip?.id) sceneEditor.cancel()
+              setSelected(next)
+            }}
             onCommand={dispatchCommand}
             canUndo={!editingLocked && history.past.length > 0}
             canRedo={!editingLocked && history.future.length > 0}

@@ -1,3 +1,4 @@
+import { checkClipSceneSources } from '../clipSceneSources'
 import type { Sql } from 'postgres'
 import { normalizeEditSpecV3, type TimelineContext } from '@klipmatic/engine'
 import type { ClipEditorPayload } from '../clipTypes'
@@ -36,6 +37,7 @@ export async function loadGeneratedClipEditor(sql: Sql, userId: string, clipId: 
     from media_assets ma left join hyperframe_exports e on e.id=ma.export_id
     join hyperframe_revisions r on r.id=coalesce(ma.revision_id,e.revision_id) and r.project_id=ma.project_id
     where ma.project_id=${row.project_id} and ma.source='hyperframes' and ma.status='ready' and ma.user_id=${userId} order by ma.created_at desc`
+  await checkClipSceneSources(sql, userId, clipId, row.edit_spec)
   const assetIds = [...new Set([String(row.asset_id), ...referencedAssetIds(row.edit_spec), ...generated.map(item => String(item.asset_id))])]
   await touchProjectAssets(sql, userId, String(row.project_id), assetIds)
   const assets = await resolveProjectAssets(sql, userId, String(row.project_id), assetIds)
@@ -62,6 +64,7 @@ export async function updateGeneratedClip(
     for no key update of cl`
   if (!row) return null
   const source = input.editSpec ?? row.edit_spec
+  await checkClipSceneSources(sql, userId, clipId, source)
   const assetIds = [...new Set([String(row.asset_id), ...referencedAssetIds(source)])]
   const assets = await resolveProjectAssets(sql, userId, String(row.project_id), assetIds)
   const main = assets.find(item => item.id === row.asset_id)!

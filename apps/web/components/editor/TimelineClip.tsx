@@ -17,7 +17,7 @@ export function TimelineClip({
   playhead,
   snapTargets,
   selected,
-  onSelect,
+  onSelect, onEditScene,
   onCommand,
 }: {
   clip: TimelineClipType
@@ -28,6 +28,7 @@ export function TimelineClip({
   playhead: number
   snapTargets: number[]
   selected: boolean
+  onEditScene?: () => void
   onSelect: () => void
   onCommand: (command: TimelineCommand) => void
 }) {
@@ -120,6 +121,8 @@ export function TimelineClip({
         type="button"
         aria-label={`${track.name}, ${duration.toFixed(1)} detik`}
         aria-pressed={selected}
+        data-timeline-clip={clip.id}
+        onDoubleClick={onEditScene}
         onClick={onSelect}
         onPointerDown={beginMove}
         className="absolute inset-0 w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-primary"

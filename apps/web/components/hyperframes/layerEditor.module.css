@@ -1,4 +1,4 @@
-.shell, .board, .styleDialog, .videoDialog {
+.shell, .board, .inlineScene, .styleDialog, .videoDialog {
   --panel: #1b1e17;
   --well: #12150f;
   --line: #434939;
@@ -173,7 +173,7 @@
 .trackRow[data-hidden="true"] .layerBlock { border-style: dashed; background: #30332b; color: var(--muted); }
 .trackRow[data-selected="true"] .layerBlock { border-color: var(--accent); background: #435334; }
 .trackRow[data-selected="true"] .layerBlock::before, .trackRow[data-selected="true"] .layerBlock::after {
-  position: absolute; inset-block: 28%; width: 2px; background: var(--accent); content: "";
+  position: absolute; inset-block: 55% 12%; width: 2px; background: var(--accent); content: "";
 }
 .trackRow[data-selected="true"] .layerBlock::before { left: 2px; }
 .trackRow[data-selected="true"] .layerBlock::after { right: 2px; }
@@ -182,8 +182,12 @@
 .pendingBlock { border: 1px dashed #9aa487; background: repeating-linear-gradient(135deg, #2b3127 0 4px, #353c2f 4px 7px); }
 .failedBlock { border-color: #bb8e7d; background: #4a2d26; color: #ffdacf; }
 .trimHandle {
-  position: absolute; z-index: 3; inset-block: 0; width: var(--handle); height: 100%;
+  position: absolute; z-index: 3; inset-block-end: 0; width: var(--handle); height: 50%;
   margin: 0; appearance: none; background: transparent; touch-action: none;
+}
+/* Leave the upper half of short blocks available for moving the entire layer. */
+@media (pointer: coarse) {
+  .trackRow[data-selected="true"] .trackWell { min-height: 88px; }
 }
 .shell .trimHandle { cursor: ew-resize; }
 .shell .trimHandle:active { cursor: grabbing; }
@@ -350,3 +354,23 @@ textarea.field { min-height: 76px; resize: vertical; }
   .editorLayout, .editorLayout[data-editing="false"] { grid-template-columns: clamp(13.5rem, 19%, 17rem) minmax(0, 1fr); grid-template-areas: "project workspace"; }
   .projectPanel { border-top: 0; border-right: 1px solid var(--line); }
 }
+
+.canvasSelection { position: absolute; inset: 0; touch-action: none; overflow: hidden; cursor: move; }
+.canvasBox { position: absolute; pointer-events: none; outline: 2px solid #bcf550; }
+.canvasCorner { position: absolute; width: 24px; height: 24px; transform: translate(-50%, -50%); pointer-events: auto; }
+.canvasCorner::after { content: ''; position: absolute; inset: 7px; border: 1px solid #243015; background: #bcf550; }
+.canvasCorner[data-corner="nw"], .canvasCorner[data-corner="se"] { cursor: nwse-resize; }
+.canvasCorner[data-corner="ne"], .canvasCorner[data-corner="sw"] { cursor: nesw-resize; }
+.canvasCorner[data-corner^="s"] { top: 100%; }
+.canvasCorner[data-corner$="e"] { left: 100%; }
+.canvasCorner[data-corner^="n"] { top: 0; }
+.canvasCorner[data-corner$="w"] { left: 0; }
+.cutGuide { position: absolute; top: 0; bottom: 0; border-left: 2px solid #bcf550; pointer-events: none; z-index: 2; }
+.cutGuide span { background: #233118; color: white; padding: 2px 4px; white-space: nowrap; }
+.trackHit { touch-action: none; }
+
+.inlineScene .timeline { --track-label: 192px; }
+.inlineScene .trackWell { overflow: hidden; }
+.snapToggle { display: inline-flex; align-items: center; gap: .4rem; padding: .4rem .7rem; font-size: .75rem; }
+
+.cutTick { position: absolute; bottom: 0; height: .6rem; border-left: 1px solid var(--accent); pointer-events: none; }

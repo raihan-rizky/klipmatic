@@ -1,3 +1,4 @@
+import { checkClipSceneSources } from './clipSceneSources'
 import type { Sql } from 'postgres'
 import {
   DEFAULT_EDIT_SPEC,
@@ -397,6 +398,7 @@ export async function loadClipEditor(
     bytes: Number(row.segment_bytes ?? 0),
     url: segmentUrl,
   })
+  await checkClipSceneSources(sql, userId, clipId, row.edit_spec)
   const uploadIds = [...referencedAssetIds(row.edit_spec)]
     .filter((id) => id !== candidateAsset.id)
   await touchProjectAssets(sql, userId, String(row.project_id), uploadIds)
@@ -536,6 +538,7 @@ async function persistClipUpdate(
     url: owned.segment_ready ? `/api/clips/${clipId}/segment` : null,
   })
   const source = input.editSpec === undefined ? owned.edit_spec : input.editSpec
+  await checkClipSceneSources(sql, userId, clipId, source)
   const uploadIds = [...referencedAssetIds(source)]
     .filter((id) => id !== candidateAsset.id)
   const uploads = await resolveProjectAssets(

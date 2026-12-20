@@ -1,3 +1,8 @@
+import { applyTimelineCommand } from '@klipmatic/engine'
+import { createComposition, makeLayer } from '../../../packages/hyperframes/src/layers'
+import { DEFAULT_OUTPUT } from '../../../packages/hyperframes/src/contracts'
+import { pinSceneSource } from '../lib/clipSceneSources'
+import { createClipFromCandidate } from '../lib/clips'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type postgres from 'postgres'
@@ -80,3 +85,32 @@ test('square timelines keep dimensions after save and reload', async () => {
   expect((await loadClipEditor(sql, user, clipId)).clip.editSpec.output).toEqual({ width: 1080, height: 1080, frameRate: 30 })
   await expect(openHyperframeTimeline(sql, randomUUID(), project, square)).rejects.toMatchObject({ code: 'NOT_FOUND' })
 }, 30_000)
+
+test('round-trips editable occurrences through candidate and generated clip saves', async () => {
+  const revision = await readyRevision(8,1080,1920)
+  const document = {...createComposition(DEFAULT_OUTPUT),layers:[makeLayer('text','title',0,100)]}
+  await sql`insert into hyperframe_layer_scenes (revision_id,project_id,document) values
+    (${revision},${project},${sql.json(JSON.parse(JSON.stringify(document)))})`
+  const generated = await openHyperframeTimeline(sql,user,project,revision)
+  const [video] = await sql`insert into sources (kind,external_id,is_public,url_original,status,duration_sec)
+    values ('youtube','scene-save-fixture',true,'https://youtu.be/fixture','ready',60) returning id`
+  const [footage] = await sql`insert into projects (user_id,source_id,title) values (${user},${video!.id},'Footage') returning id`
+  const [candidate] = await sql`insert into clip_candidates (project_id,start_sec,end_sec,score,title,hook_text,transcript_slice)
+    values (${footage!.id},0,12,.9,'Cut','Hook','Words') returning id`
+  const regular = await createClipFromCandidate(sql,user,candidate!.id)
+  for (const {clipId} of [regular,generated]) {
+    const pin=await pinSceneSource(sql,user,clipId,{kind:'revision',id:revision,requestKey:randomUUID()})
+    const payload=await loadClipEditor(sql,user,clipId)
+    const media=payload.assets[0]!
+    const context={sourceId:clipId,candidateAssetId:media.id,candidateDuration:payload.clip.durationSec,assets:{[media.id]:media}}
+    const edit=applyTimelineCommand(payload.clip.editSpec,{type:'insertScenePlacement',trackId:'scene-track',trackName:'Scenes',
+      clipId:'occurrence',placementId:'scene:occurrence',placement:{sourceId:pin.sourceId,document:pin.document},inFrame:30,outFrame:90,timelineStart:2,
+      linkedAudio:{trackId:'scene-audio',trackName:'Sound',clipId:'cue-track'}},context)
+    const saved=await updateClip(sql,user,clipId,{expectedVersion:payload.clip.editVersion,editSpec:edit})
+    const reopened=await loadClipEditor(sql,user,clipId)
+    expect(reopened.clip.editSpec).toEqual(saved.editSpec)
+    expect(reopened.clip.editSpec.timeline.scenePlacements?.['scene:occurrence']?.document).toEqual(document)
+    expect(reopened.clip.editSpec.timeline.tracks.find(t=>t.id==='scene-audio')!.clips[0]).toMatchObject({sourceIn:1,sourceOut:3,muted:false})
+    await expect(updateClip(sql,user,clipId,{editSpec:payload.clip.editSpec,expectedVersion:payload.clip.editVersion})).rejects.toMatchObject({editVersion:saved.editVersion})
+  }
+},30000)

@@ -10,6 +10,8 @@ export interface CanvasLayerHit {
   id: string
   groupId: string | null
   bounds: CanvasBounds
+  /** Unclipped layout for selection handles and opposite-corner scaling. */
+  layout?: CanvasBounds
   /** Output scale applied to a child position by its grouped parent. */
   parentScale: number
 }
@@ -143,7 +145,7 @@ function clipForEffect(width: number, height: number, effect: CanvasEffectTransf
   return transformEffectBounds({ x: 0, y: 0, width: width * effect.wipe, height }, width, height, effect)
 }
 
-function layerBounds(scene: Composition, layer: Layer, frame: number, options: CanvasLayerGeometryOptions, motion: ReturnType<typeof planMotion>): CanvasBounds | null {
+function layerBounds(scene: Composition, layer: Layer, frame: number, options: CanvasLayerGeometryOptions, motion: ReturnType<typeof planMotion>, clipReveal = true): CanvasBounds | null {
   if (layer.kind === 'effect' || layer.kind === 'sound' || !canvasItemVisible(layer, frame, options.timing) || layer.opacity <= 0) return null
   if (layer.kind === 'image' && (!layer.assetId || !options.hasImage(layer.assetId))) return null
   const { width, height } = scene.output
@@ -156,7 +158,7 @@ function layerBounds(scene: Composition, layer: Layer, frame: number, options: C
     const effect = canvasEffectTransform(scene, layer.id, frame, options.timing, width, height)
     if (!box || effect.opacity <= 0) return null
     const bounds = transformEffectBounds(box, width, height, effect)
-    if (effect.wipe >= 1) return bounds
+    if (!clipReveal || effect.wipe >= 1) return bounds
     const clip = clipForEffect(width, height, effect)
     return clip && intersection(bounds, clip)
   }
@@ -166,7 +168,7 @@ function layerBounds(scene: Composition, layer: Layer, frame: number, options: C
   const effect = canvasEffectTransform(scene, layer.id, frame, options.timing, boxWidth, boxHeight)
   if (effect.opacity <= 0) return null
   let bounds = transformEffectBounds({ x: 0, y: 0, width: boxWidth, height: boxHeight }, boxWidth, boxHeight, effect)
-  if (effect.wipe < 1) {
+  if (clipReveal && effect.wipe < 1) {
     const clip = clipForEffect(boxWidth, boxHeight, effect)
     const clipped = clip && intersection(bounds, clip)
     if (!clipped) return null
@@ -175,7 +177,7 @@ function layerBounds(scene: Composition, layer: Layer, frame: number, options: C
   if (layer.keyframes) {
     const animation = layerArt.sample(layer, frame, width, height, options.timing)
     if (animation.opacity <= 0 || animation.reveal <= 0) return null
-    if (animation.reveal < 1) {
+    if (clipReveal && animation.reveal < 1) {
       const clipped = intersection(bounds, { x: 0, y: 0, width: boxWidth * animation.reveal, height: boxHeight })
       if (!clipped) return null
       bounds = clipped
@@ -183,6 +185,20 @@ function layerBounds(scene: Composition, layer: Layer, frame: number, options: C
     bounds = transformArtBounds(bounds, boxWidth, boxHeight, animation)
   }
   return { ...bounds, x: bounds.x + x * width, y: bounds.y + y * height }
+}
+
+export function canvasLayoutBounds(scene: Composition, layer: Layer, group: LayerGroup | undefined, frame: number,
+  options: CanvasLayerGeometryOptions, motion = planMotion(scene, frame, options.timing, options.position)): CanvasBounds | null {
+  let bounds = layerBounds(scene, layer, frame, options, motion, false)
+  if (!bounds || !group) return bounds
+  const { width, height } = scene.output
+  const camera = sampleSceneCamera(group.camera, layer, frame, canvasTimingFor(group, options.timing))
+  if (camera) bounds = {
+    x: camera.x * width + bounds.x * camera.scale, y: camera.y * height + bounds.y * camera.scale,
+    width: bounds.width * camera.scale, height: bounds.height * camera.scale,
+  }
+  const effect = canvasEffectTransform(scene, group.id, frame, options.timing, width, height)
+  return groupBounds(transformEffectBounds(bounds, width, height, effect), group, width, height, options.position)
 }
 
 function hitBounds(scene: Composition, layer: Layer, group: LayerGroup | undefined, frame: number, options: CanvasLayerGeometryOptions, motion: ReturnType<typeof planMotion>): { bounds: CanvasBounds; parentScale: number } | null {
@@ -236,7 +252,8 @@ export function canvasLayerGeometry(scene: Composition, frame: number, options: 
     for (const layer of layers) {
       const hit = hitBounds(scene, layer, group, frame, options, motion)
       if (!hit) continue
-      hits.push({ id: layer.id, groupId: layer.groupId, bounds: hit.bounds, parentScale: hit.parentScale })
+      hits.push({ id: layer.id, groupId: layer.groupId, bounds: hit.bounds, parentScale: hit.parentScale,
+        layout: canvasLayoutBounds(scene, layer, group, frame, options, motion) ?? hit.bounds })
     }
   }
   return hits

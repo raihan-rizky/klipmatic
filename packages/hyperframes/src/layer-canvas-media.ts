@@ -4,7 +4,7 @@ import type { LayerTimingOverride } from './layer-runtime'
 import type { Composition } from './layers'
 
 export interface LayerCanvasMedia {
-  prepareFrame(frame: number, timing?: LayerTimingOverride): Promise<void>
+  prepareFrame(frame: number, timing?: LayerTimingOverride, current?: Composition): Promise<void>
   image(assetId: string): CanvasImageSource | undefined
   dispose(): void
 }
@@ -72,17 +72,17 @@ export async function prepareLayerCanvasMedia(scene: Composition, urls: Readonly
   let disposed = false
   const release = (id: string, entry: LoadedImage) => { entry.close(); bytes -= entry.bytes; cache.delete(id) }
   return {
-    async prepareFrame(frame, timing) {
+    async prepareFrame(frame, timing, current = scene) {
       signal.throwIfAborted()
       if (disposed) throw new Error('The image session closed.')
-      const active = new Set(activeLayerImageIds(scene, frame, timing))
+      const active = new Set(activeLayerImageIds(current, frame, timing))
       for (const id of active) {
         if (cache.has(id)) continue
         const url = Object.hasOwn(urls, id) && urls[id]
         if (!url) throw new Error('A layer image is unavailable.')
         const response = await fetch(url, { signal })
         if (!response.ok) throw new Error('A layer image could not be loaded.')
-        const entry = await decode(await response.blob(), scene, id, signal)
+        const entry = await decode(await response.blob(), current, id, signal)
         if (disposed || signal.aborted) { entry.close(); signal.throwIfAborted(); throw new Error('The image session closed.') }
         for (const [other, value] of cache) {
           if (bytes + entry.bytes <= decodedBudget) break

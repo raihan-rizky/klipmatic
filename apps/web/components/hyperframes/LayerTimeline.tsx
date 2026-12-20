@@ -10,6 +10,7 @@ import {
 } from './layerTimelineState'
 import styles from './layerEditor.module.css'
 import timelineStyles from './layerTimeline.module.css'
+import { findSceneCuts } from '../../../../packages/hyperframes/src/scene-transitions'
 import { EmptyLayerRow } from './EmptyLayerRow'
 
 export const layerNames: Record<LayerKind, string> = {
@@ -36,8 +37,9 @@ type ActiveDrag = {
   parentRange: { id: string; start: number; end: number } | null
 }
 
-export function LayerTimeline({ scene, pending, loading, frame, selected, expanded, trim, timingPreview, rowStatuses, sceneStrip, onSeek, onSelect, onExpand, onVisibility, onTimingPreview, onTimingCommit, onTrimPreview, onTrim, onRetry, onActivateEmpty }: {
+export function LayerTimeline({ scene, pending, loading, frame, selected, expanded, trim, timingPreview, rowStatuses, sceneStrip, startFrame = 0, endFrame, hostCuts = [], readOnly = false, onSeek, onSelect, onExpand, onVisibility, onTimingPreview, onTimingCommit, onTrimPreview, onTrim, onRetry, onActivateEmpty }: {
   scene: Composition; pending: WaitingLayer[]; loading: boolean; frame: number; selected: string | null; expanded: ReadonlySet<string>; trim: LayerTrim | null
+  startFrame?: number; endFrame?: number; hostCuts?: readonly number[]; readOnly?: boolean
   timingPreview?: LayerTimingPreview | null
   sceneStrip?: React.ReactNode
   rowStatuses?: Readonly<Record<string, React.ReactNode>>
@@ -60,10 +62,12 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
   const [labelWidth, setLabelWidth] = useState(160)
   const [localPreview, setLocalPreview] = useState<LayerTimingPreview | null>(null)
   const total = Math.round(scene.output.fps * scene.output.duration)
-  const trackWidth = Math.max(180, Math.round(baseTrackWidth * zoom))
-  const pxPerFrame = trackWidth / Math.max(1, total)
+  const span = Math.max(1, (endFrame ?? total) - startFrame)
+  const cuts = [...new Set([...findSceneCuts(scene).map(cut => cut.frame), ...hostCuts])].filter(f => f >= startFrame && f <= startFrame + span)
+  const trackWidth = Math.max(endFrame === undefined ? 180 : 1, Math.round(baseTrackWidth * zoom))
+  const pxPerFrame = trackWidth / span
   const hasTimingApi = typeof onTimingPreview === 'function' && typeof onTimingCommit === 'function'
-  const pct = (value: number) => value / total * 100 + '%'
+  const pct = (value: number) => (value - startFrame) / span * 100 + '%'
   const seconds = (value: number) => `${(value / scene.output.fps).toFixed(2)} seconds`
   const rows = timelineRows(scene, pending, expanded)
   const renderedPreview = localPreview ?? timingPreview ?? (trim ? {
@@ -83,7 +87,7 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
       const width = host.clientWidth
       const labelSize = label?.getBoundingClientRect().width || 160
       if (width > 0) {
-        const nextTrackWidth = Math.max(180, width - labelSize)
+        const nextTrackWidth = Math.max(endFrame === undefined ? 180 : 1, width - labelSize)
         setViewportWidth(width)
         setLabelWidth(labelSize)
         setBaseTrackWidth(nextTrackWidth)
@@ -101,7 +105,7 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
     const anchor = zoomAnchor.current
     const host = viewport.current
     if (!anchor || !host) return
-    const nextLeft = anchor.frame / Math.max(1, total) * trackWidth - anchor.viewportX
+    const nextLeft = (anchor.frame - startFrame) / span * trackWidth - anchor.viewportX
     host.scrollLeft = Math.max(0, Math.min(trackWidth + labelWidth - viewportWidth, nextLeft))
     zoomAnchor.current = null
   }, [zoom, trackWidth, total, labelWidth, viewportWidth])
@@ -136,11 +140,11 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
 
   function beginTrim(event: PointerEvent<HTMLInputElement>, item: TimedItem, edge: TrimEdge) {
     const width = hasTimingApi ? trackWidth : event.currentTarget.parentElement?.getBoundingClientRect().width ?? 0
-    if (event.button !== 0 || !width || drag.current) return
+    if (readOnly || pending.some(slot => slot.groupId === item.id) || event.button !== 0 || !width || drag.current) return
     event.preventDefault()
     event.currentTarget.focus({ preventScroll: true })
     event.currentTarget.setPointerCapture?.(event.pointerId)
-    const gesture = hasTimingApi ? beginTimelineGesture(scene, item.id, edge, frame, trackWidth, snap) : null
+    const gesture = hasTimingApi ? beginTimelineGesture(scene, item.id, edge, frame, trackWidth * total / span, snap, cuts) : null
     const layer = scene.layers.find(candidate => candidate.id === item.id)
     const parent = layer?.groupId ? scene.groups.find(candidate => candidate.id === layer.groupId) : undefined
     drag.current = {
@@ -165,6 +169,10 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
       return preview
     }
     const preview = active.gesture ? previewTimelineGesture(active.gesture, dx) : { ranges: [], snappedFrame: null }
+    if (preview.snappedFrame !== null && active.gesture?.snapFrames.some(target => target.cut && target.frame === preview.snappedFrame) && !cuts.includes(preview.snappedFrame)) {
+      cancelGesture()
+      return null
+    }
     active.preview = preview.ranges.length || preview.snappedFrame !== null ? preview : null
     reportPreview(active.preview, active.item.id, active.kind === 'move' ? undefined : active.kind)
     return active.preview
@@ -222,14 +230,14 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
   }
 
   function beginBody(event: PointerEvent<HTMLButtonElement>, item: TimedItem, type: 'layer' | 'group' | 'pending', hasPendingChildren: boolean) {
-    if (!hasTimingApi || type === 'pending' || event.button !== 0 || drag.current) return
+    if (readOnly || !hasTimingApi || type === 'pending' || event.button !== 0 || drag.current) return
     if (type === 'group' && hasPendingChildren) return
     const rect = event.currentTarget.parentElement?.getBoundingClientRect()
     const xInTrack = event.clientX - (rect?.left ?? 0)
-    const start = item.start / total * trackWidth
-    const end = item.end / total * trackWidth
+    const start = (item.start - startFrame) / span * trackWidth
+    const end = (item.end - startFrame) / span * trackWidth
     if (xInTrack < start || xInTrack > end) return
-    const gesture = beginTimelineGesture(scene, item.id, 'move', frame, trackWidth, snap)
+    const gesture = beginTimelineGesture(scene, item.id, 'move', frame, trackWidth * total / span, snap, cuts)
     if (!gesture) return
     const child = scene.layers.find(candidate => candidate.id === item.id)
     const parent = child?.groupId ? scene.groups.find(candidate => candidate.id === child.groupId) : undefined
@@ -242,8 +250,8 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
   }
 
   function applyKeyboardMove(item: TimedItem, type: 'layer' | 'group' | 'pending', direction: number, hasPendingChildren: boolean) {
-    if (!hasTimingApi || type === 'pending' || (type === 'group' && hasPendingChildren)) return
-    const gesture = beginTimelineGesture(scene, item.id, 'move', frame, trackWidth, false)
+    if (readOnly || !hasTimingApi || type === 'pending' || (type === 'group' && hasPendingChildren)) return
+    const gesture = beginTimelineGesture(scene, item.id, 'move', frame, trackWidth * total / span, false)
     if (!gesture) return
     const preview = previewTimelineGesture(gesture, Math.sign(direction) * pxPerFrame)
     if (preview.ranges.length) onTimingCommit?.(preview.ranges)
@@ -277,7 +285,9 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
     const selectionChanged = active.selectedByGesture
       ? selected !== active.item.id && selected !== active.selectionAtStart
       : selected !== active.selectionAtStart
-    if (!active.target.isConnected || conflict || parentChanged || groupBecamePending || selectionChanged) cancelGesture()
+    const cut = active.preview?.snappedFrame
+    const cutMoved = cut != null && active.gesture?.snapFrames.some(target => target.cut && target.frame === cut) && !cuts.includes(cut)
+    if (readOnly || cutMoved || !active.target.isConnected || conflict || parentChanged || groupBecamePending || selectionChanged) cancelGesture()
   })
 
   useEffect(() => {
@@ -296,7 +306,7 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
     if (next === zoom) return
     const host = viewport.current
     const currentScroll = host?.scrollLeft ?? 0
-    zoomAnchor.current = { frame, viewportX: frame / Math.max(1, total) * trackWidth - currentScroll }
+    zoomAnchor.current = { frame, viewportX: (frame - startFrame) / span * trackWidth - currentScroll }
     setZoom(next)
   }
 
@@ -333,9 +343,10 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
         <div className={`${styles.ruler} ${timelineStyles.row}`} style={rowStyle}>
           <label data-pinned-label="true" className={timelineStyles.pinnedLabel} htmlFor={seekId}>Playhead</label>
           <div className={`${styles.rulerWell} ${timelineStyles.well}`} style={{ width: trackWidth, minWidth: trackWidth }}>
-            <div className={styles.ticks} aria-hidden="true">{[0, 1, 2, 3, 4].map(mark => <span key={mark}>{Number((scene.output.duration * mark / 4).toFixed(1))}s</span>)}</div>
+            <div className={styles.ticks} aria-hidden="true">{[0, 1, 2, 3, 4].map(mark => <span key={mark}>{Number(((startFrame + span * mark / 4) / scene.output.fps).toFixed(1))}s</span>)}</div>
+            {cuts.map(cut => <i key={cut} className={styles.cutTick} style={{left: pct(cut)}} title={'Cut at frame ' + cut} aria-hidden="true" />)}
             <div className={styles.rulerMark} style={{ left: pct(frame) }} aria-hidden="true" />
-            <input id={seekId} className={styles.seek} type="range" min={0} max={Math.max(0, total - 1)} step={1} value={Math.min(frame, total - 1)}
+            <input id={seekId} className={styles.seek} type="range" min={startFrame} max={startFrame + span - 1} step={1} value={Math.min(frame, total - 1)}
               aria-valuetext={seconds(frame)} onChange={event => onSeek(Number(event.target.value))} />
           </div>
         </div>
@@ -361,7 +372,7 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
           const label = kind === 'group' ? 'Style group' : layerNames[kind]
           const rowStatus = rowStatuses?.[item.id]
           const hasPendingChildren = type === 'group' && pending.some(value => value.groupId === item.id)
-          const movable = hasTimingApi && type !== 'pending' && !(type === 'group' && hasPendingChildren)
+          const movable = !readOnly && hasTimingApi && type !== 'pending' && !(type === 'group' && hasPendingChildren)
           return <div className={`${styles.trackRow} ${timelineStyles.row}`} key={item.id} style={rowStyle}
             data-layer-id={item.id} data-selected={active} data-hidden={hidden} data-nested={nested || undefined}>
             <div data-pinned-label="true" className={`${styles.trackLabel} ${timelineStyles.pinnedLabel} ${timelineStyles.trackLabel}`}>
@@ -372,7 +383,7 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
                   <strong>{item.name}</strong><span>{rowStatus ?? (busy ? `${label} · Generating` : failed ? `${label} · Failed` : label)}</span>
                 </button>
               </div>
-              {visibilityAction && <button type="button" className={styles.visibility} aria-label={`${visibilityAction} ${item.name}`}
+              {visibilityAction && <button type="button" className={styles.visibility} disabled={readOnly} aria-label={`${visibilityAction} ${item.name}`}
                 title={parentHidden ? 'Parent group is hidden' : `${visibilityAction} ${item.name}`} onClick={() => onVisibility(item.id)}>
                 {kind === 'sound' ? (hidden ? <VolumeX aria-hidden size={16} /> : <Volume2 aria-hidden size={16} />)
                   : hidden ? <EyeOff aria-hidden size={16} /> : <Eye aria-hidden size={16} />}
@@ -402,7 +413,8 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
               </button>
               {snappedFrame !== null && <div className={timelineStyles.snapMarker} style={{ left: pct(snappedFrame) }} aria-hidden="true" />}
               <div className={styles.playhead} style={{ left: pct(frame) }} aria-hidden="true" />
-              {active && type !== 'pending' && (['start', 'end'] as const).map(edge => {
+              {active && !readOnly && !hasPendingChildren && type !== 'pending' && (['start', 'end'] as const).map(edge => {
+                if (timing[edge] < startFrame || timing[edge] > startFrame + span) return null
                 const limits = trimLimits(timing, edge, total)
                 return <input key={edge} className={styles.trimHandle} type="range" data-edge={edge} min={limits.min} max={limits.max} step={1}
                   value={timing[edge]} aria-label={`Trim ${edge} of ${item.name}`} aria-valuetext={seconds(timing[edge])}

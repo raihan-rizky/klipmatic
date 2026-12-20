@@ -68,6 +68,7 @@ export interface MediaAssetDto {
   hasAudio: boolean
   expiresAt: string | null
   expiresSoon: boolean
+  sceneExportId?: string
 }
 
 export interface MediaAssetStorage {
@@ -167,7 +168,8 @@ export function referencedAssetIds(
     return output
   }
   for (const [key, item] of Object.entries(value)) {
-    if (key === 'assetId' && typeof item === 'string') output.add(item)
+    if (key === 'scenePlacements') continue
+    if (key === 'assetId' && typeof item === 'string' && !item.startsWith('scene:')) output.add(item)
     else referencedAssetIds(item, output)
   }
   return output
@@ -193,7 +195,8 @@ export async function resolveProjectAssets(
   const rows = safeAssetIds.length > 0
     ? await sql`
         select ma.id, ma.name, ma.media_type, ma.status, ma.bytes, ma.width,
-               ma.height, ma.duration_sec, ma.has_audio, ma.expires_at
+               ma.height, ma.duration_sec, ma.has_audio, ma.expires_at,
+               (select e.id from hyperframe_exports e where e.id=ma.export_id and e.kind='layers' and e.status='ready' and e.snapshot is not null) as scene_export_id
           from media_assets ma
           join projects p on p.id = ma.project_id
          where ma.user_id = ${userId}
@@ -207,7 +210,7 @@ export async function resolveProjectAssets(
     ...builtIns.map((asset) => [asset.id, resolvedBuiltInAsset(asset)] as const),
     ...rows.map((row) => {
       const asset = rowToDto(row as MediaAssetRow)
-      return [asset.id, asset] as const
+      return [asset.id, row.scene_export_id ? { ...asset, sceneExportId: String(row.scene_export_id) } : asset] as const
     }),
   ])
   const seen = new Set<string>()

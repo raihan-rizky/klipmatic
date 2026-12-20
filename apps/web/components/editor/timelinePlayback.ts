@@ -23,6 +23,7 @@ export interface TimelinePlaybackController {
 type PlaybackOptions = {
   spec: EditSpecV3
   context?: TimelineContext
+  prepareFrame?: (active: ActiveTimelineItem[], playing: boolean) => Promise<void>
   mediaForClip: (item: ActiveTimelineItem) => PlaybackMedia | null
   onTime: (outputTime: number) => void
   onFrame: (active: ActiveTimelineItem[]) => void
@@ -52,7 +53,7 @@ function defaultCancelFrame(handle: number): void {
 export function createTimelinePlaybackController({
   spec,
   context,
-  mediaForClip,
+  mediaForClip, prepareFrame,
   onTime,
   onFrame,
   onStall,
@@ -68,6 +69,9 @@ export function createTimelinePlaybackController({
   let playing = false
   let disposed = false
   let syncing = false
+  let generation = 0
+  let lastActive = new Set<PlaybackMedia>()
+  let playRequest = 0
 
   function stopMedia(): void {
     for (const media of knownMedia) {
@@ -76,6 +80,8 @@ export function createTimelinePlaybackController({
   }
 
   function stopTransport(): void {
+    generation++
+    playRequest++
     playing = false
     if (frameHandle !== null) {
       cancelFrame(frameHandle)
@@ -84,8 +90,11 @@ export function createTimelinePlaybackController({
     stopMedia()
   }
 
-  async function sync(time: number, shouldPlay: boolean): Promise<void> {
+  async function sync(time: number, shouldPlay: boolean, seek = false): Promise<void> {
     const active = mapOutputTime(spec, time, context)
+    const ticket = ++generation
+    if (prepareFrame) await prepareFrame(active, shouldPlay)
+    if (disposed || ticket !== generation) return
     const activeMedia = new Map<PlaybackMedia, ActiveTimelineItem>()
 
     for (const item of active) {
@@ -106,7 +115,7 @@ export function createTimelinePlaybackController({
 
       media.muted = item.trackType !== 'audio' || item.muted
       if (item.trackType === 'audio' && item.muted) media.pause()
-      if (Math.abs(media.currentTime - item.sourceTime) > DRIFT_TOLERANCE_SECONDS) {
+      if ((seek || !lastActive.has(media)) ? Math.abs(media.currentTime - item.sourceTime) > .00001 : Math.abs(media.currentTime - item.sourceTime) > DRIFT_TOLERANCE_SECONDS) {
         media.currentTime = item.sourceTime
       }
     }
@@ -123,6 +132,8 @@ export function createTimelinePlaybackController({
       )
     }
 
+    if (disposed || ticket !== generation) return
+    lastActive = new Set(activeMedia.keys())
     outputTime = time
     onTime(time)
     onFrame(active)
@@ -130,7 +141,7 @@ export function createTimelinePlaybackController({
 
   function handleStall(error: unknown): never {
     stopTransport()
-    onStall('Video berhenti merespons.')
+    onStall(error instanceof Error && error.message.startsWith('Generated scene:') ? error.message : 'Video berhenti merespons.')
     throw error
   }
 
@@ -169,11 +180,13 @@ export function createTimelinePlaybackController({
   return {
     async play() {
       if (disposed || playing) return
+      const request = ++playRequest
       try {
         await sync(outputTime, true)
       } catch (error) {
         handleStall(error)
       }
+      if (disposed || request !== playRequest) return
       playing = true
       startedAt = now()
       startedOutputTime = outputTime
@@ -193,7 +206,7 @@ export function createTimelinePlaybackController({
         startedOutputTime = clamped
       }
       try {
-        await sync(clamped, playing)
+        await sync(clamped, playing, true)
       } catch (error) {
         handleStall(error)
       }

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Pause, Play } from 'lucide-react'
 import {
-  drawTimelineComposite,
+  drawTimelineComposite, visualLayerGeometry, type TimelineClip,
   evaluateTransitions,
   mapWordsToTimeline,
   type ActiveTimelineItem,
@@ -14,6 +14,8 @@ import {
   type TranscriptWord,
   type VisualTransform,
 } from '@klipmatic/engine'
+import LayerCanvasSelection, { type CanvasSelectionProps } from '../hyperframes/LayerCanvasSelection'
+import { createScenePlayback } from './scenePlayback'
 import { Button } from '@/components/ui/button'
 import type { ResolvedMediaAsset } from '@/lib/clipTypes'
 import { createClipStyleSampler, type ClipStyleSampler } from '@/lib/clipStyle/runtime'
@@ -44,6 +46,8 @@ type TimelinePreviewProps = {
   onPlayheadChange: (outputTime: number) => void
   onPlayingChange: (playing: boolean) => void
   onStall: (message: string) => void
+  sceneSelection?: {interaction:CanvasSelectionProps; clip:TimelineClip; primary:boolean}
+  sceneOverride?: {assetId: string; document: import('../../../../packages/hyperframes/src/layers').Composition}
   errorBanner?: ReactNode
   onPrimaryVideoChange?: (video: HTMLVideoElement | null) => void
   canvasSelection?: CanvasSelection | null
@@ -73,7 +77,7 @@ export function TimelinePreview({
   onStall,
   errorBanner = null,
   onPrimaryVideoChange,
-  canvasSelection = null,
+  canvasSelection = null, sceneSelection, sceneOverride,
   onCanvasCommit,
   onAssetDrop,
 }: TimelinePreviewProps) {
@@ -81,6 +85,11 @@ export function TimelinePreview({
   const mediaPoolRef = useRef(
     new Map<string, HTMLMediaElement | HTMLImageElement>(),
   )
+  const [scenes] = useState(createScenePlayback)
+  const overrideRef = useRef(sceneOverride)
+  overrideRef.current = sceneOverride
+  useEffect(() => { scenes.retain(assets) }, [assets, scenes])
+  useEffect(() => () => scenes.clear(), [scenes])
   const controllerRef = useRef<TimelinePlaybackController | null>(null)
   const reportedTimeRef = useRef(playhead)
   const [stalled, setStalled] = useState(false)
@@ -134,7 +143,7 @@ export function TimelinePreview({
         ? []
         : track.clips.flatMap((clip) => {
             const asset = byId.get(clip.assetId)
-            if (!asset || asset.status !== 'ready' || !asset.url) return []
+            if (!asset || asset.scene || asset.status !== 'ready' || !asset.url) return []
             return [{
               clipId: clip.id,
               trackType: track.type,
@@ -247,7 +256,7 @@ export function TimelinePreview({
       const activeVideo = active.filter((item) => item.trackType === 'video')
       const layers = activeVideo
         .flatMap((item) => {
-          const media = mediaPoolRef.current.get(item.clipId)
+          const media = scenes.frames.get(item.assetId) ?? mediaPoolRef.current.get(item.clipId)
           if (media instanceof HTMLVideoElement) {
             if (
               media.seeking ||
@@ -256,7 +265,7 @@ export function TimelinePreview({
             ) return []
           } else if (media instanceof HTMLImageElement) {
             if (!media.complete || media.naturalWidth === 0) return []
-          } else return []
+          } else if (!(media instanceof HTMLCanvasElement)) return []
           return [{
             clipId: item.clipId,
             media,
@@ -296,10 +305,15 @@ export function TimelinePreview({
       )
     }
 
+    const ends = new Map(spec.timeline.tracks.flatMap(track => track.clips.map(clip => [clip.id, clip.sourceOut] as const)))
     const controller = createTimelinePlaybackController({
       spec,
       context: timelineContext,
+      prepareFrame: assetsRef.current.some(asset => asset.scene) ? (active, run) =>
+        scenes.prepare(active, assetsRef.current, run, ends, overrideRef.current) : undefined,
       mediaForClip: (item) => {
+        const player = item.trackType === 'audio' && scenes.media(item.clipId)
+        if (player) return player
         const media = mediaPoolRef.current.get(item.clipId)
         return media instanceof HTMLMediaElement ? media : null
       },
@@ -323,7 +337,7 @@ export function TimelinePreview({
       },
     })
     controllerRef.current = controller
-    void controller.seek(playhead)
+    void controller.seek(playhead).catch(() => undefined)
     // Kalau controller dibuat ulang saat prop playing masih true (misalnya
     // karena dependensi memo berubah identitas), transport harus mengikuti
     // status yang sedang tampil; tanpa ini playback berhenti diam-diam.
@@ -356,6 +370,12 @@ export function TimelinePreview({
     }
   }, [playing])
 
+  useEffect(() => {
+    if (!playingRef.current && (sceneOverride || assetsRef.current.some(asset => asset.scene))) {
+      void controllerRef.current?.seek(reportedTimeRef.current).catch(() => undefined)
+    }
+  }, [sceneOverride])
+
   async function retryPlayback(): Promise<void> {
     const controller = controllerRef.current
     if (!controller) return
@@ -369,7 +389,7 @@ export function TimelinePreview({
   }
 
   useEffect(() => {
-    if (Math.abs(playhead - reportedTimeRef.current) <= 0.04) return
+    if (Math.abs(playhead - reportedTimeRef.current) <= (playing ? 0.04 : 0.00001)) return
     void controllerRef.current?.seek(playhead).catch(() => undefined)
   }, [playhead])
 
@@ -456,6 +476,22 @@ export function TimelinePreview({
             className="max-h-[56vh] w-auto max-w-full rounded-lg bg-black shadow-2xl"
             style={{ aspectRatio: `${spec.output.width} / ${spec.output.height}` }}
           />
+          {sceneSelection && (() => {
+            const {interaction,clip,primary} = sceneSelection
+            const {width,height} = interaction.scene.output
+            const activeStyle = primary && visibleStyle && styleSampler.current
+              ? {...styleSampler.current.sampler.frameAt(playhead),style:visibleStyle} : undefined
+            const {crop,destination:b} = visualLayerGeometry(spec,{...clip,primary},width,height,activeStyle)
+            const left = (b.x - crop.sx * b.width / crop.sw) / spec.output.width * 100
+            const top = (b.y - crop.sy * b.height / crop.sh) / spec.output.height * 100
+            const inset = [b.y/spec.output.height, 1-(b.x+b.width)/spec.output.width, 1-(b.y+b.height)/spec.output.height,b.x/spec.output.width]
+            return <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{clipPath:'inset('+inset.map(v=>Math.max(0,v*100)+'%').join(' ')+')'}}>
+              <div className="pointer-events-auto absolute" style={{left:left+'%',top:top+'%',
+                width:width*b.width/crop.sw/spec.output.width*100+'%',height:height*b.height/crop.sh/spec.output.height*100+'%'}}>
+                <LayerCanvasSelection {...interaction} />
+              </div>
+            </div>
+          })()}
           <CanvasSelectionOverlay
             selection={canvasSelection}
             onCommit={(commit) => onCanvasCommit?.(commit)}
