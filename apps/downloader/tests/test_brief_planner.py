@@ -54,6 +54,26 @@ def zipper_records():
     ]
 
 
+@pytest.mark.parametrize("quoted", ['"Panggung Utama"', '“Panggung\nUtama”'])
+def test_title_quote_survives_caption_fill(quoted):
+    from app.hyperframes.storyboard import compile_storyboard_scene
+    opening, board, caption, _ = zipper_records()
+    brief = BRIEF + " Detik 0-10 judul " + quoted
+    literal = quoted[1:-1]
+    board["scenes"][0].update(titleRole="primary", titleQuote=literal)
+    plan = compile_brief_storyboard(board, brief_intent(opening, brief), OUTPUT, [], ["Inter"], {**REQUEST, "prompt": brief}, None)
+    title = compile_storyboard_scene(plan["scenes"][0], {**caption, "shortHeadline": "Singkat"})[-1]
+    assert title["text"] == literal and title["textFit"]["verbatim"]
+    assert "alternate" not in title["textFit"]
+
+
+def test_shared_seconds_unit_for_complete_schedule():
+    from app.hyperframes.brief_planner import requested_durations
+    output = {**OUTPUT, "duration": 15}
+    assert requested_durations("Judul 0–3 detik, lokasi 3–8, tanggal 8–15", output) == [90, 150, 210]
+    assert requested_durations("Usia 0–3, 3–8 dan 8–15 tahun", output) == []
+
+
 def test_handwashing_subject_repetitions_still_compile_editable_hand_layers():
     brief = "video cara mencuci tangan dengan benar"
     opening, board, *_ = zipper_records()

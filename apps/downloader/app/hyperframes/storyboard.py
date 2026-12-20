@@ -277,13 +277,14 @@ def compile_storyboard_scene(planned: dict, event: dict) -> list[dict]:
         fields.append(("body", "shortBody", "bodyVerbatim", "body", .034))
     remaining = planned["maxReadingUnits"]
     for field, shorter, exact, suffix, min_size in fields:
-        wording = event.get(field)
+        literal = planned.get("titleQuote") if field == "headline" else None
+        wording = literal if literal is not None else event.get(field)
         if not fits_text_limit(wording, 1200) or not wording.strip():
             invalid_storyboard(f"needs valid {field} copy for {planned['id']}.")
         budget = max(1, min(reading_units(wording), remaining - int(field == "headline" and planned["hasBody"]))) if field == "headline" else remaining
         remaining -= budget
         alternate = event.get(shorter)
-        fit = {"minSize": min_size, "maxReadingUnits": budget, "verbatim": event.get(exact) is True}
+        fit = {"minSize": min_size, "maxReadingUnits": budget, "verbatim": literal is not None or event.get(exact) is True}
         if field == "headline":
             fit["verticalAlign"] = "bottom" if planned["hasBody"] else "center"
             if planned.get("authoredIds") and planned["slots"][0]["kind"] == "background":

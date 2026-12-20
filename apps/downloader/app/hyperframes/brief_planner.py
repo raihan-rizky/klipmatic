@@ -20,21 +20,73 @@ MAX_TRACKS = 48
 # prose (ages, quantities, etc.) do not describe a scene boundary.
 _SECONDS = r"(?:detik|seconds?|secs?|s)"
 _RANGE = r"(\d+(?:\.\d+)?)\s*[-–—]\s*(\d+(?:\.\d+)?)"
-_SCENE_RANGE = re.compile(rf"\b{_SECONDS}\s+{_RANGE}\b|(?<![\w.]){_RANGE}\s*{_SECONDS}\b", re.I)
+_SCENE_RANGE = re.compile(rf"(?<![\w.])(?:(?P<prefix>{_SECONDS})\s+)?{_RANGE}(?:\s*(?P<suffix>{_SECONDS})\b)?(?![\w.]\d)", re.I)
+_QUOTE = re.compile(r'"([^"]+)"|“([^”]+)”')
 
 
-def requested_durations(prompt, output):
+def scene_schedule(prompt, output):
+    unquoted = _QUOTE.sub(lambda m: " " * len(m[0]), prompt)
+    matches = list(_SCENE_RANGE.finditer(unquoted))
+    explicit = [m for m in matches if m["prefix"] or m["suffix"]]
+    if not explicit:
+        return []
+    for candidates in (explicit, matches):
+        schedule = contiguous_schedule(candidates, output, prompt)
+        if schedule:
+            return schedule
+    return []
+
+
+def contiguous_schedule(matches, output, prompt):
     frames = []
     cursor = 0
-    for match in _SCENE_RANGE.finditer(prompt):
-        start, end = (round(float(n) * output["fps"]) for n in match.groups() if n is not None)
+    for index, match in enumerate(matches):
+        start, end = (round(float(n) * output["fps"]) for n in match.group(2, 3))
         if start != cursor or end - start < MIN_SCENE_FRAMES:
             return []
-        frames.append(end - start)
+        stop = matches[index + 1].start() if index + 1 < len(matches) else len(prompt)
+        frames.append((end - start, prompt[match.end():stop]))
         cursor = end
     return frames if cursor == output["duration"] * output["fps"] and len(frames) <= 6 else []
 
+
+def requested_durations(prompt, output):
+    return [duration for duration, _ in scene_schedule(prompt, output)]
+
+
+def direct_titles(event, prompt, schedule):
+    scenes = event.get("scenes")
+    if not isinstance(scenes, list) or not all(isinstance(scene, dict) for scene in scenes):
+        return event
+    instructions = _QUOTE.sub("", prompt)
+    omit = re.search(r"\b(?:tanpa teks|no text)\b", instructions, re.I)
+    still = re.search(r"\b(?:teks diam|teks statis|still text|static text)\b", instructions, re.I)
+    directed = []
+    for index, original in enumerate(scenes):
+        scene = dict(original)
+        role = scene.get("titleRole")
+        if role is not None and role not in ("primary", "supporting", "label"):
+            fail("needs a supported title role.")
+        if omit:
+            scene["captions"] = False
+            if isinstance(scene.get("elements"), list):
+                scene["elements"] = [item for item in scene["elements"] if not isinstance(item, dict) or item.get("kind") != "text"]
+        if still:
+            scene["subtitleAnimation"] = "none"
+        clause = schedule[index][1] if len(schedule) == len(scenes) else prompt
+        quotes = [m[1] or m[2] for m in _QUOTE.finditer(clause)]
+        quote = scene.get("titleQuote")
+        if quote is not None and (not isinstance(quote, str) or quote not in quotes):
+            fail("needs titleQuote copied exactly from the matching shot in the brief.")
+        if role and len(quotes) == 1 and (schedule or len(scenes) == 1):
+            scene["titleQuote"] = quotes[0]
+        directed.append(scene)
+    return {**event, "scenes": directed}
+
 BRIEF_PROTOCOL = (
+    'For a headline or offer use titleRole primary, for a greeting or closing line supporting, for explanation label. '
+    'Use titleQuote for exact quoted wording from that shot. A title is a caption record. Avoid duplicating it in elements. '
+    'Use captions:false and omit all text objects when the brief asks for no text. Use subtitleAnimation none for still type.',
     'Write one {"type":"intent","mode":"visual","action":null,"subjects":[]} record before planning shots. '
     'Set action to a verbatim action phrase from the brief when it provides one. '
     'List the essential subjects as {id,evidence}, with evidence a verbatim, specific phrase of 1–6 words from the brief. '
@@ -605,7 +657,8 @@ def scene_layers(beat, group, profile, output, starter, index, *, defer_labels):
         # Place the accent over the artwork, below all labels and subtitles.
         first_label = next((i for i, item in enumerate(slots) if item["kind"] == "text"), len(slots))
         slots.insert(first_label, graphic)
-    authored = [layer["id"] for layer in slots if not (defer_labels and beat["hasCaption"] and layer["kind"] == "text")]
+    authored = [layer["id"] for layer in slots if not ((defer_labels or beat.get("titleRole"))
+                and beat["hasCaption"] and layer["kind"] == "text")]
     if beat["hasCaption"]:
         top, bottom = (.674, .744) if portrait else (.767, .932)
         left = 72 / 1080 if portrait else .07
@@ -642,9 +695,11 @@ def compile_brief_storyboard(event, intent, output, asset_ids, fonts, request, s
     if intent is None:
         fail("needs a grounded intent before the storyboard.")
     profile = profile_for(request.get("profile"))
-    source = scene_inputs(event, intent, set(asset_ids), set(fonts), output, profile, starter)
     prompt = request.get("prompt", "")
-    schedule = requested_durations(prompt, output)
+    intervals = scene_schedule(prompt, output)
+    event = direct_titles(event, prompt, intervals)
+    source = scene_inputs(event, intent, set(asset_ids), set(fonts), output, profile, starter)
+    schedule = [duration for duration, _ in intervals]
     if schedule and len(source) != len(schedule):
         fail(f"needs exactly {len(schedule)} scenes, one for each requested time range.")
     durations = schedule or frame_durations(source, output, profile["rhythm"])
@@ -668,6 +723,9 @@ def compile_brief_storyboard(event, intent, output, asset_ids, fonts, request, s
         scenes.append({"id": beat["id"], "name": beat["name"], "role": "opening" if not index else "beat",
                        "layout": beat["shot"], "hasBody": False, "hasCaption": beat["hasCaption"], "action": beat["action"],
                        "maxReadingUnits": reading, "group": group, "slots": slots, "authoredIds": authored})
+        for key in ("titleQuote", "titleRole"):
+            if key in beat:
+                scenes[-1][key] = beat[key]
         if beat.get("mechanism") or beat["contacts"]:
             motion = beat["mechanism"]["type"] if beat.get("mechanism") else "drive"
             scenes[-1].update(mechanism=motion, contacts=beat["contacts"])
