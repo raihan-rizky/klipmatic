@@ -71,7 +71,7 @@ export async function submitHyperframeRevision(sql: Sql, userId: string, project
   requireVersion(input.expectedVersion)
   requireId(projectId)
   return sql.begin(async tx => {
-    const request = await reserveRequest(tx, userId, input.requestKey, 'generate', { projectId, draft, expectedVersion: input.expectedVersion })
+    const request = await reserveRequest(tx, userId, input.requestKey, 'generate', { projectId, draft, expectedVersion: input.expectedVersion }, input.fundingId)
     const project = await lockProject(tx, userId, projectId)
     if (request.result) return request.result
     if (project.active_revision_id) throw new HyperframeError('PROJECT_BUSY', 'This project is already generating a revision.', 409)
@@ -84,16 +84,16 @@ export async function submitHyperframeRevision(sql: Sql, userId: string, project
   }) as Promise<SubmittedRevision>
 }
 
-export async function retryHyperframeGeneration(sql: Sql, userId: string, projectId: string, revisionId: string, requestKey: string): Promise<SubmittedRevision> {
+export async function retryHyperframeGeneration(sql: Sql, userId: string, projectId: string, revisionId: string, requestKey: string, fundingId?: string): Promise<SubmittedRevision> {
   requireId(projectId)
   requireId(revisionId)
   return sql.begin(async tx => {
-    const request = await reserveRequest(tx, userId, requestKey, 'retry-generation', { projectId, revisionId })
+    const request = await reserveRequest(tx, userId, requestKey, 'retry-generation', { projectId, revisionId }, fundingId)
     if (request.result) {
       await lockProject(tx, userId, projectId)
       return request.result
     }
-    const recovered = await recoverOwnedWorkerJob(tx, userId, projectId, 'revision_id', revisionId,
+    const recovered = !fundingId && await recoverOwnedWorkerJob(tx, userId, projectId, 'revision_id', revisionId,
       ['hyperframes_generate', 'hyperframes_validate'])
     if (recovered) {
       const result = { revisionId, jobId: recovered.jobId }

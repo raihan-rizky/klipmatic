@@ -23,6 +23,7 @@ export interface HyperframeRevisionDto {
   number: number
   input: HyperframeDraft
   starterVersion: string | null
+  personalVideo?: {provider:string;model:string}
   sourceStatus: 'pending' | 'generating' | 'validating' | 'ready' | 'failed'
   renderStatus: 'pending' | 'rendering' | 'ready' | 'failed'
   posterUrl: string | null
@@ -46,6 +47,7 @@ export interface HyperframeProjectDto {
 }
 
 export interface SubmitHyperframeInput {
+  fundingId?: string
   draft: HyperframeDraft
   expectedVersion: number
   requestKey: string

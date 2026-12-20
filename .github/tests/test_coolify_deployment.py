@@ -80,7 +80,9 @@ class CoolifyDeploymentTests(unittest.TestCase):
             'apps/downloader/browser-runtime/browser.mjs',
             'apps/downloader/browser-runtime/proxy.mjs',
             'apps/downloader/browser-runtime/runner.mjs',
+            'apps/downloader/browser-runtime/share-links.mjs',
             'apps/downloader/app/handlers/analyze.py',
+            'apps/downloader/app/handlers/ingest.py',
             'apps/downloader/app/hyperframes/layer_generation.py',
             'apps/downloader/app/hyperframes/layer_stream.py',
             'apps/downloader/app/hyperframes/metering.py',
@@ -91,7 +93,9 @@ class CoolifyDeploymentTests(unittest.TestCase):
             'apps/downloader/app/observability.py',
             'apps/downloader/app/session_resources.py',
             'apps/downloader/app/source_session.py',
+            'apps/downloader/app/source_urls.py',
             'apps/downloader/app/worker.py',
+            'apps/downloader/app/ytdlp.py',
             'apps/downloader/scripts/verify_worker_image.py',
         }
         worker = build_release_image.compact_dockerfile('worker', changes)
@@ -195,7 +199,13 @@ class CoolifyDeploymentTests(unittest.TestCase):
         for service, spec in production["services"].items():
             if spec.get("ports"):
                 self.assertEqual(overlay["services"][service]["ports"], [], service)
-        for volume in production["volumes"].values():
+        volumes = dict(production["volumes"])
+        self.assertEqual(volumes.pop("video-key-handoff"), {
+            "driver": "local",
+            "driver_opts": {"type": "tmpfs", "device": "tmpfs",
+                            "o": "size=4m,uid=1000,gid=1000,mode=0770,nosuid,nodev,noexec"},
+        })
+        for volume in volumes.values():
             self.assertIsNone(volume)
         self.assertEqual({name: entry["environment"]["R2_BUCKET"] for name, entry in overlay["services"].items()
                           if "R2_BUCKET" in entry.get("environment", {})},

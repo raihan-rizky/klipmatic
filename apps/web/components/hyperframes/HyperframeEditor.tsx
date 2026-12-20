@@ -107,11 +107,11 @@ export function HyperframeEditor({ ownerId: initialOwner, initialBalance, initia
     layerStyleId: id, layerPresentation: presentation, starterId: null, generationMode: undefined, motionStyleId: undefined, styleProfileId: undefined,
   })
   const panel = <EditorPromptPanel state={state} enabled={generationEnabled} exportMode={exportMode} target={clipId ? undefined : target} collapsible={!!clipId} initiallyOpen
-    onGenerate={() => void (async () => {
+    onGenerate={fundingId => void (async () => {
       if (!await saveWorkingLayers()) return
       const base = target?.layered && (target.sourceStatus === 'ready' || state.draft.generationMode === 'modules')
         ? target.id : undefined
-      await state.generate(base)
+      await state.generate(base, fundingId)
     })()}
     onSelectRevision={revision => void (async () => {
       if (!await saveWorkingLayers()) return

@@ -6,7 +6,7 @@ from psycopg.types.json import Jsonb
 from app.errors import JobError
 from app.hyperframes import layer_generation
 from app.hyperframes.brief_planner import brief_intent, compile_brief_storyboard
-from app.hyperframes.brief_profiles import profiles
+from app.hyperframes.brief_profiles import profile_for, profiles
 from app.hyperframes.fonts import font_manifest
 from app.queue import claim_job, fail_job
 
@@ -52,6 +52,25 @@ def zipper_records():
         {"type": "scene", "id": "close", "headline": "Tarik penggeser"},
         {"type": "done"},
     ]
+
+
+def test_repeated_subject_list_across_shots_requires_actual_artwork_somewhere():
+    from app.hyperframes.brief_planner import scene_inputs
+    opening, board, *_ = zipper_records()
+    intent = brief_intent(opening, BRIEF)
+    first = board["scenes"][0]
+    second = {**first, "id": "pull", "elements": first["elements"][2:]}
+    first["elements"] = first["elements"][:2]
+    first["action"] = "Dua sisi resleting merapat"
+    board["scenes"].append(second)
+    output = {**OUTPUT, "duration": 15}
+    profile = profile_for(PROFILE)
+    beats = scene_inputs(board, intent, set(), {"Inter"}, output, profile, None)
+    assert [beat["subjects"] for beat in beats] == [["zip"], ["slider"]]
+    board["scenes"].pop()
+    from app.hyperframes.action_direction import VisualDirectionError
+    with pytest.raises(VisualDirectionError, match="missing visual action"):
+        scene_inputs(board, intent, set(), {"Inter"}, output, profile, None)
 
 
 @pytest.mark.parametrize("width,height", [(1080, 1920), (1920, 1080), (1080, 1080)])

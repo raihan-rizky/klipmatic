@@ -16,6 +16,8 @@ def reap_stale_jobs(conn: psycopg.Connection, older_than_sec: int = 300, *,
                     supported_types: tuple[str, ...] = PYTHON_JOB_TYPES + RENDER_JOB_TYPES) -> int:
     started = time.monotonic()
     try:
+        from app.hyperframes.personal_stream import sweep_handoffs
+        sweep_handoffs(conn)
         rows = conn.execute(
             "select * from recover_worker_jobs(%s::text[],%s)",
             (list(supported_types), older_than_sec),

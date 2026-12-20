@@ -31,6 +31,11 @@ services:
       retries: 5
 
   web:
+    volumes:
+      - type: volume
+        source: video-key-handoff
+        target: /run/klipmatic-video-keys
+        volume: { nocopy: true }
     image: ghcr.io/raihan-rizky/klipmatic/web:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
     restart: unless-stopped
     init: true
@@ -227,6 +232,7 @@ services:
         condition: service_healthy
 
   worker:
+    group_add: ['1000']
     image: ghcr.io/raihan-rizky/klipmatic/worker:${IMAGE_TAG:?Set IMAGE_TAG to the tested commit}
     restart: unless-stopped
     init: true
@@ -252,6 +258,10 @@ services:
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_MODEL: ${LLM_MODEL:-}
     volumes:
+      - type: volume
+        source: video-key-handoff
+        target: /run/klipmatic-video-keys
+        volume: { nocopy: true }
       - model-cache:/cache
       - type: bind
         source: ${HYPERFRAMES_9ROUTER_ENV_FILE:-/dev/null}
@@ -324,4 +334,10 @@ volumes:
   database:
   database-config:
   media:
+  video-key-handoff:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=4m,uid=1000,gid=1000,mode=0770,nosuid,nodev,noexec
   model-cache:

@@ -2,6 +2,7 @@ export const durations = [10, 15, 30] as const
 type Duration = typeof durations[number]
 
 export const permissions = {
+  personalKeys: 'Generasi dengan API key pribadi',
   access: 'Akses editor', generate: 'Generasi video', edit: 'Edit dengan prompt',
   manual: 'Edit manual', preview: 'Pratinjau', export: 'Ekspor MP4',
   history: 'Riwayat tersimpan', download: 'Unduh video',
@@ -22,6 +23,7 @@ export const sharedFields = {
   resetDay: ['Tanggal reset', 1, 28],
 } as const
 export const resources = {
+  oneTimeMinutes: ['Masa berlaku key sekali pakai (menit)', 1, 120],
   projectMiB: ['MiB per proyek', 1, 300],
   userMiB: ['MiB per pengguna', 1, 1000000],
   sharedMiB: ['MiB seluruh pengguna', 1, 1000000],
@@ -48,11 +50,19 @@ export type Settings = Record<keyof typeof numbers, number> & {
   guest: Tier
   registered: Tier
   zone: string
+  openai_compat: boolean
+  gemini: boolean
+  anthropic_compat: boolean
   alerts: boolean
   generate: boolean
   edit: boolean
 }
 export type OperatorState = {
+  personalVideos: number
+  personalCalls: number
+  personalTokens: number
+  personalEstimated: number
+  personalRefused: number
   operatorVideos: number
   version: number
   updated: string
@@ -87,7 +97,7 @@ function checkFields(value: unknown, fields: Fields, flags: string[], extra: str
 }
 
 export function policyError(value: unknown): string | undefined {
-  const invalid = checkFields(value, numbers, ['alerts', 'generate', 'edit'], ['zone', 'guest', 'registered'])
+  const invalid = checkFields(value, numbers, ['alerts', 'generate', 'edit', 'openai_compat', 'gemini', 'anthropic_compat'], ['zone', 'guest', 'registered'])
   if (invalid) return invalid
   const data = value as Settings
   if (data.alerts && data.threshold > data.cap) return 'Peringatan harus dalam batas bulanan.'

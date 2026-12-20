@@ -20,6 +20,8 @@ BRIEF_PROTOCOL = (
     'Write one {"type":"intent","mode":"visual","action":null,"subjects":[]} record before planning shots. '
     'Set action to a verbatim action phrase from the brief when it provides one. '
     'List the essential subjects as {id,evidence}, with evidence a verbatim, specific phrase of 1–6 words from the brief. '
+    'In visual mode, put titles and slogans in captions, not in the subject list. For each shot list only the '
+    'subjects visible in that shot, and tag at least one editable shape or image with each visible subjectId. '
     'Use short IDs (letters, digits, underscores or hyphens, at most 32 characters), and a name of 1–6 words for each scene and layer. '
     'Keep those subjects and the stated facts throughout the material. Name each subject explicitly in its own layer name or in the visible action description. '
     'Use mode typography only for a brief whose subject is its copy.',
@@ -299,8 +301,11 @@ def scene_inputs(event, intent, assets, fonts, output, profile, starter):
         check_links(elements)
         represented = {item["subjectId"] for item in elements if "link" not in item
                        and (intent["mode"] == "typography" or item["kind"] in ("shape", "image"))}
-        if not refs <= represented:
-            fail("needs editable artwork for every subject used in the scene.")
+        # Providers can repeat the cast of the whole brief in each shot.
+        # Only actual editable objects count toward motion and global coverage.
+        refs &= represented
+        if not refs:
+            fail(f'scene "{key}" needs a shape or image tagged with a scene subjectId, or editable text for typography.')
         if intent["mode"] == "visual" and not describes_subject(cues, intent, refs, elements):
             fail("needs a brief subject named in the depicted objects or the action. Redraw this scene around the stated subject.")
         if intent["mode"] == "visual" and common_pan(elements):
@@ -325,7 +330,7 @@ def scene_inputs(event, intent, assets, fonts, output, profile, starter):
         if not movement:
             fail(f'needs a visible action on a brief subject for "{label(raw.get("name"))}".')
         coverage.update(refs)
-        beat = {**raw, **cues, "id": key, "name": label(raw.get("name")), "elements": elements,
+        beat = {**raw, **cues, "id": key, "subjects": sorted(refs), "name": label(raw.get("name")), "elements": elements,
                 "attachments": attachments, "linear": mechanical, "drives": drives, "contacts": contacts,
                 "weight": scalar(raw.get("weight"), 1, 12, field="scene weight", whole=True),
                 "firstMotion": min(start for start, _ in movement), "lastMotion": max(end for _, end in movement),
