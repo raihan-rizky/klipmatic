@@ -1,0 +1,806 @@
+{
+  "animation-diagram": {
+    "clip": "/style-examples/animation-diagram/f9208775cfb1.mp4",
+    "poster": "/style-examples/animation-diagram/f9208775cfb1.webp",
+    "description": "Kedua ruas lengan lampu bergerak dari pangkal yang tetap. Penggaris menunjukkan perpindahan kepalanya.",
+    "frame": 107
+  },
+  "doorless-3d-globe-network": {
+    "clip": "/style-examples/doorless-3d-globe-network/812207d341a2.mp4",
+    "poster": "/style-examples/doorless-3d-globe-network/812207d341a2.webp",
+    "description": "Panggilan dari Pulau Nila masuk ke penampang kabel laut dan sampai di ponsel Pulau Sari.",
+    "frame": 132
+  },
+  "doorless-agent-swarm-orch": {
+    "clip": "/style-examples/doorless-agent-swarm-orch/1b5bd804ea8a.mp4",
+    "poster": "/style-examples/doorless-agent-swarm-orch/1b5bd804ea8a.webp",
+    "description": "Pesanan toko roti mencapai pembuat, penghias, dan pengemas lalu menjadi sekotak kue.",
+    "frame": 132
+  },
+  "doorless-ai-automation-pipeline": {
+    "clip": "/style-examples/doorless-ai-automation-pipeline/e7c08e9b7338.mp4",
+    "poster": "/style-examples/doorless-ai-automation-pipeline/e7c08e9b7338.webp",
+    "description": "Foto vertikal melewati keputusan ukuran, menuju printer, lalu keluar sebagai kartu pos.",
+    "frame": 132
+  },
+  "doorless-ai-risk-creature-fable": {
+    "clip": "/style-examples/doorless-ai-risk-creature-fable/4af2f0459254.mp4",
+    "poster": "/style-examples/doorless-ai-risk-creature-fable/4af2f0459254.webp",
+    "description": "Tikus membayangkan genangan dan batu kering lalu melompat ke batu pilihannya.",
+    "frame": 132
+  },
+  "doorless-algorithm-manim-canvas": {
+    "clip": "/style-examples/doorless-algorithm-manim-canvas/8f88d6ccac64.mp4",
+    "poster": "/style-examples/doorless-algorithm-manim-canvas/8f88d6ccac64.webp",
+    "description": "Rentang pencarian menyempit di rak benih alfabetis hingga bungkus Melati terangkat.",
+    "frame": 132
+  },
+  "doorless-amerra-medical-3d": {
+    "clip": "/style-examples/doorless-amerra-medical-3d/ca351f12047d.mp4",
+    "poster": "/style-examples/doorless-amerra-medical-3d/ca351f12047d.webp",
+    "description": "Dari telinga luar, irisan membuka saluran telinga. Penunjuk tetap pada selaput gendang saat gambar diperbesar.",
+    "frame": 132
+  },
+  "doorless-anatomy-orbit-tutorial": {
+    "clip": "/style-examples/doorless-anatomy-orbit-tutorial/f7bb93ee67d9.mp4",
+    "poster": "/style-examples/doorless-anatomy-orbit-tutorial/f7bb93ee67d9.webp",
+    "description": "Dua tampak bahu memperlihatkan posisi tulang belikat. Penunjuk tetap menempel pada bagian yang sama.",
+    "frame": 132
+  },
+  "doorless-ancient-athens-3d": {
+    "clip": "/style-examples/doorless-ancient-athens-3d/72f20d9c4e5a.mp4",
+    "poster": "/style-examples/doorless-ancient-athens-3d/72f20d9c4e5a.webp",
+    "description": "Titik kolom pada denah halaman menyala dan deretan lengkung naik tepat di atasnya.",
+    "frame": 132
+  },
+  "doorless-ancient-civ-mapboard": {
+    "clip": "/style-examples/doorless-ancient-civ-mapboard/e97aee7c871c.mp4",
+    "poster": "/style-examples/doorless-ancient-civ-mapboard/e97aee7c871c.webp",
+    "description": "Peta lembah mendekat ke pasar tembikar. Jembatan batu mengikat rute dagang dan inset.",
+    "frame": 132
+  },
+  "doorless-api-cost-showdown": {
+    "clip": "/style-examples/doorless-api-cost-showdown/ad4bb55c8301.mp4",
+    "poster": "/style-examples/doorless-api-cost-showdown/ad4bb55c8301.webp",
+    "description": "Dua penawaran cetak zine ditimbang. Biaya jilid membuat paket kanan lebih mahal.",
+    "frame": 132
+  },
+  "doorless-astrum-space-odyssey": {
+    "clip": "/style-examples/doorless-astrum-space-odyssey/07463e400770.mp4",
+    "poster": "/style-examples/doorless-astrum-space-odyssey/07463e400770.webp",
+    "description": "Bulan kecil mengitari planet. Penanda cahaya mengikuti bulan sebelum lintasan planet masuk bingkai.",
+    "frame": 132
+  },
+  "doorless-aviation-blackbox-radar": {
+    "clip": "/style-examples/doorless-aviation-blackbox-radar/7e18e66f955c.mp4",
+    "poster": "/style-examples/doorless-aviation-blackbox-radar/7e18e66f955c.webp",
+    "description": "Sepeda pos berhenti di perpustakaan. Titik rute dan jam 08.12 menyala bersamaan.",
+    "frame": 132
+  },
+  "doorless-aviation-design-chronicle": {
+    "clip": "/style-examples/doorless-aviation-design-chronicle/6278c6e1eab4.mp4",
+    "poster": "/style-examples/doorless-aviation-design-chronicle/6278c6e1eab4.webp",
+    "description": "Gitar kayu terbuka pada posisi yang sama. Penampang memperlihatkan bilah penyangga di bawah jembatan senar.",
+    "frame": 132
+  },
+  "doorless-battle-map-tactics": {
+    "clip": "/style-examples/doorless-battle-map-tactics/215daab10161.mp4",
+    "poster": "/style-examples/doorless-battle-map-tactics/215daab10161.webp",
+    "description": "Penumpang feri berkumpul di percabangan dan menyebar ke dua gerbang festival.",
+    "frame": 132
+  },
+  "doorless-bazbattles-war-parchment": {
+    "clip": "/style-examples/doorless-bazbattles-war-parchment/13b1baceb27e.mp4",
+    "poster": "/style-examples/doorless-bazbattles-war-parchment/13b1baceb27e.webp",
+    "description": "Garis kontur muncul di atas kertas lalu jalur tinta menghubungkan pondok dan gardu pandang.",
+    "frame": 132
+  },
+  "doorless-before-after-ux-slider": {
+    "clip": "/style-examples/doorless-before-after-ux-slider/704f597ce9ae.mp4",
+    "poster": "/style-examples/doorless-before-after-ux-slider/704f597ce9ae.webp",
+    "description": "Pembatas menyapu sketsa rubah dan membuka lukisan berwarna pada pose yang sama.",
+    "frame": 70
+  },
+  "doorless-bento-keynote": {
+    "clip": "/style-examples/doorless-bento-keynote/73a3e24ff8a8.mp4",
+    "poster": "/style-examples/doorless-bento-keynote/73a3e24ff8a8.webp",
+    "description": "Rubah melambaikan kaki. Dua cuplikan episode dan nama kanal mengisi kisi di sekelilingnya.",
+    "frame": 138
+  },
+  "doorless-billion-dark-cinema": {
+    "clip": "/style-examples/doorless-billion-dark-cinema/d5ef3b9f7c40.mp4",
+    "poster": "/style-examples/doorless-billion-dark-cinema/d5ef3b9f7c40.webp",
+    "description": "Kunci kuningan tua berpindah dari bayangan ke cahaya samping, memperlihatkan gigi aus dan inisial RA.",
+    "frame": 132
+  },
+  "doorless-bio-cellular-micro": {
+    "clip": "/style-examples/doorless-bio-cellular-micro/3c7ea9364c15.mp4",
+    "poster": "/style-examples/doorless-bio-cellular-micro/3c7ea9364c15.webp",
+    "description": "Kulit bawang dibesarkan hingga satu batas sel berimpit dengan bidang mikroskop.",
+    "frame": 132
+  },
+  "doorless-blackhole-glsl": {
+    "clip": "/style-examples/doorless-blackhole-glsl/44ea81e4ea30.mp4",
+    "poster": "/style-examples/doorless-blackhole-glsl/44ea81e4ea30.webp",
+    "description": "Lintasan cahaya sebuah bintang membelok di dekat galaksi menuju pengamat. Inset memperbesar lengkungnya.",
+    "frame": 132
+  },
+  "doorless-border-microcartography": {
+    "clip": "/style-examples/doorless-border-microcartography/4c8ba9512d93.mp4",
+    "poster": "/style-examples/doorless-border-microcartography/4c8ba9512d93.webp",
+    "description": "Lensa mengikuti batas kebun bersama dan berhenti pada gerbang dua petak tetangga.",
+    "frame": 132
+  },
+  "doorless-branch-hardware-3d": {
+    "clip": "/style-examples/doorless-branch-hardware-3d/f57d17bdd6a6.mp4",
+    "poster": "/style-examples/doorless-branch-hardware-3d/f57d17bdd6a6.webp",
+    "description": "Tuts ditekan pada papan musik mainan. Pulsa dari chip suara mencapai pengeras suara.",
+    "frame": 132
+  },
+  "doorless-canon-ship-turntable": {
+    "clip": "/style-examples/doorless-canon-ship-turntable/80511ec174a9.mp4",
+    "poster": "/style-examples/doorless-canon-ship-turntable/80511ec174a9.webp",
+    "description": "Cangkir perjalanan berputar ke tampak samping. Penggaris mengukur lebar sampai ujung gagang.",
+    "frame": 132
+  },
+  "doorless-casually-minimal-doodle": {
+    "clip": "/style-examples/doorless-casually-minimal-doodle/e775b7b8c798.mp4",
+    "poster": "/style-examples/doorless-casually-minimal-doodle/e775b7b8c798.webp",
+    "description": "Kucing mendorong pensil dari meja dan menatap lurus ketika pensil menggelinding di bawahnya.",
+    "frame": 82
+  },
+  "doorless-cellular-bio-3d": {
+    "clip": "/style-examples/doorless-cellular-bio-3d/67c77916f257.mp4",
+    "poster": "/style-examples/doorless-cellular-bio-3d/67c77916f257.webp",
+    "description": "Partikel pada dua sisi membran sel tumbuhan bergerak dengan kepadatan berbeda di bawah pembesaran.",
+    "frame": 132
+  },
+  "doorless-cgpgrey-stick-logic": {
+    "clip": "/style-examples/doorless-cgpgrey-stick-logic/401cd7b47c1a.mp4",
+    "poster": "/style-examples/doorless-cgpgrey-stick-logic/401cd7b47c1a.webp",
+    "description": "Pustakawan menunjuk kotak biru. Buku mengikuti pilihan tersebut menuju rak yang tepat.",
+    "frame": 132
+  },
+  "doorless-cinema-code-diff": {
+    "clip": "/style-examples/doorless-cinema-code-diff/91c545f09581.mp4",
+    "poster": "/style-examples/doorless-cinema-code-diff/91c545f09581.webp",
+    "description": "Dua cuplikan fade memakai 500 dan 1000 milidetik. Penunjuk waktu memperlihatkan perbedaannya.",
+    "frame": 132
+  },
+  "doorless-civic-infra-exploded": {
+    "clip": "/style-examples/doorless-civic-infra-exploded/19a04da8e7ae.mp4",
+    "poster": "/style-examples/doorless-civic-infra-exploded/19a04da8e7ae.webp",
+    "description": "Satu halte di peta trem terbuka menjadi pembaca tiket. Tap kartu menyalakan tanda masuk.",
+    "frame": 132
+  },
+  "doorless-clean-vector-explainer": {
+    "clip": "/style-examples/doorless-clean-vector-explainer/0a98e03ca86d.mp4",
+    "poster": "/style-examples/doorless-clean-vector-explainer/0a98e03ca86d.webp",
+    "description": "Lampu lipat terbuka dan berhenti dengan lembut. Cahaya jatuh pada burung yang digambar di halaman.",
+    "frame": 132
+  },
+  "doorless-cli-terminal-launch": {
+    "clip": "/style-examples/doorless-cli-terminal-launch/1d6ff0222f69.mp4",
+    "poster": "/style-examples/doorless-cli-terminal-launch/1d6ff0222f69.webp",
+    "description": "Terminal mengekspor tiga foto lokal. Tiga cetakan muncul bersama jumlah file selesai.",
+    "frame": 132
+  },
+  "doorless-clinical-procedure-3d": {
+    "clip": "/style-examples/doorless-clinical-procedure-3d/07f4e867d0d4.mp4",
+    "poster": "/style-examples/doorless-clinical-procedure-3d/07f4e867d0d4.webp",
+    "description": "Tirai terbuka dan pupil mata mengecil. Pembesaran iris mengikuti perubahan pada mata yang sama.",
+    "frame": 132
+  },
+  "doorless-coldfusion-empire": {
+    "clip": "/style-examples/doorless-coldfusion-empire/c1703af05834.mp4",
+    "poster": "/style-examples/doorless-coldfusion-empire/c1703af05834.webp",
+    "description": "Spul kaset berputar lalu berpadu menjadi roda pencari pada editor audio untuk mencari satu nada.",
+    "frame": 132
+  },
+  "doorless-cosmos-ambient-odyssey": {
+    "clip": "/style-examples/doorless-cosmos-ambient-odyssey/ca19df20780c.mp4",
+    "poster": "/style-examples/doorless-cosmos-ambient-odyssey/ca19df20780c.webp",
+    "description": "Sebuah kayak meluncur di danau. Alang-alang dekat bergerak lebih cepat daripada pegunungan jauh.",
+    "frame": 132
+  },
+  "doorless-crash-physics-3d": {
+    "clip": "/style-examples/doorless-crash-physics-3d/4eca7682731a.mp4",
+    "poster": "/style-examples/doorless-crash-physics-3d/4eca7682731a.webp",
+    "description": "Kelereng biru menyentuh kelereng merah. Gerak berhenti pada kontak sebelum kelereng merah melaju.",
+    "frame": 67
+  },
+  "doorless-cyberpunk-glitch": {
+    "clip": "/style-examples/doorless-cyberpunk-glitch/5389e3610ed1.mp4",
+    "poster": "/style-examples/doorless-cyberpunk-glitch/5389e3610ed1.webp",
+    "description": "Lampu Siaran hidup dan panel logam bergeser membuka meter mikrofon yang aktif.",
+    "frame": 132
+  },
+  "doorless-day30-challenge-tracker": {
+    "clip": "/style-examples/doorless-day30-challenge-tracker/b95ea2e8d9a1.mp4",
+    "poster": "/style-examples/doorless-day30-challenge-tracker/b95ea2e8d9a1.webp",
+    "description": "Halaman latihan berganti sampai jejak sepatu berhenti pada lari lima kilometer pertama.",
+    "frame": 132
+  },
+  "doorless-dayone-docu-essay": {
+    "clip": "/style-examples/doorless-dayone-docu-essay/3fe49d552331.mp4",
+    "poster": "/style-examples/doorless-dayone-docu-essay/3fe49d552331.webp",
+    "description": "Kereta terakhir menjauh dari peron tinta, menyisakan jam stasiun yang bergerak satu menit.",
+    "frame": 132
+  },
+  "doorless-desktop-stickman-studio": {
+    "clip": "/style-examples/doorless-desktop-stickman-studio/64c9c78fa9e2.mp4",
+    "poster": "/style-examples/doorless-desktop-stickman-studio/64c9c78fa9e2.webp",
+    "description": "Figur ilustrator memilih kuas lebar pada tablet. Goresan berikutnya menjadi sapuan biru tebal.",
+    "frame": 132
+  },
+  "doorless-domain-knowledge-poster": {
+    "clip": "/style-examples/doorless-domain-knowledge-poster/2a253fc00f13.mp4",
+    "poster": "/style-examples/doorless-domain-knowledge-poster/2a253fc00f13.webp",
+    "description": "Kamera menyusuri peta rasa dari secangkir kopi melalui cabang buah sampai ke ceri.",
+    "frame": 132
+  },
+  "doorless-domino-chain-3d": {
+    "clip": "/style-examples/doorless-domino-chain-3d/0f9a4e55a912.mp4",
+    "poster": "/style-examples/doorless-domino-chain-3d/0f9a4e55a912.webp",
+    "description": "Domino kayu tersentuh satu per satu. Satu kontak melambat sebelum balok terakhir membunyikan bel.",
+    "frame": 132
+  },
+  "doorless-dopamine-brain-spike": {
+    "clip": "/style-examples/doorless-dopamine-brain-spike/b49eb31322a8.mp4",
+    "poster": "/style-examples/doorless-dopamine-brain-spike/b49eb31322a8.webp",
+    "description": "Tuts piano ditekan. Pulsa mencapai pengeras suara tepat saat gelombang nada muncul.",
+    "frame": 132
+  },
+  "doorless-eastory-frontline-map": {
+    "clip": "/style-examples/doorless-eastory-frontline-map/3416bd626aea.mp4",
+    "poster": "/style-examples/doorless-eastory-frontline-map/3416bd626aea.webp",
+    "description": "Dua tahun pada peta memperlihatkan perluasan taman di bekas parkir. Air mancur tetap di tengah.",
+    "frame": 132
+  },
+  "doorless-empire-rank-timeline": {
+    "clip": "/style-examples/doorless-empire-rank-timeline/0d0ef7e6c58a.mp4",
+    "poster": "/style-examples/doorless-empire-rank-timeline/0d0ef7e6c58a.webp",
+    "description": "Tiga wilayah fiktif berganti peringkat kunjungan pustaka dari April ke Mei pada peta dan daftar.",
+    "frame": 132
+  },
+  "doorless-empire-territory-timelapse": {
+    "clip": "/style-examples/doorless-empire-territory-timelapse/1517ae248323.mp4",
+    "poster": "/style-examples/doorless-empire-territory-timelapse/1517ae248323.webp",
+    "description": "Toko bunga kedua memperluas jangkauan. Sebuah rumah di tepi peta menerima buket pertamanya.",
+    "frame": 132
+  },
+  "doorless-engineering-force-diagram": {
+    "clip": "/style-examples/doorless-engineering-force-diagram/6d52369c3d83.mp4",
+    "poster": "/style-examples/doorless-engineering-force-diagram/6d52369c3d83.webp",
+    "description": "Pegas pada timbangan memanjang saat tas ditarik. Ujung panah dan penanda skala bergerak bersama.",
+    "frame": 132
+  },
+  "doorless-epichistory-3d-campaign": {
+    "clip": "/style-examples/doorless-epichistory-3d-campaign/e2ccf2a742ab.mp4",
+    "poster": "/style-examples/doorless-epichistory-3d-campaign/e2ccf2a742ab.webp",
+    "description": "Gambar relief pelabuhan bergerak menuju lonceng pasar lalu kembali ke panorama dermaga.",
+    "frame": 132
+  },
+  "doorless-evolution-agent-blobs": {
+    "clip": "/style-examples/doorless-evolution-agent-blobs/8f38ceec6a3e.mp4",
+    "poster": "/style-examples/doorless-evolution-agent-blobs/8f38ceec6a3e.webp",
+    "description": "Burung laut mendarat dan terbang dari tebing. Jumlah pada grafik berubah bersamaan.",
+    "frame": 132
+  },
+  "doorless-exploded-3d": {
+    "clip": "/style-examples/doorless-exploded-3d/a846cb367d5d.mp4",
+    "poster": "/style-examples/doorless-exploded-3d/a846cb367d5d.webp",
+    "description": "Senter terurai sepanjang satu poros. Irisan memperlihatkan kontak baterai sebelum lensa dan tutup dipasang.",
+    "frame": 80
+  },
+  "doorless-fern-3d-crime-room": {
+    "clip": "/style-examples/doorless-fern-3d-crime-room/5110a2d05da7.mp4",
+    "poster": "/style-examples/doorless-fern-3d-crime-room/5110a2d05da7.webp",
+    "description": "Rak ruang baca menyatu dengan garis denah. Meja pengembalian biru menjadi titik acuan.",
+    "frame": 132
+  },
+  "doorless-finance-diorama-3d": {
+    "clip": "/style-examples/doorless-finance-diorama-3d/70ef6c4ed18f.mp4",
+    "poster": "/style-examples/doorless-finance-diorama-3d/70ef6c4ed18f.webp",
+    "description": "Pembeli mengambil tiga jeruk di pasar. Lapak bergerak dalam paralaks dan angka penjualan bertambah tiga.",
+    "frame": 132
+  },
+  "doorless-flotilla-track-diagram": {
+    "clip": "/style-examples/doorless-flotilla-track-diagram/ba354efed50c.mp4",
+    "poster": "/style-examples/doorless-flotilla-track-diagram/ba354efed50c.webp",
+    "description": "Posisi roda sepeda dicatat tiap ketukan. Lingkar ukur memperlihatkan lengkung belok di lapangan.",
+    "frame": 90
+  },
+  "doorless-founder-mrr-milestone": {
+    "clip": "/style-examples/doorless-founder-mrr-milestone/4ddbaa768b18.mp4",
+    "poster": "/style-examples/doorless-founder-mrr-milestone/4ddbaa768b18.webp",
+    "description": "Pemilik toko buku menaiki tiga tonggak pesanan. Papan terima kasih terbuka pada pesanan ke-100.",
+    "frame": 132
+  },
+  "doorless-geo-puzzle-diagram": {
+    "clip": "/style-examples/doorless-geo-puzzle-diagram/6934822db02d.mp4",
+    "poster": "/style-examples/doorless-geo-puzzle-diagram/6934822db02d.webp",
+    "description": "Dua potongan peta taman berpisah di sungai. Inset menunjukkan jembatan lalu kedua tepi menyatu.",
+    "frame": 132
+  },
+  "doorless-geohistory-map-chronicle": {
+    "clip": "/style-examples/doorless-geohistory-map-chronicle/52315582a525.mp4",
+    "poster": "/style-examples/doorless-geohistory-map-chronicle/52315582a525.webp",
+    "description": "Bendera pasar desa Nila menyala menurut jam buka pada satu kisi peta pulau.",
+    "frame": 132
+  },
+  "doorless-geopolitics-chokepoint": {
+    "clip": "/style-examples/doorless-geopolitics-chokepoint/d6b4df300d14.mp4",
+    "poster": "/style-examples/doorless-geopolitics-chokepoint/d6b4df300d14.webp",
+    "description": "Peta jalur sepeda mendekat ke jembatan kecil. Ujung jalur dan ukuran bentang mengikuti pembesaran.",
+    "frame": 132
+  },
+  "doorless-github-3d-skyline": {
+    "clip": "/style-examples/doorless-github-3d-skyline/a11392376d61.mp4",
+    "poster": "/style-examples/doorless-github-3d-skyline/a11392376d61.webp",
+    "description": "Kolom kalender tumbuh sesuai jumlah sketsa. Gambar daun terbuka pada hari paling sibuk.",
+    "frame": 132
+  },
+  "doorless-globaldata-3d-scale": {
+    "clip": "/style-examples/doorless-globaldata-3d-scale/d10398ccb63b.mp4",
+    "poster": "/style-examples/doorless-globaldata-3d-scale/d10398ccb63b.webp",
+    "description": "Kereta mini melintas di depan figur mainan. Sebuah tiket nyata masuk bingkai sebagai pembanding.",
+    "frame": 132
+  },
+  "doorless-heritage-architecture-walk": {
+    "clip": "/style-examples/doorless-heritage-architecture-walk/1f3892bafc11.mp4",
+    "poster": "/style-examples/doorless-heritage-architecture-walk/1f3892bafc11.webp",
+    "description": "Pintu biru pada denah museum mengantar ke galeri. Satu lukisan besar berada di balik pintu yang sama.",
+    "frame": 132
+  },
+  "doorless-hoog-3d-monolith": {
+    "clip": "/style-examples/doorless-hoog-3d-monolith/ba4b4e81c4f1.mp4",
+    "poster": "/style-examples/doorless-hoog-3d-monolith/ba4b4e81c4f1.webp",
+    "description": "Satu irisan membuka sisi lengkung batu. Penopang tetap terlihat saat tampak utuh kembali.",
+    "frame": 85
+  },
+  "doorless-illustrated-civilization-story": {
+    "clip": "/style-examples/doorless-illustrated-civilization-story/77d58182b96a.mp4",
+    "poster": "/style-examples/doorless-illustrated-civilization-story/77d58182b96a.webp",
+    "description": "Kapur menggambar desa tepi air. Saat feri datang seorang warga melangkah ke dermaga.",
+    "frame": 132
+  },
+  "doorless-industrial-flow-cutaway": {
+    "clip": "/style-examples/doorless-industrial-flow-cutaway/4873c5dcf044.mp4",
+    "poster": "/style-examples/doorless-industrial-flow-cutaway/4873c5dcf044.webp",
+    "description": "Dalam irisan penyiram, pita air bergerak dari wadah ke cerat dengan dinding terlihat sepanjang gerak.",
+    "frame": 132
+  },
+  "doorless-inflation-basket-shrink": {
+    "clip": "/style-examples/doorless-inflation-basket-shrink/5c1a5c9c14e3.mp4",
+    "poster": "/style-examples/doorless-inflation-basket-shrink/5c1a5c9c14e3.webp",
+    "description": "Tiga mangga menjadi lima pada keranjang yang sama. Total Rp12.000 naik menjadi Rp20.000.",
+    "frame": 132
+  },
+  "doorless-infographics-flat-motion": {
+    "clip": "/style-examples/doorless-infographics-flat-motion/ef1fe15a5c87.mp4",
+    "poster": "/style-examples/doorless-infographics-flat-motion/ef1fe15a5c87.webp",
+    "description": "Buah, roti, dan minuman dari baki kantin masuk ke kelompoknya dan jumlahnya bertambah.",
+    "frame": 132
+  },
+  "doorless-intuitive-3d-physics": {
+    "clip": "/style-examples/doorless-intuitive-3d-physics/594a16a9ec0b.mp4",
+    "poster": "/style-examples/doorless-intuitive-3d-physics/594a16a9ec0b.webp",
+    "description": "Magnet berputar di meja dan jarum kompas berputar mengikutinya.",
+    "frame": 132
+  },
+  "doorless-iphone-spatial-reel": {
+    "clip": "/style-examples/doorless-iphone-spatial-reel/fb44c5ef131d.mp4",
+    "poster": "/style-examples/doorless-iphone-spatial-reel/fb44c5ef131d.webp",
+    "description": "Tiket kereta dibuka di ponsel. Kamera mendekat ke nomor peron setelah sentuhan.",
+    "frame": 132
+  },
+  "doorless-kento-bento-blueprint": {
+    "clip": "/style-examples/doorless-kento-bento-blueprint/5fdecced3cb0.mp4",
+    "poster": "/style-examples/doorless-kento-bento-blueprint/5fdecced3cb0.webp",
+    "description": "Pensil arsitek mengantar pandangan dari denah teater ke batu kunci di puncak lengkung.",
+    "frame": 132
+  },
+  "doorless-kinetic-data-poster": {
+    "clip": "/style-examples/doorless-kinetic-data-poster/64bc9f40f319.mp4",
+    "poster": "/style-examples/doorless-kinetic-data-poster/64bc9f40f319.webp",
+    "description": "Rak sepeda tiga kampung menyusun ulang posisi saat jumlah perjalanan sore tercatat.",
+    "frame": 132
+  },
+  "doorless-kinetic-stomp-drums": {
+    "clip": "/style-examples/doorless-kinetic-stomp-drums/d01f580c485f.mp4",
+    "poster": "/style-examples/doorless-kinetic-stomp-drums/d01f580c485f.webp",
+    "description": "Pukulan stik mengantar kata Satu, Dua, lalu Mulai pada ketukan terakhir.",
+    "frame": 132
+  },
+  "doorless-kurzgesagt-cosmos": {
+    "clip": "/style-examples/doorless-kurzgesagt-cosmos/20322ddeea6a.mp4",
+    "poster": "/style-examples/doorless-kurzgesagt-cosmos/20322ddeea6a.webp",
+    "description": "Napas mengenai jendela dingin. Embun muncul, dua tetes menyatu dan meluncur ke bawah.",
+    "frame": 132
+  },
+  "doorless-lemmino-noir-dossier": {
+    "clip": "/style-examples/doorless-lemmino-noir-dossier/6ed23dd78f4f.mp4",
+    "poster": "/style-examples/doorless-lemmino-noir-dossier/6ed23dd78f4f.webp",
+    "description": "Tiket teater bertanggal Jumat dibaca dalam cahaya sempit. Kursi B12 muncul lagi di foto latihan.",
+    "frame": 132
+  },
+  "doorless-lesics-engineering-3d": {
+    "clip": "/style-examples/doorless-lesics-engineering-3d/0598c1288617.mp4",
+    "poster": "/style-examples/doorless-lesics-engineering-3d/0598c1288617.webp",
+    "description": "Roda sepeda memutar dinamo di tepinya. Penanda fase dan lampu depan menyala bersamaan.",
+    "frame": 132
+  },
+  "doorless-liquid-glass-manifesto": {
+    "clip": "/style-examples/doorless-liquid-glass-manifesto/de123cb53150.mp4",
+    "poster": "/style-examples/doorless-liquid-glass-manifesto/de123cb53150.webp",
+    "description": "Pelat transparan berwarna melewati spesimen paku. Nama serif menetap ketika detail anak daun terlihat.",
+    "frame": 132
+  },
+  "doorless-llm-transformer-3d": {
+    "clip": "/style-examples/doorless-llm-transformer-3d/8da154e28ba5.mp4",
+    "poster": "/style-examples/doorless-llm-transformer-3d/8da154e28ba5.webp",
+    "description": "Dua titik pada matriks halte menandai sambungan bus A dan B di Pasar.",
+    "frame": 132
+  },
+  "doorless-local-vs-cloud-stack": {
+    "clip": "/style-examples/doorless-local-vs-cloud-stack/92d74cdb3e7b.mp4",
+    "poster": "/style-examples/doorless-local-vs-cloud-stack/92d74cdb3e7b.webp",
+    "description": "Satu foto mengikuti rute album ponsel dan album awan. Jam menandai dua waktu tiba.",
+    "frame": 132
+  },
+  "doorless-macbook-3d-showcase": {
+    "clip": "/style-examples/doorless-macbook-3d-showcase/8335d6931533.mp4",
+    "poster": "/style-examples/doorless-macbook-3d-showcase/8335d6931533.webp",
+    "description": "Layar laptop terbuka dari engsel, lalu ilustrasi pegunungan menyala di panelnya.",
+    "frame": 132
+  },
+  "doorless-machine-cutaway-3d": {
+    "clip": "/style-examples/doorless-machine-cutaway-3d/99023a778229.mp4",
+    "poster": "/style-examples/doorless-machine-cutaway-3d/99023a778229.webp",
+    "description": "Roda tangan, engkol, dan batang jarum bergerak sesuai sambungannya saat benang membentuk jahitan.",
+    "frame": 94
+  },
+  "doorless-macmave-3d-mystery": {
+    "clip": "/style-examples/doorless-macmave-3d-mystery/5322cd309203.mp4",
+    "poster": "/style-examples/doorless-macmave-3d-mystery/5322cd309203.webp",
+    "description": "Sorot suar melewati teluk malam dan menerangi perahu Nila beserta pantulannya.",
+    "frame": 132
+  },
+  "doorless-macro-cycle-clock": {
+    "clip": "/style-examples/doorless-macro-cycle-clock/c45dc956e24a.mp4",
+    "poster": "/style-examples/doorless-macro-cycle-clock/c45dc956e24a.webp",
+    "description": "Jarum pasang naik dari surut ke pasang. Perahu terikat naik di samping tiang dermaga.",
+    "frame": 132
+  },
+  "doorless-magnates-corkboard": {
+    "clip": "/style-examples/doorless-magnates-corkboard/48ee4739d9ea.mp4",
+    "poster": "/style-examples/doorless-magnates-corkboard/48ee4739d9ea.webp",
+    "description": "Benang menghubungkan cap perajin pada foto vas dan cap yang sama di kartu museum.",
+    "frame": 132
+  },
+  "doorless-metro-line-growth": {
+    "clip": "/style-examples/doorless-metro-line-growth/e81018690af4.mp4",
+    "poster": "/style-examples/doorless-metro-line-growth/e81018690af4.webp",
+    "description": "Rel trem tumbuh dari depo ke pasar lalu ke museum. Stasiun menetap saat tahun berubah.",
+    "frame": 132
+  },
+  "doorless-military-toe-cards": {
+    "clip": "/style-examples/doorless-military-toe-cards/bd8cb5b37495.mp4",
+    "poster": "/style-examples/doorless-military-toe-cards/bd8cb5b37495.webp",
+    "description": "Cabang teater terbuka dari sutradara ke kostum dan lampu. Lencana jahit menandai peran kostum.",
+    "frame": 132
+  },
+  "doorless-mindset-minimal-ink": {
+    "clip": "/style-examples/doorless-mindset-minimal-ink/89b67099e2ad.mp4",
+    "poster": "/style-examples/doorless-mindset-minimal-ink/89b67099e2ad.webp",
+    "description": "Kuncup tinta berkembang perlahan. Daun kelopak terpisah dan bunga terbuka di ujung batang.",
+    "frame": 132
+  },
+  "doorless-motorsport-crash-replay": {
+    "clip": "/style-examples/doorless-motorsport-crash-replay/f1b7f45430de.mp4",
+    "poster": "/style-examples/doorless-motorsport-crash-replay/f1b7f45430de.webp",
+    "description": "Pemutaran ulang seluncur membekukan tikungan. Kursor grafik mencapai lembah kurva laju tepat pada belokan.",
+    "frame": 74
+  },
+  "doorless-nasa-cosmos-sim": {
+    "clip": "/style-examples/doorless-nasa-cosmos-sim/bfa0c9dbfddb.mp4",
+    "poster": "/style-examples/doorless-nasa-cosmos-sim/bfa0c9dbfddb.webp",
+    "description": "Satelit melalui titik terdekat pada orbit elips saat grafik jaraknya mencapai dasar.",
+    "frame": 132
+  },
+  "doorless-nation-animated-chronicle": {
+    "clip": "/style-examples/doorless-nation-animated-chronicle/a93d8a530533.mp4",
+    "poster": "/style-examples/doorless-nation-animated-chronicle/a93d8a530533.webp",
+    "description": "Atlas jalan kaki terbuka satu panel lagi. Sungai menyambung di lipatan menuju kampung berikutnya.",
+    "frame": 132
+  },
+  "doorless-nautical-diagram-cutaway": {
+    "clip": "/style-examples/doorless-nautical-diagram-cutaway/c6f829fbf794.mp4",
+    "poster": "/style-examples/doorless-nautical-diagram-cutaway/c6f829fbf794.webp",
+    "description": "Balok dimasukkan ke perahu mainan. Garis cat perahu turun terhadap permukaan air yang tetap.",
+    "frame": 132
+  },
+  "doorless-naval-convoy-chart": {
+    "clip": "/style-examples/doorless-naval-convoy-chart/f97efc9be5df.mp4",
+    "poster": "/style-examples/doorless-naval-convoy-chart/f97efc9be5df.webp",
+    "description": "Feri berpindah dari satu pulau ke pulau lain dengan jejak yang memudar dan bayangan awan yang melintas.",
+    "frame": 132
+  },
+  "doorless-old-vs-new-workflow": {
+    "clip": "/style-examples/doorless-old-vs-new-workflow/158a6d82663e.mp4",
+    "poster": "/style-examples/doorless-old-vs-new-workflow/158a6d82663e.webp",
+    "description": "Dua kartu pos mulai sejajar. Cap tangan dan rol cetak meninggalkan tanda yang sama.",
+    "frame": 132
+  },
+  "doorless-ops-room-track": {
+    "clip": "/style-examples/doorless-ops-room-track/16659f58ba62.mp4",
+    "poster": "/style-examples/doorless-ops-room-track/16659f58ba62.webp",
+    "description": "Sapuan radar cuaca menandai awan hujan di kota dan tanjung saat berkas melewatinya.",
+    "frame": 132
+  },
+  "doorless-organ-physiology-anim": {
+    "clip": "/style-examples/doorless-organ-physiology-anim/6e4a7181cdb8.mp4",
+    "poster": "/style-examples/doorless-organ-physiology-anim/6e4a7181cdb8.webp",
+    "description": "Air irigasi membelah dua. Inset mengikuti aliran cabang kanan sampai ke bunga yang disiram.",
+    "frame": 132
+  },
+  "doorless-oversimplified-history-stage": {
+    "clip": "/style-examples/doorless-oversimplified-history-stage/fe85675a8542.mp4",
+    "poster": "/style-examples/doorless-oversimplified-history-stage/fe85675a8542.webp",
+    "description": "Pendaki membuka peta. Garpu jalur yang terlewat disorot sebelum ia membalik petunjuk arah.",
+    "frame": 132
+  },
+  "doorless-pareto-80-20-lever": {
+    "clip": "/style-examples/doorless-pareto-80-20-lever/5caf7caefb2c.mp4",
+    "poster": "/style-examples/doorless-pareto-80-20-lever/5caf7caefb2c.webp",
+    "description": "Token kerja penjilid bergeser pada tuas. Dua pekerjaan yang memakan enam jam menurunkan sisi kanan.",
+    "frame": 132
+  },
+  "doorless-pharma-moa-whiteboard": {
+    "clip": "/style-examples/doorless-pharma-moa-whiteboard/5f51e2e25094.mp4",
+    "poster": "/style-examples/doorless-pharma-moa-whiteboard/5f51e2e25094.webp",
+    "description": "Dua bagian gesper ransel bertemu. Tanda berubah menjadi Terkunci ketika kait masuk.",
+    "frame": 132
+  },
+  "doorless-polity-year-morph": {
+    "clip": "/style-examples/doorless-polity-year-morph/f52560a5c790.mp4",
+    "poster": "/style-examples/doorless-polity-year-morph/f52560a5c790.webp",
+    "description": "Batas kebun buah berpindah antar-tahun. Lensa memperbesar baris pohon yang baru ditanam.",
+    "frame": 132
+  },
+  "doorless-polymatter-vector-econ": {
+    "clip": "/style-examples/doorless-polymatter-vector-econ/24f9a0132712.mp4",
+    "poster": "/style-examples/doorless-polymatter-vector-econ/24f9a0132712.webp",
+    "description": "Buah kakao terbuka, bijinya meluncur menuju cokelat yang terbungkus di meja toko.",
+    "frame": 132
+  },
+  "doorless-ponzi-pyramid-collapse": {
+    "clip": "/style-examples/doorless-ponzi-pyramid-collapse/2fe7f51c4c85.mp4",
+    "poster": "/style-examples/doorless-ponzi-pyramid-collapse/2fe7f51c4c85.webp",
+    "description": "Balok mainan di atas karpet bergeser. Balok belang terjatuh di samping jerapah kayu.",
+    "frame": 132
+  },
+  "doorless-pricing-tier-magnet": {
+    "clip": "/style-examples/doorless-pricing-tier-magnet/703eaad7735b.mp4",
+    "poster": "/style-examples/doorless-pricing-tier-magnet/703eaad7735b.webp",
+    "description": "Tiga ukuran cetak foto bergerak masuk ke paket mini, album, dan bingkai.",
+    "frame": 132
+  },
+  "doorless-product-hunt-teaser": {
+    "clip": "/style-examples/doorless-product-hunt-teaser/cc5939f4f20c.mp4",
+    "poster": "/style-examples/doorless-product-hunt-teaser/cc5939f4f20c.webp",
+    "description": "Amplop pesanan zine bertumpuk di meja. Penghitung berhenti pada 30 eksemplar.",
+    "frame": 132
+  },
+  "doorless-prompt-to-profit-loop": {
+    "clip": "/style-examples/doorless-prompt-to-profit-loop/46179d4f7ccd.mp4",
+    "poster": "/style-examples/doorless-prompt-to-profit-loop/46179d4f7ccd.webp",
+    "description": "Slip pesanan mengitari roda, glasir, dan rak. Secangkir keramik selesai lalu slip kembali ke roda.",
+    "frame": 132
+  },
+  "doorless-quantum-fluid-shader": {
+    "clip": "/style-examples/doorless-quantum-fluid-shader/3080e970d7e4.mp4",
+    "poster": "/style-examples/doorless-quantum-fluid-shader/3080e970d7e4.webp",
+    "description": "Dua tetes jatuh ke kolam. Cincin tumbuh dari dua pusat hingga puncaknya bertemu.",
+    "frame": 132
+  },
+  "doorless-quiz-countdown-hook": {
+    "clip": "/style-examples/doorless-quiz-countdown-hook/caa6357534bc.mp4",
+    "poster": "/style-examples/doorless-quiz-countdown-hook/caa6357534bc.webp",
+    "description": "Ekor belang muncul dari kardus. Setelah hitung mundur, lemur mengintip keluar.",
+    "frame": 132
+  },
+  "doorless-quote-highlighter-reel": {
+    "clip": "/style-examples/doorless-quote-highlighter-reel/174d0c818d88.mp4",
+    "poster": "/style-examples/doorless-quote-highlighter-reel/174d0c818d88.webp",
+    "description": "Pensil kuning mengikuti kalimat Mulai dari satu garis dan berhenti pada kata terakhir.",
+    "frame": 132
+  },
+  "doorless-realdata-3d-columns": {
+    "clip": "/style-examples/doorless-realdata-3d-columns/87a9cadf9fbe.mp4",
+    "poster": "/style-examples/doorless-realdata-3d-columns/87a9cadf9fbe.webp",
+    "description": "Tiga jam kota berjajar di garis dasar yang sama. Fokus berpindah tanpa menggeser penggaris.",
+    "frame": 132
+  },
+  "doorless-receipt-expose-scroll": {
+    "clip": "/style-examples/doorless-receipt-expose-scroll/03c854cde4dc.mp4",
+    "poster": "/style-examples/doorless-receipt-expose-scroll/03c854cde4dc.webp",
+    "description": "Struk kopi dan roti keluar perlahan. Diskon Rp2.000 mengubah total menjadi Rp26.000.",
+    "frame": 132
+  },
+  "doorless-rich-vs-broke-cashflow": {
+    "clip": "/style-examples/doorless-rich-vs-broke-cashflow/172b107903c6.mp4",
+    "poster": "/style-examples/doorless-rich-vs-broke-cashflow/172b107903c6.webp",
+    "description": "Dua keranjang apel yang sama melewati lini kemas berbeda. Penghitung berubah saat kotak mencapai ujung.",
+    "frame": 132
+  },
+  "doorless-rise-fall-map-essay": {
+    "clip": "/style-examples/doorless-rise-fall-map-essay/e3635882c950.mp4",
+    "poster": "/style-examples/doorless-rise-fall-map-essay/e3635882c950.webp",
+    "description": "Penjual buku bersepeda ke halte baru. Peta berikutnya menambahkan kampung itu ke rute pustaka.",
+    "frame": 132
+  },
+  "doorless-saas-spatial-tour": {
+    "clip": "/style-examples/doorless-saas-spatial-tour/1733321f8823.mp4",
+    "poster": "/style-examples/doorless-saas-spatial-tour/1733321f8823.webp",
+    "description": "Panel trek, pangkas, lalu ekspor maju bergantian di atas gelombang suara rekaman.",
+    "frame": 132
+  },
+  "doorless-satire-punch-explainer": {
+    "clip": "/style-examples/doorless-satire-punch-explainer/40c080b1f436.mp4",
+    "poster": "/style-examples/doorless-satire-punch-explainer/40c080b1f436.webp",
+    "description": "Anjing menarik pita hadiah. Tutup melompat dan konfeti membuat hidungnya bersin.",
+    "frame": 132
+  },
+  "doorless-schooloflife-vintage-collage": {
+    "clip": "/style-examples/doorless-schooloflife-vintage-collage/8467118eb24c.mp4",
+    "poster": "/style-examples/doorless-schooloflife-vintage-collage/8467118eb24c.webp",
+    "description": "Matahari kertas menjadi label piringan hitam pada posisi yang sama. Pendengar menoleh ketika jarum turun.",
+    "frame": 132
+  },
+  "doorless-science-scale-journeys": {
+    "clip": "/style-examples/doorless-science-scale-journeys/51325b9f7364.mp4",
+    "poster": "/style-examples/doorless-science-scale-journeys/51325b9f7364.webp",
+    "description": "Takik pada daun yang sama mengikat tampak cabang, urat daun, lalu seluruh tajuk.",
+    "frame": 132
+  },
+  "doorless-side-hustle-scoreboard": {
+    "clip": "/style-examples/doorless-side-hustle-scoreboard/7fcc2448a238.mp4",
+    "poster": "/style-examples/doorless-side-hustle-scoreboard/7fcc2448a238.webp",
+    "description": "Papan festival menghitung pilihan tiga rasa es krim. Mangga menyalip cokelat.",
+    "frame": 132
+  },
+  "doorless-siege-fortress-diagram": {
+    "clip": "/style-examples/doorless-siege-fortress-diagram/05179bc95727.mp4",
+    "poster": "/style-examples/doorless-siege-fortress-diagram/05179bc95727.webp",
+    "description": "Denah pustaka menjadi penampang dua lantai. Tangga kuning menghubungkan ruang baca dan rak.",
+    "frame": 132
+  },
+  "doorless-social-thread-viral": {
+    "clip": "/style-examples/doorless-social-thread-viral/47311f5965d4.mp4",
+    "poster": "/style-examples/doorless-social-thread-viral/47311f5965d4.webp",
+    "description": "Pesan Piknik di mana membuka balasan bergambar danau dan taman pada dua cabang.",
+    "frame": 132
+  },
+  "doorless-spatial-command-k": {
+    "clip": "/style-examples/doorless-spatial-command-k/1bf7be894f92.mp4",
+    "poster": "/style-examples/doorless-spatial-command-k/1bf7be894f92.webp",
+    "description": "Seniman menekan Gandakan. Salinan daun muncul di sisi lain cetakan botani.",
+    "frame": 132
+  },
+  "doorless-speculative-ship-systems": {
+    "clip": "/style-examples/doorless-speculative-ship-systems/72c46bc9da5c.mp4",
+    "poster": "/style-examples/doorless-speculative-ship-systems/72c46bc9da5c.webp",
+    "description": "Rangka, roda, dan penggerak sepeda terpisah. Jejak mengikuti rantai sampai poros belakang sebelum dirakit.",
+    "frame": 87
+  },
+  "doorless-split-timeline-heist": {
+    "clip": "/style-examples/doorless-split-timeline-heist/6610f3da50ae.mp4",
+    "poster": "/style-examples/doorless-split-timeline-heist/6610f3da50ae.webp",
+    "description": "Dua jalur menunjukkan roti diantar dan kafe bersiap. Keduanya bertemu di pintu pukul tujuh.",
+    "frame": 132
+  },
+  "doorless-sports-telestrator": {
+    "clip": "/style-examples/doorless-sports-telestrator/83f99bb647c0.mp4",
+    "poster": "/style-examples/doorless-sports-telestrator/83f99bb647c0.webp",
+    "description": "Pemain bulu tangkis berhenti sebelum pukulan pelan. Lintasan ditarik lalu kok mendarat dekat net.",
+    "frame": 96
+  },
+  "doorless-spotlight-map-flyover": {
+    "clip": "/style-examples/doorless-spotlight-map-flyover/999c8d9b598e.mp4",
+    "poster": "/style-examples/doorless-spotlight-map-flyover/999c8d9b598e.webp",
+    "description": "Sorot menyusuri punggung bukit dan berhenti di tempat jalur berbelok mengitari lereng.",
+    "frame": 132
+  },
+  "doorless-stat-chart-race": {
+    "clip": "/style-examples/doorless-stat-chart-race/acef4eb6dec1.mp4",
+    "poster": "/style-examples/doorless-stat-chart-race/acef4eb6dec1.webp",
+    "description": "Batang genre bacaan berpindah urutan antara Senin dan Jumat. Sampul bergerak bersama labelnya.",
+    "frame": 132
+  },
+  "doorless-stick-qa-history": {
+    "clip": "/style-examples/doorless-stick-qa-history/a0f1e467e017.mp4",
+    "poster": "/style-examples/doorless-stick-qa-history/a0f1e467e017.webp",
+    "description": "Seorang figur mempertanyakan arah utara. Jarum kompas menetap dan peta ikut diputar.",
+    "frame": 132
+  },
+  "doorless-structural-load-sketch": {
+    "clip": "/style-examples/doorless-structural-load-sketch/3389d03fcce5.mp4",
+    "poster": "/style-examples/doorless-structural-load-sketch/3389d03fcce5.webp",
+    "description": "Truk mainan berada di jembatan model. Garis menelusuri beban dari dek sampai ke dua penyangga.",
+    "frame": 132
+  },
+  "doorless-sunnyv2-rise-fall": {
+    "clip": "/style-examples/doorless-sunnyv2-rise-fall/8dd08f9029eb.mp4",
+    "poster": "/style-examples/doorless-sunnyv2-rise-fall/8dd08f9029eb.webp",
+    "description": "Kurva tiket bioskop naik pada malam perdana dan turun pada hari hujan. Papan jadwal mengikuti tanggal.",
+    "frame": 132
+  },
+  "doorless-swiss-kinetic": {
+    "clip": "/style-examples/doorless-swiss-kinetic/d8ef35a4ac32.mp4",
+    "poster": "/style-examples/doorless-swiss-kinetic/d8ef35a4ac32.webp",
+    "description": "Kata Pasar bergerak mendatar dan Minggu naik dari bawah. Keduanya mengunci pada kisi di atas jam buka.",
+    "frame": 132
+  },
+  "doorless-system-arch-iso": {
+    "clip": "/style-examples/doorless-system-arch-iso/b54732b1e448.mp4",
+    "poster": "/style-examples/doorless-system-arch-iso/b54732b1e448.webp",
+    "description": "Di lantai kafe isometrik, nota menuju dapur dan tanda siap kembali saat cangkir tiba di kasir.",
+    "frame": 132
+  },
+  "doorless-teded-editorial-cutout": {
+    "clip": "/style-examples/doorless-teded-editorial-cutout/1b79f7c006d6.mp4",
+    "poster": "/style-examples/doorless-teded-editorial-cutout/1b79f7c006d6.webp",
+    "description": "Rubah kertas bergerak melewati lapisan hutan. Ujung ekornya menjadi daun yang jatuh di sampingnya.",
+    "frame": 132
+  },
+  "doorless-token-senate-diagram": {
+    "clip": "/style-examples/doorless-token-senate-diagram/c1f0f6833df7.mp4",
+    "poster": "/style-examples/doorless-token-senate-diagram/c1f0f6833df7.webp",
+    "description": "Surat suara berwarna masuk ke tiga kotak festival. Angka tiap pilihan berubah ketika tiket jatuh.",
+    "frame": 132
+  },
+  "doorless-tool-stack-blueprint": {
+    "clip": "/style-examples/doorless-tool-stack-blueprint/db55260c3f2d.mp4",
+    "poster": "/style-examples/doorless-tool-stack-blueprint/db55260c3f2d.webp",
+    "description": "Lapisan kamera saku terpisah sepanjang rel lalu lubang lensa kembali berimpit.",
+    "frame": 82
+  },
+  "doorless-viral-retention-hook": {
+    "clip": "/style-examples/doorless-viral-retention-hook/dd923966f57a.mp4",
+    "poster": "/style-examples/doorless-viral-retention-hook/dd923966f57a.webp",
+    "description": "Amplop masuk ke kotak surat dan seekor burung kertas membuka sayap di sisi lain.",
+    "frame": 132
+  },
+  "doorless-vox-halftone": {
+    "clip": "/style-examples/doorless-vox-halftone/7b69ff4a8c16.mp4",
+    "poster": "/style-examples/doorless-vox-halftone/7b69ff4a8c16.webp",
+    "description": "Lup menelusuri peta cetak sampai kios-kios Pasar Sabtu terlihat di alun-alun.",
+    "frame": 132
+  },
+  "doorless-wealth-compounding": {
+    "clip": "/style-examples/doorless-wealth-compounding/84b85f8d0de4.mp4",
+    "poster": "/style-examples/doorless-wealth-compounding/84b85f8d0de4.webp",
+    "description": "Pita donasi Januari, Februari, dan Maret bergabung. Tebal pita sesuai jumlah buku yang masuk.",
+    "frame": 132
+  },
+  "doorless-wealth-scale-skyscraper": {
+    "clip": "/style-examples/doorless-wealth-scale-skyscraper/a3010d28d1dc.mp4",
+    "poster": "/style-examples/doorless-wealth-scale-skyscraper/a3010d28d1dc.webp",
+    "description": "Panjang bus di tepi trotoar menjadi satuan pembanding. Pandangan melebar ke satu ruas jalan.",
+    "frame": 132
+  },
+  "doorless-year-wrapped-recap": {
+    "clip": "/style-examples/doorless-year-wrapped-recap/ee2500bba2a5.mp4",
+    "poster": "/style-examples/doorless-year-wrapped-recap/ee2500bba2a5.webp",
+    "description": "Sampul buku menyusun rekap bacaan. Jumlah halaman berganti menjadi buku favorit pembaca.",
+    "frame": 132
+  },
+  "editorial-cutout": {
+    "clip": "/style-examples/editorial-cutout/75b2be6d0fca.mp4",
+    "poster": "/style-examples/editorial-cutout/75b2be6d0fca.webp",
+    "description": "Pesepeda kertas melintas di depan rumah. Bentuk rodanya memenuhi bingkai lalu menjadi jam stasiun.",
+    "frame": 132
+  }
+}
