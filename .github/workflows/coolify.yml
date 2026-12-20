@@ -133,7 +133,7 @@ jobs:
         with:
           name: ${{ needs.staging-smoke.outputs.receipt }}
           path: ${{ runner.temp }}/staging
-      - name: Verify staging evidence before loading deployment credentials
+      - name: Verify staging and production deployment revision
         env:
           DEPLOY_COMMIT: ${{ github.event.workflow_run.head_sha }}
           STAGING_PROJECT: ${{ needs.staging-smoke.outputs.project }}

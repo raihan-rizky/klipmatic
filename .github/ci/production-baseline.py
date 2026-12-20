@@ -11,6 +11,13 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+SHA_GUARD = "Verify staging and production deployment revision"
+# Verified against the retained release #73 staging artifact (17376999199)
+# and production job (156306293495). The artifact has a 14-day retention.
+FIRST_VERIFIED_PRODUCTION = (
+    "raihan-rizky/klipmatic", 8708294100, "8d17c2e672b28d66320167138306d649095b0c2d",
+)
+
 
 class GitHub:
     def __init__(self, api_root, repo, token):
@@ -76,8 +83,21 @@ def select_baseline(api, repo, cutoff):
     job = api.get(f"actions/jobs/{job_id}")
     if (run["path"] != ".github/workflows/coolify.yml" or run["event"] != "workflow_run"
             or run["head_branch"] != "main" or run["head_sha"] != sha
-            or job["run_id"] != int(run_id) or job["name"] != "deploy" or job["conclusion"] != "success"):
+            or job["run_id"] != int(run_id) or job["name"] != "deploy" or job["conclusion"] != "success"
+            or job.get("head_sha", sha) != sha):
         raise ValueError(f"Production deployment {deployment['id']} does not match its successful Coolify revision.")
+
+    guarded = [step["conclusion"] for step in job.get("steps", ()) if step["name"] == SHA_GUARD]
+    if guarded and guarded != ["success"]:
+        raise ValueError(f"Production deployment {deployment['id']} did not pass its revision guard.")
+    if not guarded:
+        artifacts = api.get(f"actions/runs/{run_id}/artifacts", per_page=100)["artifacts"]
+        staged = {match.group(1) for artifact in artifacts
+                  if (match := re.fullmatch(r"staging-smoke-([0-9a-f]{40})-[1-9]\d*", artifact["name"]))}
+        # The durable workflow-run SHA alone does not prove what a legacy run tested.
+        previously_verified = not staged and (repo, deployment["id"], sha) == FIRST_VERIFIED_PRODUCTION
+        if staged != {sha} and not previously_verified:
+            raise ValueError(f"Production deployment {deployment['id']} has no matching legacy staging evidence.")
     return deployment["id"], sha
 
 

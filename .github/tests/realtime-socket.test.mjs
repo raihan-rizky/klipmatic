@@ -33,8 +33,8 @@ test('the editor retains its real subscription and receives only the released te
     assert.equal(probe.pausedPolls, 1)
 
     assert.throws(() => new window.WebSocket('wss://other.example/realtime/v1/websocket?apikey=prod'))
-    const socket = new window.WebSocket('wss://app.example/realtime/v1/websocket?apikey=prod&vsn=1.0.0')
-    assert.equal(socket.url, 'ws://127.0.0.1:3107/realtime/v1/websocket?apikey=staging-public-key&vsn=1.0.0')
+    const socket = new window.WebSocket('wss://app.example/realtime/v1/websocket?apikey=prod&vsn=2.0.0')
+    assert.equal(socket.url, 'ws://127.0.0.1:3107/realtime/v1/websocket?apikey=staging-public-key&vsn=2.0.0')
     const delivered = []
     socket.addEventListener('message', event => delivered.push(JSON.parse(event.data)))
     const send = message => socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) }))
@@ -49,7 +49,8 @@ test('the editor retains its real subscription and receives only the released te
     assert.equal(probe.terminal, false)
     assert.equal(delivered.length, 1)
     assert.throws(() => probe.release())
-    const terminal = frame({ project_id: projectId, id: jobId, status: 'done' })
+    const matching = frame({ project_id: projectId, id: jobId, status: 'done' })
+    const terminal = ['1', '2', topic, matching.event, matching.payload]
     send(terminal)
     assert.equal(probe.terminal, true)
     assert.equal(delivered.length, 1)

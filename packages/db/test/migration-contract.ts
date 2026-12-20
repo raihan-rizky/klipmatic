@@ -31,8 +31,11 @@ export function drizzleContract(): Catalog {
       const target = getTableConfig(foreignTable).name + '(' + foreignColumns.map(column => column.name).join(',') + ')'
       contract.set(key(config.name, 'foreign', columns) + '->' + target, {})
     }
-    for (const index of config.indexes) {
-      if (index.config.unique) contract.set('unique-index:' + config.name + '.' + index.config.name, {})
+    for (const { config: index } of config.indexes) {
+      if (!index.unique) continue
+      const names = index.columns.flatMap(column => 'name' in column && column.name ? [column.name] : [])
+      const definition = names.length === index.columns.length ? { columns: names } : {}
+      contract.set('unique-index:' + config.name + '.' + index.name, definition)
     }
   }
   return contract
@@ -42,7 +45,7 @@ export function assertColumnsAndKeys(expected: Catalog, actual: Catalog, phase: 
   const differences = []
   for (const [name, definition] of expected) {
     const observed = actual.get(name)
-    if (!observed || Object.entries(definition).some(([field, value]) => observed[field] !== value)) {
+    if (!observed || Object.entries(definition).some(([field, value]) => JSON.stringify(observed[field]) !== JSON.stringify(value))) {
       differences.push(name + ' expected ' + JSON.stringify(definition) + ', observed ' + (observed ? JSON.stringify(observed) : 'missing'))
     }
   }
@@ -103,7 +106,10 @@ export async function readCatalog(db: postgres.Sql): Promise<Catalog> {
     where c.contype in ('p', 'u', 'f')
     union all
     select case when i.indisunique then 'unique-index:' else 'index:' end || t.relname || '.' || idx.relname,
-      jsonb_build_object('sql', pg_get_indexdef(i.indexrelid), 'valid', i.indisvalid)
+      jsonb_build_object('sql', pg_get_indexdef(i.indexrelid), 'valid', i.indisvalid,
+        'columns', array(select a.attname from unnest(i.indkey) with ordinality indexed(attnum, ordinal)
+          left join pg_attribute a on a.attrelid = t.oid and a.attnum = indexed.attnum
+          where indexed.ordinal <= i.indnkeyatts order by indexed.ordinal))
     from tables t join pg_index i on i.indrelid = t.oid join pg_class idx on idx.oid = i.indexrelid
     union all
     select 'function:' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',

@@ -33,7 +33,6 @@ def main():
         def handle(database, claimed):
             layer_generation.hyperframe_provider = lambda: None
             response = records([
-                '{"type":"plan","slots":[{"id":"realtime-fixture","name":"Realtime fixture","kind":"shape","start":0,"end":150}]}\n',
                 '{"type":"layer","layer":{"id":"realtime-fixture","kind":"shape","shape":"rectangle",'
                 '"x":0.2,"y":0.2,"width":0.5,"height":0.5,"color":"#4d8f99"}}\n',
                 '{"type":"done"}\n',

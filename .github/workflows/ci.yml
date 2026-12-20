@@ -116,7 +116,7 @@ jobs:
         run: uv run --locked pytest -v --klipmatic-suite=integration --junitxml="$RUNNER_TEMP/downloader-integration.xml"
         working-directory: apps/downloader
       - name: Deployment workflow command tests
-        run: uv run --no-project --with pyyaml==6.0.4 python -m unittest discover -s .github/tests -v
+        run: uv run --no-project --with pyyaml==6.0.4 python .github/ci/deployment-tests.py
       - name: Report integration tests
         if: always()
         run: python3 .github/ci/test-report.py "$RUNNER_TEMP/vitest-integration.xml" "$RUNNER_TEMP/downloader-integration.xml"

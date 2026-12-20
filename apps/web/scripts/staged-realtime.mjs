@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import postgres from 'postgres'
+import { makeLayer } from '../../../packages/hyperframes/src/layers'
 import { stageLoopbackProxy } from './stage-loopback-proxy.mjs'
 import { launchStagingBrowser, signUpStagingOwner } from './staging-browser-session.mjs'
 import { installRealtimeProbe } from './staged-realtime-socket.mjs'
 import workerSource from './staged-realtime-worker.py'
 
-const layer = { id: 'realtime-fixture', name: 'Realtime fixture', kind: 'shape', start: 0, end: 150 }
+const layer = { ...makeLayer('shape', 'realtime-fixture', 0, 150), name: 'Realtime fixture' }
 const layerSelector = '[data-layer-id="' + layer.id + '"]'
 const readySelector = layerSelector + ' [aria-label="Hide ' + layer.name + '"]'
 const wait = { polling: 50, timeout: 30_000 }
@@ -38,11 +39,11 @@ async function queueFixture(db, { projectId, revisionId }, jobId) {
       where p.id=${projectId} and s.revision_id=${revisionId} for update of s`
     if (!scene) throw new Error('The staged editor scene is missing.')
     const sequence = Number(scene.sequence) + 1
-    const pending = { ...layer, status: 'pending', runId }
+    const pending = { ...layer, status: 'pending', runId, before: [], draft: layer }
     await tx`update hyperframe_layer_scenes set pending=${tx.json([pending])}, state='pending', sequence=${sequence}
       where revision_id=${revisionId}`
     await tx`insert into hyperframe_layer_runs (id,project_id,revision_id,ordinal,request)
-      values (${runId},${projectId},${revisionId},${sequence},${tx.json({ mode: 'scene', prompt: 'Fixture layer', slots: [] })})`
+      values (${runId},${projectId},${revisionId},${sequence},${tx.json({ mode: 'scene', prompt: 'Fixture layer', slots: [layer] })})`
     await tx`insert into jobs (id,type,project_id,user_id,payload,max_attempts,run_after)
       values (${jobId},'hyperframes_layers',${projectId},${scene.user_id},
               ${tx.json({ revision_id: revisionId, run_id: runId })},1,'infinity')`

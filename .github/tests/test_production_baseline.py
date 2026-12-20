@@ -26,6 +26,9 @@ class FakeGitHub:
              "updated_at": "2026-12-21T13:15:00Z"},
         ]
         self.run_sha = FIRST
+        self.legacy_artifact_sha = FIRST
+        self.guard_passed = False
+        self.job_sha = FIRST
 
     def pages(self, path, **_params):
         if path == "deployments":
@@ -46,7 +49,11 @@ class FakeGitHub:
             return {"path": ".github/workflows/coolify.yml", "event": "workflow_run",
                     "head_branch": "main", "head_sha": self.run_sha}
         if path == "actions/jobs/11":
-            return {"run_id": 10, "name": "deploy", "conclusion": "success"}
+            return {"run_id": 10, "name": "deploy", "conclusion": "success", "head_sha": self.job_sha,
+                    "steps": [{"name": "Verify staging and production deployment revision",
+                               "conclusion": "success"}] if self.guard_passed else []}
+        if path == "actions/runs/10/artifacts":
+            return {"artifacts": [{"name": f"staging-smoke-{self.legacy_artifact_sha}-1"}]}
         raise AssertionError(path)
 
 
@@ -58,6 +65,21 @@ class ProductionBaselineTests(unittest.TestCase):
     def test_rejects_mismatched_release_revision(self):
         gh = FakeGitHub()
         gh.run_sha = SECOND
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            baseline.select_baseline(gh, REPO, BEFORE)
+
+    def test_legacy_release_needs_its_independent_staging_revision(self):
+        gh = FakeGitHub()
+        gh.legacy_artifact_sha = SECOND
+        with self.assertRaisesRegex(ValueError, "legacy staging evidence"):
+            baseline.select_baseline(gh, REPO, BEFORE)
+
+    def test_production_sha_guard_makes_the_deployment_record_durable(self):
+        gh = FakeGitHub()
+        gh.guard_passed = True
+        gh.legacy_artifact_sha = SECOND
+        self.assertEqual(baseline.select_baseline(gh, REPO, BEFORE), (1, FIRST))
+        gh.job_sha = SECOND
         with self.assertRaisesRegex(ValueError, "does not match"):
             baseline.select_baseline(gh, REPO, BEFORE)
 
