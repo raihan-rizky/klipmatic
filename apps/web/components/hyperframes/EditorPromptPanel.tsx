@@ -1,6 +1,7 @@
 'use client'
 import { useBalance } from './Allowance'
 import { PersonalVideoButton } from './PersonalVideoButton'
+import { referenceStyleId } from '@/lib/hyperframes/types'
 
 import { useEffect, useRef, useState } from 'react'
 import { PromptComposer } from './PromptComposer'
@@ -59,7 +60,7 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
         onClick={() => void state.retry(revision, revision.sourceStatus === 'ready' ? 'render' : 'generation')}>
         {revision.sourceStatus === 'ready' ? 'Coba render lagi' : 'Retry with Luna'}
       </button>
-      {revision.sourceStatus === 'failed' && <PersonalVideoButton label="Retry with my key" disabled={!enabled || !!active || !!state.busy} onConfirm={id => void state.retry(revision,'generation',id)} />}
+      {revision.sourceStatus === 'failed' && <PersonalVideoButton styleReview={!!referenceStyleId(revision.input)} label="Retry with my key" disabled={!enabled || !!active || !!state.busy} onConfirm={id => void state.retry(revision,'generation',id)} />}
     </div>}
     {revision?.sourceStatus === 'ready' && !revision.layered && revision.renderStatus === 'pending' && exportMode === 'legacy' && <button type="button" className={styles.primary} disabled={!!active || !!state.busy} onClick={() => void state.retry(revision, 'render')}>Render MP4</button>}
     {revision && !revision.layered && exportMode !== 'legacy' && <div className={styles.notice}>
@@ -73,7 +74,7 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
       onChange={state.edit} onSubmit={() => onGenerate ? onGenerate() : void state.generate()}
       disabled={!!state.busy || state.loading} canGenerate={enabled && !active && !conflict}
       busy={state.busy} hasRevisions={!!state.project?.revisions.length} />
-    {enabled && balance?.tier.personalKeys !== false && <PersonalVideoButton label="Use my API key" disabled={!state.draft.prompt.trim() || !!state.busy || state.loading || !!active || conflict} onConfirm={id => onGenerate ? onGenerate(id) : void state.generate(undefined,id)} />}
+    {enabled && balance?.tier.personalKeys !== false && <PersonalVideoButton styleReview={!!referenceStyleId(state.draft)} label="Use my API key" disabled={!state.draft.prompt.trim() || !!state.busy || state.loading || !!active || conflict} onConfirm={id => onGenerate ? onGenerate(id) : void state.generate(undefined,id)} />}
     <div className="flex flex-wrap items-center gap-2">
       {state.project && state.saved && !state.busy && !state.saving
         ? <p role="status" className="text-sm text-muted">

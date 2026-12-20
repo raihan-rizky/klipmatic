@@ -46,10 +46,23 @@ test.each(['animation-diagram', 'editorial-cutout'] as const)('queues and saves 
     expectedVersion: 0, requestKey: randomUUID(),
   })
   const [row] = await sql`select request from hyperframe_layer_runs where revision_id=${revisionId}`
-  expect(row?.request).toMatchObject({ motionStyleId, guided: true, actionDirection: true, slots: [] })
+  expect(row?.request).toMatchObject({ motionStyleId, guided: true, actionDirection: true, slots: [],
+    referenceArt: 1, profile: { id: motionStyleId, version: 1 } })
   const project = await getHyperframeProject(sql, owner, projectId)
   expect(project.draft.motionStyleId).toBe(motionStyleId)
   expect(project.revisions[0]?.input.motionStyleId).toBe(motionStyleId)
+})
+
+test('queues the selected Doorless film when generating a new version', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const id = 'doorless-infographics-flat-motion'
+  const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
+    draft: { ...DEFAULT_DRAFT, prompt: 'video penjelasan prinsip ekonomi demand supply', styleProfileId: id },
+    expectedVersion: 0, requestKey: randomUUID(),
+  })
+  const [row] = await sql`select request from hyperframe_layer_runs where revision_id=${revisionId}`
+  expect(row?.request).toMatchObject({ referenceArt: 1, referenceDigest: expect.stringMatching(/^[a-f0-9]{40}$/),
+    briefPlanner: 1, profile: {id, version: 1} })
 })
 
 test('a starter prompt captures exactly its current members and leaves the timeline editable', async () => {

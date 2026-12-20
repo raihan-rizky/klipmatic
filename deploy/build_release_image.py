@@ -106,7 +106,10 @@ def worker_changes(changes):
     shared = {'.dockerignore', 'packages/hyperframes/assets/fonts.json', 'packages/shared/src/workerEvents.ts',
               *SOUND_CATALOGS, STYLE_CATALOG, GRAPHIC_CATALOG}
     tests = ('apps/downloader/tests/', 'apps/downloader/browser-runtime/test/')
-    return {path for path in changes if path in shared or
+    reference_inputs = ('packages/hyperframes/src/', 'packages/hyperframes/assets/generation-references/',
+                        'packages/hyperframes/assets/fonts/')
+    shared.add('packages/hyperframes/scripts/style-examples/render-take.ts')
+    return {path for path in changes if path in shared or path.startswith(reference_inputs) or
             (path.startswith('apps/downloader/') and not path.startswith(tests))}
 
 

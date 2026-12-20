@@ -18,6 +18,11 @@ export interface HyperframeDraft {
 
 export const DEFAULT_DRAFT: HyperframeDraft = { prompt: '', starterId: null, output: DEFAULT_OUTPUT, assetIds: [], baseRevisionId: null }
 
+export function referenceStyleId(draft: HyperframeDraft) {
+  const id = draft.styleProfileId ?? draft.motionStyleId
+  return !draft.generationMode && !draft.layerStyleId && id && id !== 'auto' ? id : null
+}
+
 export interface HyperframeRevisionDto {
   id: string
   number: number

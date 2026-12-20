@@ -6,7 +6,7 @@ import type { Provider } from '@/lib/apiKeyConfig'
 
 export type ModelCredential = { keyId?: string; owner?:string; provider?: Provider; baseUrl?: string; secret?: string }
 type Choice = {id:string; label:string}
-export async function keyRequest(data: ModelCredential & {action?:string; model?:string; cursor?:string}) {
+export async function keyRequest(data: ModelCredential & {action?:string; model?:string; cursor?:string; styleReview?:boolean}) {
   const response = await fetch('/api/keys/models',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
   const body = await response.json()
   if (!response.ok) throw new Error(body.error?.message || 'Provider unavailable.')

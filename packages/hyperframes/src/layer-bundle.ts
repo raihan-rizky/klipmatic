@@ -16,6 +16,11 @@ import { motionPainter } from './action-scene/motion-painter'
 import { actionProps } from './action-scene/props'
 import { actionState } from './action-scene/state'
 import { actionWorld } from './action-scene/world'
+import { drawFlatFigure } from './reference-art/flat-figure'
+import { modelGeometry } from './reference-art/geometry'
+import { modelWorld } from './reference-art/model-world'
+import { paintingStudio } from './reference-art/painting'
+import { referencePainter } from './reference-art/painter'
 
 export function compileLayerBundle(input: Composition, assets: BundleAsset[], imagePaths: Record<string, string>): SourceBundle {
   const scene = parseComposition(input)
@@ -31,6 +36,12 @@ export function compileLayerBundle(input: Composition, assets: BundleAsset[], im
     '" data-height="' + height + '" data-duration="' + duration + '"></main>' +
     '<script src="scripts/scene.js"></script></body></html>'
   const hasMotion = scene.layers.some(layer => layer.kind === 'motion')
+  const figures = scene.layers.some(layer => layer.kind === 'shape' && layer.figure)
+  const models = scene.layers.some(layer => layer.kind === 'shape' && layer.model)
+  const paintings = scene.layers.some(layer => layer.kind === 'shape' && layer.painting)
+  const illustration = figures || models || paintings ? '(' + referencePainter.toString() + ')(' +
+    (figures ? drawFlatFigure.toString() : 'undefined') + ',' + (models ? modelGeometry.toString() : 'undefined') +
+    ',' + (models ? modelWorld.toString() : 'undefined') + ',' + (paintings ? paintingStudio.toString() : 'undefined') + ')' : 'undefined'
   const hasArtwork = scene.layers.some(layer => layer.keyframes || (layer.kind === 'shape' && (layer.drawing || layer.link)))
   const actionScript = hasMotion || scene.layers.some(layer => layer.kind === 'action') ? [
     'const world = (' + actionWorld.toString() + ')();',
@@ -52,7 +63,7 @@ export function compileLayerBundle(input: Composition, assets: BundleAsset[], im
     ...actionScript,
     ...motionScript,
     'const art = ' + (hasArtwork ? '(' + layerArtRenderer.toString() + ')()' : 'undefined') + ';',
-    'const visuals = { cuts: ' + JSON.stringify(findSceneCuts(scene)) + ', sampleCut: (' + sampleSceneTransition.toString() +
+    'const visuals = { illustration: ' + illustration + ', cuts: ' + JSON.stringify(findSceneCuts(scene)) + ', sampleCut: (' + sampleSceneTransition.toString() +
       '), layoutText: (' + layoutGeneratedText.toString() + '), paintText: (' + paintGeneratedText.toString() +
       '), camera: (' + sampleSceneCamera.toString() + '), drawAction, planMotion, drawMotion, art };',
     'const player = mount(document.getElementById("scene"), scene, images, visuals);',

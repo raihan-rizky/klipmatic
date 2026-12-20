@@ -9,6 +9,8 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from app.errors import JobError
+from app.hyperframes import reference_review, reference_style
+from app.hyperframes.brief_profiles import profile_for
 from app.hyperframes.action_direction import (
     MOTION_STYLE_DIRECTION, REQUIRED_VISUAL, STAGES, VISUAL_INSTRUCTION, VisualDirectionError, normalize_actor,
     normalize_visual, requires_visual,
@@ -115,7 +117,7 @@ def normalize_layer(raw, expected, frames, image_ids, fonts, valid_targets, base
     )
     kind = result["kind"]
     if base:
-        result.update({field: base[field] for field in ("drawing", "link", "keyframes", "easing") if field in base})
+        result.update({field: base[field] for field in ("drawing", "link", "figure", "model", "painting", "keyframes", "easing") if field in base})
     if kind in ("text", "background", "shape"):
         color = value.get("color", "#171812" if background else "#fff4df")
         if not isinstance(color, str) or not COLOR.fullmatch(color):
@@ -641,7 +643,7 @@ def storyboard_authored(beat, layer):
     )
 
 
-def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, stream, fonts=()):
+def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, stream, fonts=(), approved=None):
     plan = run.get("storyboardPlan")
     brief_first = run.get("briefPlanner") == 1
     intent = None
@@ -671,7 +673,7 @@ def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, s
             if kind != "storyboard":
                 raise VisualDirectionError("needs a complete storyboard record before the captions.")
             if brief_first:
-                plan = compile_brief_storyboard(event, intent, document["output"], image_ids, fonts, run, starter)
+                plan = approved or compile_brief_storyboard(event, intent, document["output"], image_ids, fonts, run, starter)
             else:
                 plan = plan_storyboard(event, document["output"], image_ids, style_effect=run.get("styleEffect"), starter=starter,
                                        motion_style=run.get("motionStyleId"),
@@ -780,6 +782,15 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
     for font in font_manifest():
         font_weights.setdefault(font["family"], []).append(font["weight"])
     fonts = sorted(font_weights)
+    saved = run.get("storyboardPlan") or {}
+    if run.get("referenceArt") and "reviewedCaptions" in saved:
+        remaining = set(run.get("resumeSceneIds", []))
+        replay = (event for event in saved["reviewedCaptions"] if event["id"] in remaining)
+        finished = generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, replay, fonts)
+        if finished:
+            checkpoint_sound_plan(conn, job, run, saved.get("reviewedSounds", {}), document["output"], saved)
+        finish_generation(conn, job, run, finished)
+        return
     frames = document["output"]["duration"] * document["output"]["fps"]
     originals = {layer["id"]: layer for layer in slots}
     guided = run.get("guided") or (run.get("actionDirection") and requires_visual(document["output"], run.get("prompt")))
@@ -787,6 +798,11 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
         run = {**run, "guided": True}
     catalog = run.get("moduleCatalog")
     personal = bool(run.get("personalVideo"))
+    if personal and run.get("referenceArt") and not run.get("storyboardPlan"):
+        consent = conn.execute("""select allow_style_review from video_key_actions where run_id=%s and owner_id=%s""",
+                               (job.payload["run_id"], job.user_id)).fetchone()
+        if not consent or not consent[0]:
+            raise JobError("KEY_REQUIRED", "Confirm generation and the reference film review with your model.", terminal=True)
     key = load_personal_key(conn, job) if personal else hyperframe_provider()
     if group_edit or scoped or (catalog and not slots):
         author = build_group_prompt if group_edit else build_scoped_prompt
@@ -799,11 +815,14 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
     effort = layer_effort(run["mode"] if generation_path == "layers" else generation_path,
                           default="medium" if run.get("briefPlanner") == 1 else "max")
     checkpoint_dispatch(conn, job, prompt, effort, generation_path)
+    reference = reference_style.selected(run) if not run.get("storyboardPlan") else None
+    reference_images = (reference_style.film_image(reference),) if reference else ()
 
-    def open_response(instruction):
+    def open_response(instruction, images=reference_images, *, review=False):
         if call is not None:
             return iter(call(key, instruction))
-        return metered_records(conn, job, key, instruction, personal=personal, effort=effort, multiline_objects=bool(guided),
+        return metered_records(conn, job, key, instruction, personal=personal, effort="low" if review else effort, multiline_objects=bool(guided),
+                               **({"images": images} if images else {}), **({"review": True} if review else {}),
                                on_text=lambda: checkpoint_first_text(conn, job))
 
     if guided:
@@ -811,8 +830,23 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
         for attempt in range(1 + int(not personal and not run.get("storyboardPlan") and bool(run.get("actionDirection")))):
             response = open_response(prompt)
             try:
-                received_all = generate_storyboard(conn, job, run, document, starter, ordinal, image_ids,
-                                                   generation_records(conn, job, response), fonts)
+                stream = generation_records(conn, job, response)
+                approved = None
+                if reference:
+                    try:
+                        records = list(stream)
+                    except LayerRecordError as error:
+                        raise VisualDirectionError("needs a complete illustrated storyboard in JSON.") from error
+                    approved, take = reference_review.candidate(records, run, document, image_ids, fonts, starter)
+                    samples = reference_review.render_samples(take, approved, assets)
+                    judge = reference_review.review_prompt(reference, run, profile_for(run["profile"]), approved)
+                    approved["visualReview"] = reference_review.require_match(
+                        open_response(judge, (*reference_images, *samples), review=True), approved)
+                    approved["referenceDigest"] = reference_style.catalog()[reference]["sourceDigest"]
+                    stream = iter([*(r for r in records if r.get("type") in ("intent", "storyboard")),
+                                   *([approved["reviewedSounds"]] if approved.get("reviewedSounds") else []),
+                                   *approved["reviewedCaptions"], {"type": "done"}])
+                received_all = generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, stream, fonts, approved)
                 break
             except VisualDirectionError as error:
                 if personal or attempt or run.get("storyboardPlan") or not run.get("actionDirection"):
