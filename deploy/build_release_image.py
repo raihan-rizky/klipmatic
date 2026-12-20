@@ -55,6 +55,7 @@ WORKER_FILES = {
     f'apps/downloader/{path}': f'/work/apps/downloader/{path}'
     for path in (
         'app/handlers/analyze.py',
+        'app/handlers/ingest.py',
         'app/browser_protocol.py',
         'app/hyperframes/layer_generation.py',
         'app/hyperframes/layer_stream.py',
@@ -67,11 +68,14 @@ WORKER_FILES = {
         'app/session_resources.py',
         'app/source_runtime.py',
         'app/source_session.py',
+        'app/source_urls.py',
         'app/worker.py',
+        'app/ytdlp.py',
         'browser-runtime/browser.mjs',
         'browser-runtime/preflight.mjs',
         'browser-runtime/proxy.mjs',
         'browser-runtime/runner.mjs',
+        'browser-runtime/share-links.mjs',
         'scripts/fixtures/browser-smoke.mp4',
         'scripts/release_smoke.py',
         'scripts/verify_worker_image.py',
