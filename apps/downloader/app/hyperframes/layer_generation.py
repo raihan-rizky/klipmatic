@@ -581,12 +581,31 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering, *, skip_reason=No
 def checkpoint_sound_plan(conn, job, run, event, output, storyboard=None):
     if run["mode"] != "scene" or not run.get("soundEffects") or run.get("soundPlan") or run.get("publishedSoundIds"):
         return
-    selected = sync_mechanical_cues(event.get("cues"), storyboard, output["fps"])
-    cues = plan_sound_cues(selected, output, storyboard, preset_group=run.get("soundGroup"),
+    requested = sync_mechanical_cues(event.get("cues"), storyboard, output["fps"])
+    prompt = run.get("prompt", "").casefold()
+    soft_pop = storyboard and ("pop lembut" in prompt or "soft pop" in prompt)
+    cues = plan_sound_cues(requested, output, storyboard, preset_group=run.get("soundGroup"),
                            run_id=job.payload["run_id"])
-    if not cues:
+    if not cues and not soft_pop:
         cues = plan_sound_cues(automatic_cues(storyboard, output["fps"]), output, storyboard, preset_group=run.get("soundGroup"),
                                run_id=job.payload["run_id"])
+    if soft_pop:
+        if not any(cue["layer"]["soundId"] == "builtin:sfx:pop" for cue in cues):
+            accents = []
+            for beat in storyboard["scenes"]:
+                if beat.get("mechanism"):
+                    # Substitute a contact accent so the final stop still has a sound slot.
+                    first = min((cue for cue in requested if cue["sceneId"] == beat["id"]),
+                                key=lambda cue: cue["at"], default=None)
+                    if first is not None:
+                        first["soundId"] = "builtin:sfx:pop"
+                        continue
+                accents.append({"sceneId": beat["id"], "soundId": "builtin:sfx:pop", "at": 0})
+            cues = plan_sound_cues(accents + (requested if isinstance(requested, list) else []),
+                                   output, storyboard, run_id=job.payload["run_id"])
+        for cue in cues:
+            if cue["layer"]["soundId"] == "builtin:sfx:pop":
+                cue["layer"]["volume"] = .30
     assert_lease(conn, job)
     conn.execute("update hyperframe_layer_runs set request=request || %s where id=%s",
                  (Jsonb({"soundPlan": cues}), job.payload["run_id"]))
