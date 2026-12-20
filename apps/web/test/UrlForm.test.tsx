@@ -21,6 +21,26 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+test('pastes a share message and submits only the video link', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ projectId: 'project-1', jobId: 'job-1' }))
+  vi.stubGlobal('fetch', fetchMock)
+  render(<UrlForm />)
+  const input = screen.getByLabelText('Link video')
+  fireEvent.paste(input, { clipboardData: { getData: () => 'Tonton ini!\nhttps://vt.tiktok.com/ZSabcXY/ 🎥' } })
+  expect(input).toHaveValue('https://vt.tiktok.com/ZSabcXY/')
+  fireEvent.click(screen.getByRole('button', { name: 'Cari klip terbaik' }))
+  await waitFor(() => expect(push).toHaveBeenCalledOnce())
+  expect(JSON.parse(fetchMock.mock.calls[0]![1].body).url).toBe('https://vt.tiktok.com/ZSabcXY/')
+})
+
+test('keeps multiple pasted links separate for validation', () => {
+  render(<UrlForm />)
+  const input = screen.getByLabelText('Link video')
+  const first = 'https://vt.tiktok.com/ZSabcXY/?tracking=1'
+  fireEvent.paste(input, { clipboardData: { getData: () => first + '\n' + url } })
+  expect(input).toHaveValue(first + ' ' + url)
+})
+
 test('submits the source URL and opens the created project', async () => {
   const fetchMock = vi.fn().mockResolvedValue({
     ok: true,

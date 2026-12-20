@@ -180,3 +180,7 @@
 @media (prefers-reduced-motion: reduce) {
   .scope *, .scope *::before, .scope *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+.galleryCategory { display: grid; gap: 6px; margin: 8px 0 12px; color: #e1dbc8; font-size: 13px; }
+.galleryCategory select { width: 100%; }
+.galleryBrowser section > .secondary { margin: 12px 0; }

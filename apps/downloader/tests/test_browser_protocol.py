@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 import pytest
-from app.browser_protocol import BrowserRunner, SessionRequest, _decode_failure
+from app.browser_protocol import BrowserRunner, SessionReady, SessionRequest, _decode_failure
 from app.errors import JobError, StaleAttempt
 
 FIXTURE = Path(__file__).parent/'fixtures/browser_helper.py'
@@ -38,6 +38,27 @@ def request():
     return SessionRequest('job', 1, 'worker', 'https://youtu.be/example', ('b'*64,))
 
 
+def test_resolved_url_is_optional_and_bound_to_the_requested_provider(tmp_path):
+    cookie = tmp_path/'cookies.txt'
+    cookie.touch()
+    frame = {
+        'proxyUrl': 'http://127.0.0.1:8080', 'cookieFile': str(cookie), 'userAgent': 'fixture',
+        'egressFingerprint': 'a'*64, 'expiresAt': (time.time()+600)*1000, 'extractorArgs': [],
+    }
+    assert SessionReady.from_frame(frame, tmp_path, request().url).resolved_url is None
+    short = 'https://vt.tiktok.com/ZSabcdef/'
+    video = 'https://www.tiktok.com/@creator/video/7123456789012345678'
+    facebook = 'https://www.facebook.com/watch/?v=123456'
+    for url, target in [(short, video), ('https://fb.watch/ABC123/', facebook)]:
+        ready = SessionReady.from_frame({**frame, 'resolvedUrl': target}, tmp_path, url)
+        assert ready.resolved_url == target
+        assert target not in repr(ready)
+    for target in (facebook, video + '?token=private', 'https://example.test/video/123456', 123):
+        with pytest.raises(JobError) as error:
+            SessionReady.from_frame({**frame, 'resolvedUrl': target}, tmp_path, short)
+        assert error.value.reason == 'PROTOCOL'
+
+
 def test_real_ipc_drains_stderr_and_acknowledges_persisted_lease(tmp_path, caplog):
     runner = BrowserRunner(command=[sys.executable, str(FIXTURE), 'normal'])
     events = []
@@ -53,6 +74,7 @@ def test_real_ipc_drains_stderr_and_acknowledges_persisted_lease(tmp_path, caplo
             json.dumps(handle.ready)
     finally:
         handle.close()
+    assert runner.proxy_bytes == 768
     assert (tmp_path/'fixture-closed').exists()
     assert 'private-password' not in caplog.text and 'a'*64 not in caplog.text
 

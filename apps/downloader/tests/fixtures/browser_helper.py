@@ -11,6 +11,7 @@ profile.mkdir()
 (profile/'cookies.txt').write_text('private-cookie')
 
 def close(*_):
+    print(json.dumps({'event': 'proxy_bytes', 'bytes': 768}), flush=True)
     (profile.parent/'fixture-closed').write_text('closed')
     raise SystemExit(0)
 

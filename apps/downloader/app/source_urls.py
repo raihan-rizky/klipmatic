@@ -28,7 +28,11 @@ def source_access_url(raw: str) -> str:
     parsed = urlsplit(url)
     if parsed.username or parsed.password:
         return url  # SessionRequest rejects credentials before opening a browser.
-    if parsed.hostname == 'tiktok.com':
+    if parsed.hostname in {'tiktok.com', 'www.tiktok.com', 'm.tiktok.com'}:
+        video = re.fullmatch(r'/(?:(@[\w.-]+)/video|share/video|video|v|embed(?:/v2)?|player/v1)/(\d{6,25})(?:\.html)?/?',
+                             parsed.path, re.ASCII)
+        if video:
+            return f'https://www.tiktok.com/{video[1] or "share"}/video/{video[2]}'
         return parsed._replace(scheme='https', netloc='www.tiktok.com').geturl()
     try:
         video_id = extract_video_id(url)

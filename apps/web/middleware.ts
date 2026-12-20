@@ -4,7 +4,7 @@ import { GUEST_COOKIE } from '@/lib/auth/currentUser'
 import { supabaseCookieOptions } from '@/lib/supabase/config'
 
 export async function middleware(request: NextRequest) {
-  const newGuestId = process.env.ALLOW_GUEST_ACCESS === 'true' && !request.cookies.get(GUEST_COOKIE)?.value
+  const newGuestId = process.env.NODE_ENV !== 'production' && process.env.ALLOW_GUEST_ACCESS === 'true' && !request.cookies.get(GUEST_COOKIE)?.value
     ? crypto.randomUUID()
     : null
   if (newGuestId) request.cookies.set(GUEST_COOKIE, newGuestId)
@@ -30,7 +30,8 @@ export async function middleware(request: NextRequest) {
     },
   )
 
-  await supabase.auth.getUser()
+  // API routes validate once, using their own cookie-writing server client.
+  if (!request.nextUrl?.pathname.startsWith('/api/')) await supabase.auth.getUser()
   if (newGuestId) {
     response.cookies.set(GUEST_COOKIE, newGuestId, {
       httpOnly: true,

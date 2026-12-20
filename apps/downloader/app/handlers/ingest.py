@@ -101,6 +101,10 @@ def handle_ingest(
         transcript = transcript_key = audio_key = digest = None
         url = source_access_url(url)
         with session_factory(conn, job, url) as session:
+            # Keep the validated video URL for later preview and segment jobs.
+            resolved_url = getattr(session, 'resolved_url', None)
+            if resolved_url:
+                url = resolved_url
             pipeline_progress(conn, job, 5, phase='resolving')
             meta = probe(url, session=session)
             if meta.is_fixture or meta.duration_sec <= 0:
@@ -149,11 +153,12 @@ def handle_ingest(
         conn.execute('select pg_advisory_xact_lock(hashtextextended(%s,0))', (kind+':'+external_id,))
         conn.execute("""update sources set title=%s,channel=%s,duration_sec=%s,thumbnail_url=%s,
             provider=%s,is_fixture=false,audio_r2_key=%s,audio_sha256=%s,
-            status='ready',error_code=null,updated_at=now() where id=%s""",
-            (meta.title, meta.channel, meta.duration_sec, meta.thumbnail_url, meta.provider, audio_key, digest, source_id))
+            url_original=coalesce(%s,url_original),status='ready',error_code=null,updated_at=now() where id=%s""",
+            (meta.title, meta.channel, meta.duration_sec, meta.thumbnail_url, meta.provider, audio_key, digest,
+             resolved_url, source_id))
         if transcript is not None:
             store_transcript(conn, storage, source_id, transcript, uploaded_key=transcript_key, commit=False)
-        if meta.availability == 'public':
+        if meta.availability == 'public' and kind != 'other' and not external_id.startswith('short:'):
             # A concurrent public source may have won promotion. Keep our valid
             # private result rather than repointing to an unchecked cache object.
             conn.execute('''update sources set is_public=true,owner_user_id=null where id=%s

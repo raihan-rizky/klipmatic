@@ -11,8 +11,8 @@ from deploy.trigger import IMAGE_PREFIX, REVISION_LABEL, SERVICES
 
 PATCH_BASES = {
     'worker': (
-        'a1d02769621408bf66a3fea24b045219fa32a5f7',
-        'sha256:626b804638574d974f10fc3ab799806bc36610a2400657c37f6a17ef4575d6ea',
+        'f5eee98acc4d81cd947a3295ad290c5a922b06f5',
+        'sha256:14ec34947a6596fba47142222877917f4620e9c1390adb8ec8fe9cfce77f8744',
     ),
     'hyperframes-renderer': (
         '504ffa3db63d5176381d017a26c9aa1f13f2bf63',
@@ -20,8 +20,9 @@ PATCH_BASES = {
     ),
 }
 RUNNING_BASE = '560c391fe0998c9d7c6488ace90c8440c25d084b'
+WORKER_BASE = '54d4b2d756be15b7a547f1ab608cf73ea9751bf8'
 RUNNING_DIGESTS = {
-    'worker': 'sha256:f2c8e6bb4b01515e284673b489f781908ff387cc90c94c23a13264144e535bfe',
+    'worker': 'sha256:78532c32763f06c7324e3c7309459e2dd37304655704efcdb612105f8136ba95',
     'postgres': 'sha256:177cad0e68c798e6e11071782b0e2ef8fc9f5bf1c36b8a43c6e7559c781bda92',
     'migrate': 'sha256:a0ecf2d40ca23402ee6c01ae8ea4ac7bfb3d31458a22137ab1e095d46cc9f214',
     'minio': 'sha256:e6218f74b802e0eefc0a1f9752151e91ea89e0532f3d4a20b2cdfed1b8a79d65',
@@ -39,10 +40,12 @@ SOUND_CATALOGS = (
     'packages/hyperframes/assets/original-sounds.json',
     'packages/hyperframes/assets/kenney-sounds.json',
 )
+STYLE_CATALOG = 'packages/hyperframes/assets/luna-profiles.json'
 RUNNING_WORKER_FILES = {
     'apps/downloader/app/hyperframes/' + name for name in (
         'action_direction.py', 'layer_generation.py', 'layer_modules.py', 'layer_prompt.py',
-        'motion_tracks.py', 'sound_cues.py', 'storyboard.py',
+        'motion_tracks.py', 'sound_cues.py', 'storyboard.py', 'layer_stream.py',
+        'brief_art.py', 'brief_planner.py', 'brief_profiles.py',
     )
 }
 WORKER_DOCKERFILE = 'apps/downloader/Dockerfile'
@@ -51,7 +54,12 @@ FONTS_COPY = 'COPY packages/hyperframes/assets/fonts.json /work/packages/hyperfr
 WORKER_FILES = {
     f'apps/downloader/{path}': f'/work/apps/downloader/{path}'
     for path in (
+        'app/handlers/analyze.py',
+        'app/browser_protocol.py',
         'app/hyperframes/layer_generation.py',
+        'app/hyperframes/layer_stream.py',
+        'app/hyperframes/metering.py',
+        'app/reaper.py',
         'app/hyperframes/layer_modules.py',
         'app/hyperframes/layer_prompt.py',
         'app/media_batch.py',
@@ -60,7 +68,10 @@ WORKER_FILES = {
         'app/source_runtime.py',
         'app/source_session.py',
         'app/worker.py',
+        'browser-runtime/browser.mjs',
         'browser-runtime/preflight.mjs',
+        'browser-runtime/proxy.mjs',
+        'browser-runtime/runner.mjs',
         'scripts/fixtures/browser-smoke.mp4',
         'scripts/release_smoke.py',
         'scripts/verify_worker_image.py',
@@ -82,8 +93,9 @@ REPOSITORY_LABEL = 'org.opencontainers.image.source=https://github.com/raihan-ri
 
 def worker_changes(changes):
     shared = {'.dockerignore', 'packages/hyperframes/assets/fonts.json', 'packages/shared/src/workerEvents.ts'}
+    tests = ('apps/downloader/tests/', 'apps/downloader/browser-runtime/test/')
     return {path for path in changes if path in shared or
-            (path.startswith('apps/downloader/') and not path.startswith('apps/downloader/tests/'))}
+            (path.startswith('apps/downloader/') and not path.startswith(tests))}
 
 
 def uses_worker_recipe(revision):
@@ -117,8 +129,10 @@ def compact_dockerfile(service, changes):
 
 
 def catalog_copy_only(previous, current):
-    copies = ''.join(f'\nCOPY {path} /work/{path}' for path in SOUND_CATALOGS)
-    return previous.count(FONTS_COPY) == 1 and current == previous.replace(FONTS_COPY, FONTS_COPY + copies)
+    sounds = ''.join(f'\nCOPY {path} /work/{path}' for path in SOUND_CATALOGS)
+    styles = f'\nCOPY {STYLE_CATALOG} /work/{STYLE_CATALOG}'
+    anchor = FONTS_COPY + sounds
+    return previous.count(anchor) == 1 and current == previous.replace(anchor, anchor + styles)
 
 
 def reuse_running_layers(service, changes, *, catalog_recipe=False):
@@ -128,10 +142,11 @@ def reuse_running_layers(service, changes, *, catalog_recipe=False):
     start = f'FROM {IMAGE_PREFIX}{service}@{digest}'
     if service != 'worker':
         return None if any(path.startswith(UNCHANGED_CONTEXTS[service]) for path in changes) else (start + '\n', 0)
-    inputs = worker_changes(changes) | (changes & set(SOUND_CATALOGS))
-    if not catalog_recipe or inputs - (RUNNING_WORKER_FILES | set(SOUND_CATALOGS) | {WORKER_DOCKERFILE}):
+    catalogs = {*SOUND_CATALOGS, STYLE_CATALOG}
+    inputs = worker_changes(changes) | (changes & catalogs)
+    if not catalog_recipe or inputs - (RUNNING_WORKER_FILES | catalogs | {WORKER_DOCKERFILE}):
         return None
-    copies = sorted((inputs - {WORKER_DOCKERFILE}) | set(SOUND_CATALOGS))
+    copies = sorted((inputs - {WORKER_DOCKERFILE}) | catalogs)
     if any(not Path(path).is_file() or Path(path).is_symlink() for path in copies):
         return None
     lines = [start, *(f'COPY {path} /work/{path}' for path in copies),
@@ -171,16 +186,17 @@ def main():
     dockerfile = None
     patched_layers = 0
     if service in RUNNING_DIGESTS:
-        changes = changes_from(RUNNING_BASE, revision)
+        base_revision = WORKER_BASE if service == 'worker' else RUNNING_BASE
+        changes = changes_from(base_revision, revision)
         if changes is not None:
             catalog_recipe = False
             if service == 'worker' and WORKER_DOCKERFILE in changes and uses_worker_recipe(revision):
-                previous = subprocess.check_output(['git', 'show', f'{RUNNING_BASE}:{WORKER_DOCKERFILE}'], text=True)
+                previous = subprocess.check_output(['git', 'show', f'{base_revision}:{WORKER_DOCKERFILE}'], text=True)
                 catalog_recipe = catalog_copy_only(previous, Path(WORKER_DOCKERFILE).read_text(encoding='utf-8'))
             reused = reuse_running_layers(service, changes, catalog_recipe=catalog_recipe)
             if reused:
                 dockerfile, patched_layers = reused
-                base_revision, base_digest = RUNNING_BASE, RUNNING_DIGESTS[service]
+                base_digest = RUNNING_DIGESTS[service]
     if dockerfile is None and service in PATCH_BASES:
         base_revision, base_digest = PATCH_BASES[service]
         changes = changes_from(base_revision, revision)

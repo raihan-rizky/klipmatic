@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -5,11 +6,12 @@ from unittest.mock import MagicMock
 import pytest
 from app.errors import JobError
 from app.handlers.ingest import handle_ingest
+from app.handlers.render_previews import handle_render_previews
 from app.providers.transcription import TranscriptResult, Word
 from app.queue import Job
 from app.ytdlp import SourceMeta
 
-from tests.pipeline_fakes import MemoryStorage, SessionFactory, claimed_job
+from tests.pipeline_fakes import MemoryStorage, SessionFactory, batch_options, claimed_job
 
 META = SourceMeta(
     title="Podcast Contoh",
@@ -100,6 +102,51 @@ def deps(tmp_path: Path, monkeypatch):
         "resolve_media": lambda *args, **kwargs: object(),
         "workdir": tmp_path,
     }
+
+
+def test_tiktok_share_is_resolved_once_for_audio_and_later_previews(conn, deps, tmp_path):
+    owner = _user(conn, 'share@test.id')
+    source = _source(conn, owner, 'short:vt.tiktok.com/ABCdef')
+    short = 'https://vt.tiktok.com/ABCdef/'
+    video = 'https://www.tiktok.com/@creator/video/7123456789012345678'
+    conn.execute("update sources set kind='tiktok',url_original=%s where id=%s", (short, source))
+    project = _project(conn, owner, source)
+    factory = deps['session_factory']
+
+    @contextmanager
+    def session_factory(conn, job, url):
+        assert url == short
+        with factory(conn, job, url) as session:
+            session.resolved_url = video
+            yield session
+
+    deps['session_factory'] = session_factory
+    deps['probe'] = MagicMock(return_value=META)
+    deps['resolve_media'] = MagicMock(return_value=object())
+    deps['caption_fn'] = lambda *args, **kwargs: pytest.fail('TikTok should use audio')
+    handle_ingest(conn, _job(conn, source, project, owner), **deps)
+    assert deps['probe'].call_args.args == (video,)
+    assert deps['resolve_media'].call_args.args == (video,)
+    assert conn.execute('select status,url_original,is_public from sources where id=%s', (source,)).fetchone() == (
+        'ready', video, False)
+
+    candidate = conn.execute('''insert into clip_candidates
+        (project_id, start_sec, end_sec, score, title, hook_text, transcript_slice)
+        values (%s, 0, 15, 1, 'Clip', 'Hook', 'Words') returning id''', (project,)).fetchone()[0]
+    payload = {'project_id': project, 'source_id': source, 'candidate_id': str(candidate)}
+    preview = claimed_job(conn, 'render_candidate_preview', payload, user_id=owner, project_id=project)
+    options = batch_options(tmp_path)
+    options['resolve_media'] = MagicMock(return_value=object())
+
+    def download(url, start, end, dest, **kwargs):
+        assert url == video
+        dest.write_bytes(b'clip')
+
+    handle_render_previews(conn, preview, storage=deps['storage'], download=download,
+        extract_frames=lambda *args, **kwargs: [], compute_focus=lambda frames: .5,
+        crop=lambda src, dest, focus, **kwargs: dest.write_bytes(src.read_bytes()), **options)
+    assert options['resolve_media'].call_args.args == (video,)
+    assert conn.execute('select preview_status from clip_candidates where id=%s', (candidate,)).fetchone() == ('ready',)
 
 
 def test_ingest_baru_mengunggah_audio_dan_menandai_ready(conn, deps):

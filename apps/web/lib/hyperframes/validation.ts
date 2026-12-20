@@ -2,6 +2,7 @@ import { validateOutput } from '../../../../packages/hyperframes/src/bundle'
 import { getStarter } from '../../../../packages/hyperframes/src/catalogue'
 import { findLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { findMotionStyle } from '../../../../packages/hyperframes/src/motion-styles'
+import { findLunaProfile } from '../../../../packages/hyperframes/src/luna-profiles'
 import { HyperframeError, UUID } from './errors'
 import type { HyperframeDraft } from './types'
 
@@ -19,6 +20,10 @@ export function validateDraft(input: unknown, submitting = false): HyperframeDra
   if (draft.layerPresentation != null && draft.layerPresentation !== 'separate' && draft.layerPresentation !== 'grouped') throw new HyperframeError('INVALID_STYLE', 'Pilih tata letak lapisan.')
   if (draft.generationMode !== undefined && draft.generationMode !== 'modules') throw new HyperframeError('INVALID_DRAFT', 'Choose a supported generation mode.')
   if (draft.soundEffects !== undefined && typeof draft.soundEffects !== 'boolean') throw new HyperframeError('INVALID_DRAFT', 'Choose whether to add sound effects.')
+  const profile = findLunaProfile(draft.styleProfileId)
+  if (draft.styleProfileId !== undefined && (!profile?.sourceId || draft.motionStyleId || draft.starterId || draft.layerStyleId || draft.generationMode)) {
+    throw new HyperframeError('INVALID_STYLE', 'Pilih satu profil gerak 2D yang tersedia.')
+  }
   const motionStyle = findMotionStyle(draft.motionStyleId)
   if (draft.motionStyleId !== undefined && (!motionStyle || draft.starterId || draft.layerStyleId || draft.generationMode)) {
     throw new HyperframeError('INVALID_STYLE', 'Pilih satu gaya gerak atau satu style starter.')
@@ -29,6 +34,7 @@ export function validateDraft(input: unknown, submitting = false): HyperframeDra
     ...(draft.layerPresentation ? { layerPresentation: draft.layerPresentation as 'separate' | 'grouped' } : {}),
     ...(draft.generationMode === 'modules' ? { generationMode: 'modules' as const } : {}),
     ...(motionStyle ? { motionStyleId: motionStyle.id } : {}),
+    ...(profile?.sourceId ? { styleProfileId: profile.id } : {}),
     ...(typeof draft.soundEffects === 'boolean' ? { soundEffects: draft.soundEffects } : {}),
   }
 }

@@ -6,6 +6,7 @@ import {
 import { allocateFromProvider, configured711Proxy, workerStandby } from './allocator.mjs';
 import { launchMcp } from './mcp.mjs';
 import { readSourceContext, refusedPlaybackStatuses, watchVideoId } from './watch-page.mjs';
+import { resolveShareUrl } from './share-links.mjs';
 
 const textOf = result => (result?.content ?? []).filter(c => c.type === 'text').map(c => c.text).join('\n');
 function jsonOf(result) {
@@ -124,7 +125,7 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
       ? await allocateFromProvider(allocator, { deadlineEpochMs, signal, request: options.allocatorRequest }) : undefined;
     const acquire = options.leaseFactory ?? allocateLease;
     lease = await acquire(config, { excludedEgress, maxAllocations: 1, deadlineEpochMs, signal, sourceUrl: input.url,
-      allocatedRoute, deferSource: true, httpsSourceOnly: failover });
+      allocatedRoute, deferSource: true, httpsSourceOnly: failover, onProxyBytes: options.onProxyBytes });
     checkCancelled();
     phase = 'persist_egress';
     await options.onEvent?.('lease_verified', { egressFingerprint: lease.fingerprint });
@@ -148,9 +149,12 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     phase = 'source_navigation';
     sourceStarted = true;
     lease.openSource();
-    await navigate({ pageId, type: 'url', url: input.url, initScript: pauseScript });
+    const timeout = AbortSignal.timeout(Math.floor(remaining(12_000)));
+    const videoUrl = await resolveShareUrl(input.url, lease.proxyUrl,
+      signal ? AbortSignal.any([signal, timeout]) : timeout, options.shareRequest);
+    await navigate({ pageId, type: 'url', url: videoUrl, initScript: pauseScript });
     phase = 'source_context';
-    const requested = new URL(input.url);
+    const requested = new URL(videoUrl);
     const id = watchVideoId(requested);
     const contextArgs = JSON.stringify([id, refusedPlaybackStatuses]);
     const browserState = await evaluate(pageId, `() => (${readSourceContext.toString()})(...${contextArgs})`);
@@ -202,6 +206,7 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     const ready = { proxyUrl: lease.proxyUrl, cookieFile, userAgent: browserState.userAgent,
       egressFingerprint: lease.fingerprint, expiresAt: lease.expiresAt, extractorArgs: [],
       ...(browserState.pageMetadata ? { pageMetadata: browserState.pageMetadata } : {}) };
+    if (videoUrl !== input.url) ready.resolvedUrl = videoUrl;
     remaining();
     signal?.addEventListener('abort', closeOnAbort, { once: true });
     return {

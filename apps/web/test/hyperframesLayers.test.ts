@@ -429,3 +429,22 @@ test('manual snapshots include unsaved edits and remain immutable across saves a
   await retryLayerExport(sql, owner, projectId, first.exportId, randomUUID())
   expect(await sql`select id from jobs where project_id=${projectId} and type='hyperframes_export'`).toHaveLength(2)
 }, 30_000)
+
+test('enqueues a catalog profile and a new brief as a blank composition', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const styleProfileId = 'doorless-machine-cutaway-3d'
+  const draft = { ...DEFAULT_DRAFT, prompt: 'A zipper closes from the rear', styleProfileId }
+  const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
+    draft, expectedVersion: 0, requestKey: randomUUID(),
+  })
+  const [row] = await sql`select request from hyperframe_layer_runs where revision_id=${revisionId}`
+  expect(row?.request).toMatchObject({
+    prompt: draft.prompt, slots: [], guided: true, briefPlanner: 1, profile: { id: styleProfileId, version: 1 },
+  })
+  const project = await getHyperframeProject(sql, owner, projectId)
+  expect(project.draft).toMatchObject({ styleProfileId })
+  expect(project.revisions[0]?.input).toMatchObject({ styleProfileId })
+  const scene = await getLayerScene(sql, owner, projectId, revisionId)
+  expect(scene.document.layers).toEqual([])
+  expect(() => validateDraft({ ...draft, motionStyleId: 'editorial-cutout' })).toThrow(expect.objectContaining({ code: 'INVALID_STYLE' }))
+})

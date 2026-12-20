@@ -17,7 +17,7 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
 
 export function sameDraft(a: HyperframeDraft, b: HyperframeDraft): boolean {
   return a.prompt === b.prompt && a.starterId === b.starterId && a.generationMode === b.generationMode &&
-    a.motionStyleId === b.motionStyleId &&
+    a.motionStyleId === b.motionStyleId && a.styleProfileId === b.styleProfileId &&
     (a.layerStyleId ?? null) === (b.layerStyleId ?? null) &&
     (a.layerPresentation ?? 'separate') === (b.layerPresentation ?? 'separate') && a.output.width === b.output.width &&
     a.output.height === b.output.height && a.output.duration === b.output.duration && a.assetIds.join(',') === b.assetIds.join(',')
@@ -25,6 +25,8 @@ export function sameDraft(a: HyperframeDraft, b: HyperframeDraft): boolean {
 
 interface ProjectOptions {
   ownerId?: string
+  onOwner?: (id: string) => void
+  duration?: HyperframeDraft['output']['duration']
   initialRevisionId?: string
   onProjectCreated?: (projectId: string) => void
   onRevisionSubmitted?: (projectId: string, revisionId: string, layered?: boolean) => void
@@ -39,7 +41,8 @@ async function lookupReceipt(id: string, submission: PendingSubmission) {
 
 export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?: string, options: ProjectOptions = {}) {
   const [project, setProject] = useState(initial ?? null)
-  const [draft, setDraft] = useState<HyperframeDraft>(initial?.draft ?? { ...DEFAULT_DRAFT, assetIds: [] })
+  const [draft, setDraft] = useState<HyperframeDraft>(initial?.draft ?? { ...DEFAULT_DRAFT, assetIds: [],
+    output: { ...DEFAULT_DRAFT.output, duration: options.duration ?? DEFAULT_DRAFT.output.duration } })
   const [selectedId, setSelectedId] = useState(options.initialRevisionId ?? initial?.selectedRevisionId ?? null)
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState<string | null>(null)
@@ -59,7 +62,8 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
   const locked = useRef(false)
   const createKey = useRef<string | null>(null)
   const pending = useRef<PendingSubmission | null>(null)
-  const pendingStorageKey = useCallback((id: string) => options.ownerId ? `hyperframes:${options.ownerId}:${id}:pending` : null, [options.ownerId])
+  const owner = useRef(options.ownerId)
+  const pendingStorageKey = useCallback((id: string) => owner.current ? `hyperframes:${owner.current}:${id}:pending` : null, [])
   const remember = useCallback((id: string, value: PendingSubmission | null) => {
     pending.current = value
     setCanOpenTarget(!value)
@@ -193,7 +197,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
 
   const sendSubmission = async (id: string, submission: PendingSubmission, recovering = false) => {
     let result: SubmittedRevision
-    const receipt = recovering && options.ownerId ? await lookupReceipt(id, submission) : null
+    const receipt = recovering && owner.current ? await lookupReceipt(id, submission) : null
     try {
       result = receipt ?? await request<SubmittedRevision>(submission.url, 'POST', submission.body)
     } catch (cause) {
@@ -215,9 +219,15 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     if (projectRef.current) return projectRef.current.id
     if (creatingProject.current) return creatingProject.current
     const pendingProject = (async () => {
+      if (owner.current === '') {
+        const begin = () => request<{ owner: string }>('/api/generation', 'POST', {})
+        const session = navigator.locks ? await navigator.locks.request('klipmatic-guest', begin) : await begin()
+        owner.current = session.owner
+        options.onOwner?.(session.owner)
+      }
       const draftId = window.history.state?.hyperframeDraftId ?? crypto.randomUUID()
       window.history.replaceState({ ...window.history.state, hyperframeDraftId: draftId }, '')
-      const storageKey = `hyperframes:${options.ownerId ?? 'workspace'}:${draftId}:create`
+      const storageKey = `hyperframes:${owner.current ?? 'workspace'}:${draftId}:create`
       createKey.current ??= sessionStorage.getItem(storageKey) ?? crypto.randomUUID()
       sessionStorage.setItem(storageKey, createKey.current)
       const created = await request<{ projectId: string }>('/api/hyperframes/projects', 'POST', { requestKey: createKey.current })

@@ -2,6 +2,7 @@ import { validateBundle } from './bundle'
 import type { BundleAsset, SourceBundle } from './contracts'
 import { parseComposition, type Composition } from './layers'
 import { mountComposition } from './layer-runtime'
+import { layerArtRenderer } from './layer-art-render'
 import { findSceneCuts, sampleSceneTransition } from './scene-transitions'
 import { layoutGeneratedText, paintGeneratedText } from './generated-text'
 import { actionCameras } from './action-scene/cameras'
@@ -29,6 +30,7 @@ export function compileLayerBundle(input: Composition, assets: BundleAsset[], im
     '" data-height="' + height + '" data-duration="' + duration + '"></main>' +
     '<script src="scripts/scene.js"></script></body></html>'
   const hasMotion = scene.layers.some(layer => layer.kind === 'motion')
+  const hasArtwork = scene.layers.some(layer => layer.keyframes || (layer.kind === 'shape' && (layer.drawing || layer.link)))
   const actionScript = hasMotion || scene.layers.some(layer => layer.kind === 'action') ? [
     'const world = (' + actionWorld.toString() + ')();',
     'const state = (' + actionState.toString() + ')();',
@@ -48,8 +50,9 @@ export function compileLayerBundle(input: Composition, assets: BundleAsset[], im
     'const images = ' + JSON.stringify(images) + ';',
     ...actionScript,
     ...motionScript,
+    'const art = ' + (hasArtwork ? '(' + layerArtRenderer.toString() + ')()' : 'undefined') + ';',
     'const visuals = { cuts: ' + JSON.stringify(findSceneCuts(scene)) + ', sampleCut: (' + sampleSceneTransition.toString() +
-      '), layoutText: (' + layoutGeneratedText.toString() + '), paintText: (' + paintGeneratedText.toString() + '), drawAction, planMotion, drawMotion };',
+      '), layoutText: (' + layoutGeneratedText.toString() + '), paintText: (' + paintGeneratedText.toString() + '), drawAction, planMotion, drawMotion, art };',
     'const player = mount(document.getElementById("scene"), scene, images, visuals);',
     'const clock = { frame: 0 };',
     'const timeline = gsap.timeline({ paused: true });',

@@ -2,7 +2,7 @@ from psycopg.types.json import Jsonb
 
 from app.hyperframes import layer_generation
 from app.hyperframes.layer_generation import prompt_for
-from app.hyperframes.sound_cues import apply_sound_cues, plan_sound_cues, sound_catalog
+from app.hyperframes.sound_cues import apply_sound_cues, automatic_cues, plan_sound_cues, sound_catalog
 from app.queue import claim_job
 from tests.conftest import new_conn
 
@@ -10,6 +10,16 @@ from tests.conftest import new_conn
 OUTPUT = {"width": 1080, "height": 1920, "duration": 10, "fps": 30}
 SCENE = {"id": "scene-intro", "start": 20, "end": 90}
 STORYBOARD = {"scenes": [{"id": "intro", "group": SCENE}]}
+
+
+def test_automatic_accent_follows_visible_art_instead_of_a_skipped_label():
+    def reveal(kind, at):
+        return {"kind": kind, "keyframes": [[0, 0, 0, 1, 0, 0, 0], [at, 0, 0, 1, 0, 1, 1]]}
+    scene = {"id": "intro", "group": {**SCENE, "start": 0, "end": 300},
+             "slots": [reveal("text", 18), reveal("shape", 40)]}
+    cues = automatic_cues({"scenes": [scene]}, 30)
+    assert cues[-1] == {"sceneId": "intro", "soundId": "builtin:sfx:bell", "at": 40}
+    assert automatic_cues(None, 30) == [{"soundId": "builtin:sfx:pop", "at": 0}]
 
 
 def test_sound_plan_validates_sources_and_keeps_subframe_cues():

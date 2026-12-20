@@ -44,7 +44,7 @@ export interface MediaLibraryProps {
 
 interface Usage {
   usedBytes: number
-  limitBytes: number
+  limitBytes: number | null
 }
 
 const GROUPS = [
@@ -249,7 +249,7 @@ export function MediaLibrary({
         <div>
           <h2 className="text-base font-black">Media</h2>
           <p className="text-xs text-muted">
-            {formatBytes(usage.usedBytes)} / {formatBytes(usage.limitBytes)}
+            {formatBytes(usage.usedBytes)} / {usage.limitBytes === null ? 'Tanpa batas' : formatBytes(usage.limitBytes)}
           </p>
         </div>
         <Button

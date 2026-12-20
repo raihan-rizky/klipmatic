@@ -8,6 +8,7 @@ import {
 } from '@/lib/mediaAssets'
 import { errorFields, type RequestLogger, withRequestLogging } from '@/lib/observability'
 import { currentAppUser } from '@/lib/auth/currentUser'
+import { asCreator } from '@/lib/generation/creator'
 
 const STATUS_BY_CODE = {
   ASSET_INVALID: 400,
@@ -17,10 +18,6 @@ const STATUS_BY_CODE = {
   ASSET_NOT_READY: 409,
   ASSET_READ_ONLY: 409,
 } as const
-
-async function userId(): Promise<string | null> {
-  return (await currentAppUser())?.id ?? null
-}
 
 function unauthorized() {
   return NextResponse.json(
@@ -46,12 +43,13 @@ function failure(error: unknown, event: string, log: RequestLogger) {
 export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(
   '/api/projects/[id]/assets',
   async (_request, ctx, log) => {
-  const uid = await userId()
-  if (!uid) return unauthorized()
+  const user = await currentAppUser()
+  if (!user) return unauthorized()
   try {
-    return NextResponse.json(
-      await listProjectUploads(sql, uid, (await ctx.params).id),
-    )
+    const result = await listProjectUploads(sql, user.id, (await ctx.params).id)
+    return NextResponse.json(user.operator
+      ? { ...result, usage: { ...result.usage, limitBytes: null } }
+      : result)
   } catch (error) {
     return failure(error, 'asset.list.failed', log)
   }
@@ -61,12 +59,13 @@ export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(
 export const POST = withRequestLogging<{ params: Promise<{ id: string }> }>(
   '/api/projects/[id]/assets',
   async (request, ctx, log) => {
-  const uid = await userId()
-  if (!uid) return unauthorized()
+  const user = await currentAppUser()
+  if (!user) return unauthorized()
   const input = (await request.json().catch(() => ({}))) as CreateMediaUploadInput
+  const { id } = await ctx.params
   try {
     return NextResponse.json(
-      await createMediaUpload(sql, uid, (await ctx.params).id, input),
+      await asCreator(user, () => createMediaUpload(sql, user.id, id, input)),
       { status: 201 },
     )
   } catch (error) {

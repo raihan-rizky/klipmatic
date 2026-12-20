@@ -1,4 +1,5 @@
 'use client'
+import { useBalance } from './Allowance'
 
 import * as Dialog from '@radix-ui/react-dialog'
 import { useCallback, useEffect, useState, type RefObject } from 'react'
@@ -14,6 +15,7 @@ export default function SavedVideos({ projectId, onClose, returnFocus }: {
   projectId?: string; onClose: () => void; returnFocus: RefObject<HTMLButtonElement | null>
 }) {
   const [videos, setVideos] = useState<SavedVideo[] | null>(null)
+  const tier = useBalance().balance?.tier
   const [playing, setPlaying] = useState<string | null>(null)
   const [error, setError] = useState('')
   const root = '/api/hyperframes/projects'
@@ -64,9 +66,9 @@ export default function SavedVideos({ projectId, onClose, returnFocus }: {
             {playing === video.id && video.videoUrl && <video className={styles.savedPlayer} src={video.videoUrl}
               width={video.dimensions?.width ?? 1080} height={video.dimensions?.height ?? 1920} controls playsInline autoPlay />}
             <div className={styles.actions}>
-              {video.videoUrl && <button className={styles.button} type="button" onClick={() => setPlaying(playing === video.id ? null : video.id)}>{playing === video.id ? 'Close player' : 'Play'}</button>}
-              {video.downloadUrl && <a className={styles.button} href={video.downloadUrl}>Download MP4</a>}
-              {video.status === 'ready' && <button className={styles.button} type="button" onClick={() => void open(video)}>Open as clip</button>}
+              {tier?.preview !== false && video.videoUrl && <button className={styles.button} type="button" onClick={() => setPlaying(playing === video.id ? null : video.id)}>{playing === video.id ? 'Close player' : 'Play'}</button>}
+              {tier?.download !== false && video.downloadUrl && <a className={styles.button} href={video.downloadUrl}>Download MP4</a>}
+              {tier?.manual !== false && video.status === 'ready' && <button className={styles.button} type="button" onClick={() => void open(video)}>Open as clip</button>}
               {video.kind === 'layers' && video.browserState === 'retryable' &&
                 <a className={styles.button} href={editorHref(video.projectId, video.revisionId, video.id)}>Open render attempt</a>}
               {!video.browserState && (video.status === 'failed' || video.workerProgress?.timedOut) && video.kind === 'layers' && <button className={styles.button} type="button" onClick={() => void retry(video)}>Retry render</button>}

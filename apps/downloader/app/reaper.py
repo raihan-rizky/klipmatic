@@ -20,6 +20,12 @@ def reap_stale_jobs(conn: psycopg.Connection, older_than_sec: int = 300, *,
             "select * from recover_worker_jobs(%s::text[],%s)",
             (list(supported_types), older_than_sec),
         ).fetchall()
+        # Only terminal evidence can settle a stranded reservation. The
+        # same trigger handles ordinary completions, failures and recovery.
+        conn.execute("""
+            update hyperframe_layer_runs r set status=r.status from generation_usage u
+            where u.run_id=r.id and u.status='held' and r.status in ('done','failed')
+        """)
         conn.commit()
     except Exception as error:
         conn.rollback()

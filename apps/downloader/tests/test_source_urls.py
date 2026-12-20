@@ -18,3 +18,9 @@ def test_scheme_optional_sources_preserve_required_query_parameters():
     drive = 'drive.google.com/open?id=abcdefghijklmnopqrst&resourcekey=fixture'
     assert source_access_url(drive) == 'https://'+drive
     assert source_access_url('http://127.0.0.1:8765/fixture') == 'http://127.0.0.1:8765/fixture'
+
+
+def test_tiktok_aliases_open_single_video_pages():
+    for path in ('m.tiktok.com/v/123456.html', 'tiktok.com/embed/v2/123456', 'www.tiktok.com/video/123456'):
+        assert source_access_url(path) == 'https://www.tiktok.com/share/video/123456'
+    assert source_access_url('vt.tiktok.com/ABCdef/') == 'https://vt.tiktok.com/ABCdef/'

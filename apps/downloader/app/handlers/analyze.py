@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 from collections.abc import Callable
 from typing import Any
 
@@ -31,14 +30,6 @@ from app.queue import Job
 from app.storage import Storage, storage_from_env
 
 log = logging.getLogger(__name__)
-
-
-def _preview_warmup_count() -> int:
-    try:
-        configured = int(os.environ.get('PREVIEW_WARMUP_COUNT', '2'))
-    except ValueError:
-        return 2
-    return max(0, min(10, configured))
 
 
 def compute_input_hash(transcript_id: str, prompt_version: str, model: str) -> str:
@@ -107,8 +98,9 @@ def _write_candidates(
           jsonb_build_object('candidate_id', id::text, 'source_id', %s::text, 'reuse_candidate_range', %s::boolean),
           project_id, %s::uuid
         from clip_candidates where project_id = %s
-        order by score desc, start_sec, id limit %s
-        """, (source_id, reuse_range, job.user_id, project_id, _preview_warmup_count()))
+        order by score desc, start_sec, id
+        limit (select (settings->>'warmup')::int from generation_policy)
+        """, (source_id, reuse_range, job.user_id, project_id))
     next_payload = {'source_id': source_id, 'project_id': project_id, 'preview_strategy': 'on_demand'}
     if reuse_range:
         next_payload['reuse_candidate_range'] = True

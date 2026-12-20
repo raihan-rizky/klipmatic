@@ -8,6 +8,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { supabaseServer } from '@/lib/supabase/server'
+import { isOperator } from '@/lib/generation/operator'
+import { OperatorControls } from '@/components/OperatorControls'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,16 +23,16 @@ const STATUS_MESSAGE = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; returnTo?: string }>
+  searchParams: Promise<{ status?: string; returnTo?: string; finish?: string }>
 }) {
-  const { status, returnTo } = await searchParams
+  const { status, returnTo, finish } = await searchParams
   const destination = editorReturnPath(returnTo)
   const supabase = await supabaseServer()
   const {
     data: { user },
   } = await supabase.auth.getUser()
 
-  if (user) {
+  if (user && !user.is_anonymous && finish !== 'password') {
     if (destination !== '/') redirect(destination)
     return (
       <section className="mx-auto max-w-3xl">
@@ -71,6 +73,8 @@ export default async function LoginPage({
             </div>
           </CardContent>
         </Card>
+        {isOperator(user) && <OperatorControls />}
+        <Link className="mt-4 inline-flex min-h-11 items-center underline" href="/login?finish=password">Atur password</Link>
       </section>
     )
   }
@@ -104,7 +108,7 @@ export default async function LoginPage({
           </p>
         </CardHeader>
         <CardContent>
-          <PasswordAuthForm initialMessage={message} returnTo={destination} />
+          <PasswordAuthForm initialMessage={message} returnTo={destination} guestId={user?.id} linkedEmail={user?.is_anonymous ? undefined : user?.email} />
         </CardContent>
       </Card>
     </section>

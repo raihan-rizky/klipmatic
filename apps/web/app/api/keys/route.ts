@@ -6,7 +6,8 @@ import { errorFields, withRequestLogging } from '@/lib/observability'
 import { currentAppUser } from '@/lib/auth/currentUser'
 
 async function currentUserId(): Promise<string | null> {
-  return (await currentAppUser())?.id ?? null
+  const user = await currentAppUser()
+  return user && !user.guest ? user.id : null
 }
 
 function unauthorized() {

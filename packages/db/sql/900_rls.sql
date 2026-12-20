@@ -26,16 +26,26 @@ drop policy if exists profiles_self on profiles;
 create policy profiles_self on profiles
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 
+-- Anonymous Auth sessions also use the authenticated PostgREST role.
+-- Consult the account row so a stale claim cannot grant privileges.
+create or replace function public.permanent_account() returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists(select 1 from auth.users u where id=auth.uid()
+    and not coalesce((to_jsonb(u)->>'is_anonymous')::boolean,false));
+$$;
+
 drop policy if exists api_keys_self on api_keys;
 create policy api_keys_self on api_keys
-  using (user_id = auth.uid()) with check (user_id = auth.uid());
+  using (user_id = auth.uid() and public.permanent_account())
+  with check (user_id = auth.uid() and public.permanent_account());
 
 drop policy if exists sources_read on sources;
 create policy sources_read on sources for select
   using (is_public or owner_user_id = auth.uid());
 drop policy if exists sources_write on sources;
 create policy sources_write on sources for insert
-  with check (is_public = false and owner_user_id = auth.uid());
+  with check (is_public = false and owner_user_id = auth.uid() and public.permanent_account());
 drop policy if exists sources_update on sources;
 create policy sources_update on sources for update
   using (owner_user_id = auth.uid()) with check (owner_user_id = auth.uid());
@@ -52,7 +62,10 @@ create policy media_segments_read on media_segments for select
 
 drop policy if exists projects_self on projects;
 create policy projects_self on projects
-  using (user_id = auth.uid()) with check (user_id = auth.uid());
+  using (user_id = auth.uid() and public.permanent_account())
+  with check (user_id = auth.uid() and public.permanent_account());
+drop policy if exists projects_guest_read on projects;
+create policy projects_guest_read on projects for select using (user_id=auth.uid() and kind='hyperframes');
 
 drop policy if exists clip_candidates_self on clip_candidates;
 create policy clip_candidates_self on clip_candidates
@@ -70,8 +83,14 @@ create policy clips_self on clips
 
 drop policy if exists media_assets_self on media_assets;
 create policy media_assets_self on media_assets
-  using (user_id = auth.uid() and source <> 'hyperframes')
-  with check (user_id = auth.uid() and source <> 'hyperframes');
+  using (user_id = auth.uid() and source <> 'hyperframes' and public.permanent_account())
+  with check (user_id = auth.uid() and source <> 'hyperframes' and public.permanent_account());
+drop policy if exists media_assets_guest_read on media_assets;
+create policy media_assets_guest_read on media_assets for select using (
+  user_id=auth.uid() and source='upload' and exists (
+    select 1 from projects p where p.id=project_id and p.user_id=auth.uid() and p.kind='hyperframes'
+  )
+);
 drop policy if exists media_assets_generated_read on media_assets;
 create policy media_assets_generated_read on media_assets for select
   using (source = 'hyperframes' and user_id = auth.uid() and exists (select 1 from projects p where p.id = project_id and p.user_id = auth.uid()));

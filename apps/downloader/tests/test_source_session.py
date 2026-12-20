@@ -427,9 +427,13 @@ def test_job_bridge_heartbeats_without_committing_handler_transaction(conn, tmp_
     conn.execute("update jobs set locked_at=now()-interval '1 minute' where id=%s", (job.id,))
     conn.commit()
     conn.execute('create temp table session_sentinel(value int) on commit drop')
-    with job_source_session(conn, job, request().url, runner=FakeRunner(delay=.12), limits=limits(tmp_path)) as session:
+    runner = FakeRunner(delay=.12)
+    runner.proxy_bytes = 1024
+    with job_source_session(conn, job, request().url, runner=runner, limits=limits(tmp_path)) as session:
         session.close_source()
+        session.record_transfer(body_bytes=4096)
         time.sleep(.12)
+    assert conn.execute('select proxy_bytes from generation_periods where starts=generation_period()').fetchone() == (1024,)
     assert conn.execute("select to_regclass('pg_temp.session_sentinel')").fetchone()[0] is not None
     assert conn.execute("select locked_at>now()-interval '10 seconds' from jobs where id=%s", (job.id,)).fetchone()[0]
     assert conn.execute('select fingerprints from download_session_state where job_id=%s', (job.id,)).fetchone()[0] == ['a'*64]

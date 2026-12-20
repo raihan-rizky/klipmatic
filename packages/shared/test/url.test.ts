@@ -43,9 +43,50 @@ describe('TikTok', () => {
     expect(r.provisionalPublic).toBe(true)
   })
 
-  test('menolak short link karena butuh resolusi jaringan', () => {
-    expect(() => normalizeSourceUrl('https://vm.tiktok.com/ZSABCDEF/')).toThrow(UnsupportedUrlError)
+  test.each(['vm.tiktok.com', 'vt.tiktok.com', 'www.tiktok.com/t'])('accepts %s share links', (host) => {
+    const result = normalizeSourceUrl('Bagikan video ini\nhttps://' + host + '/ZSABCDEF/?_t=123')
+    expect(result).toMatchObject({
+      kind: 'tiktok', externalId: 'short:' + host + '/ZSABCDEF', provisionalPublic: false,
+      urlOriginal: 'https://' + host + '/ZSABCDEF/',
+    })
   })
+
+  test.each(['m.tiktok.com/v/7123456789012345678.html', 'tiktok.com/share/video/7123456789012345678',
+    'www.tiktok.com/embed/v2/7123456789012345678', 'www.tiktok.com/player/v1/7123456789012345678'])('mobile and embed %s', url => {
+    expect(normalizeSourceUrl(url)).toMatchObject({
+      kind: 'tiktok', externalId: '7123456789012345678', urlOriginal: 'https://www.tiktok.com/share/video/7123456789012345678',
+    })
+  })
+})
+
+test.each([
+  ['instagram.com/reel/AbC-12_/?igsh=a', 'instagram:AbC-12_'],
+  ['https://www.instagram.com/user/p/AbC-12_/', 'instagram:AbC-12_'],
+  ['https://m.facebook.com/watch/?v=123456', 'facebook:123456'],
+  ['facebook.com/user/videos/123456/', 'facebook:123456'],
+  ['facebook.com/reel/123456', 'facebook:123456'],
+  ['facebook.com/share/v/AbC123/', 'facebook:short:www.facebook.com/share/v/AbC123'],
+  ['fb.watch/AbC123/', 'facebook:short:fb.watch/AbC123'],
+  ['https://x.com/creator/status/123456?s=46', 'twitter:123456'],
+  ['mobile.twitter.com/creator/status/123456/video/2', 'twitter:123456/video/2'],
+  ['https://player.vimeo.com/video/123456', 'vimeo:123456'],
+  ['https://vimeo.com/123456', 'vimeo:123456'],
+])('namespaces the source identity for %s', (url, externalId) => {
+  expect(normalizeSourceUrl(url)).toMatchObject({ kind: 'other', externalId, provisionalPublic: false })
+})
+
+test.each([
+  'https://www.tiktok.com/@profile', 'https://vm.tiktok.com.evil.test/ZSABCDEF/',
+  'https://evil.test@vt.tiktok.com/ZSABCDEF/', 'https://vm.tiktok.com:8443/ZSABCDEF/',
+  'https://vm.tiktok.com/ZSABCDEF/extra', 'https://www.instagram.com/reels/audio/123456/',
+  'https://facebook.com/groups/123456', 'https://x.com/profile', 'https://vimeo.com/channels/staffpicks',
+  'https://example.com/redirect?url=https://vm.tiktok.com/ZSABCDEF/',
+  'https://vt.tiktok.com/token1/ https://vimeo.com/123456',
+  'https://vt.tiktok.com/token1/?tracking=1\nhttps://vimeo.com/123456',
+  'https://vt.tiktok.com/token1/?tracking=1,https://vimeo.com/123456',
+  'https://www.player.vimeo.com/video/123456',
+])('rejects non-video and ambiguous links %s', url => {
+  expect(() => normalizeSourceUrl(url)).toThrow(UnsupportedUrlError)
 })
 
 describe('Google Drive', () => {

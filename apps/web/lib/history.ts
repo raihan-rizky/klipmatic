@@ -48,6 +48,10 @@ export const VIDEO_PLATFORMS: Record<string, string> = {
   youtube: 'YouTube',
   tiktok: 'TikTok',
   gdrive: 'Google Drive',
+  instagram: 'Instagram',
+  facebook: 'Facebook',
+  twitter: 'X',
+  vimeo: 'Vimeo',
 }
 
 export const ANALYSIS_STAGE_LABELS = {

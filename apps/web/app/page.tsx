@@ -8,7 +8,7 @@ const STEPS = [
     icon: Link2,
     step: '01',
     title: 'Tempel link',
-    description: 'Masukkan video dari YouTube, TikTok, atau Google Drive.',
+    description: 'Salin link video dari aplikasi atau browser, lalu tempel di sini.',
   },
   {
     icon: Sparkles,
@@ -58,11 +58,9 @@ export default function Home() {
           <div className="relative z-10">
             <div id="url-video"><UrlForm /></div>
           </div>
-          <div className="relative z-10 mt-4 grid grid-cols-3 gap-px overflow-hidden border border-border bg-border text-center text-[0.68rem] font-black uppercase text-muted">
-            <span className="motion-source bg-surface px-2 py-2">YouTube</span>
-            <span className="motion-source motion-delay-1 bg-surface px-2 py-2">TikTok</span>
-            <span className="motion-source motion-delay-2 bg-surface px-2 py-2">Drive</span>
-          </div>
+          <p className="motion-source relative z-10 mt-4 text-xs leading-5 text-muted">
+            YouTube, TikTok, Instagram, Facebook, X, Vimeo, dan Google Drive
+          </p>
         </aside>
       </section>
 

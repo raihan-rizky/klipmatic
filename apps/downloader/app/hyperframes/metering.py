@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import json
+import logging
+
+from app.errors import JobError
+from app.hyperframes.layer_stream import provider_records
+from app.hyperframes.lease import assert_lease
+
+log = logging.getLogger(__name__)
+
+
+def log_threshold(event_id):
+    log.warning(json.dumps({"event": "generation.threshold", "id": str(event_id)}))
+
+
+def reserve_call(conn, job, prompt):
+    assert_lease(conn, job)
+    row = conn.execute("""
+        select u.origin,u.is_video,u.token_limit,u.exempt from generation_usage u
+        join hyperframe_layer_runs r on r.id=u.run_id
+        where u.run_id=%s and u.owner_id=%s and u.status='held' and r.status='running'
+        for update of u,r
+    """, (job.payload["run_id"], job.user_id)).fetchone()
+    if row is None:
+        conn.rollback()
+        raise JobError("WORKER_LOST", "Reservasi generasi tidak tersedia.", terminal=True)
+    origin, is_video, limit, exempt = row
+    # Byte fallback upper bound for the assembled UTF-8 message plus chat framing.
+    input_bound = len(prompt.encode("utf-8")) + 256
+    output = 16384
+    if not is_video and not exempt:
+        conn.execute("select pg_advisory_xact_lock(59203,hashtext(%s))", (str(origin),))
+        spent, = conn.execute("""
+            select coalesce(sum(tokens),0) from generation_usage join generation_calls using(run_id)
+            where origin=%s and not is_video
+        """, (origin,)).fetchone()
+        output = min(output, limit - spent - input_bound)
+        if output < 1024:
+            conn.rollback()
+            raise JobError("TOKEN_LIMIT", f"Sisa {max(0, limit - spent)} token belum cukup untuk konteks dan hasil edit.", terminal=True)
+    receipt, = conn.execute("""
+        insert into generation_calls(run_id,tokens) values(%s,%s) returning id
+    """, (job.payload["run_id"], input_bound + output)).fetchone()
+    conn.commit()
+    return receipt, output
+
+
+def metered_records(conn, job, provider, prompt, **stream_options):
+    usage = []
+    refused = False
+    receipt, output = reserve_call(conn, job, prompt)
+    try:
+        yield from provider_records(provider, prompt, output_limit=output, on_usage=usage.append, **stream_options)
+    except JobError as error:
+        refused = error.code == "LAYER_PROVIDER_FAILED"
+        raise
+    finally:
+        if usage or refused:
+            # Checkpoints commit separately. Never commit partial scene changes
+            # while closing a stream after a failed checkpoint or lease loss.
+            conn.rollback()
+            conn.execute("""
+                update generation_calls set tokens=coalesce(%s,tokens),estimated=%s,refused=%s
+                where id=%s and estimated
+            """, (usage[-1] if usage else None, not usage, refused, receipt))
+            conn.commit()

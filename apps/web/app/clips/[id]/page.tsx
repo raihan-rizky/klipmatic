@@ -4,6 +4,8 @@ import { ClipEditor } from '@/components/ClipEditor'
 import { StatePanel } from '@/components/StatePanel'
 import { Button } from '@/components/ui/button'
 import { currentAppUser } from '@/lib/auth/currentUser'
+import { sql } from '@/lib/db'
+import { tierFor } from '@/lib/generation/access'
 import { editorReturnPath } from '@/lib/hyperframes/editorLocation'
 import { hyperframeExportMode } from '@/lib/hyperframes/exportMode'
 
@@ -16,5 +18,8 @@ export default async function ClipPage({ params }: { params: Promise<{ id: strin
     const login = '/login?' + new URLSearchParams({ returnTo: editorReturnPath('/clips/' + id) })
     return <StatePanel title="Silakan masuk dulu." description="Masuk ke akun untuk membuka editor klip ini." action={<Button asChild><Link href={login}><LogIn className="mr-2 size-4" />Masuk</Link></Button>} />
   }
-  return <ClipEditor clipId={id} ownerId={user.id} exportMode={hyperframeExportMode()} generationEnabled={process.env.HYPERFRAMES_ENABLED === 'true'} />
+  const tier = user.operator ? { access: true, manual: true, export: true, generate: true } : await tierFor(sql, user.guest)
+  if (!tier.access || !tier.manual) return <p>Editor klip sedang dinonaktifkan.</p>
+  return <ClipEditor clipId={id} ownerId={user.id} exportMode={tier.export ? hyperframeExportMode() : 'paused'}
+    generationEnabled={tier.generate && process.env.HYPERFRAMES_ENABLED === 'true'} />
 }

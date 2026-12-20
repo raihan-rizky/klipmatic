@@ -1,4 +1,5 @@
 import type { Sql } from 'postgres'
+import { bindOperator } from '../generation/creator'
 import type { Input } from 'mediabunny'
 import { inspectR2Upload, publishR2Video, R2UploadIntegrityError, signedR2Get } from '../r2'
 import type { OutputSettings } from '../../../../packages/hyperframes/src/contracts'
@@ -27,8 +28,10 @@ export async function reserveBrowserLayerUpload(sql: Sql, userId: string, projec
       if (plan) return plan
     }
 
+    await bindOperator(tx, userId)
+    await tx`update hyperframe_exports set bytes=${input.bytes},sha256=${input.sha256},status='uploading' where id=${exportId}`
     const staging = await createMp4Staging(tx, userId, projectId, exportId, input.bytes, input.multipart === true)
-    await tx`update hyperframe_exports set staging_key=${staging.key},bytes=${input.bytes},sha256=${input.sha256},status='uploading' where id=${exportId}`
+    await tx`update hyperframe_exports set staging_key=${staging.key} where id=${exportId}`
     return planNewMp4Upload(staging, exportId, input.bytes)
   })
 }

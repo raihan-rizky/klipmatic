@@ -108,18 +108,21 @@ class SessionRequest:
 
 
 class SessionReady:
-    __slots__ = ('cookie_file', 'egress_fingerprint', 'expires_at', 'extractor_args', 'page_metadata', 'proxy_url', 'user_agent')
+    __slots__ = ('cookie_file', 'egress_fingerprint', 'expires_at', 'extractor_args', 'page_metadata', 'proxy_url',
+                 'user_agent', 'resolved_url')
 
-    def __init__(self, proxy_url, cookie_file, user_agent, egress_fingerprint, expires_at, extractor_args, page_metadata=None):
+    def __init__(self, proxy_url, cookie_file, user_agent, egress_fingerprint, expires_at, extractor_args,
+                 page_metadata=None, *, resolved_url=None):
         self.proxy_url, self.cookie_file, self.user_agent = proxy_url, Path(cookie_file), user_agent
         self.egress_fingerprint, self.expires_at, self.extractor_args = egress_fingerprint, expires_at, tuple(extractor_args)
         self.page_metadata = page_metadata
+        self.resolved_url = resolved_url
 
     def __repr__(self):
         return 'SessionReady(<private>)'
 
     @classmethod
-    def from_frame(cls, data, profile):
+    def from_frame(cls, data, profile, request_url):
         try:
             proxy = urlsplit(data['proxyUrl'])
             cookie = Path(data['cookieFile'])
@@ -132,8 +135,19 @@ class SessionReady:
                     or '\r' in data['userAgent'] or '\n' in data['userAgent'] or not math.isfinite(expires)
                     or not isinstance(data['extractorArgs'], list) or any(not isinstance(a, str) for a in data['extractorArgs'])):
                 raise ValueError()
+            resolved = data.get('resolvedUrl')
+            if resolved is not None:
+                host = urlsplit(request_url).hostname
+                if host in {'vm.tiktok.com', 'vt.tiktok.com', 'www.tiktok.com'}:
+                    pattern = r'https://www\.tiktok\.com/(?:@[\w.-]+|share)/video/\d{6,25}'
+                elif host in {'fb.watch', 'www.facebook.com'}:
+                    pattern = r'https://www\.facebook\.com/watch/\?v=\d{1,25}'
+                else:
+                    raise ValueError()
+                if not re.fullmatch(pattern, resolved, re.ASCII):
+                    raise ValueError()
             return cls(data['proxyUrl'], cookie, data['userAgent'], data['egressFingerprint'], expires,
-                       data['extractorArgs'], data.get('pageMetadata'))
+                       data['extractorArgs'], data.get('pageMetadata'), resolved_url=resolved)
         except (KeyError, TypeError, ValueError):
             raise session_error('PROTOCOL') from None
 
@@ -144,6 +158,7 @@ class BrowserHandle:
         self.identity = process_identity(process.pid)
         self.ready = None
         self.closed = False
+        self.proxy_bytes = 0
         self._frames = queue.Queue(maxsize=16)
         self._rpc_lock, self._close_lock = threading.Lock(), threading.Lock()
         self._sequence = 0
@@ -170,6 +185,12 @@ class BrowserHandle:
                 except (TypeError, ValueError, UnicodeDecodeError):
                     self._publish(session_error('PROTOCOL'))
                     return
+                # A relay can close between RPCs, including on SIGTERM or a bootstrap retry.
+                if frame.get('event') == 'proxy_bytes':
+                    count = frame.get('bytes')
+                    if type(count) is int and 0 <= count < 2**53:
+                        self.proxy_bytes += count
+                    continue
                 self._publish(frame)
         except (OSError, ValueError):
             pass
@@ -256,10 +277,10 @@ class BrowserHandle:
                     stop_owned(owned)
                     self.process.wait(timeout=2)
             stop_owned(owned + discover_owned(self.profile, []))
-            for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
-                stream.close()
             for thread in self._threads:
                 thread.join(timeout=1)
+            for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
+                stream.close()
             self.closed = True
 
 
@@ -292,7 +313,8 @@ class BrowserRunner:
                    'url': request.url, 'excludedEgress': list(request.excluded_egress), 'profileDir': str(profile_dir),
                    'deadlineEpochMs': (time.time()+timeout_sec)*1000, 'requireLeaseAck': True}
         try:
-            handle.ready = SessionReady.from_frame(handle.call('start', payload, timeout_sec, on_event), profile_dir)
+            frame = handle.call('start', payload, timeout_sec, on_event)
+            handle.ready = SessionReady.from_frame(frame, profile_dir, request.url)
             return handle
         except BaseException:
             try:
@@ -307,6 +329,10 @@ class BrowserRunner:
             handle = self._handle
         if handle is not None:
             handle.close()
+
+    @property
+    def proxy_bytes(self):
+        return self._handle.proxy_bytes if self._handle else 0
 
     @property
     def identity(self):

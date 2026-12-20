@@ -1,4 +1,5 @@
 'use client'
+import { useBalance, AllowanceStatus } from './Allowance'
 
 import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { ADDABLE_LAYER_KINDS, type VisualLayerKind } from '../../../../packages/hyperframes/src/layers'
@@ -26,6 +27,8 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enable
 }) {
   const formId = useId()
   const localDisclosure = useRef<HTMLDetailsElement>(null)
+  const { balance, canPrompt } = useBalance()
+  const manual = balance?.tier.manual !== false
   const disclosure = disclosureRef ?? localDisclosure
   const [kind, setKind] = useState<VisualLayerKind | 'sound'>('text')
   const [prompt, setPrompt] = useState('')
@@ -53,7 +56,7 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enable
       if (matchingSoundId && await onSound?.(matchingSoundId)) close()
       return
     }
-    if (!enabled || !prompt.trim()) return
+    if (!enabled || !canPrompt || !prompt.trim()) return
     const sent = await onPrompt({
       kind,
       prompt,
@@ -84,7 +87,7 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enable
           <option value="">{soundMatches.length ? 'Choose a sound' : 'No matching sounds'}</option>
           {soundMatches.map(sound => <option key={sound.id} value={sound.id}>{sound.name}</option>)}
         </select></label>
-        <button className={styles.primary} type="submit" disabled={busy || !matchingSoundId}>Add sound effect</button>
+        <button className={styles.primary} type="submit" disabled={!manual || busy || !matchingSoundId}>Add sound effect</button>
       </>}
       {kind !== 'sound' && enabled && <>
         {kind === 'image' && <>
@@ -101,11 +104,12 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enable
         {kind === 'effect' && targets.length > 0 && <label className={styles.label}>Effect target<select className={styles.field} value={effectTarget} onChange={event => setEffectTarget(event.target.value)}>
           <option value="">Entire composition</option>{targets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>}
-        <label className={styles.label}>New layer prompt<textarea className={styles.field} maxLength={4000} value={prompt} onChange={event => setPrompt(event.target.value)} /></label>
+        <label className={styles.label}>New layer prompt<textarea className={styles.field} maxLength={balance?.tier.layerPrompt ?? 4000} value={prompt} onChange={event => setPrompt(event.target.value)} /></label>
+        <AllowanceStatus layer />
       </>}
       {kind !== 'sound' && <div className={styles.actions}>
-        <button className={styles.button} disabled={busy} type="button" onClick={() => { void Promise.resolve(onAdd(kind)).then(added => { if (added) close() }) }}>Add manually</button>
-        {enabled && <button className={styles.primary} disabled={busy || !prompt.trim()} type="submit">Generate layer</button>}
+        <button className={styles.button} disabled={!manual || busy} type="button" onClick={() => { void Promise.resolve(onAdd(kind)).then(added => { if (added) close() }) }}>Add manually</button>
+        {enabled && <button className={styles.primary} disabled={!canPrompt || busy || !prompt.trim()} type="submit">Generate layer</button>}
       </div>}
     </form>
   </details>

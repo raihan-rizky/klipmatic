@@ -5,6 +5,7 @@ import { findSceneCuts, sampleSceneTransition } from './scene-transitions'
 import { layoutGeneratedText, paintGeneratedText, type GeneratedTextLayout } from './generated-text'
 import { drawAction } from './action-scene/main'
 import { drawMotion, planMotion } from './action-scene/motion-painter'
+import { layerArt } from './layer-art-render'
 
 export type LayerCanvasContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export type LayerCanvasSurface = HTMLCanvasElement | OffscreenCanvas
@@ -208,11 +209,31 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
       ctx.restore()
       return
     }
+    if (layer.kind === 'shape' && layer.link) {
+      const points = layerArt.linkPoints(scene, layer, frame, timing, position, id => !!media.image(id))
+      ctx.globalAlpha *= layer.opacity
+      if (points) layerArt.drawLink(ctx, points, layer.color)
+      ctx.restore()
+      return
+    }
     const w = layer.width * width, h = layer.height * height
     const x = position?.id === layer.id ? position.x : layer.x
     const y = position?.id === layer.id ? position.y : layer.y
     ctx.translate(x * width, y * height)
     ctx.globalAlpha *= layer.opacity
+    if (layer.keyframes) {
+      const animation = layerArt.sample(layer, frame, width, height, timing)
+      ctx.globalAlpha *= animation.opacity
+      ctx.translate(animation.dx + w / 2, animation.dy + h / 2)
+      ctx.rotate(animation.angle)
+      ctx.scale(animation.scale, animation.scale)
+      ctx.translate(-w / 2, -h / 2)
+      if (animation.reveal < 1) {
+        ctx.beginPath()
+        ctx.rect(0, 0, w * animation.reveal, h)
+        ctx.clip()
+      }
+    }
     transform(ctx, layer.id, w, h, frame, timing)
     if (layer.kind === 'text') drawText(ctx, layer, w, h, frame, timing)
     else if (layer.kind === 'action') {
@@ -223,7 +244,9 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
       if (image) fitImage(ctx, image, w, h, layer.fit)
     } else {
       ctx.fillStyle = layer.color
-      if (layer.kind === 'shape' && layer.shape === 'ellipse') {
+      if (layer.kind === 'shape' && layer.drawing) {
+        layerArt.drawVector(ctx, layer.drawing, layer.color, w, h)
+      } else if (layer.kind === 'shape' && layer.shape === 'ellipse') {
         ctx.beginPath(); ctx.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); ctx.fill()
       } else if (layer.kind === 'shape' && layer.shape === 'triangle') {
         ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.fill()
