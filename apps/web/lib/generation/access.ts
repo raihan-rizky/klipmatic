@@ -67,6 +67,8 @@ export async function editorAccess(sql: Sql, request: Request, path: string[], g
 }
 
 const messages: Record<string, string> = {
+  KEY_EXPIRED: 'Select your API key again to continue.',
+  KEY_REQUIRED: 'Confirm a personal API key to edit this video.',
   VIDEO_PENDING: 'The first video is still processing. Wait for it to finish before editing.',
   ALREADY_GENERATED: 'This video is ready. Reopen it to see the result.',
   ACTION_PAUSED: 'Generation is paused. Your draft is saved.',

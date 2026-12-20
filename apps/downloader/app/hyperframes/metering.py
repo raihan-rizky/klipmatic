@@ -14,7 +14,7 @@ def log_threshold(event_id):
     log.warning(json.dumps({"event": "generation.threshold", "id": str(event_id)}))
 
 
-def reserve_call(conn, job, prompt):
+def reserve_call(conn, job, prompt, personal=False):
     assert_lease(conn, job)
     row = conn.execute("""
         select u.origin,u.is_video,u.token_limit,u.exempt from generation_usage u
@@ -39,6 +39,12 @@ def reserve_call(conn, job, prompt):
         if output < 1024:
             conn.rollback()
             raise JobError("TOKEN_LIMIT", f"Sisa {max(0, limit - spent)} token belum cukup untuk konteks dan hasil edit.", terminal=True)
+    if personal:
+        claimed = conn.execute("""update video_key_actions set dispatched_at=now() where run_id=%s and owner_id=%s
+            and dispatched_at is null returning id""", (job.payload["run_id"], job.user_id)).fetchone()
+        if not claimed:
+            conn.rollback()
+            raise JobError("KEY_REQUIRED", "Confirm another request before retrying.", terminal=True)
     receipt, = conn.execute("""
         insert into generation_calls(run_id,tokens) values(%s,%s) returning id
     """, (job.payload["run_id"], input_bound + output)).fetchone()
@@ -46,12 +52,14 @@ def reserve_call(conn, job, prompt):
     return receipt, output
 
 
-def metered_records(conn, job, provider, prompt, **stream_options):
+def metered_records(conn, job, provider, prompt, personal=False, **stream_options):
     usage = []
     refused = False
-    receipt, output = reserve_call(conn, job, prompt)
+    from app.hyperframes.personal_stream import personal_records
+    stream = personal_records if personal else provider_records
+    receipt, output = reserve_call(conn, job, prompt, personal=True) if personal else reserve_call(conn, job, prompt)
     try:
-        yield from provider_records(provider, prompt, output_limit=output, on_usage=usage.append, **stream_options)
+        yield from stream(provider, prompt, output_limit=output, on_usage=usage.append, **stream_options)
     except JobError as error:
         refused = error.code == "LAYER_PROVIDER_FAILED"
         raise

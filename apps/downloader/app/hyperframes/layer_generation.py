@@ -21,6 +21,7 @@ from app.hyperframes.layer_prompt import build_group_prompt, build_scoped_prompt
 from app.hyperframes.layer_state import insert_layer, release_prepared
 from app.hyperframes.layer_stream import LayerRecordError, layer_effort
 from app.hyperframes.metering import log_threshold, metered_records
+from app.hyperframes.personal_stream import load_personal_key
 from app.hyperframes.lease import LeaseHeartbeat, assert_lease
 from app.hyperframes.motion_graphics import motion_graphics_guidance
 from app.hyperframes.provider import hyperframe_provider
@@ -759,7 +760,8 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
     if guided:
         run = {**run, "guided": True}
     catalog = run.get("moduleCatalog")
-    key = hyperframe_provider()
+    personal = bool(run.get("personalVideo"))
+    key = load_personal_key(conn, job) if personal else hyperframe_provider()
     if group_edit or scoped or (catalog and not slots):
         author = build_group_prompt if group_edit else build_scoped_prompt
         composition = author(run, document, image_ids, fonts) if group_edit or scoped else module_prompt(catalog, run, document, image_ids, fonts)
@@ -775,19 +777,19 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
     def open_response(instruction):
         if call is not None:
             return iter(call(key, instruction))
-        return metered_records(conn, job, key, instruction, effort=effort, multiline_objects=bool(guided),
+        return metered_records(conn, job, key, instruction, personal=personal, effort=effort, multiline_objects=bool(guided),
                                on_text=lambda: checkpoint_first_text(conn, job))
 
     if guided:
         received_all = False
-        for attempt in range(1 + int(not run.get("storyboardPlan") and bool(run.get("actionDirection")))):
+        for attempt in range(1 + int(not personal and not run.get("storyboardPlan") and bool(run.get("actionDirection")))):
             response = open_response(prompt)
             try:
                 received_all = generate_storyboard(conn, job, run, document, starter, ordinal, image_ids,
                                                    generation_records(conn, job, response), fonts)
                 break
             except VisualDirectionError as error:
-                if attempt or run.get("storyboardPlan") or not run.get("actionDirection"):
+                if personal or attempt or run.get("storyboardPlan") or not run.get("actionDirection"):
                     raise
                 checkpoint_rejected_record(conn, job)
                 prompt += f"\nRepair the storyboard before writing captions. Validation found: {error}"

@@ -4,6 +4,7 @@ import { formatWaktu } from '@/lib/format'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { DeleteApiKeyButton } from './DeleteApiKeyButton'
+import { SavedModelPicker } from '../ModelPicker'
 
 const PROVIDER_LABELS: Record<PublicApiKey['provider'], string> = {
   gemini: 'Google Gemini',
@@ -29,6 +30,7 @@ export function ApiKeyCard({ apiKey }: { apiKey: PublicApiKey }) {
           <p className="mt-2 text-sm text-foreground">
             {PROVIDER_LABELS[apiKey.provider]} · {apiKey.model}
           </p>
+          <SavedModelPicker id={apiKey.id} initial={apiKey.model} />
           {apiKey.baseUrl && (
             <p className="mt-1 truncate font-mono text-xs text-muted">{apiKey.baseUrl}</p>
           )}

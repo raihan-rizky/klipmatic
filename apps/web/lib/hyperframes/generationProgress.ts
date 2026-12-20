@@ -13,6 +13,8 @@ export interface LayerGenerationSlot {
 }
 
 export interface LayerGenerationRun {
+  failure?: {code:string | null;message:string | null}
+  personal?: {provider:string;model:string}
   runId: string
   attempt: number
   mode: LayerGenerationMode
@@ -54,6 +56,8 @@ interface AttemptRow {
 }
 
 export interface GenerationRunRow {
+  failure?: {code:string | null;message:string | null}
+  personal?: {provider:string;model:string}
   run_id: string
   target_id: string
   mode: LayerGenerationMode
@@ -91,6 +95,8 @@ function runProgress(row: GenerationRunRow, unfinishedRuns: ReadonlySet<string>)
   const lastProgressAt = (slots ?? []).reduce((latest, slot) => slot.settledAt && iso(slot.settledAt) > latest
     ? iso(slot.settledAt) : latest, stageAt)
   return {
+    ...(row.failure && {failure:row.failure}),
+    ...(row.personal && {personal:row.personal}),
     runId: row.run_id, attempt: attempt?.attempt ?? Math.max(1, row.job_attempt ?? 0), mode: row.mode,
     stage, queuedAt, stageAt, lastProgressAt, finishedAt: finished ? iso(finished) : null,
     slots, readyCount: attempt?.ready_count ?? 0,

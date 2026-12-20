@@ -1,5 +1,6 @@
 'use client'
 import { useBalance } from './Allowance'
+import { PersonalVideoButton } from './PersonalVideoButton'
 
 import { useEffect, useRef, useState } from 'react'
 import { PromptComposer } from './PromptComposer'
@@ -18,7 +19,7 @@ type Controller = ReturnType<typeof useHyperframeProject>
 export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', target, collapsible, initiallyOpen = false, onSelectRevision, onGenerate }: {
   state: Controller; enabled: boolean; target?: HyperframeRevisionDto | null; collapsible?: boolean; initiallyOpen?: boolean
   onSelectRevision?: (revision: HyperframeRevisionDto) => void
-  onGenerate?: () => void
+  onGenerate?: (fundingId?: string) => void
   exportMode?: HyperframeExportMode
 }) {
   const active = state.project?.revisions.find(item => item.id === state.project?.activeRevisionId)
@@ -51,13 +52,14 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
     {state.busy && <p className={styles.notice} role="status">{state.busy}</p>}
     {!state.busy && active && !(target?.layered && target.id === active.id) && <p className={styles.notice} role="status">v{active.number} · {revisionStatus(active)}</p>}
     {active?.workerProgress && !(target?.layered && target.id === active.id) && <WorkerAvailability snapshot={active.workerProgress.availability} />}
-    {revision?.error && !revision.layered && exportMode === 'legacy' && <div className={styles.error} role="alert">
+    {revision?.error && !revision.layered && (revision.sourceStatus === 'failed' || exportMode === 'legacy') && <div className={styles.error} role="alert">
       <p>{revision.error.message}</p>
       <button type="button" className={styles.secondary} disabled={(!enabled && revision.sourceStatus !== 'ready') ||
         Boolean(active && (active.id !== revision.id || !active.workerProgress?.timedOut)) || !!state.busy}
         onClick={() => void state.retry(revision, revision.sourceStatus === 'ready' ? 'render' : 'generation')}>
-        {revision.sourceStatus === 'ready' ? 'Coba render lagi' : 'Ulangi generasi sebagai versi baru'}
+        {revision.sourceStatus === 'ready' ? 'Coba render lagi' : 'Retry with Luna'}
       </button>
+      {revision.sourceStatus === 'failed' && <PersonalVideoButton label="Retry with my key" disabled={!enabled || !!active || !!state.busy} onConfirm={id => void state.retry(revision,'generation',id)} />}
     </div>}
     {revision?.sourceStatus === 'ready' && !revision.layered && revision.renderStatus === 'pending' && exportMode === 'legacy' && <button type="button" className={styles.primary} disabled={!!active || !!state.busy} onClick={() => void state.retry(revision, 'render')}>Render MP4</button>}
     {revision && !revision.layered && exportMode !== 'legacy' && <div className={styles.notice}>
@@ -68,9 +70,10 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
       {copyError && <p role="alert">{copyError}</p>}
     </div>}
     <PromptComposer compact draft={state.draft} files={state.files} onFiles={state.setFiles}
-      onChange={state.edit} onSubmit={onGenerate ?? (() => void state.generate())}
+      onChange={state.edit} onSubmit={() => onGenerate ? onGenerate() : void state.generate()}
       disabled={!!state.busy || state.loading} canGenerate={enabled && !active && !conflict}
       busy={state.busy} hasRevisions={!!state.project?.revisions.length} />
+    {enabled && balance?.tier.personalKeys !== false && <PersonalVideoButton label="Use my API key" disabled={!state.draft.prompt.trim() || !!state.busy || state.loading || !!active || conflict} onConfirm={id => onGenerate ? onGenerate(id) : void state.generate(undefined,id)} />}
     <div className="flex flex-wrap items-center gap-2">
       {state.project && state.saved && !state.busy && !state.saving
         ? <p role="status" className="text-sm text-muted">

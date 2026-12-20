@@ -17,6 +17,7 @@ import type { LayerGroupSuggestion, LayerSuggestion, PromptReviewChoice } from '
 import { WorkerAvailability } from '@/components/WorkerAvailability'
 import { uploadMediaAsset } from '../editor/assetUpload'
 import { AddLayerForm, type LayerPrompt } from './AddLayerForm'
+import { PersonalVideoButton } from './PersonalVideoButton'
 import { openLayerForm } from './EmptyLayerRow'
 import { DraftRecoveryPanel } from './DraftRecoveryPanel'
 import type { StarterChoices } from './LayerStyleBrowser'
@@ -351,19 +352,24 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
     const separate = presentation === 'separate' && editor.current()?.layers.find(item => item.groupId === groupId && item.kind === 'text')
     setSelected(chosen.effect ? instance + '-effect' : separate ? separate.id : groupId)
   }
-  const prompt = ({ file, ...input }: LayerPrompt) => perform(async () => {
+  const [personalEdit,setPersonalEdit] = useState<LayerPrompt | null>(null)
+  const prompt = ({ file, ...input }: LayerPrompt, fundingId?:string) => perform(async () => {
     if (file) {
       input.assetId = uploadedImages.current.get(file) ?? await uploadImage(file)
       uploadedImages.current.set(file, input.assetId)
     }
     await editor.flush()
-    const item = await layerCommand<{ layerId: string }>(editor.path + '/prompt', { ...input, frame }).finally(() => refreshBalance?.())
+    const item = await layerCommand<{ layerId: string }>(editor.path + '/prompt', { ...input, frame, fundingId }).catch(error => {
+      if (error instanceof LayerRequestError && ['KEY_REQUIRED','PERSONAL_LIMIT','POOL_PENDING','POOL_FULL'].includes(error.code)) setPersonalEdit(input)
+      throw error
+    }).finally(() => refreshBalance?.())
+    setPersonalEdit(null)
     if (!input.targetId && !input.groupId) setSelected(current => current === selected ? item.layerId : current)
     await editor.refresh()
   })
-  const retryPrompt = (runId: string) => {
+  const retryPrompt = (runId: string, fundingId?: string) => {
     if (FRAME_ID.test(runId)) void perform(async () => {
-      await layerCommand(editor.path + '/retry', { runId }).finally(() => refreshBalance?.())
+      await layerCommand(editor.path + '/retry', { runId, fundingId }).finally(() => refreshBalance?.())
       await editor.refresh()
     })
   }
@@ -545,6 +551,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
     </div>}
     {editor.error && <div role="alert" className={styles.error}>
       <p>{editor.error.message}</p>
+      {personalEdit && <PersonalVideoButton label="Continue with my key" onConfirm={id => void prompt(personalEdit,id)} />}
       {editor.error.code === 'LAYER_CONFLICT'
         ? <div className={styles.actions}><button type="button" className={styles.button} onClick={editor.reload}>Reload saved version</button><button type="button" className={styles.button} onClick={() => void perform(async () => {
           const result = await layerCommand<{ revisionId: string }>(editor.path + '/fork', { document: editor.current() })
@@ -587,7 +594,10 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
       <button type="button" className={styles.button} onClick={() => void perform(async () => {
         await layerCommand(editor.path + '/resume', {})
         await editor.refresh()
-      })}>Resume generation</button>
+      })}>Retry with Luna</button>
+      <PersonalVideoButton label="Retry with my key" onConfirm={fundingId => void perform(async () => {
+        await layerCommand(editor.path + '/resume',{fundingId}); await editor.refresh()
+      })} />
     </div>}
     {promptsPending && workerProgress && (!sceneRun || expiredLayerRun && expiredLayerRun !== sceneRun.runId) && <div className={styles.status}>
       {expiredLayerRun && <><span>Processing timed out</span>
