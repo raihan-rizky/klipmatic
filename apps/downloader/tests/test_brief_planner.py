@@ -117,6 +117,26 @@ def test_no_text_applies_only_to_the_requested_time_clause():
         direct_titles(event, brief, scene_schedule(brief, OUTPUT))
 
 
+@pytest.mark.parametrize("opening", [{"captions": False}, {"elements": [{"kind": "text"}]}])
+def test_untimed_opening_without_text_allows_a_quoted_closing_title(opening):
+    from app.hyperframes.brief_planner import direct_titles
+    first, last = direct_titles({"scenes": [opening, {"titleQuote": "30%", "titleRole": "primary"}]},
+                                'Adegan awal tanpa teks. Akhiri dengan judul “30%”.', [])["scenes"]
+    assert first.get("captions") is False and not first.get("elements")
+    assert last.get("captions", True) and last["titleQuote"] == "30%"
+
+
+@pytest.mark.parametrize("opening", ["Judul “Garis Awal” pada 0–4 detik", "0–4 detik judul “Garis Awal”"])
+def test_quoted_title_before_its_time_range_stays_in_that_shot(opening):
+    from app.hyperframes.brief_planner import direct_titles, scene_schedule
+    brief = opening + '; judul “Garis Akhir” pada 4–10 detik.'
+    schedule = scene_schedule(brief, OUTPUT)
+    event = {"scenes": [{"titleRole": "primary", "titleQuote": s} for s in ("Garis Awal", "Garis Akhir")]}
+    assert direct_titles(event, brief, schedule) == event
+    bound = direct_titles({"scenes": [{}, {}]}, brief, schedule)
+    assert [scene.get("titleQuote") for scene in bound["scenes"]] == ["Garis Awal", "Garis Akhir"]
+
+
 @pytest.mark.parametrize("captions", [False, True])
 def test_typography_role_binds_to_one_editable_title(captions):
     from app.hyperframes.storyboard import compile_storyboard_scene

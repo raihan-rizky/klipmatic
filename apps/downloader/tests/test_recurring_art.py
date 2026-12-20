@@ -90,3 +90,20 @@ def test_resolved_connector_keeps_its_paint_and_uses_only_local_targets():
     before, after = [next(layer for layer in s["slots"] if layer.get("link")) for s in scenes[:2]]
     assert after["color"] == before["color"]
     assert after["link"]["from"] == "scene-lift-right" and after["link"]["to"] == "scene-lift-trim"
+
+
+def test_recurring_assembly_scales_an_oversized_lift_without_losing_its_pose():
+    brief, intent, board = shoe_records()
+    second = board["scenes"][1]
+    second.update(camera="locked", captions=False)
+    second["instances"][0]["keyframes"] = slide(0, -.74)
+    board["scenes"].pop()
+    source, lifted = compile_shoes(brief, intent, board)["scenes"]
+    tracks = []
+    for key in ("right", "trim"):
+        old = next(item for item in source["slots"] if item["id"].endswith("-" + key))
+        new = next(item for item in lifted["slots"] if item["id"].endswith("-" + key))
+        assert new["y"] == pytest.approx((old["y"] + old["keyframes"][-1][2]) * 1.08 - .032)
+        assert new["y"] + new["keyframes"][-1][2] >= -1e-9
+        tracks.append(new["keyframes"])
+    assert tracks[0] == tracks[1] and tracks[0][-1][2] < -.018

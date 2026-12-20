@@ -2,6 +2,7 @@
 from copy import deepcopy
 
 from app.hyperframes.brief_art import animation_keys, fail, identifier
+from app.hyperframes.scene_direction import subject_center
 
 
 def translation_keys(raw):
@@ -100,24 +101,69 @@ def expand_instances(scenes):
     return expanded
 
 
-def camera_endpoint(camera, end):
-    """Normalized affine transform at either cut, matching sampleSceneCamera."""
+def camera_transform(camera, travel):
+    """Normalized affine transform at a given eased progress, matching sampleSceneCamera."""
     move, amount = camera["move"], camera["amount"]
     pan = move in ("pan-left", "pan-right")
-    zoom = amount if pan or (move == "push-in" and end) or (move == "pull-out" and not end) else 0
+    zoom = amount if pan else amount * {"push-in": travel, "pull-out": 1 - travel, "locked": 0}[move]
     focus_x = .5
     if pan:
-        focus_x = int(end) if move == "pan-right" else int(not end)
+        focus_x = travel if move == "pan-right" else 1 - travel
     return 1 + zoom, -zoom * focus_x, -zoom * .4
+
+
+def fit_carried_motion(parts, camera):
+    # An oversized shot-local translation can push a previously visible assembly
+    # out of frame. Use one factor for every part, keeping the incoming pose.
+    members = [part for part in parts if "link" not in part]
+    if not members or not any(part.get("keyframes") for part in members):
+        return
+    endpoints = [camera_transform(camera, t) for t in (0, 1)]
+
+    def clears_view(part):
+        for zoom, offset_x, offset_y in endpoints:
+            for _, dx, dy, *_ in part.get("keyframes", [[0, 0, 0]]):
+                left = offset_x + (part["x"] + dx) * zoom
+                top = offset_y + (part["y"] + dy) * zoom
+                if not (0 <= left <= 1 - part["width"] * zoom and 0 <= top <= 1 - part["height"] * zoom):
+                    return False
+        return True
+
+    if all(clears_view(part) for part in members):
+        return
+    low, high = 0., 1.
+    length = members[0]["end"] - members[0]["start"]
+    for frame in range(length):
+        t = frame / max(1, length - 1)
+        zoom, x, y = camera_transform(camera, t * t * (3 - 2 * t))
+        for part in members:
+            cx, cy = subject_center(part, 100 * t)
+            for base, size, center, shift in ((part["x"], part["width"], cx, x), (part["y"], part["height"], cy, y)):
+                delta = center - (base + size / 2)
+                minimum, maximum = -shift / zoom - base, (1 - shift) / zoom - base - size
+                if abs(delta) < 1e-10:
+                    if minimum > 1e-8 or maximum < -1e-8:
+                        fail("needs a visible incoming pose for every recurring part.")
+                else:
+                    a, b = sorted((minimum / delta, maximum / delta))
+                    low, high = max(low, a), min(high, b)
+    if high < low - 1e-8 or high <= 1e-8:
+        fail("needs room for the recurring object to move in its requested direction.")
+    for part in members:
+        for key in part.get("keyframes", []):
+            key[1] *= high
+            key[2] *= high
 
 
 def carry_pose(beat, placed, previous_scenes, camera):
     if not beat["instanceSources"]:
         return
     previous = {scene["id"]: scene for scene in previous_scenes}
-    scale, x, y = camera_endpoint(camera, False)
+    scale, x, y = camera_transform(camera, 0)
+    assemblies = {}
     for local_id, scene_id in beat["instanceSources"].items():
         part = placed[local_id]
+        assemblies.setdefault(beat["rigidParts"][local_id], []).append(part)
         source = previous[scene_id]
         old_id = source["group"]["id"] + "-" + local_id
         old = next(layer for layer in source["slots"] if layer["id"] == old_id)
@@ -125,10 +171,12 @@ def carry_pose(beat, placed, previous_scenes, camera):
             part["color"] = old["color"]
         if "link" in part:  # Its scene-local endpoints already carry the pose.
             continue
-        old_scale, old_x, old_y = camera_endpoint(source["group"]["camera"], True)
+        old_scale, old_x, old_y = camera_transform(source["group"]["camera"], 1)
         terminal = old.get("keyframes", [[100, 0, 0]])[-1]
         part.update(x=((old["x"] + terminal[1]) * old_scale + old_x - x) / scale,
                     y=((old["y"] + terminal[2]) * old_scale + old_y - y) / scale,
                     width=old["width"] * old_scale / scale, height=old["height"] * old_scale / scale)
         if not (.005 <= part["width"] <= 1 and .005 <= part["height"] <= 1):
             fail("needs more space in the new framing for the recurring object's terminal pose.")
+    for parts in assemblies.values():
+        fit_carried_motion(parts, camera)

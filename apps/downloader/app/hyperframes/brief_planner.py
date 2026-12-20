@@ -28,6 +28,15 @@ _OTHER_RANGE_PREFIX = re.compile(r"\b(?:ages?|usia|umur|harga|rp|idr)\s*$", re.I
 _OTHER_RANGE_UNIT = re.compile(r"\s*(?:%|(?:years?|tahun|rupiah|kg|km|orang|buah|pieces|items)\b)", re.I)
 _NO_TEXT = re.compile(r"\b(?:tanpa teks|no text)\b", re.I)
 _STILL_TEXT = re.compile(r"\b(?:teks diam|teks statis|still text|static text)\b", re.I)
+_TITLE_CUE = r"\b(?:judul|tulisan|teks|title|headline|caption)\s*[:=]?\s*"
+_TIME_LINK = re.compile(r"\s+(?:pada|dari|selama|from|at|for)$", re.I)
+_SHOT_INDEX = {
+    "awal": 0, "pembuka": 0, "pertama": 0, "opening": 0, "first": 0,
+    "kedua": 1, "second": 1, "ketiga": 2, "third": 2, "keempat": 3, "fourth": 3,
+    "kelima": 4, "fifth": 4, "keenam": 5, "sixth": 5,
+    "akhir": -1, "terakhir": -1, "penutup": -1, "last": -1, "closing": -1,
+}
+_LOCAL_SHOT = re.compile(r"\b(?:shot|scene|adegan)\s+([1-6])\b|\b(" + "|".join(_SHOT_INDEX) + r")\b", re.I)
 
 
 def scene_schedule(prompt, output):
@@ -43,11 +52,32 @@ def scene_schedule(prompt, output):
     return []
 
 
+def timed_clause_starts(matches, prompt):
+    # A title can precede its time range. A bare quote following a range
+    # belongs to that range unless the brief began with titles before times.
+    quotes = {m.end(): m.start() for m in _QUOTE.finditer(prompt)}
+    starts = []
+    titles_first = False
+    for index, match in enumerate(matches):
+        start = match.start()
+        prefix = prompt[:start].rstrip()
+        link = _TIME_LINK.search(prefix)
+        quote = quotes.get(link.start() if link else len(prefix))
+        if quote is not None and (index == 0 or link or titles_first):
+            cue = re.search(_TITLE_CUE + r"\Z", prompt[:quote], re.I)
+            start = cue.start() if cue else quote
+            if index == 0:
+                titles_first = True
+        starts.append(start)
+    return starts
+
+
 def contiguous_schedule(matches, output, prompt):
     if len(matches) > 6:
         return []
     frames = []
     cursor = 0
+    starts = timed_clause_starts(matches, prompt)
     for index, match in enumerate(matches):
         if not (match["prefix"] or match["suffix"]) and (
                 _OTHER_RANGE_PREFIX.search(prompt[:match.start()]) or _OTHER_RANGE_UNIT.match(prompt[match.end():])):
@@ -58,8 +88,8 @@ def contiguous_schedule(matches, output, prompt):
         start, end = (round(n * output["fps"]) for n in seconds)
         if start != cursor or end - start < MIN_SCENE_FRAMES:
             return []
-        stop = matches[index + 1].start() if index + 1 < len(matches) else len(prompt)
-        frames.append((end - start, prompt[match.end():stop], match.start()))
+        stop = starts[index + 1] if index + 1 < len(matches) else len(prompt)
+        frames.append((end - start, prompt[starts[index]:stop], starts[index]))
         cursor = end
     return frames if cursor == output["duration"] * output["fps"] else []
 
@@ -68,12 +98,32 @@ def requested_durations(prompt, output):
     return [item[0] for item in scene_schedule(prompt, output)]
 
 
+def untimed_text_omissions(prompt, scenes):
+    omitted = set()
+    for sentence in re.split(r"[.!?;\n]", _QUOTE.sub("", prompt)):
+        if not _NO_TEXT.search(sentence):
+            continue
+        shots = list(_LOCAL_SHOT.finditer(sentence))
+        if not shots:
+            return set(range(len(scenes)))
+        if len(shots) == 1:
+            number, ordinal = shots[0].groups()
+            index = int(number) - 1 if number else _SHOT_INDEX[ordinal.lower()]
+            omitted.add(index if index >= 0 else len(scenes) - 1)
+        else:
+            # A sentence can describe several shots. Keep the planner's per-shot
+            # direction when the omission cannot be bound to one of them.
+            omitted.update(i for i, scene in enumerate(scenes) if scene.get("captions") is False)
+    return omitted
+
+
 def direct_titles(event, prompt, schedule):
     scenes = event.get("scenes")
     if not isinstance(scenes, list) or not all(isinstance(scene, dict) for scene in scenes):
         return event
     timed = bool(schedule) and len(schedule) == len(scenes)
     preamble = prompt[:schedule[0][2]] if timed else ""
+    omissions = set() if timed else untimed_text_omissions(prompt, scenes)
     directed = []
     for index, original in enumerate(scenes):
         scene = dict(original)
@@ -82,7 +132,7 @@ def direct_titles(event, prompt, schedule):
             fail("needs a supported title role.")
         clause = schedule[index][1] if timed else prompt
         instructions = _QUOTE.sub("", preamble + " " + clause)
-        if _NO_TEXT.search(instructions):
+        if index in omissions or (timed and _NO_TEXT.search(instructions)):
             scene["captions"] = False
             if isinstance(scene.get("elements"), list):
                 scene["elements"] = [item for item in scene["elements"] if not isinstance(item, dict) or item.get("kind") != "text"]
@@ -92,7 +142,7 @@ def direct_titles(event, prompt, schedule):
         quote = scene.get("titleQuote")
         if quote is not None and (not isinstance(quote, str) or quote not in quotes):
             fail("needs titleQuote copied exactly from the matching shot in the brief.")
-        literal_title = role or re.search(r'''\b(?:judul|tulisan|teks|title|headline|caption)\s*[:=]?\s*["“'‘]''', clause, re.I)
+        literal_title = role or re.search(_TITLE_CUE + r'''["“'‘]''', clause, re.I)
         if literal_title and len(quotes) == 1 and (timed or len(scenes) == 1):
             scene["titleQuote"] = quotes[0]
         directed.append(scene)
