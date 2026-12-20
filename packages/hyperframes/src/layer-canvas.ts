@@ -6,6 +6,7 @@ import { layoutGeneratedText, paintGeneratedText, type GeneratedTextLayout } fro
 import { drawAction } from './action-scene/main'
 import { drawMotion, planMotion } from './action-scene/motion-painter'
 import { layerArt } from './layer-art-render'
+import { sampleSceneCamera } from './scene-camera'
 
 export type LayerCanvasContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 export type LayerCanvasSurface = HTMLCanvasElement | OffscreenCanvas
@@ -128,9 +129,10 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
     const target = (name: Effect['effect']) => effects.filter(effect => effect.effect === name &&
       (effect.targetId === layer.id || (layer.groupId && effect.targetId === layer.groupId)) && canvasEffectActive(scene, effect, frame, timing)).at(-1)
     const rise = target('rise'), focus = target('focus')
-    if (layer.textFit) {
+    if (layer.textFit || (layer.subtitleAnimation && layer.subtitleAnimation !== 'none')) {
       const motion = (effect?: Effect) => effect && { progress: ease(progress(effect, frame, timing)), amount: effect.intensity * effect.opacity }
-      paintGeneratedText(ctx, layer, fittedLayout(ctx, layer, w, h), w, h, { rise: motion(rise), focus: motion(focus) })
+      paintGeneratedText(ctx, layer, fittedLayout(ctx, layer, w, h), w, h, { rise: motion(rise), focus: motion(focus) },
+        { ...canvasTimingFor(layer, timing), frame, fps: scene.output.fps })
       return
     }
     const fontSize = layer.size * unit
@@ -266,7 +268,16 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
     if (!canvasItemVisible(group, frame, timing)) return
     groupSurface ??= surface(width, height)
     groupSurface.clearRect(0, 0, width, height)
-    for (const layer of layers) drawLayer(groupSurface, layer, frame, motion, timing, position)
+    const interval = canvasTimingFor(group, timing)
+    for (const layer of layers) {
+      const camera = sampleSceneCamera(group.camera, layer, frame, interval)
+      if (camera) {
+        groupSurface.save()
+        groupSurface.transform(camera.scale, 0, 0, camera.scale, camera.x * width, camera.y * height)
+      }
+      drawLayer(groupSurface, layer, frame, motion, timing, position)
+      if (camera) groupSurface.restore()
+    }
     context.save()
     context.globalAlpha *= group.opacity
     const x = position?.id === group.id ? position.x : group.x

@@ -67,19 +67,24 @@ def automatic_cues(storyboard, fps):
             continue
         motions = []
         reveals = []
+        group = beat["group"]
         for item in beat.get("slots", []):
             keys = item.get("keyframes", [])
             if item.get("hidden") or item["kind"] not in ("shape", "image"):
                 continue
+            left = item.get("start", group["start"])
+            right = item.get("end", group["end"])
+            def scene_time(percent):
+                return ((left - group["start"]) * 100 + (right - left) * percent) / (group["end"] - group["start"])
+
             for start, end in zip(keys, keys[1:]):
                 if start[5] * start[6] < .2 and end[5] * end[6] > .8:
-                    reveals.append(end[0])
+                    reveals.append(scene_time(end[0]))
                 distance = math.hypot(end[1] - start[1], end[2] - start[2])
                 if distance > .01 and max(start[5], end[5]) > 0 and max(start[6], end[6]) > 0:
-                    motions.append((distance, start[0], end[0]))
+                    motions.append((distance, scene_time(start[0]), scene_time(end[0])))
 
         scene = {"sceneId": beat["id"]}
-        group = beat["group"]
         sweep = motions or cuts.get(group["id"]) == "wipe"
         onset = min((motion[1] for motion in motions), default=0)
         cues.append({**scene, "soundId": "builtin:sfx:whoosh" if sweep else "builtin:sfx:pop", "at": onset})

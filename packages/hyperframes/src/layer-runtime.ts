@@ -4,6 +4,7 @@ import type { GeneratedTextLayout, TextMotion, layoutGeneratedText, paintGenerat
 import type { drawAction } from './action-scene/main'
 import type { drawMotion, planMotion } from './action-scene/motion-painter'
 import type { layerArtRenderer } from './layer-art-render'
+import type { sampleSceneCamera } from './scene-camera'
 
 export type LayerTiming = Pick<Layer, 'id' | 'start' | 'end'>
 export type LayerTimingOverride = LayerTiming | readonly LayerTiming[]
@@ -17,12 +18,14 @@ interface LayerRuntimeVisuals {
   drawMotion?: typeof drawMotion
   planMotion?: typeof planMotion
   art?: ReturnType<typeof layerArtRenderer>
+  camera?: typeof sampleSceneCamera
 }
 
 // The isolated renderer embeds this function. Keep browser dependencies inside it.
 export function mountComposition(root: HTMLElement, scene: Composition, images: Record<string, string>, visuals?: LayerRuntimeVisuals): { seek(frame: number, preview?: LayerTiming): void } {
   const nodes = new Map<string, HTMLElement>()
   const groupNodes = new Map<string, HTMLElement>()
+  const cameraNodes = new Map<string, HTMLElement>()
   const effects = scene.layers.filter(layer => layer.kind === 'effect')
   const splitting = new Map<string, Set<'letters' | 'words'>>()
   const textTargets = new Map<string, string[]>()
@@ -67,6 +70,7 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
       position: 'absolute', inset: '0',
       transform: 'translate(' + length(group.x, width) + ',' + length(group.y, height) + ') scale(' + group.scale + ')',
       opacity: String(group.opacity), isolation: 'isolate',
+      ...(group.camera && group.camera.move !== 'locked' && group.camera.amount > 0 && { overflow: 'hidden' }),
     })
     groupNodes.set(group.id, node)
     root.append(node)
@@ -167,7 +171,7 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
         }
         break
       case 'text': {
-        if (layer.textFit && visuals) {
+        if ((layer.textFit || (layer.subtitleAnimation && layer.subtitleAnimation !== 'none')) && visuals) {
           const canvas = stage.createElement('canvas')
           canvas.width = Math.ceil(layer.width * width)
           canvas.height = Math.ceil(layer.height * height)
@@ -219,7 +223,15 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
         break
       }
     }
-    parent(layer).append(node)
+    const group = scene.groups.find(item => item.id === layer.groupId)
+    const container = parent(layer)
+    if (group && visuals?.camera?.(group.camera, layer, group.start, group)) {
+      const wrapper = stage.createElement('div')
+      Object.assign(wrapper.style, { position: 'absolute', inset: '0', transformOrigin: '0 0' })
+      wrapper.append(node)
+      container.append(wrapper)
+      cameraNodes.set(layer.id, wrapper)
+    } else container.append(node)
     nodes.set(layer.id, node)
   }
 
@@ -253,6 +265,12 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
       const node = nodes.get(layer.id)
       if (!node) continue
       node.style.display = visible(layer) ? '' : 'none'
+      const wrapper = cameraNodes.get(layer.id)
+      if (wrapper) {
+        const group = scene.groups.find(item => item.id === layer.groupId)!
+        const camera = visuals?.camera?.(group.camera, layer, frame, timing(group))
+        wrapper.style.transform = camera ? 'translate(' + length(camera.x, width) + ',' + length(camera.y, height) + ') scale(' + camera.scale + ')' : ''
+      }
       node.style.transform = ''
       node.style.opacity = String(layer.opacity)
       node.style.filter = ''
@@ -391,7 +409,8 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
           return { progress: ease((frame - start) / Math.max(1, end - start - 1)), amount: effect.intensity * effect.opacity }
         }
         item.context.clearRect(0, 0, item.context.canvas.width, item.context.canvas.height)
-        visuals.paintText(item.context, layer, item.layout, layer.width * width, layer.height * height, { rise: motion('rise'), focus: motion('focus') })
+        visuals.paintText(item.context, layer, item.layout, layer.width * width, layer.height * height,
+          { rise: motion('rise'), focus: motion('focus') }, { ...timing(layer), frame, fps: scene.output.fps })
       }
     }
   }

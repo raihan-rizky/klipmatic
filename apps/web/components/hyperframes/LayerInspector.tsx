@@ -3,7 +3,8 @@ import { useBalance, AllowanceStatus } from './Allowance'
 
 import { Eye, EyeOff, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { EFFECTS, LAYER_FONTS, SHAPES, type Composition, type Layer, type LayerGroup, type Presentation } from '../../../../packages/hyperframes/src/layers'
+import { EFFECTS, LAYER_FONTS, SHAPES, SUBTITLE_ANIMATIONS, type Composition, type Layer, type LayerGroup, type Presentation } from '../../../../packages/hyperframes/src/layers'
+import { CAMERA_MOVES } from '../../../../packages/hyperframes/src/scene-camera'
 import { actionPoses, actionShots, actionStages, type ActionActor, type ActionKey, type ActionScene } from '../../../../packages/hyperframes/src/action-scene/data'
 import type { LayerGroupSuggestion, LayerSuggestion, PromptReviewChoice } from '@/lib/hyperframes/layers'
 import type { LayerGenerationRun } from '@/lib/hyperframes/generationProgress'
@@ -326,6 +327,30 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
           <textarea className={styles.field} rows={3} maxLength={1200} value={layer.text}
             onChange={event => edit({ text: event.target.value }, textSession)} onBlur={() => onEndEdit(textSession)} />
         </label>}
+        {layer?.kind === 'text' && <label className={styles.label}>Subtitle animation
+          <select className={styles.field} value={layer.subtitleAnimation ?? 'none'} onChange={event => {
+            const subtitleAnimation = SUBTITLE_ANIMATIONS.find(value => value === event.target.value)
+            if (subtitleAnimation) edit({ subtitleAnimation })
+          }}>
+            <option value="none">None</option><option value="fade-up">Fade up</option>
+            <option value="word-reveal">Word by word</option><option value="line-wipe">Line wipe</option>
+          </select>
+        </label>}
+        {group && <fieldset className={styles.timingFields}>
+          <legend>2D camera</legend>
+          <div className={styles.fields}>
+            <label className={styles.label}>Camera move<select className={styles.field} value={group.camera?.move ?? 'locked'}
+              onChange={event => {
+                const move = CAMERA_MOVES.find(value => value === event.target.value)
+                if (move) onGroup(group.id, { camera: { move, amount: group.camera?.amount ?? .08 } })
+              }}>
+              <option value="locked">Locked</option><option value="push-in">Push in</option><option value="pull-out">Pull back</option>
+              <option value="pan-left">Pan left</option><option value="pan-right">Pan right</option>
+            </select></label>
+            {group.camera && group.camera.move !== 'locked' && <Numeric label="Travel (%)" min={0} max={16}
+              value={Math.round(group.camera.amount * 100)} onChange={value => onGroup(group.id, { camera: { ...group.camera!, amount: value / 100 } })} />}
+          </div>
+        </fieldset>}
         {((suggestion && !suggestion.applied) || (starterSuggestion && !starterSuggestion.applied)) && canPrompt &&
           <button type="button" className={styles.inlineAction} onClick={() => setMode('prompt')}>Review prompt result</button>}
         <label className={styles.visibilityField}>{item.hidden || parent?.hidden ? <EyeOff aria-hidden size={17} /> : <Eye aria-hidden size={17} />}

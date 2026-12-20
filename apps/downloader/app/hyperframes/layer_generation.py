@@ -24,6 +24,7 @@ from app.hyperframes.metering import log_threshold, metered_records
 from app.hyperframes.lease import LeaseHeartbeat, assert_lease
 from app.hyperframes.motion_graphics import motion_graphics_guidance
 from app.hyperframes.provider import hyperframe_provider
+from app.hyperframes.scene_direction import SUBTITLE_ANIMATIONS
 from app.hyperframes.sound_cues import (
     apply_sound_cues, automatic_cues, plan_sound_cues, sound_catalog, sound_direction, sync_mechanical_cues,
 )
@@ -120,6 +121,8 @@ def normalize_layer(raw, expected, frames, image_ids, fonts, valid_targets, base
             invalid("Gunakan warna heksadesimal pada lapisan.")
         result["color"] = color.lower()
     if kind == "text":
+        if value.get("subtitleAnimation") is not None:
+            result["subtitleAnimation"] = choice(value["subtitleAnimation"], SUBTITLE_ANIMATIONS)
         result.update(
             text=name(value.get("text", ""), 1200, True), font=choice(value.get("font", "Inter"), fonts),
             weight=number(value.get("weight", 700), 100, 900, True),

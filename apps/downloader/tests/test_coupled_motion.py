@@ -11,12 +11,12 @@ from app.hyperframes.sound_cues import automatic_cues, plan_sound_cues, sync_mec
 OUTPUT = {"width": 1080, "height": 1920, "duration": 10, "fps": 30}
 
 
-def plan_for(coupling, *, mechanism=None, elements=None, output=OUTPUT, style="auto"):
+def plan_for(coupling, *, mechanism=None, elements=None, output=OUTPUT, style="auto", **direction):
     intent = brief_intent({"mode": "visual", "coupling": coupling, "subjects": [
         {"id": "a", "evidence": "penggerak"}, {"id": "b", "evidence": "pengikut"},
     ]}, "penggerak dan pengikut")
     scene = {"id": "press", "subjects": ["a", "b"], "name": "Kontak", "shot": "detail", "weight": 2,
-             "before": "Diam", "action": "Penggerak mendorong", "payoff": "Terkunci", "elements": elements or []}
+             "before": "Diam", "action": "Penggerak mendorong", "payoff": "Terkunci", "elements": elements or [], **direction}
     if mechanism:
         scene["mechanism"] = {"driver": "a", "follower": "b", **mechanism}
     request = {"profile": {"id": style, "version": 1}}
@@ -136,6 +136,40 @@ def test_custom_sound_follows_nearest_valid_contact_and_invalid_selection_uses_d
     cues = sync_mechanical_cues(selected, plan, 30)
     assert cues[1] == {**selected[0], "at": 11}
     assert sync_mechanical_cues([{"soundId": []}], plan, 30) == automatic_cues(plan, 30)
+
+
+def test_scene_direction_preserves_the_mechanism_and_marks_the_actual_moving_part():
+    mechanism = {"type": "interlock"}
+    scene = plan_for("interlock", mechanism=mechanism, camera="pan-right", subtitleAnimation="word-reveal",
+                     graphic={"style": "ring", "target": "slider"})["scenes"][0]
+    original = plan_for("interlock", mechanism=mechanism)["scenes"][0]
+    mark, caption = scene["slots"][-2:]
+    assert scene["group"]["camera"] == {"move": "pan-right", "amount": .08}
+    assert caption["subtitleAnimation"] == "word-reveal" and mark["kind"] == "shape"
+    assert scene["slots"][:-2] == original["slots"][:-1]
+    assert mark["id"] in scene["authoredIds"] and mark["keyframes"][-1][5] == 0
+    at = 100 * mark["start"] / 299
+    assert min(abs(at - contact) for contact in scene["contacts"]) < .2
+    slider = next(layer for layer in scene["slots"] if layer["name"] == "Slider")
+    assert mark["y"] + mark["height"] / 2 == pytest.approx(slider["y"] + slider["height"] / 2 + value_at(slider, at, 2))
+    assert mark["width"] * 1080 == pytest.approx(mark["height"] * 1920)
+    assert plan_for("drive", elements=parts(), camera="locked", captions=False)["scenes"][0]["slots"][-1]["kind"] == "shape"
+
+
+def test_graphic_resolves_a_subject_to_its_single_visible_object():
+    scene = plan_for("gears", mechanism={"type": "gears"}, graphic={"style": "ring", "target": "b"})["scenes"][0]
+    gear = next(item for item in scene["slots"] if item["id"].endswith("-driven"))
+    mark = scene["slots"][-2]
+    assert mark["x"] + mark["width"] / 2 == pytest.approx(gear["x"] + gear["width"] / 2)
+    with pytest.raises(VisualDirectionError, match="slider"):
+        plan_for("interlock", mechanism={"type": "interlock"}, graphic={"style": "ring", "target": "a"})
+
+
+@pytest.mark.parametrize("direction", [{"camera": "orbit"}, {"subtitleAnimation": "unknown"},
+                                       {"graphic": {"style": "rays", "target": "missing"}}])
+def test_invalid_scene_direction_requests_repair(direction):
+    with pytest.raises(VisualDirectionError):
+        plan_for("drive", elements=parts(), **direction)
 
 
 def test_driven_button_keeps_a_separate_attached_indicator_through_contact_and_return():

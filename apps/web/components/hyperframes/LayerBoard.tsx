@@ -6,6 +6,7 @@ import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { detachLayer, FRAME_ID, makeLayer, makeSoundLayer, mergeComposition, parseComposition, type Composition, type Layer, type LayerGroup, type VisualLayerKind, type Presentation } from '../../../../packages/hyperframes/src/layers'
 import { getLayerSoundSegments, type LayerSoundSegment } from '../../../../packages/hyperframes/src/layer-audio'
+import { makeGraphicAccent, type GraphicAccent } from '../../../../packages/hyperframes/src/graphic-accents'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { insertLayerModule, LAYER_MODULES } from '../../../../packages/hyperframes/src/layer-modules'
 import { findSceneCuts, sceneTransitionKey, type SceneCut, type SceneTransition } from '../../../../packages/hyperframes/src/scene-transitions'
@@ -41,7 +42,7 @@ const Canvas = dynamic(() => import('./LayerCanvas'), { ssr: false, loading: () 
 const Inspector = dynamic(() => import('./LayerInspector'), { ssr: false, loading: () => <div className={styles.inspectorSkeleton} role="status" aria-label="Loading layer properties" /> })
 const StyleBrowser = dynamic(() => import('./LayerStyleBrowser'), { ssr: false })
 
-export type InitialLayerAction = { kind: 'manual'; layer: VisualLayerKind } | { kind: 'sound'; soundId: string } |
+export type InitialLayerAction = { kind: 'manual'; layer: VisualLayerKind; graphic?: GraphicAccent } | { kind: 'sound'; soundId: string } |
   { kind: 'prompt'; input: LayerPrompt } | { kind: 'preset'; id: string; presentation: Presentation; options?: StarterChoices }
 
 export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEnabled, exportMode = 'legacy', targetExportId, initialAction, saveGuard, onAction, onStyle, onFork, onSaved }: {
@@ -314,10 +315,24 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
       layers: current.layers.map(item => item.groupId === group.id ? { ...item, start: item.start + shift, end: item.end + shift } : item),
     }))
   }
-  const add = (kind: VisualLayerKind) => {
-    const fresh = makeLayer(kind, crypto.randomUUID(), frame, limit)
-    const added = change(current => ({ ...current, layers: kind === 'background' ? [fresh, ...current.layers] : [...current.layers, fresh] }))
-    if (added) setSelected(fresh.id)
+  const add = (kind: VisualLayerKind, graphic?: GraphicAccent) => {
+    const id = crypto.randomUUID()
+    const added = change(current => {
+      if (graphic) {
+        const active = current.groups.find(item => item.scene && !item.hidden && item.start <= frame && frame < item.end)
+        const groupId = active?.id ?? null
+        const caption = current.layers.find(item => item.groupId === groupId && item.kind === 'text')
+        const fresh = makeGraphicAccent(graphic, id, frame, active?.end ?? limit, current.output,
+          caption?.kind === 'text' ? caption.color : '#eeae35')
+        fresh.groupId = groupId
+        const layers = [...current.layers]
+        layers.splice(caption ? layers.indexOf(caption) : layers.length, 0, fresh)
+        return { ...current, layers }
+      }
+      const fresh = makeLayer(kind, id, frame, limit)
+      return { ...current, layers: kind === 'background' ? [fresh, ...current.layers] : [...current.layers, fresh] }
+    })
+    if (added) setSelected(id)
     return added
   }
   const addSound = (soundId: string) => {
@@ -385,7 +400,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   useEffect(() => {
     if (!scene || !initialAction || didInitialAction.current) return
     didInitialAction.current = true
-    if (initialAction.kind === 'manual') add(initialAction.layer)
+    if (initialAction.kind === 'manual') add(initialAction.layer, initialAction.graphic)
     if (initialAction.kind === 'sound') addSound(initialAction.soundId)
     if (initialAction.kind === 'prompt') void prompt(initialAction.input)
     if (initialAction.kind === 'preset') insert(initialAction.id, initialAction.presentation, initialAction.options)
