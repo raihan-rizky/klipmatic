@@ -3,6 +3,7 @@ import type { BundleAsset, SourceBundle } from './contracts'
 import { parseComposition, type Composition } from './layers'
 import { mountComposition } from './layer-runtime'
 import { layerArtRenderer } from './layer-art-render'
+import { sampleSceneCamera } from './scene-camera'
 import { findSceneCuts, sampleSceneTransition } from './scene-transitions'
 import { layoutGeneratedText, paintGeneratedText } from './generated-text'
 import { actionCameras } from './action-scene/cameras'
@@ -52,7 +53,8 @@ export function compileLayerBundle(input: Composition, assets: BundleAsset[], im
     ...motionScript,
     'const art = ' + (hasArtwork ? '(' + layerArtRenderer.toString() + ')()' : 'undefined') + ';',
     'const visuals = { cuts: ' + JSON.stringify(findSceneCuts(scene)) + ', sampleCut: (' + sampleSceneTransition.toString() +
-      '), layoutText: (' + layoutGeneratedText.toString() + '), paintText: (' + paintGeneratedText.toString() + '), drawAction, planMotion, drawMotion, art };',
+      '), layoutText: (' + layoutGeneratedText.toString() + '), paintText: (' + paintGeneratedText.toString() +
+      '), camera: (' + sampleSceneCamera.toString() + '), drawAction, planMotion, drawMotion, art };',
     'const player = mount(document.getElementById("scene"), scene, images, visuals);',
     'const clock = { frame: 0 };',
     'const timeline = gsap.timeline({ paused: true });',

@@ -3,6 +3,8 @@ import math
 from functools import lru_cache
 from pathlib import Path
 
+from app.hyperframes.mechanism_art import FINISH
+
 
 MAX_SOUND_LAYERS = 12
 
@@ -34,6 +36,25 @@ def sound_direction(guided: bool, grouped_preset: bool = False) -> str:
     )
 
 
+def contact_cues(beat, capacity, fps):
+    """Accent actual engagements, reserving room for a final mechanical stop."""
+    contacts = beat["contacts"]
+    group = beat["group"]
+    seconds = (group["end"] - group["start"]) / fps
+    if beat["mechanism"] == "drive":
+        return [{"sceneId": beat["id"], "at": at, "soundId": "builtin:sfx:lever-throw"}
+                for at in contacts[:capacity]]
+    count = min(len(contacts), capacity - 1, max(1, round(seconds)))
+    sound = "tooth-lock" if beat["mechanism"] == "interlock" else "gear-mesh"
+    accents = []
+    for i in range(count):
+        index = round(i * (len(contacts) - 1) / max(1, count - 1))
+        at = contacts[index]
+        if (FINISH - at) * seconds / 100 >= .16:
+            accents.append({"sceneId": beat["id"], "at": at, "soundId": "builtin:sfx:" + sound})
+    return [*accents, {"sceneId": beat["id"], "at": FINISH, "soundId": "builtin:sfx:axle-stop"}]
+
+
 def automatic_cues(storyboard, fps):
     if not storyboard:
         return [{"soundId": "builtin:sfx:pop", "at": 0}]
@@ -41,21 +62,29 @@ def automatic_cues(storyboard, fps):
     cues = []
     cuts = {cut["toGroupId"]: cut["style"] for cut in storyboard.get("transitions", [])}
     for beat in storyboard["scenes"]:
+        if beat.get("mechanism"):
+            cues.extend(contact_cues(beat, MAX_SOUND_LAYERS // len(storyboard["scenes"]), fps))
+            continue
         motions = []
         reveals = []
+        group = beat["group"]
         for item in beat.get("slots", []):
             keys = item.get("keyframes", [])
             if item.get("hidden") or item["kind"] not in ("shape", "image"):
                 continue
+            left = item.get("start", group["start"])
+            right = item.get("end", group["end"])
+            def scene_time(percent):
+                return ((left - group["start"]) * 100 + (right - left) * percent) / (group["end"] - group["start"])
+
             for start, end in zip(keys, keys[1:]):
                 if start[5] * start[6] < .2 and end[5] * end[6] > .8:
-                    reveals.append(end[0])
+                    reveals.append(scene_time(end[0]))
                 distance = math.hypot(end[1] - start[1], end[2] - start[2])
                 if distance > .01 and max(start[5], end[5]) > 0 and max(start[6], end[6]) > 0:
-                    motions.append((distance, start[0], end[0]))
+                    motions.append((distance, scene_time(start[0]), scene_time(end[0])))
 
         scene = {"sceneId": beat["id"]}
-        group = beat["group"]
         sweep = motions or cuts.get(group["id"]) == "wipe"
         onset = min((motion[1] for motion in motions), default=0)
         cues.append({**scene, "soundId": "builtin:sfx:whoosh" if sweep else "builtin:sfx:pop", "at": onset})
@@ -68,6 +97,29 @@ def automatic_cues(storyboard, fps):
             accent = "builtin:sfx:bell" if reveals else "builtin:sfx:click"
             cues.append({**scene, "soundId": accent, "at": landing})
     return cues
+
+
+def sync_mechanical_cues(cues, storyboard, fps):
+    if not storyboard or not any(beat.get("mechanism") for beat in storyboard["scenes"]):
+        return cues
+    proposed = cues if isinstance(cues, list) else []
+    synced = []
+    slots = MAX_SOUND_LAYERS // len(storyboard["scenes"])
+    for beat in storyboard["scenes"]:
+        choices = [cue for cue in proposed if isinstance(cue, dict) and cue.get("sceneId") == beat["id"]
+                   and isinstance(cue.get("soundId"), str) and cue["soundId"] in sound_catalog()
+                   and type(cue.get("at")) in (int, float) and 0 <= cue["at"] < 100]
+        if not beat.get("mechanism"):
+            synced.extend(choices[:slots] or automatic_cues({"scenes": [beat]}, fps))
+            continue
+        contacts = contact_cues(beat, slots, fps)
+        # Place short selected accents at the nearest real contact and keep
+        # the remaining engagements audible even if the provider sent one cue.
+        for choice in choices[:slots]:
+            nearest = min(contacts, key=lambda cue: abs(cue["at"] - choice["at"]))
+            nearest["soundId"] = choice["soundId"]
+        synced.extend(contacts)
+    return synced
 
 
 def plan_sound_cues(cues, output: dict, storyboard: dict | None, *, preset_group: dict | None = None,

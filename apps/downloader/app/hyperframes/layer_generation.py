@@ -25,7 +25,10 @@ from app.hyperframes.personal_stream import load_personal_key
 from app.hyperframes.lease import LeaseHeartbeat, assert_lease
 from app.hyperframes.motion_graphics import motion_graphics_guidance
 from app.hyperframes.provider import hyperframe_provider
-from app.hyperframes.sound_cues import apply_sound_cues, automatic_cues, plan_sound_cues, sound_catalog, sound_direction
+from app.hyperframes.scene_direction import SUBTITLE_ANIMATIONS
+from app.hyperframes.sound_cues import (
+    apply_sound_cues, automatic_cues, plan_sound_cues, sound_catalog, sound_direction, sync_mechanical_cues,
+)
 from app.hyperframes.storyboard import compile_storyboard_scene, fits_text_limit, invalid_storyboard, plan_storyboard, readable_color
 from app.queue import Job
 from app.storage import Storage, storage_from_env
@@ -119,6 +122,8 @@ def normalize_layer(raw, expected, frames, image_ids, fonts, valid_targets, base
             invalid("Gunakan warna heksadesimal pada lapisan.")
         result["color"] = color.lower()
     if kind == "text":
+        if value.get("subtitleAnimation") is not None:
+            result["subtitleAnimation"] = choice(value["subtitleAnimation"], SUBTITLE_ANIMATIONS)
         result.update(
             text=name(value.get("text", ""), 1200, True), font=choice(value.get("font", "Inter"), fonts),
             weight=number(value.get("weight", 700), 100, 900, True),
@@ -576,11 +581,31 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering, *, skip_reason=No
 def checkpoint_sound_plan(conn, job, run, event, output, storyboard=None):
     if run["mode"] != "scene" or not run.get("soundEffects") or run.get("soundPlan") or run.get("publishedSoundIds"):
         return
-    cues = plan_sound_cues(event.get("cues"), output, storyboard, preset_group=run.get("soundGroup"),
+    requested = sync_mechanical_cues(event.get("cues"), storyboard, output["fps"])
+    prompt = run.get("prompt", "").casefold()
+    soft_pop = storyboard and ("pop lembut" in prompt or "soft pop" in prompt)
+    cues = plan_sound_cues(requested, output, storyboard, preset_group=run.get("soundGroup"),
                            run_id=job.payload["run_id"])
-    if not cues:
+    if not cues and not soft_pop:
         cues = plan_sound_cues(automatic_cues(storyboard, output["fps"]), output, storyboard, preset_group=run.get("soundGroup"),
                                run_id=job.payload["run_id"])
+    if soft_pop:
+        if not any(cue["layer"]["soundId"] == "builtin:sfx:pop" for cue in cues):
+            accents = []
+            for beat in storyboard["scenes"]:
+                if beat.get("mechanism"):
+                    # Substitute a contact accent so the final stop still has a sound slot.
+                    first = min((cue for cue in requested if cue["sceneId"] == beat["id"]),
+                                key=lambda cue: cue["at"], default=None)
+                    if first is not None:
+                        first["soundId"] = "builtin:sfx:pop"
+                        continue
+                accents.append({"sceneId": beat["id"], "soundId": "builtin:sfx:pop", "at": 0})
+            cues = plan_sound_cues(accents + (requested if isinstance(requested, list) else []),
+                                   output, storyboard, run_id=job.payload["run_id"])
+        for cue in cues:
+            if cue["layer"]["soundId"] == "builtin:sfx:pop":
+                cue["layer"]["volume"] = .30
     assert_lease(conn, job)
     conn.execute("update hyperframe_layer_runs set request=request || %s where id=%s",
                  (Jsonb({"soundPlan": cues}), job.payload["run_id"]))

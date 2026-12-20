@@ -4,7 +4,7 @@ type TextMetrics = { width: number; ascent: number; descent: number }
 export type TextMeasurer = (text: string, fontSize: number) => TextMetrics
 type TextBox = { width: number; height: number; unit: number }
 export interface GeneratedTextLayout {
-  lines: Array<{ text: string; baseline: number }>
+  lines: Array<{ text: string; baseline: number; wordEnds?: number[] }>
   fontSize: number
   needsReview: boolean
 }
@@ -33,7 +33,10 @@ export function layoutGeneratedText(layer: TextLayer, box: TextBox, measure: Tex
       const baseline = bottom + metrics.ascent
       inkBottom = baseline + metrics.descent
       bottom += Math.max(size * 1.12, metrics.ascent + metrics.descent + size * .06)
-      lines.push({ text: line, baseline })
+      const wordEnds = layer.subtitleAnimation === 'word-reveal'
+        ? segments(line).filter(part => part.segment.trim()).map(part => part.index + part.segment.length)
+        : undefined
+      lines.push({ text: line, baseline, ...(wordEnds && { wordEnds }) })
       return metrics.width <= box.width && inkBottom <= box.height
     }
     for (const paragraph of text.split(/\r\n|\r|\n/u)) {
@@ -73,6 +76,25 @@ export function layoutGeneratedText(layer: TextLayer, box: TextBox, measure: Tex
         low = fontSize + 1
       } else high = fontSize - 1
     }
+    // Balance centered two-line subtitles once, at their final font size.
+    // An explicit line break belongs to the author and takes precedence.
+    if (layer.subtitleAnimation != null && layer.align === 'center' && best.lines.length === 2 && !/[\r\n]/u.test(text)) {
+      const upper = best.lines[0]!.text, lower = best.lines[1]!.text
+      const widthOf = (line: string) => measure(line, best.fontSize).width
+      let widest = Math.max(widthOf(upper), widthOf(lower))
+      let balanced: string | undefined
+      for (const part of segments(upper)) {
+        if (!part.index || !part.segment.trim()) continue
+        const first = text.slice(0, part.index).trimEnd(), second = text.slice(part.index)
+        const candidate = Math.max(widthOf(first), widthOf(second))
+        if (candidate < widest) {
+          widest = candidate
+          balanced = first + '\n' + second
+        }
+      }
+      const lines = balanced && linesAt(balanced, best.fontSize, readingLimit)
+      if (lines && lines.length === 2) best.lines = lines
+    }
     return best
   }
 
@@ -110,7 +132,8 @@ export function layoutGeneratedText(layer: TextLayer, box: TextBox, measure: Tex
 export type TextMotion = { progress: number; amount: number }
 
 export function paintGeneratedText(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, layer: TextLayer,
-  layout: GeneratedTextLayout, width: number, height: number, motion?: { rise?: TextMotion; focus?: TextMotion }) {
+  layout: GeneratedTextLayout, width: number, height: number, motion?: { rise?: TextMotion; focus?: TextMotion },
+  clock?: { frame: number; start: number; end: number; fps: number }) {
   ctx.save()
   ctx.beginPath()
   ctx.rect(0, 0, width, height)
@@ -124,12 +147,36 @@ export function paintGeneratedText(ctx: CanvasRenderingContext2D | OffscreenCanv
   ctx.textAlign = layer.align
   ctx.textBaseline = 'alphabetic'
   const anchor = layer.align === 'right' ? width : layer.align === 'center' ? width / 2 : 0
-  for (const line of layout.lines) {
+  // Lay out the entire subtitle first. Revealing words must never reflow a line.
+  const entrance = clock ? Math.min(clock.fps * .75, (clock.end - clock.start - 1) / 3) : 0
+  const progress = clock && entrance > 0 ? Math.max(0, Math.min(1, (clock.frame - clock.start) / entrance)) : 1
+  const style = progress < 1 ? layer.subtitleAnimation : null
+  const words = style === 'word-reveal' ? layout.lines.reduce((count, line) => count + (line.wordEnds?.length ?? 0), 0) : 0
+  let remaining = Math.ceil(words * progress)
+  for (const [row, line] of layout.lines.entries()) {
     ctx.save()
     const rise = motion?.rise, focus = motion?.focus
     const lift = rise ? rise.amount * (1 - rise.progress) : 0
     const blur = focus ? focus.amount * (1 - focus.progress) : 0
     ctx.globalAlpha *= (1 - lift) * (1 - blur)
+    if (style === 'fade-up') {
+      const rest = (1 - progress) ** 3
+      ctx.globalAlpha *= 1 - rest
+      ctx.translate(0, layout.fontSize * .20 * rest)
+    } else if (style === 'word-reveal' || style === 'line-wipe') {
+      const full = ctx.measureText(line.text).width
+      let extent = full * Math.max(0, Math.min(1, progress * layout.lines.length - row))
+      if (style === 'word-reveal' && line.wordEnds) {
+        const count = Math.min(remaining, line.wordEnds.length)
+        extent = count ? ctx.measureText(line.text.slice(0, line.wordEnds[count - 1])).width : 0
+        remaining -= count
+      }
+      const left = layer.align === 'left' ? 0 : layer.align === 'center' ? (width - full) / 2 : width - full
+      const rtl = /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(line.text)
+      ctx.beginPath()
+      ctx.rect(left + (rtl ? full - extent : 0), 0, extent, height)
+      ctx.clip()
+    }
     if (blur && 'filter' in ctx) ctx.filter = `blur(${20 * blur}px)`
     ctx.fillText(line.text, anchor, line.baseline + lift * layout.fontSize)
     ctx.restore()
