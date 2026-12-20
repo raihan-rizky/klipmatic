@@ -54,6 +54,30 @@ def zipper_records():
     ]
 
 
+def test_handwashing_subject_repetitions_still_compile_editable_hand_layers():
+    brief = "video cara mencuci tangan dengan benar"
+    opening, board, *_ = zipper_records()
+    opening.update(action="mencuci tangan", subjects=[
+        {"id": "hands", "evidence": "tangan"}, {"id": "hands", "evidence": "Tangan"},
+        {"id": "left_hand", "evidence": "tangan"}, {"id": "unused_alias", "evidence": "tangan"},
+    ])
+    shot = board["scenes"][0]
+    shot.update(subjects=["hands"], action="Kedua tangan bergerak", elements=shot["elements"][:2])
+    for part, ref, name in zip(shot["elements"], ["left_hand", "hands"], ["Tangan kiri", "Tangan kanan"]):
+        part.update(subjectId=ref, name=name)
+    plan = compile_brief_storyboard(board, brief_intent(opening, brief), {**OUTPUT, "duration": 15},
+                                    [], ["Inter"], {**REQUEST, "prompt": brief}, None)
+    assert [slot["name"] for slot in plan["scenes"][0]["slots"]] == ["Background", "Tangan kiri", "Tangan kanan", "Caption"]
+
+
+@pytest.mark.parametrize("second,reason", [("sabun", "without support"), ("benar", "different source phrases")])
+def test_repeated_subject_id_still_requires_consistent_grounded_evidence(second, reason):
+    from app.hyperframes.action_direction import VisualDirectionError
+    event = {"mode": "visual", "subjects": [{"id": "hands", "evidence": phrase} for phrase in ("tangan", second)]}
+    with pytest.raises(VisualDirectionError, match=reason):
+        brief_intent(event, "video cara mencuci tangan dengan benar")
+
+
 def test_explicit_scene_times_override_opening_cap_and_weighted_rhythm():
     opening, board, *_ = zipper_records()
     board["scenes"] = [{**board["scenes"][0], "id": f"beat-{i}", "weight": w}
