@@ -169,6 +169,51 @@ def test_layer_checkpoints_publish_live_and_keep_manual_edits_after_interruption
     assert conn.execute("select count(*) from jobs where type in ('hyperframes_export','hyperframes_render')").fetchone()[0] == 0
 
 
+def test_resumed_brief_keeps_edited_instance_and_title(conn, monkeypatch):
+    from tests.test_brief_planner import REQUEST, run_brief
+    from tests.test_recurring_art import shoe_records
+
+    brief, intent, board = shoe_records()
+    board["scenes"] = board["scenes"][:2]
+    board["scenes"][0]["titleQuote"] = "Sepatu baru"
+    request = {**REQUEST, "prompt": brief + ' Judul “Sepatu baru”.'}
+    (doc, state), error, calls = run_brief(conn, monkeypatch, [[intent, board, {"type": "scene", "id": "pair",
+                                                                               "headline": "First draft"}]], request)
+    assert error.code == "LAYER_STREAM_INCOMPLETE" and state == "failed" and len(calls) == 1
+    frozen, revision, project = conn.execute("select request, revision_id, project_id from hyperframe_layer_runs").fetchone()
+    pending, = conn.execute("select pending from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
+    assert [slot["id"] for slot in pending] == ["scene-lift-title"]
+    layers = {layer["id"]: layer for layer in doc["layers"]}
+    assert layers["scene-pair-title"]["text"] == "Sepatu baru"
+    layers["scene-pair-title"]["text"] = "Manual title"
+    layers["scene-pair-right"]["color"] = "#101088"
+    resume = {**frozen, "slots": [slot["draft"] for slot in pending], "resumeSceneIds": ["lift"]}
+    run, = conn.execute("""insert into hyperframe_layer_runs(id,revision_id,project_id,ordinal,request)
+        values (gen_random_uuid(),%s,%s,2,%s) returning id""", (revision, project, Jsonb(resume))).fetchone()
+    pending = [{**slot, "status": "pending", "runId": str(run)} for slot in pending]
+    conn.execute("""update hyperframe_layer_scenes set document=%s,pending=%s,touched_layers=%s,
+        edit_version=edit_version+1 where revision_id=%s""",
+        (Jsonb(doc), Jsonb(pending), Jsonb(["scene-pair-title", "scene-pair-right"]), revision))
+    conn.execute("""insert into jobs(type,project_id,user_id,payload) select 'hyperframes_layers',id,user_id,%s
+        from projects where id=%s""", (Jsonb({"revision_id": str(revision), "run_id": str(run)}), project))
+    conn.commit()
+    job = claim_job(conn, "brief-resume", ("hyperframes_layers",))
+
+    def remaining(_key, prompt):
+        assert '"remainingScenes": [{"id": "lift"' in prompt
+        yield {"type": "scene", "id": "lift", "headline": "Take off"}
+
+    layer_generation.generate_layers(conn, job, None, call=remaining)
+    done, state, pending = conn.execute("select document,state,pending from hyperframe_layer_scenes").fetchone()
+    assert state == "ready" and not pending
+    result = {item["id"]: item for item in done["layers"]}
+    assert len(result) == len(done["layers"])
+    assert result["scene-pair-title"]["text"] == "Manual title"
+    assert result["scene-lift-title"]["text"] == "Take off"
+    assert result["scene-pair-right"]["color"] == "#101088"
+    assert result["scene-lift-right"]["color"] == "#cc4422"
+
+
 def test_prepared_effect_stays_unpublished_if_its_target_fails(conn, monkeypatch):
     job, revision, run = enqueue_stream_scene(conn, monkeypatch)
 

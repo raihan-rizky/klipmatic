@@ -84,6 +84,17 @@ def test_role_title_clears_moving_subject(width, height):
             assert title["y"] > .5 + (bottom - .5) * 1.08
 
 
+def test_resumed_brief_accepts_a_legacy_saved_caption_slot():
+    from app.hyperframes.storyboard import compile_storyboard_scene
+    slot = {"id": "scene-old-title", "kind": "text", "x": .07, "y": .67, "width": .82, "height": .07,
+            "start": 20, "end": 150, "size": .059, "text": "", "groupId": "scene-old"}
+    saved = {"id": "old", "group": {"id": "scene-old"}, "slots": [slot], "maxReadingUnits": 10, "hasBody": False}
+    layers = compile_storyboard_scene(saved, {"id": "old", "headline": "Saved headline"})
+    assert layers == [{**slot, "text": "Saved headline", "textFit": {"minSize": .058, "maxReadingUnits": 2,
+                                                                    "verbatim": False, "verticalAlign": "center"}}]
+    assert saved["slots"][0]["text"] == ""
+
+
 def test_shared_seconds_unit_for_complete_schedule():
     from app.hyperframes.brief_planner import requested_durations
     output = {**OUTPUT, "duration": 15}
