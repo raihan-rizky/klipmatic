@@ -20,9 +20,9 @@ PATCH_BASES = {
     ),
 }
 RUNNING_BASE = '560c391fe0998c9d7c6488ace90c8440c25d084b'
-WORKER_BASE = '54d4b2d756be15b7a547f1ab608cf73ea9751bf8'
+WORKER_BASE = 'ff61b562f4ea602d41d93793740429992c7fee7b'
 RUNNING_DIGESTS = {
-    'worker': 'sha256:78532c32763f06c7324e3c7309459e2dd37304655704efcdb612105f8136ba95',
+    'worker': 'sha256:fdcac1a4f038667b255338c39ec273f576ecb7683f1f4d1285bbee9de3ce8eb1',
     'postgres': 'sha256:177cad0e68c798e6e11071782b0e2ef8fc9f5bf1c36b8a43c6e7559c781bda92',
     'migrate': 'sha256:a0ecf2d40ca23402ee6c01ae8ea4ac7bfb3d31458a22137ab1e095d46cc9f214',
     'minio': 'sha256:e6218f74b802e0eefc0a1f9752151e91ea89e0532f3d4a20b2cdfed1b8a79d65',
@@ -156,9 +156,11 @@ def reuse_running_layers(service, changes, *, catalog_recipe=False):
         return None if any(path.startswith(UNCHANGED_CONTEXTS[service]) for path in changes) else (start + '\n', 0)
     catalogs = {*SOUND_CATALOGS, STYLE_CATALOG}
     inputs = worker_changes(changes) | (changes & catalogs)
-    if not catalog_recipe or inputs - (RUNNING_WORKER_FILES | catalogs | {WORKER_DOCKERFILE}):
-        return None
-    copies = sorted((inputs - {WORKER_DOCKERFILE}) | catalogs)
+    copies = []
+    if inputs:
+        if not catalog_recipe or inputs - (RUNNING_WORKER_FILES | catalogs | {WORKER_DOCKERFILE}):
+            return None
+        copies = sorted((inputs - {WORKER_DOCKERFILE}) | catalogs)
     if any(not Path(path).is_file() or Path(path).is_symlink() for path in copies):
         return None
     lines = [start, *(f'COPY {path} /work/{path}' for path in copies),
@@ -200,9 +202,9 @@ def main():
     if service in RUNNING_DIGESTS:
         base_revision = WORKER_BASE if service == 'worker' else RUNNING_BASE
         changes = changes_from(base_revision, revision)
-        if changes is not None:
+        if changes is not None and (service != 'worker' or uses_worker_recipe(revision)):
             catalog_recipe = False
-            if service == 'worker' and WORKER_DOCKERFILE in changes and uses_worker_recipe(revision):
+            if service == 'worker' and WORKER_DOCKERFILE in changes:
                 previous = subprocess.check_output(['git', 'show', f'{base_revision}:{WORKER_DOCKERFILE}'], text=True)
                 catalog_recipe = catalog_copy_only(previous, Path(WORKER_DOCKERFILE).read_text(encoding='utf-8'))
             reused = reuse_running_layers(service, changes, catalog_recipe=catalog_recipe)

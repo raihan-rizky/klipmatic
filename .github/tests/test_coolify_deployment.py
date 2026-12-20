@@ -121,6 +121,20 @@ class CoolifyDeploymentTests(unittest.TestCase):
                 self.assertIsNone(build_release_image.reuse_running_layers(service, {context + 'Dockerfile'}))
                 self.assertIsNone(build_release_image.reuse_running_layers(service, {'docker-compose.build.yml'}))
 
+    def test_editor_only_release_updates_worker_revision_without_adding_layers(self):
+        changes = {'apps/web/components/ClipEditor.tsx', 'packages/engine/src/timeline/commands.ts',
+                   'packages/db/migrations/0023_clip_scene_sources.sql'}
+        recipe, count = build_release_image.reuse_running_layers('worker', changes)
+        self.assertEqual(recipe.splitlines(), [
+            f"FROM {trigger.IMAGE_PREFIX}worker@{build_release_image.RUNNING_DIGESTS['worker']}",
+            'ARG SOURCE_REVISION', 'ENV SOURCE_REVISION=${SOURCE_REVISION}',
+        ])
+        self.assertEqual(count, 0)
+        for path in ('apps/downloader/app/worker.py', 'packages/hyperframes/assets/fonts.json',
+                     'apps/downloader/Dockerfile', 'docker-compose.build.yml', '.dockerignore'):
+            with self.subTest(path=path):
+                self.assertIsNone(build_release_image.reuse_running_layers('worker', changes | {path}))
+
     def test_reuse_current_worker_layers_only_for_approved_recipe_and_files(self):
         old = build_release_image.FONTS_COPY + '\n' + ''.join(
             f'COPY {file} /work/{file}\n' for file in build_release_image.SOUND_CATALOGS)
