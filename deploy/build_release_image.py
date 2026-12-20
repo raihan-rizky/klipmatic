@@ -11,8 +11,8 @@ from deploy.trigger import IMAGE_PREFIX, REVISION_LABEL, SERVICES
 
 PATCH_BASES = {
     'worker': (
-        'a1d02769621408bf66a3fea24b045219fa32a5f7',
-        'sha256:626b804638574d974f10fc3ab799806bc36610a2400657c37f6a17ef4575d6ea',
+        '54d4b2d756be15b7a547f1ab608cf73ea9751bf8',
+        'sha256:78532c32763f06c7324e3c7309459e2dd37304655704efcdb612105f8136ba95',
     ),
     'hyperframes-renderer': (
         '504ffa3db63d5176381d017a26c9aa1f13f2bf63',
@@ -51,7 +51,11 @@ FONTS_COPY = 'COPY packages/hyperframes/assets/fonts.json /work/packages/hyperfr
 WORKER_FILES = {
     f'apps/downloader/{path}': f'/work/apps/downloader/{path}'
     for path in (
+        'app/handlers/analyze.py',
         'app/hyperframes/layer_generation.py',
+        'app/hyperframes/layer_stream.py',
+        'app/hyperframes/metering.py',
+        'app/reaper.py',
         'app/hyperframes/layer_modules.py',
         'app/hyperframes/layer_prompt.py',
         'app/media_batch.py',

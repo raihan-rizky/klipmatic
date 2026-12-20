@@ -17,7 +17,7 @@ export default async function KeysPage() {
   const {
     data: { user },
   } = await supabase.auth.getUser()
-  if (!user) {
+  if (!user || user.is_anonymous) {
     return (
       <section className="grid min-h-[calc(100vh-12rem)] place-items-center">
         <StatePanel

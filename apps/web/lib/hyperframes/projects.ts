@@ -1,4 +1,5 @@
 import type { Sql, TransactionSql } from 'postgres'
+import { bindOperator } from '../generation/creator'
 import { HyperframeError, notFound, requireId } from './errors'
 import { reserveRequest, finishRequest } from './requests'
 import { validateDraft, requireVersion } from './validation'
@@ -7,6 +8,7 @@ import { ownedWorkerProgress } from '../workerJobs'
 
 export async function lockProject(tx: TransactionSql, userId: string, projectId: string) {
   requireId(projectId)
+  await bindOperator(tx, userId)
   const [row] = await tx`select h.*, p.title from hyperframe_projects h join projects p on p.id = h.project_id where p.id = ${projectId} and p.user_id = ${userId} for update of p, h`
   if (!row) notFound()
   return row

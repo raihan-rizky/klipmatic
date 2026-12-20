@@ -7,9 +7,12 @@ import { PasswordAuthForm } from '@/components/PasswordAuthForm'
 
 const signInWithPassword = vi.fn()
 const signUp = vi.fn()
+const updateUser = vi.fn()
+const getUser = vi.fn()
+const refreshSession = vi.fn()
 
 vi.mock('@/lib/supabase/client', () => ({
-  supabaseBrowser: () => ({ auth: { signInWithPassword, signUp } }),
+  supabaseBrowser: () => ({ auth: { signInWithPassword, signUp, updateUser, getUser, refreshSession } }),
 }))
 
 afterEach(() => {
@@ -52,6 +55,23 @@ test('registers with email and password, then redirects home', async () => {
 
   await waitFor(() => expect(signUp).toHaveBeenCalledWith({ email: 'nama@example.com', password: 'password-123' }))
   expect(await screen.findByRole('status')).toHaveTextContent('Akun berhasil dibuat.')
+})
+
+test('registration links an existing guest before setting a password', async () => {
+  const user = { id: 'original', email: 'guest@example.com', is_anonymous: false, email_confirmed_at: 'today' }
+  getUser.mockResolvedValueOnce({ data: { user: { id: user.id, is_anonymous: true } } }).mockResolvedValue({ data: { user } })
+  updateUser.mockResolvedValue({ data: { user }, error: null })
+  refreshSession.mockResolvedValue({ data: { user, session: {} }, error: null })
+  render(<PasswordAuthForm initialMessage={null} guestId={user.id} />)
+  fireEvent.change(screen.getByLabelText('Alamat email'), { target: { value: user.email } })
+  for (const label of ['Password', 'Konfirmasi password']) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value: 'password-123' } })
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Daftar' }))
+  await waitFor(() => expect(updateUser).toHaveBeenCalledWith({ password: 'password-123' }))
+  expect(updateUser.mock.calls[0]?.[0]).toEqual({ email: user.email })
+  expect(signUp).not.toHaveBeenCalled()
+  expect(refreshSession).toHaveBeenCalled()
 })
 
 test('logs in with email and password', async () => {

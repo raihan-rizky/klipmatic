@@ -15,6 +15,7 @@ vi.mock('@/lib/clips', () => ({
   loadClipPreview: deps.load,
 }))
 vi.mock('@/lib/db', () => ({ sql: {} }))
+vi.mock('@/lib/generation/access', () => ({ clipAllowed: async () => true }))
 
 import { ClipNotFoundError } from '@/lib/clips'
 import { GET } from '../app/api/clips/[id]/preview/route'

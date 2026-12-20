@@ -1,4 +1,5 @@
 'use client'
+import { useBalance } from './Allowance'
 
 import { useEffect, useRef, useState } from 'react'
 import { PromptComposer } from './PromptComposer'
@@ -21,6 +22,7 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
   exportMode?: HyperframeExportMode
 }) {
   const active = state.project?.revisions.find(item => item.id === state.project?.activeRevisionId)
+  const { balance, canGenerate } = useBalance()
   const revision = target ?? state.selected
   const conflict = state.error?.code === 'DRAFT_CONFLICT'
   const disclosure = useRef<HTMLDetailsElement>(null)
@@ -60,7 +62,7 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
     {revision?.sourceStatus === 'ready' && !revision.layered && revision.renderStatus === 'pending' && exportMode === 'legacy' && <button type="button" className={styles.primary} disabled={!!active || !!state.busy} onClick={() => void state.retry(revision, 'render')}>Render MP4</button>}
     {revision && !revision.layered && exportMode !== 'legacy' && <div className={styles.notice}>
       <p>An editable copy uses the saved prompt and assets. Its appearance can differ from this version.</p>
-      <button type="button" className={styles.primary} disabled={!enabled || copying || !!active || !!state.busy} onClick={() => void copyLegacy()}>
+      <button type="button" className={styles.primary} disabled={!canGenerate || !enabled || copying || !!active || !!state.busy} onClick={() => void copyLegacy()}>
         {copying ? 'Creating editable copy…' : 'Create editable copy'}
       </button>
       {copyError && <p role="alert">{copyError}</p>}
@@ -79,7 +81,7 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
             (!state.project && !state.draft.prompt.trim() && !state.files.length)}
           onClick={() => void state.saveDraft()}>Simpan draf</button>}
     </div>
-    {!!state.project?.revisions.length && <RevisionHistory revisions={state.project.revisions}
+    {balance?.tier.history !== false && !!state.project?.revisions.length && <RevisionHistory revisions={state.project.revisions}
       selectedId={target?.id ?? state.selected?.id} onSelect={onSelectRevision ?? state.restore} disabled={!!state.busy} />}
   </section>
   if (!collapsible) return panel

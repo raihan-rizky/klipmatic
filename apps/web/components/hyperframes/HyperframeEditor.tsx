@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { ClipEditor } from '../ClipEditor'
 import { EditorPromptPanel } from './EditorPromptPanel'
+import { BalanceContext, useAvailability } from './Allowance'
+import type { Allowance } from '@/lib/generation/allowance'
 import { useHyperframeProject } from './useHyperframeProject'
 import { editorHref } from '@/lib/hyperframes/editorLocation'
 import type { HyperframeProjectDto } from '@/lib/hyperframes/types'
@@ -25,9 +27,11 @@ const LegacyPreview = dynamic(() => import('./SourcePreview').then(module => mod
   ssr: false, loading: () => <div className={layerStyles.shelfSkeleton} role="status" aria-label="Memuat pratinjau" />,
 })
 
-export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, targetExportId, exportMode = 'legacy', generationEnabled }: {
+export function HyperframeEditor({ ownerId: initialOwner, initialBalance, initialProject, targetRevisionId, targetExportId, exportMode = 'legacy', generationEnabled }: {
+  initialBalance?: Allowance | null
   ownerId: string; initialProject?: HyperframeProjectDto; targetRevisionId?: string; targetExportId?: string; exportMode?: HyperframeExportMode; generationEnabled: boolean
 }) {
+  const [ownerId, setOwnerId] = useState(initialOwner)
   const [clipId, setClipId] = useState<string | null>(null)
   const [targetId, setTargetId] = useState(targetRevisionId ?? initialProject?.activeRevisionId ?? initialProject?.selectedRevisionId)
   const [openError, setOpenError] = useState(false)
@@ -53,11 +57,15 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ta
     setOpenError(false)
   }, [clipId])
   const state = useHyperframeProject(initialProject, initialProject?.id, {
-    ownerId, initialRevisionId: targetRevisionId,
+    ownerId, initialRevisionId: targetRevisionId, onOwner: setOwnerId, duration: initialBalance?.tier.duration,
     onProjectCreated: project => history.replaceState(null, '', editorHref(project)),
     onRevisionSubmitted: onSubmitted,
   })
   const target = state.project?.revisions.find(item => item.id === targetId)
+  const availability = useAvailability(initialBalance, ownerId, state.project?.id, targetId ?? undefined,
+    state.project?.activeRevisionId, state.project?.revisions.length, state.error?.code)
+  const tier = availability.balance?.tier
+  if (tier && !tier.export) exportMode = 'paused'
   const openTimeline = state.openTimeline
   useEffect(() => {
     if (clipId || target?.layered || !state.canOpenTarget || target?.renderStatus !== 'ready') return
@@ -110,12 +118,14 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ta
       if (state.project && (!clipId || revision.layered)) openRevision(state.project.id, revision.id)
       state.restore(revision)
     })()} />
-  if (clipId) return <ClipEditor key={clipId} clipId={clipId} promptPanel={panel} />
-  return <section aria-label="Video editor" className={`editor-workspace rounded-lg border border-border ${layerStyles.shell}`}>
+  if (clipId) return <BalanceContext.Provider value={availability}>
+    <ClipEditor key={clipId} ownerId={ownerId} clipId={clipId} exportMode={exportMode} promptPanel={panel} />
+  </BalanceContext.Provider>
+  return <BalanceContext.Provider value={availability}><section aria-label="Video editor" className={`editor-workspace rounded-lg border border-border ${layerStyles.shell}`}>
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
       <h1 className="text-lg font-bold">Editor</h1>
       <div className={layerStyles.actions}><span className="self-center text-sm text-muted">{state.project?.title ?? 'New project'}</span>
-        <button ref={savedOpener} type="button" className={layerStyles.button} disabled={!interactive} onClick={event => {
+        <button ref={savedOpener} type="button" className={layerStyles.button} disabled={!interactive || tier?.history === false || !ownerId} onClick={event => {
           savedOpener.current = event.currentTarget
           setSavedOpen(true)
         }}>Saved videos</button></div>
@@ -144,7 +154,7 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ta
     </div>
     {!target?.layered && <section aria-label="Empty timeline" className="border-t border-border p-4">
       <div className={layerStyles.actions}><h2 className="mr-auto text-sm font-bold">Timeline</h2>
-        <button ref={styleOpener} type="button" className={layerStyles.button} disabled={!interactive || blankBusy} onClick={() => setStylesOpen(true)}>Layer styles</button>
+        <button ref={styleOpener} type="button" className={layerStyles.button} disabled={!interactive || blankBusy || tier?.manual === false} onClick={() => setStylesOpen(true)}>Layer styles</button>
         <AddLayerForm images={{}} targets={[]} enabled={generationEnabled} busy={blankBusy || !interactive} onAdd={layer => startBlank({ kind: 'manual', layer })}
           onSound={soundId => startBlank({ kind: 'sound', soundId })}
           disclosureRef={layerDisclosure} onPrompt={input => startBlank({ kind: 'prompt', input })} />
@@ -157,5 +167,5 @@ export function HyperframeEditor({ ownerId, initialProject, targetRevisionId, ta
     {stylesOpen && <LayerStyleBrowser output={state.draft.output} returnFocus={styleOpener} onClose={() => setStylesOpen(false)} onChoose={chooseStyle}
       onInsert={(id, presentation, options) => void startBlank({ kind: 'preset', id, presentation, options })} />}
     {savedOpen && <SavedVideos projectId={state.project?.id} returnFocus={savedOpener} onClose={() => setSavedOpen(false)} />}
-  </section>
+  </section></BalanceContext.Provider>
 }

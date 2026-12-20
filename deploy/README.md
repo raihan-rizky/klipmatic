@@ -68,8 +68,14 @@ The browser uses the public Supabase gateway. Server requests use
 Media uploads use the public signed URL, while server reads use the private MinIO
 endpoint. This also works on hosts without NAT loopback.
 
-Production requires login; the unsigned guest cookie is only enabled by
-`ALLOW_GUEST_ACCESS=true` in the development environment.
+Production uses Supabase anonymous sign-in for guest editing. The editor starts
+a session on first save or generation. Registration keeps the same user ID.
+The development cookie is available only with `ALLOW_GUEST_ACCESS=true` outside production.
+Pin `KLIPMATIC_OPERATOR_EMAIL` and `KLIPMATIC_OPERATOR_USER_ID` as private runtime
+variables for the web service after verifying the owner's existing account.
+The verified operator opens controls at `/login#operator` and is exempt from creator
+limits and pauses. The panel counts operator videos separately and includes
+their provider calls in the usage totals.
 Initial email/password signup confirms accounts immediately; SMTP is not configured.
 Configure an SMTP provider and set `GOTRUE_MAILER_AUTOCONFIRM=false` when email
 verification is required. Clipper highlight analysis prefers operator `LLM_*` values when configured. If those are empty, it tries the user's saved API key from Settings. If no usable user key exists, or the selected provider request fails, analysis falls back to the private 9Router GPT-6 Luna configuration described above (`HYPERFRAMES_9ROUTER_*`).

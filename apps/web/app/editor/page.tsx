@@ -2,6 +2,7 @@ import { notFound, redirect } from 'next/navigation'
 import { HyperframeEditor } from '@/components/hyperframes/HyperframeEditor'
 import { currentAppUser } from '@/lib/auth/currentUser'
 import { sql } from '@/lib/db'
+import { allowance } from '@/lib/generation/allowance'
 import { editorHref } from '@/lib/hyperframes/editorLocation'
 import { HyperframeError, UUID } from '@/lib/hyperframes/errors'
 import { getHyperframeProject } from '@/lib/hyperframes/projects'
@@ -18,13 +19,14 @@ export default async function EditorPage({ searchParams }: {
   if (revision !== undefined && (!project || typeof revision !== 'string' || !UUID.test(revision))) notFound()
   const user = await currentAppUser()
   const targetExportId = typeof exportId === 'string' && UUID.test(exportId) ? exportId : undefined
-  if (!user) redirect('/login?' + new URLSearchParams({ returnTo: editorHref(project, revision, targetExportId) }))
-  const initial = project ? await getHyperframeProject(sql, user.id, project).catch(error => {
+  if (project && !user) redirect('/login?' + new URLSearchParams({ returnTo: editorHref(project, revision, targetExportId) }))
+  const initial = project && user ? await getHyperframeProject(sql, user.id, project).catch(error => {
     if (error instanceof HyperframeError && error.status === 404) notFound()
     throw error
   }) : undefined
   if (revision && !initial?.revisions.some(item => item.id === revision)) notFound()
-  return <HyperframeEditor key={project ?? 'new'} ownerId={user.id} initialProject={initial}
+  const balance = await allowance(sql, user?.id ?? null, revision ?? initial?.activeRevisionId ?? initial?.selectedRevisionId ?? undefined, user?.operator).catch(() => null)
+  return <HyperframeEditor key={project ?? 'new'} ownerId={user?.id ?? ''} initialProject={initial} initialBalance={balance}
     targetRevisionId={revision} targetExportId={targetExportId} exportMode={hyperframeExportMode()}
     generationEnabled={process.env.HYPERFRAMES_ENABLED === 'true'} />
 }

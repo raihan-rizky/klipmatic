@@ -4,9 +4,11 @@ import { sql } from '@/lib/db'
 import { errorFields, withRequestLogging } from '@/lib/observability'
 import { signedR2Get } from '@/lib/r2'
 import { currentAppUser } from '@/lib/auth/currentUser'
+import { clipAllowed } from '@/lib/generation/access'
 
 async function userId(): Promise<string | null> {
-  return (await currentAppUser())?.id ?? null
+  const user = await currentAppUser()
+  return user && (user.operator || await clipAllowed(sql, user.guest, 'preview')) ? user.id : null
 }
 
 export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(

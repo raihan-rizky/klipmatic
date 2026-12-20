@@ -34,17 +34,25 @@ def test_openai_compat_stream_publishes_content_instead_of_reasoning():
         body = json.loads(request.content)
         assert body["stream"] is True
         assert body["reasoning_effort"] == "medium"
+        assert body["stream_options"]["include_usage"]
+        assert body["max_tokens"] == 2048
         assert "response_format" not in body
         records = [
             {"choices": [{"delta": {"reasoning_content": "private"}}]},
             {"choices": [{"delta": {"content": '{"type":"done"}\n'}}]},
+            {"choices": [], "usage": {"prompt_tokens": 20, "completion_tokens": 30, "total_tokens": 50}},
         ]
         sse = "".join(f"data: {json.dumps(item)}\n\n" for item in records) + "data: [DONE]\n\n"
         return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, text=sse)
 
     key = ApiKeyRecord("demo", "openai_compat", "https://example.test/v1", "cx/gpt-6-luna", "fixture")
     with httpx.Client(transport=httpx.MockTransport(response)) as client:
-        assert list(provider_records(key, "Layer prompt", effort="medium", on_text=lambda: seen.append("text"), http=client)) == [{"type": "done"}]
+        usage = []
+        stream = provider_records(key, "Layer prompt", effort="medium", on_text=lambda: seen.append("text"),
+                                  output_limit=2048, on_usage=usage.append, http=client)
+        assert next(stream) == {"type": "done"}
+        stream.close()
+        assert usage == [50]
     assert seen == ["text"]
 
 
@@ -220,6 +228,11 @@ def test_group_prompt_publishes_one_scoped_result_and_respects_a_newer_member_pr
     conn.execute("update hyperframe_layer_scenes set document=%s where revision_id=%s", (Jsonb(document), revision))
     conn.execute("""update hyperframe_layer_runs set request=%s,target_id='starter' where id=%s""",
                  (Jsonb({"mode": "change", "targetId": "starter", "groupId": "starter", "slots": layers[:2]}), run))
+    # This fixture replaces the pending scene with an edit of an existing video.
+    conn.execute("update generation_usage set is_video=false where run_id=%s", (run,))
+    conn.execute("""insert into generation_usage(run_id,owner_id,origin,period,is_video,status,version,token_limit)
+        select gen_random_uuid(),owner_id,origin,period,true,'done',version,token_limit
+        from generation_usage where run_id=%s""", (run,))
     conn.commit()
 
     def stream(_key, prompt):

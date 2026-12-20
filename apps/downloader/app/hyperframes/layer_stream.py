@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections.abc import Callable, Iterable, Iterator
 
 import httpx
@@ -86,11 +87,29 @@ def storyboard_records(chunks: Iterable[str]) -> Iterator[dict]:
         raise LayerRecordError()
 
 
-def output_chunks(response: httpx.Response, on_text: Callable[[], None] | None = None) -> Iterator[str]:
+def usage_total(usage) -> int | None:
+    if not isinstance(usage, dict):
+        return None
+    total = usage.get("total_tokens")
+    if total is None:
+        parts = (usage.get("prompt_tokens"), usage.get("completion_tokens"))
+        if not all(type(n) is int and n >= 0 for n in parts):
+            return None
+        total = sum(parts)
+    return total if type(total) is int and 0 < total <= 2147483647 else None
+
+
+def output_chunks(response: httpx.Response, on_text: Callable[[], None] | None = None,
+                  on_usage: Callable[[int], None] | None = None) -> Iterator[str]:
     if "text/event-stream" not in response.headers.get("content-type", ""):
         raise JobError("LAYER_STREAM_UNAVAILABLE", "Layanan generasi tidak mengirim hasil lapisan secara bertahap.", terminal=True)
     data: list[str] = []
+    received = 0
+    deadline = time.monotonic() + 240
     for line in response.iter_lines():
+        received += len(line) + 1
+        if received > 8 * 1024 * 1024 or time.monotonic() > deadline:
+            raise JobError("LAYER_STREAM_INCOMPLETE", "Aliran melampaui batas layanan.", terminal=True)
         if line.startswith("data:"):
             data.append(line[5:].removeprefix(" "))
         elif not line and data:
@@ -102,6 +121,9 @@ def output_chunks(response: httpx.Response, on_text: Callable[[], None] | None =
             if not isinstance(event, dict) or event.get("error"):
                 raise JobError("LAYER_PROVIDER_FAILED", "Layanan generasi berhenti sebelum selesai.", terminal=True)
             choices = event.get("choices")
+            tokens = usage_total(event.get("usage"))
+            if tokens and on_usage:
+                on_usage(tokens)
             if choices is None or choices == []:
                 continue
             if not isinstance(choices, list) or not isinstance(choices[0], dict):
@@ -121,19 +143,33 @@ def output_chunks(response: httpx.Response, on_text: Callable[[], None] | None =
 
 
 def provider_records(key: ApiKeyRecord, prompt: str, *, effort: str = "max", multiline_objects: bool = False,
+                     output_limit: int = 16384, on_usage: Callable[[int], None] | None = None,
                      on_text: Callable[[], None] | None = None, http: httpx.Client | None = None) -> Iterator[dict]:
     if http is None:
-        with httpx.Client(timeout=httpx.Timeout(240, connect=12)) as client:
-            yield from provider_records(key, prompt, effort=effort, multiline_objects=multiline_objects, on_text=on_text, http=client)
+        with httpx.Client(timeout=httpx.Timeout(90, connect=12)) as client:
+            yield from provider_records(key, prompt, effort=effort, multiline_objects=multiline_objects,
+                                        output_limit=output_limit, on_usage=on_usage, on_text=on_text, http=client)
         return
-    url, headers, body = _request(key, prompt, GenerationSettings(reasoning_effort=effort))
+    url, headers, body = _request(key, prompt, GenerationSettings(reasoning_effort=effort, max_output_tokens=output_limit))
     body.pop("response_format", None)
     body["stream"] = True
+    body["stream_options"] = {"include_usage": True}
     try:
         with http.stream("POST", url, headers=headers, json=body) as response:
             if response.status_code != 200:
                 raise JobError("LAYER_PROVIDER_FAILED", "Layanan generasi gagal membuka aliran hasil.", terminal=True)
             decode = storyboard_records if multiline_objects else records
-            yield from decode(output_chunks(response, on_text))
+            chunks = output_chunks(response, on_text, on_usage)
+            try:
+                yield from decode(chunks)
+            except GeneratorExit:
+                # The scene may be complete before the provider's final usage frame.
+                if on_usage:
+                    try:
+                        for _ in chunks:
+                            pass
+                    except (httpx.HTTPError, ValueError, JobError):
+                        pass
+                raise
     except (httpx.HTTPError, ValueError) as error:
         raise JobError("LAYER_STREAM_INCOMPLETE", "Aliran generasi terputus. Lapisan yang sudah siap tetap tersedia.", terminal=True) from error

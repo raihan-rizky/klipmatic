@@ -4,6 +4,7 @@ import { ClipEditConflictError, ClipEditVersionError, type ClipUpdateInput } fro
 import { sql } from '@/lib/db'
 import { errorFields, withRequestLogging } from '@/lib/observability'
 import { currentAppUser } from '@/lib/auth/currentUser'
+import { clipAllowed } from '@/lib/generation/access'
 
 async function userId(): Promise<string | null> {
   return (await currentAppUser())?.id ?? null
@@ -42,12 +43,16 @@ export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(
 export const PATCH = withRequestLogging<{ params: Promise<{ id: string }> }>(
   '/api/clips/[id]',
   async (req, ctx, log) => {
-  const uid = await userId()
+  const account = await currentAppUser()
+  const uid = account?.id
   if (!uid) {
     return NextResponse.json(
       { error: { code: 'UNAUTHORIZED', message: 'Silakan masuk dulu.' } },
       { status: 401 },
     )
+  }
+  if (!account.operator && !await clipAllowed(sql, account.guest, 'manual')) {
+    return NextResponse.json({ error: { code: 'ACTION_PAUSED', message: 'Edit manual sedang dijeda.' } }, { status: 403 })
   }
   const body = await req.json().catch(() => null) as ClipUpdateInput | null
   if (!body || typeof body !== 'object' || Array.isArray(body)) {

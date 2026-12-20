@@ -7,7 +7,7 @@ import { writeEvent } from '@/lib/observability'
 
 export async function POST(request:Request,{params}:{params:Promise<{id:string}>}) {
   const user=await currentAppUser()
-  if (!user) return NextResponse.json({error:{code:'UNAUTHORIZED',message:'Silakan masuk dulu.'}},{status:401})
+  if (!user || user.guest) return NextResponse.json({error:{code:'UNAUTHORIZED',message:'Silakan masuk dulu.'}},{status:401})
   const body=await request.json().catch(()=>null)
   if (!body || typeof body !== 'object' || Object.keys(body).some(key => key !== 'jobId' && key !== 'reason')
       || (body.reason !== undefined && !isWorkerRetryReason(body.reason)) || typeof body.jobId!=='string'

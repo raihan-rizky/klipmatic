@@ -10,7 +10,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export const POST = withRequestLogging('/api/projects', async (req, _ctx, log) => {
   const user = await currentAppUser()
-  if (!user) return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Silakan masuk dulu.' } }, { status: 401 })
+  if (!user || user.guest) return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Masuk dengan akun terdaftar untuk menganalisis URL.' } }, { status: 401 })
 
   let url: unknown
   let requestKey: unknown

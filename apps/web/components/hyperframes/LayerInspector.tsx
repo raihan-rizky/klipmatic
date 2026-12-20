@@ -1,4 +1,5 @@
 'use client'
+import { useBalance, AllowanceStatus } from './Allowance'
 
 import { Eye, EyeOff, Trash2 } from 'lucide-react'
 import { useState } from 'react'
@@ -166,6 +167,7 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
   onGroupShift, onEndEdit, onMove, onRemove, onDetach, onSelect, onVisibility, onEditPending, onRetry,
   onPromptChange, onSendPrompt, onAcceptSuggestion, onCopySuggestion, onImage, busy, generationEnabled }: InspectorProps) {
   const [mode, setMode] = useState<'manual' | 'prompt'>('manual')
+  const availability = useBalance()
   const [nameDraft, setNameDraft] = useState<string | null>(null)
   const item = layer ?? group
   const generationStatus = generation && <LayerRunStatus run={generation} reconnecting={reconnecting}
@@ -249,12 +251,13 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
       {showingPrompt ? <>
         {!generation && layerRun?.status === 'pending' && <p className={styles.inspectorNote} role="status">Generating changes. You can keep editing.</p>}
         {!generation && layerRun?.status === 'failed' && <div className={styles.inspectorNote} role="status">The layer prompt failed. <button type="button" className={styles.inlineAction} onClick={() => onRetry(layerRun.runId)}>Retry</button></div>}
-        <form onSubmit={event => { event.preventDefault(); onSendPrompt() }}>
+        <form onSubmit={event => { event.preventDefault(); if (availability.canPrompt) onSendPrompt() }}>
           <label className={styles.label}>{group ? 'Prompt for this starter' : 'Prompt for this layer'}
-            <textarea className={styles.field} rows={4} value={prompt} maxLength={4000}
+            <textarea className={styles.field} rows={4} value={prompt} maxLength={availability.balance?.tier.layerPrompt ?? 4000}
               onChange={event => onPromptChange(event.target.value)} required />
           </label>
-          <button type="submit" className={styles.inspectorAction} disabled={busy || Boolean(generation && !generation.finishedAt) || layerRun?.status === 'pending' || !prompt.trim()}>
+          <AllowanceStatus layer />
+          <button type="submit" className={styles.inspectorAction} disabled={!availability.canPrompt || busy || Boolean(generation && !generation.finishedAt) || layerRun?.status === 'pending' || !prompt.trim()}>
             {group ? 'Generate starter edit' : 'Generate layer edit'}
           </button>
         </form>

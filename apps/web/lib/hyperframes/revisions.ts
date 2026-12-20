@@ -105,6 +105,11 @@ export async function retryHyperframeGeneration(sql: Sql, userId: string, projec
     const [revision] = await tx`select * from hyperframe_revisions where id = ${revisionId} and project_id = ${projectId}`
     if (!revision) notFound()
     if (revision.source_status !== 'failed') throw new HyperframeError('RETRY_UNAVAILABLE', 'Only a failed generation can be retried. Use the prompt to create a new revision.')
+    // A failed legacy source may still have a queued layer entry. Retire it
+    // in this transaction before reserving the retry on the same origin.
+    await tx`update hyperframe_layer_runs set status='failed' where revision_id=${revisionId}
+      and status='queued' and request->>'mode'='scene'`
+    await tx`select set_config('klipmatic.retry',${revisionId},true)`
     const result = await insertRevision(tx, userId, projectId, revision.input as HyperframeDraft, revisionId, revision.starter)
     await finishRequest(tx, request.id, projectId, result)
     return result

@@ -18,7 +18,8 @@ from app.hyperframes.inputs import prepare_inputs
 from app.hyperframes.layer_modules import expand_module_plan, module_prompt
 from app.hyperframes.layer_prompt import build_group_prompt, build_scoped_prompt, scoped_layer_fields
 from app.hyperframes.layer_state import insert_layer, release_prepared
-from app.hyperframes.layer_stream import LayerRecordError, layer_effort, provider_records
+from app.hyperframes.layer_stream import LayerRecordError, layer_effort
+from app.hyperframes.metering import log_threshold, metered_records
 from app.hyperframes.lease import LeaseHeartbeat, assert_lease
 from app.hyperframes.motion_graphics import motion_graphics_guidance
 from app.hyperframes.provider import hyperframe_provider
@@ -741,8 +742,8 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
     def open_response(instruction):
         if call is not None:
             return iter(call(key, instruction))
-        return provider_records(key, instruction, effort=effort, multiline_objects=bool(guided),
-                                on_text=lambda: checkpoint_first_text(conn, job))
+        return metered_records(conn, job, key, instruction, effort=effort, multiline_objects=bool(guided),
+                               on_text=lambda: checkpoint_first_text(conn, job))
 
     if guided:
         received_all = False
@@ -885,7 +886,10 @@ def finish_generation(conn, job, run, received_all):
     if run["mode"] == "scene":
         conn.execute("update hyperframe_layer_scenes set state='ready', error_message=null,sequence=sequence+1 where revision_id=%s", (revision_id,))
         conn.execute("update hyperframe_projects set active_revision_id=null where project_id=%s and active_revision_id=%s", (job.project_id, revision_id))
+    event_id, = conn.execute("select current_setting('klipmatic.new_alert',true)").fetchone()
     conn.commit()
+    if event_id:
+        log_threshold(event_id)
 
 
 def handle_layer_generation(conn: psycopg.Connection, job: Job):

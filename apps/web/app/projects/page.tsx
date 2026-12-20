@@ -3,6 +3,7 @@ import { HistoryList } from '@/components/history/HistoryList'
 import { StatePanel } from '@/components/StatePanel'
 import { Button } from '@/components/ui/button'
 import { currentAppUser } from '@/lib/auth/currentUser'
+import { tierFor } from '@/lib/generation/access'
 import { sql } from '@/lib/db'
 import { HISTORY_VIEWS, historyHref, isHistoryView, type HistoryView } from '@/lib/history'
 import { listHistory } from '@/lib/historyQueries'
@@ -30,6 +31,7 @@ export default async function HistoryPage({ searchParams }: {
     return <StatePanel title="Masuk untuk melihat riwayat" description="Analisis, draf editor, dan video tersimpan ada di akunmu."
       action={<Button asChild className={styles.primaryAction}><Link href={login}>Masuk</Link></Button>} />
   }
+  if (!user.operator && !(await tierFor(sql, user.guest)).history) return <p>Riwayat sedang dinonaktifkan.</p>
   const page = await listHistory(sql, user.id, view, after)
 
   return (

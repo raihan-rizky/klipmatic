@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { afterEach, expect, test, vi } from 'vitest'
 
 vi.mock('../lib/db', () => ({ sql: {} }))
+vi.mock('../lib/generation/access', async importOriginal => ({
+  ...await importOriginal<typeof import('../lib/generation/access')>(), editorAccess: vi.fn(),
+}))
 vi.mock('../lib/auth/currentUser', () => ({ currentAppUser: vi.fn(async () => ({ id: 'owner' })) }))
 vi.mock('../lib/hyperframes/projects', () => ({ createHyperframeProject: vi.fn(async () => ({ projectId: 'created' })), getHyperframeProject: vi.fn(), saveHyperframeDraft: vi.fn() }))
 vi.mock('../lib/hyperframes/revisions', () => ({ submitHyperframeRevision: vi.fn(), retryHyperframeGeneration: vi.fn(), retryHyperframeRender: vi.fn() }))

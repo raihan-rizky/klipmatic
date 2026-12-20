@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server'
 import { currentAppUser } from '../auth/currentUser'
 import { withRequestLogging, errorFields } from '../observability'
 import { HyperframeError } from './errors'
+import { sql } from '../db'
+import { asCreator } from '../generation/creator'
+import { editorAccess, policyFailure, privateHeaders } from '../generation/access'
 
 export interface HyperframeRouteContext { params: Promise<{ path?: string[] }> }
 
@@ -18,11 +21,13 @@ export function hyperframeRoute(handler: (request: Request, path: string[], user
       const user = await currentAppUser()
       if (!user) throw new HyperframeError('UNAUTHORIZED', 'Silakan masuk dulu.', 401)
       const { path = [] } = await context.params
-      const response = await handler(request, path, user.id)
+      if (!user.operator) await editorAccess(sql, request, path, user.guest)
+      const response = await asCreator(user, () => handler(request, path, user.id))
       response.headers.set('Cache-Control', 'private, no-store')
       return response
     } catch (error) {
-      if (error instanceof HyperframeError) return NextResponse.json({ error: { code: error.code, message: error.message } }, { status: error.status })
+      const problem = error instanceof HyperframeError ? error : policyFailure(error)
+      if (problem) return NextResponse.json({ error: { code: problem.code, message: problem.message } }, { status: problem.status, headers: privateHeaders })
       log.error('hyperframes.request.failed', errorFields(error))
       return NextResponse.json({ error: { code: 'INTERNAL', message: 'The request could not complete. Your saved revisions are still available.' } }, { status: 500 })
     }

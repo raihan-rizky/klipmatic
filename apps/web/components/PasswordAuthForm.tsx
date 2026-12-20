@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { supabaseBrowser } from '@/lib/supabase/client'
 import { editorReturnPath } from '@/lib/hyperframes/editorLocation'
 
-type Props = { initialMessage: string | null; returnTo?: string }
+type Props = { initialMessage: string | null; returnTo?: string; guestId?: string; linkedEmail?: string }
 
 function authMessage(error: { message?: string; status?: number }) {
   if (error.status === 429) return 'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.'
@@ -21,7 +21,7 @@ function authMessage(error: { message?: string; status?: number }) {
   return 'Auth gagal diproses. Coba lagi beberapa saat.'
 }
 
-export function PasswordAuthForm({ initialMessage, returnTo }: Props) {
+export function PasswordAuthForm({ initialMessage, returnTo, guestId, linkedEmail }: Props) {
   const [registering, setRegistering] = useState(true)
   const [message, setMessage] = useState(initialMessage)
   const [sending, setSending] = useState(false)
@@ -57,6 +57,50 @@ export function PasswordAuthForm({ initialMessage, returnTo }: Props) {
       const destination = editorReturnPath(returnTo)
       const callback = new URL('/auth/callback', window.location.origin)
       callback.searchParams.set('returnTo', destination)
+      if (guestId && registering) {
+        const current = await supabase.auth.getUser()
+        if (current.data.user?.id !== guestId) {
+          setMessage('Sesi berubah. Muat ulang sebelum melanjutkan.')
+          setSending(false)
+          return
+        }
+        if (current.data.user.is_anonymous) {
+          callback.searchParams.set('finish', 'password')
+          const linked = await supabase.auth.updateUser({ email }, { emailRedirectTo: callback.href })
+          if (linked.error) {
+            setMessage(authMessage(linked.error))
+            setSending(false)
+            return
+          }
+          if (linked.data.user?.is_anonymous || !linked.data.user?.email_confirmed_at) {
+            setMessage('Buka tautan konfirmasi di email, lalu lanjutkan membuat password di perangkat ini.')
+            setSending(false)
+            return
+          }
+        }
+        const verified = (await supabase.auth.getUser()).data.user
+        if (verified?.id !== guestId || verified.is_anonymous || !verified.email_confirmed_at ||
+            verified.email?.toLowerCase() !== email.toLowerCase()) {
+          setMessage('Konfirmasi alamat email sebelum membuat password.')
+          setSending(false)
+          return
+        }
+        const passwordResult = await supabase.auth.updateUser({ password })
+        if (passwordResult.error) {
+          setMessage('Email sudah terhubung. Coba simpan password lagi.')
+          setSending(false)
+          return
+        }
+        const fresh = await supabase.auth.refreshSession()
+        if (fresh.error || fresh.data.user?.id !== guestId || fresh.data.user.is_anonymous) {
+          setMessage('Password tersimpan. Masuk untuk melanjutkan.')
+          setSending(false)
+          return
+        }
+        setMessage('Akun berhasil dibuat.')
+        window.location.assign(destination)
+        return
+      }
       const authRequest = registering
         ? supabase.auth.signUp({ email, password, ...(destination !== '/' && { options: { emailRedirectTo: callback.href } }) })
         : supabase.auth.signInWithPassword({ email, password })
@@ -94,9 +138,12 @@ export function PasswordAuthForm({ initialMessage, returnTo }: Props) {
 
   return (
     <form onSubmit={submit} className="space-y-4">
+      {guestId && <p className="text-sm text-muted">{registering
+        ? 'Daftar untuk menyimpan proyek dan sisa kuota di akun ini.'
+        : <>Masuk akan mengganti sesi tamu. <a className="underline" href="/projects">Unduh video tamu dulu</a> agar tetap bisa membukanya.</>}</p>}
       <div className="space-y-2">
         <label htmlFor="email" className="text-sm font-bold text-foreground">Alamat email</label>
-        <Input id="email" name="email" type="email" autoComplete="email" placeholder="nama@email.com" required />
+        <Input id="email" name="email" type="email" defaultValue={linkedEmail} readOnly={registering && !!linkedEmail} autoComplete="email" placeholder="nama@email.com" required />
       </div>
       <div className="space-y-2">
         <label htmlFor="password" className="text-sm font-bold text-foreground">Password</label>

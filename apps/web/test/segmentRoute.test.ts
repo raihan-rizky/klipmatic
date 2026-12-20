@@ -17,7 +17,7 @@ vi.mock('@/lib/clips', () => ({
   loadClipSegment: async () => ({ key: 'segments/clip.mp4', bytes: 3 }),
 }))
 
-vi.mock('@/lib/db', () => ({ sql: {} }))
+vi.mock('@/lib/db', () => ({ sql: async () => [{ tier: { access: true, manual: true, preview: true, export: true } }] }))
 vi.mock('@/lib/r2', () => ({
   signedR2Get: async () => 'https://r2.test/signed',
 }))

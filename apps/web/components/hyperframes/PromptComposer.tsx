@@ -1,4 +1,5 @@
 'use client'
+import { AllowanceStatus, useBalance } from './Allowance'
 
 import { useEffect, useRef, useState } from 'react'
 import { FEATURED_STARTERS, getStarter } from '@klipmatic/hyperframes/catalogue'
@@ -27,7 +28,10 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
   const ratio = draft.output.width === draft.output.height ? 'square' : draft.output.width > draft.output.height ? 'landscape' : 'portrait'
   const format = ratio === 'square' ? '1:1' : ratio === 'landscape' ? '16:9' : '9:16'
   const attachments = files.length + draft.assetIds.length
-  const canSubmit = interactive && canGenerate && !disabled && (!compact || Boolean(draft.prompt.trim()))
+  const { balance, canGenerate: hasCredit } = useBalance()
+  const { prompt = 4000, images = 5, imageMiB = 10, durations = [10, 15, 30] } = balance?.tier ?? {}
+  const allowed = durations.includes(draft.output.duration) && draft.prompt.length <= prompt && attachments <= images
+  const canSubmit = interactive && canGenerate && hasCredit && allowed && !disabled && (!compact || Boolean(draft.prompt.trim()))
   const selectStyle = (id: string | null) => {
     const motion = findMotionStyle(id)
     if (id === EDITABLE_STARTERS) onChange({ generationMode: 'modules', motionStyleId: undefined })
@@ -40,8 +44,8 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
     <fieldset disabled={disabled}>
       <legend>{compact ? 'Project' : 'Prompt & gaya'}</legend>
       <label htmlFor="hyperframes-prompt">{compact ? 'Project prompt' : 'Ide video'}</label>
-      <textarea id="hyperframes-prompt" rows={compact ? 3 : 6} maxLength={4000} value={draft.prompt} onChange={event => onChange({ prompt: event.target.value })} placeholder="Contoh: Video pembuka Kopi Pagi. Teks ‘Seduh hari baikmu’, warna hangat, dengan gerakan yang tenang." aria-describedby="prompt-help" />
-      <div className={styles.promptMeta}><p id="prompt-help">{compact ? 'Describe the message, sequence, and motion.' : 'Ceritakan pesan, urutan, dan gerakan yang kamu inginkan.'}</p><span>{draft.prompt.length}/4000</span></div>
+      <textarea id="hyperframes-prompt" rows={compact ? 3 : 6} maxLength={prompt} value={draft.prompt} onChange={event => onChange({ prompt: event.target.value })} placeholder="Contoh: Video pembuka Kopi Pagi. Teks ‘Seduh hari baikmu’, warna hangat, dengan gerakan yang tenang." aria-describedby="prompt-help" />
+      <div className={styles.promptMeta}><p id="prompt-help">{compact ? 'Describe the message, sequence, and motion.' : 'Ceritakan pesan, urutan, dan gerakan yang kamu inginkan.'}</p><span>{draft.prompt.length}/{prompt}</span></div>
       {draft.baseRevisionId && <p className={styles.muted}>Revisi ini memakai animasi yang dipilih sebagai dasar.</p>}
       {compact && <div className={styles.composerOptions}>
         <button ref={opener} type="button" className={styles.secondary} aria-haspopup="dialog" aria-expanded={galleryOpen}
@@ -54,15 +58,15 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
       <div id="hyperframe-options" hidden={compact && !optionsOpen}>
       <div className={styles.attachments}>
         <label htmlFor="hyperframes-images">{compact ? 'Images or logo (optional)' : 'Gambar atau logo (opsional)'}</label>
-        <input id="hyperframes-images" type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={disabled || files.length + draft.assetIds.length >= 5} onChange={event => {
+        <input id="hyperframes-images" type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={disabled || files.length + draft.assetIds.length >= images} onChange={event => {
           const added = Array.from(event.target.files ?? [])
           event.target.value = ''
-          if (added.length + files.length + draft.assetIds.length > 5) { setFileError('Pilih maksimal 5 gambar.'); return }
-          if (added.some(file => !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024 || file.size === 0)) { setFileError('Gunakan PNG, JPEG, atau WebP hingga 10 MiB per gambar.'); return }
+          if (added.length + files.length + draft.assetIds.length > images) { setFileError('Pilih maksimal ' + images + ' gambar.'); return }
+          if (added.some(file => !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > imageMiB * 1024 * 1024 || file.size === 0)) { setFileError('Gunakan PNG, JPEG, atau WebP hingga ' + imageMiB + ' MiB per gambar.'); return }
           setFileError(null)
           onFiles([...files, ...added])
         }} />
-        <p className={styles.muted}>Maksimal 5 gambar, masing-masing 10 MiB. Sebutkan penggunaannya di prompt.</p>
+        <p className={styles.muted}>Maksimal {images} gambar, masing-masing {imageMiB} MiB. Sebutkan penggunaannya di prompt.</p>
         {fileError && <p role="alert" className={styles.error}>{fileError}</p>}
         {(files.length > 0 || draft.assetIds.length > 0) && <ul className={styles.fileList}>
           {draft.assetIds.map((id, index) => <li key={id}><span>Gambar tersimpan {index + 1}</span><button type="button" aria-label={`Lepas gambar tersimpan ${index + 1}`} onClick={() => onChange({ assetIds: draft.assetIds.filter(assetId => assetId !== id) })}>Lepas</button></li>)}
@@ -81,11 +85,15 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
       </>}
       <div className={styles.settings}>
         <label>Format<select value={ratio} onChange={event => { const value = event.target.value; onChange({ output: { ...draft.output, width: value === 'landscape' ? 1920 : 1080, height: value === 'portrait' ? 1920 : 1080 } }) }}><option value="portrait">9:16 · Portrait</option><option value="landscape">16:9 · Landscape</option><option value="square">1:1 · Square</option></select></label>
-        <label>Duration<select value={draft.output.duration} onChange={event => onChange({ output: { ...draft.output, duration: Number(event.target.value) as 10 | 15 | 30 } })}>{[10, 15, 30].map(duration => <option key={duration} value={duration}>{duration}s</option>)}</select></label>
+        <label>Duration<select value={draft.output.duration} onChange={event => onChange({ output: { ...draft.output, duration: Number(event.target.value) as 10 | 15 | 30 } })}>
+          {!durations.includes(draft.output.duration) && <option disabled value={draft.output.duration}>{draft.output.duration}s</option>}
+          {durations.map(duration => <option key={duration} value={duration}>{duration}s</option>)}</select></label>
       </div>
       <label><input type="checkbox" checked={draft.soundEffects !== false}
         onChange={event => onChange({ soundEffects: event.target.checked })} /> Sound effects</label>
       </div>
+      {!allowed && <p role="status">Check prompt length, images and available durations before generating.</p>}
+      <AllowanceStatus />
       <button type="submit" className={styles.primary} disabled={!canSubmit}>{busy ?? (compact ? (hasRevisions ? 'Generate new version' : 'Generate preview') : (hasRevisions ? 'Buat pratinjau baru' : 'Buat pratinjau'))}</button>
     </fieldset>
     <StyleGallery open={galleryOpen} value={editableStarters ? EDITABLE_STARTERS : draft.motionStyleId ?? draft.starterId} allowEditableStarters={compact}

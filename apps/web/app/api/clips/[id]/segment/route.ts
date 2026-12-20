@@ -4,9 +4,14 @@ import { sql } from '@/lib/db'
 import { errorFields, withRequestLogging } from '@/lib/observability'
 import { signedR2Get } from '@/lib/r2'
 import { currentAppUser } from '@/lib/auth/currentUser'
+import { tierFor } from '@/lib/generation/access'
 
 async function userId(): Promise<string | null> {
-  return (await currentAppUser())?.id ?? null
+  const user = await currentAppUser()
+  if (!user) return null
+  if (user.operator) return user.id
+  const tier = await tierFor(sql, user.guest)
+  return tier.access && (tier.preview || tier.export) ? user.id : null
 }
 
 export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(

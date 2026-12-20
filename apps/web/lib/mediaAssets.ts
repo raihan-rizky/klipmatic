@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { Sql } from 'postgres'
+import { bindOperator } from './generation/creator'
 import {
   ALLOWED_MEDIA_MIME,
   MEDIA_LIMITS,
-  PROJECT_MEDIA_QUOTA_BYTES,
   type MediaType,
 } from './mediaAssetConfig'
 import {
@@ -270,25 +270,13 @@ export async function createMediaUpload(
   const expiresAt = new Date(Date.now() + INCOMPLETE_UPLOAD_RETENTION_MS)
 
   const asset = (await sql.begin(async (tx) => {
+    await bindOperator(tx, userId)
     const [project] = await tx`
       select id from projects
        where id = ${projectId} and user_id = ${userId}
        for update`
     if (!project) {
       throw new MediaAssetError('ASSET_NOT_FOUND', 'Project tidak ditemukan.')
-    }
-    const [usage] = await tx`
-      select coalesce(sum(bytes), 0)::bigint as used_bytes
-        from media_assets
-       where project_id = ${projectId}
-         and user_id = ${userId}
-         and source = 'upload'
-         and status in ('uploading', 'ready')`
-    if (Number(usage!.used_bytes) + input.bytes > PROJECT_MEDIA_QUOTA_BYTES) {
-      throw new MediaAssetError(
-        'ASSET_QUOTA_EXCEEDED',
-        'Total media project melewati kuota 300 MB.',
-      )
     }
     const [row] = await tx`
       insert into media_assets
@@ -301,6 +289,14 @@ export async function createMediaUpload(
       returning id, name, media_type, status, bytes, width, height, duration_sec,
                 has_audio, expires_at`
     return rowToDto(row as MediaAssetRow)
+  }).catch(error => {
+    if (error.code === 'P0001' && error.message === 'STORAGE_LIMIT') {
+      throw new MediaAssetError('ASSET_QUOTA_EXCEEDED', 'Ruang penyimpanan tidak cukup untuk unggahan ini.')
+    }
+    if (error.code === 'P0001' && error.message === 'INPUT_LIMIT') {
+      throw new MediaAssetError('ASSET_INVALID', 'Periksa jenis dan ukuran berkas untuk akun ini.')
+    }
+    throw error
   })) as MediaAssetDto
 
   try {
@@ -396,7 +392,9 @@ export async function listProjectUploads(
   usage: { usedBytes: number; limitBytes: number }
 }> {
   const [project] = await sql`
-    select id from projects where id = ${projectId} and user_id = ${userId}`
+    select id, (generation_policy.settings->>'projectMiB')::int as limit_mib,
+      (select coalesce(sum(bytes),0) from hyperframe_exports where project_id=${projectId} and status in ('uploading','ready')) as exports
+      from projects cross join generation_policy where id = ${projectId} and user_id = ${userId}`
   if (!project) throw new MediaAssetError('ASSET_NOT_FOUND', 'Project tidak ditemukan.')
   const rows = await sql`
     select id, name, media_type, status, bytes, width, height, duration_sec,
@@ -411,7 +409,7 @@ export async function listProjectUploads(
     .reduce((total, row) => total + Number(row.bytes), 0)
   return {
     assets: rows.map((row) => rowToDto(row as MediaAssetRow)),
-    usage: { usedBytes, limitBytes: PROJECT_MEDIA_QUOTA_BYTES },
+    usage: { usedBytes: usedBytes + Number(project!.exports), limitBytes: Number(project!.limit_mib) * 1048576 },
   }
 }
 

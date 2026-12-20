@@ -1,4 +1,5 @@
 'use client'
+import { useBalance } from './Allowance'
 
 import { Pause, Play, Redo2, Trash2, Undo2 } from 'lucide-react'
 import dynamic from 'next/dynamic'
@@ -50,6 +51,8 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   onAction: () => void; onStyle: (id: string, presentation: Presentation) => void; onFork: (id: string) => void; onSaved: (opener: HTMLButtonElement) => void
 }) {
   const editor = useLayerEditor(projectId, revisionId, ownerId)
+  const { balance, refresh: refreshBalance } = useBalance()
+  const tier = balance?.tier
   const scene = editor.document
   const remote = editor.remote
   const [selected, setSelected] = useState<string | null>(null)
@@ -173,6 +176,12 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   const waiting = pending.find(item => item.id === selected && !workingLayers.has(item.id))
   const generation = remote?.generation
   const sceneRun = generation?.scene ?? null
+  const promptsPending = pending.some(item => item.status === 'pending') || remote?.state === 'generating' || remote?.state === 'pending'
+  const lastRunning = useRef(false)
+  useEffect(() => {
+    if (lastRunning.current && !promptsPending) refreshBalance?.()
+    lastRunning.current = promptsPending
+  }, [promptsPending, refreshBalance])
   const layerRuns = generation?.byLayer ?? {}
   const names = Object.fromEntries([...(scene?.layers ?? []), ...pending].map(item => [item.id, item.name]))
   const selectedSlot = sceneRun?.slots?.find(slot => slot.id === selected)
@@ -214,6 +223,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
     finally { acting.current = false; setBusy(false) }
   }
   const change = (build: (current: Composition) => Composition, session?: string) => {
+    if (tier?.manual === false) return false
     const current = editor.current()
     if (!current) return false
     try { editor.edit(parseComposition(build(current)), session); return true }
@@ -347,13 +357,13 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
       uploadedImages.current.set(file, input.assetId)
     }
     await editor.flush()
-    const item = await layerCommand<{ layerId: string }>(editor.path + '/prompt', { ...input, frame })
+    const item = await layerCommand<{ layerId: string }>(editor.path + '/prompt', { ...input, frame }).finally(() => refreshBalance?.())
     if (!input.targetId && !input.groupId) setSelected(current => current === selected ? item.layerId : current)
     await editor.refresh()
   })
   const retryPrompt = (runId: string) => {
     if (FRAME_ID.test(runId)) void perform(async () => {
-      await layerCommand(editor.path + '/retry', { runId })
+      await layerCommand(editor.path + '/retry', { runId }).finally(() => refreshBalance?.())
       await editor.refresh()
     })
   }
@@ -447,14 +457,13 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
       setRender({ id: exportId, status: 'queued' })
     } catch (cause) { setError(cause) } finally { setRendering(false) }
   }
-  const promptsPending = pending.some(item => item.status === 'pending') || remote?.state === 'generating' || remote?.state === 'pending'
   const workerProgress = remote?.workerProgress
   const renderProgress = render && 'workerProgress' in render ? render.workerProgress : undefined
   const expiredLayerRun = workerProgress?.timedOut ? workerProgress.runId : null
   const expiredPrompt = expiredLayerRun ? Object.values(generation?.byLayer ?? {}).find(run => run.runId === expiredLayerRun) : undefined
   const renderLabel = promptsPending ? 'Render ready layers' : 'Render MP4'
   const readyCount = scene?.layers.length ?? 0
-  const preview = scene && readyCount > 0
+  const preview = tier?.preview !== false && scene && readyCount > 0
   const canRender = scene?.layers.some(item => {
     const parent = scene.groups.find(candidate => candidate.id === item.groupId)
     return !item.hidden && item.kind !== 'effect' && item.kind !== 'sound' && (!parent || (!parent.hidden && item.start < parent.end && item.end > parent.start))
@@ -494,7 +503,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
     <div className={styles.panelTop}>
       <h2>Composition</h2>
       <div className={styles.actions}>
-        <button ref={styleOpener} type="button" className={styles.button} disabled={!scene} onClick={() => setStylesOpen(true)}>Add starter</button>
+        <button ref={styleOpener} type="button" className={styles.button} disabled={!scene || tier?.manual === false} onClick={() => setStylesOpen(true)}>Add starter</button>
         <button type="button" className={styles.primary} onClick={() => {
           if (exportMode === 'browser') { const snapshot = editor.current(); if (snapshot) void local.render(snapshot) }
           else void renderNow()
@@ -523,7 +532,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
           }}>Retry render</button>}
       </>}
       {localBusy && <button type="button" className={styles.button} onClick={local.cancel}>Cancel</button>}
-      {local.downloadable && <button type="button" className={styles.button} onClick={() => local.download()}>Download MP4</button>}
+      {tier?.download !== false && local.downloadable && <button type="button" className={styles.button} onClick={() => local.download()}>Download MP4</button>}
       {local.storageUnavailable && local.downloadable && phase !== 'saved' && <p>Save or download the MP4 before closing this tab.</p>}
       {!localBusy && local.recoveryFiles.filter(item => !(local.state.phase === 'failed' && local.state.file && local.state.exportId === item.id))
         .map(item => <div key={item.id} className={styles.actions}>
@@ -635,7 +644,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
         <div className={styles.timelineTools}>
           <div className={styles.timelineHeading}><h3>Timeline</h3><span role="status">{readyCount} ready{generating > 0 ? ' · ' + generating + ' generating' : ''}</span></div>
           <div className={styles.timelineActions}>
-            {scene && <>
+            {scene && tier?.manual !== false && <>
               <button type="button" className={styles.iconButton} disabled={!editor.canUndo} onClick={editor.undo} aria-label="Undo" title="Undo"><Undo2 aria-hidden size={16} /></button>
               <button type="button" className={styles.iconButton} disabled={!editor.canRedo} onClick={editor.redo} aria-label="Redo" title="Redo"><Redo2 aria-hidden size={16} /></button>
               <button type="button" className={styles.deleteButton} disabled={!layer && !group} onClick={removeSelection} aria-label="Delete selected layer or group" title="Delete selection">

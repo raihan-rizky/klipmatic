@@ -428,6 +428,7 @@ export const hyperframeProjects = pgTable('hyperframe_projects', {
 
 export const hyperframeRevisions = pgTable('hyperframe_revisions', {
   id: id(),
+  videoOrigin: uuid('video_origin'),
   projectId: uuid('project_id').notNull().references(() => hyperframeProjects.projectId, { onDelete: 'cascade' }),
   number: integer('number').notNull(),
   parentRevisionId: uuid('parent_revision_id'),
@@ -567,6 +568,70 @@ export const hyperframeLayerScenes = pgTable('hyperframe_layer_scenes', {
   check('hyperframe_layer_scenes_check', sql`jsonb_typeof(${t.document}) = 'object' and jsonb_typeof(${t.pending}) = 'array'
     and jsonb_typeof(${t.suggestions}) = 'array' and jsonb_typeof(${t.touchedLayers}) = 'array' and jsonb_typeof(${t.layerEditSequences}) = 'object'`),
 ]).enableRLS()
+
+export const generationPolicy = pgTable('generation_policy', {
+  singleton: boolean('singleton').primaryKey().default(true),
+  version: integer('version').notNull().default(1),
+  settings: jsonb('settings').notNull(),
+  updatedAt: updatedAt().notNull().defaultNow(),
+}).enableRLS()
+
+export const generationPeriods = pgTable('generation_periods', {
+  starts: timestamp('starts', { withTimezone: true }).primaryKey(),
+  ends: timestamp('ends', { withTimezone: true }).notNull().unique(),
+  zone: text('zone').notNull(),
+}).enableRLS()
+
+export const generationHistory = pgTable('generation_history', {
+  version: integer('version').primaryKey(),
+  actor: uuid('actor').notNull(),
+  changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+  beforeSettings: jsonb('before_settings').notNull(),
+  afterSettings: jsonb('after_settings').notNull(),
+}).enableRLS()
+
+export const generationAlerts = pgTable('generation_alerts', {
+  id: id(),
+  period: timestamp('period', { withTimezone: true }).notNull(),
+  threshold: integer('threshold').notNull(),
+  completed: integer('completed').notNull(),
+  cap: integer('cap').notNull(),
+  createdAt: createdAt(),
+  acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
+}, t => [unique().on(t.period, t.threshold)]).enableRLS()
+
+export const generationUsage = pgTable('generation_usage', {
+  runId: uuid('run_id').primaryKey(),
+  ownerId: uuid('owner_id').notNull(),
+  origin: uuid('origin').notNull(),
+  period: timestamp('period', { withTimezone: true }).notNull(),
+  isVideo: boolean('is_video').notNull(),
+  exempt: boolean('exempt').notNull().default(false),
+  status: text('status').notNull(),
+  version: integer('version').notNull(),
+  tokenLimit: integer('token_limit').notNull(),
+  createdAt: createdAt(),
+}, t => [
+  index('generation_month').on(t.period, t.ownerId, t.status).where(sql`is_video and status <> 'failed'`),
+  index('generation_origin').on(t.origin, t.isVideo, t.status),
+  index('generation_burst').on(t.ownerId, t.createdAt),
+  uniqueIndex('generation_first').on(t.origin).where(sql`is_video and status <> 'failed'`),
+]).enableRLS()
+
+export const generationCalls = pgTable('generation_calls', {
+  id: id(),
+  runId: uuid('run_id').notNull().references(() => generationUsage.runId),
+  tokens: integer('tokens').notNull(),
+  estimated: boolean('estimated').notNull().default(true),
+  refused: boolean('refused').notNull().default(false),
+  createdAt: createdAt(),
+}, t => [index('generation_call_run').on(t.runId)]).enableRLS()
+
+export const generationBursts = pgTable('generation_bursts', {
+  bucket: text('bucket').primaryKey(),
+  expires: timestamp('expires', { withTimezone: true }).notNull(),
+  hits: integer('hits').notNull(),
+}, t => [index('generation_bursts_expiry').on(t.expires)]).enableRLS()
 
 export const hyperframeLayerRuns = pgTable('hyperframe_layer_runs', {
   id: uuid('id').primaryKey(),

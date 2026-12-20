@@ -30,5 +30,9 @@ export const GET = withRequestLogging('/auth/callback', async (req, _ctx, log) =
     return NextResponse.redirect(new URL('/login?status=callback-failed', url.origin))
   }
 
-  return NextResponse.redirect(new URL(editorReturnPath(url.searchParams.get('returnTo')), url.origin))
+  const destination = editorReturnPath(url.searchParams.get('returnTo'))
+  if (url.searchParams.get('finish') === 'password') {
+    return NextResponse.redirect(new URL('/login?' + new URLSearchParams({ finish: 'password', returnTo: destination }), url.origin))
+  }
+  return NextResponse.redirect(new URL(destination, url.origin))
 })

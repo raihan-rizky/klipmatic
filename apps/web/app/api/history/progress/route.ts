@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { currentAppUser } from '@/lib/auth/currentUser'
+import { tierFor } from '@/lib/generation/access'
 import { sql } from '@/lib/db'
 import { HISTORY_PAGE_SIZE } from '@/lib/history'
 import { readAnalysisProgress } from '@/lib/historyQueries'
@@ -12,6 +13,7 @@ const headers = { 'Cache-Control': 'private, no-store' }
 export const GET = withRequestLogging('/api/history/progress', async (request, _context, log) => {
   const user = await currentAppUser()
   if (!user) return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401, headers })
+  if (!user.operator && !(await tierFor(sql, user.guest)).history) return NextResponse.json({ error: 'FORBIDDEN' }, { status: 403, headers })
   const ids = new URL(request.url).searchParams.getAll('project')
   if (ids.length > HISTORY_PAGE_SIZE || ids.some(id => !UUID.test(id))) {
     return NextResponse.json({ error: 'INVALID_PROJECTS' }, { status: 400, headers })
