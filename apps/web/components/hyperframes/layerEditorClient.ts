@@ -45,7 +45,10 @@ export function layerDelta(before: Composition, after: Composition): LayerDelta 
     const value = next.get(id) ?? null
     if (prior && value && prior.kind === value.kind) {
       const fields = changedLayerFields(prior, value)
-      const edited = value.kind === 'text' && fields.includes('textFit') && value.textFit === undefined ? { ...value, textFit: null } : value
+      const edited = value.kind === 'text' ? { ...value,
+        ...(fields.includes('textFit') && { textFit: value.textFit ?? null }),
+        ...(fields.includes('subtitleAnimation') && { subtitleAnimation: value.subtitleAnimation ?? null }),
+      } : value
       return fields.length ? [{ id, value: edited, fields }] : []
     }
     return [{ id, value }]

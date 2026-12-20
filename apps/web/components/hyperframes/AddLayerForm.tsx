@@ -4,6 +4,7 @@ import { useBalance, AllowanceStatus } from './Allowance'
 import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { ADDABLE_LAYER_KINDS, type VisualLayerKind } from '../../../../packages/hyperframes/src/layers'
 import { SOUND_CATALOG } from '../../../../packages/hyperframes/src/sound-catalog'
+import { GRAPHIC_ACCENTS, type GraphicAccent } from '../../../../packages/hyperframes/src/graphic-accents'
 import { layerNames } from './LayerTimeline'
 import styles from './layerEditor.module.css'
 
@@ -21,7 +22,7 @@ const soundCategories = [...new Set(SOUND_CATALOG.map(sound => sound.category))]
 
 export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enabled, busy, disclosureRef }: {
   images: Record<string, string>; targets: Array<{ id: string; name: string }>
-  onAdd: (kind: VisualLayerKind) => boolean | Promise<boolean>; onPrompt: (input: LayerPrompt) => Promise<boolean>
+  onAdd: (kind: VisualLayerKind, graphic?: GraphicAccent) => boolean | Promise<boolean>; onPrompt: (input: LayerPrompt) => Promise<boolean>
   onSound?: (soundId: string) => boolean | Promise<boolean>; enabled: boolean; busy: boolean
   disclosureRef?: RefObject<HTMLDetailsElement | null>
 }) {
@@ -30,7 +31,8 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enable
   const { balance, canPrompt } = useBalance()
   const manual = balance?.tier.manual !== false
   const disclosure = disclosureRef ?? localDisclosure
-  const [kind, setKind] = useState<VisualLayerKind | 'sound'>('text')
+  const [kind, setKind] = useState<VisualLayerKind | 'sound' | 'graphic'>('text')
+  const [graphic, setGraphic] = useState<GraphicAccent>('ring')
   const [prompt, setPrompt] = useState('')
   const [assetId, setAssetId] = useState('')
   const [effectTarget, setEffectTarget] = useState('')
@@ -52,6 +54,10 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enable
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
+    if (kind === 'graphic') {
+      if (manual && await onAdd('shape', graphic)) close()
+      return
+    }
     if (kind === 'sound') {
       if (matchingSoundId && await onSound?.(matchingSoundId)) close()
       return
@@ -74,10 +80,18 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enable
   return <details className={styles.addBox} ref={disclosure}>
     <summary>Add layer</summary>
     <form onSubmit={event => void submit(event)} className={styles.addForm}>
-      <label className={styles.label} htmlFor={formId}>Layer type<select className={styles.field} id={formId} value={kind} onChange={event => setKind(event.target.value as VisualLayerKind | 'sound')}>
+      <label className={styles.label} htmlFor={formId}>Layer type<select className={styles.field} id={formId} value={kind} onChange={event => setKind(event.target.value as typeof kind)}>
         {ADDABLE_LAYER_KINDS.map(name => <option key={name} value={name}>{layerNames[name]}</option>)}
-      {onSound && <option value="sound">Sound effect</option>}
+        <option value="graphic">Motion graphic</option>
+        {onSound && <option value="sound">Sound effect</option>}
       </select></label>
+      {kind === 'graphic' && <>
+        <label className={styles.label}>Graphic style<select className={styles.field} value={graphic}
+          onChange={event => setGraphic(event.target.value as GraphicAccent)}>
+          {GRAPHIC_ACCENTS.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+        </select></label>
+        <button type="submit" className={styles.primary} disabled={!manual || busy}>Add motion graphic</button>
+      </>}
       {kind === 'sound' && <>
         <label className={styles.label}>Search sounds<input type="search" className={styles.field} value={query} onChange={event => setQuery(event.target.value)} /></label>
         <label className={styles.label}>Category<select className={styles.field} value={category} onChange={event => setCategory(event.target.value)}>
@@ -89,7 +103,7 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enable
         </select></label>
         <button className={styles.primary} type="submit" disabled={!manual || busy || !matchingSoundId}>Add sound effect</button>
       </>}
-      {kind !== 'sound' && enabled && <>
+      {kind !== 'sound' && kind !== 'graphic' && enabled && <>
         {kind === 'image' && <>
           {imageIds.length > 0 && <label className={styles.label}>Image<select className={styles.field} value={assetId} disabled={!!file} onChange={event => setAssetId(event.target.value)}>
             <option value="">Empty image slot</option>{imageIds.map((id, index) => <option key={id} value={id}>Image {index + 1}</option>)}
@@ -107,7 +121,7 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enable
         <label className={styles.label}>New layer prompt<textarea className={styles.field} maxLength={balance?.tier.layerPrompt ?? 4000} value={prompt} onChange={event => setPrompt(event.target.value)} /></label>
         <AllowanceStatus layer />
       </>}
-      {kind !== 'sound' && <div className={styles.actions}>
+      {kind !== 'sound' && kind !== 'graphic' && <div className={styles.actions}>
         <button className={styles.button} disabled={!manual || busy} type="button" onClick={() => { void Promise.resolve(onAdd(kind)).then(added => { if (added) close() }) }}>Add manually</button>
         {enabled && <button className={styles.primary} disabled={!canPrompt || busy || !prompt.trim()} type="submit">Generate layer</button>}
       </div>}

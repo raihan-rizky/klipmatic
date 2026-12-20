@@ -1,6 +1,7 @@
 import type { Composition, Layer, LayerGroup } from './layers'
 import { planMotion } from './action-scene/motion-painter'
 import { layerArt, transformArtBounds } from './layer-art-render'
+import { sampleSceneCamera } from './scene-camera'
 import type { LayerPosition, LayerTiming, LayerTimingOverride } from './layer-runtime'
 
 export interface CanvasBounds { x: number; y: number; width: number; height: number }
@@ -195,6 +196,11 @@ function hitBounds(scene: Composition, layer: Layer, group: LayerGroup | undefin
   if (!canvasItemVisible(group, frame, options.timing) || group.opacity <= 0) return null
   const groupEffect = canvasEffectTransform(scene, group.id, frame, options.timing, width, height)
   if (groupEffect.opacity <= 0) return null
+  const camera = sampleSceneCamera(group.camera, layer, frame, canvasTimingFor(group, options.timing))
+  if (camera) bounds = {
+    x: camera.x * width + bounds.x * camera.scale, y: camera.y * height + bounds.y * camera.scale,
+    width: bounds.width * camera.scale, height: bounds.height * camera.scale,
+  }
   bounds = intersection(bounds, { x: 0, y: 0, width, height })
   if (!bounds) return null
   bounds = transformEffectBounds(bounds, width, height, groupEffect)
@@ -213,7 +219,7 @@ function hitBounds(scene: Composition, layer: Layer, group: LayerGroup | undefin
     if (!bounds) return null
   }
   const clipped = intersection(bounds, { x: 0, y: 0, width, height })
-  return clipped ? { bounds: clipped, parentScale: group.scale * groupEffect.scale } : null
+  return clipped ? { bounds: clipped, parentScale: group.scale * groupEffect.scale * (camera?.scale ?? 1) } : null
 }
 
 /**

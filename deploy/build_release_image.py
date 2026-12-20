@@ -41,6 +41,7 @@ SOUND_CATALOGS = (
     'packages/hyperframes/assets/kenney-sounds.json',
 )
 STYLE_CATALOG = 'packages/hyperframes/assets/luna-profiles.json'
+GRAPHIC_CATALOG = 'packages/hyperframes/assets/graphic-accents.json'
 RUNNING_WORKER_FILES = {
     'apps/downloader/app/hyperframes/' + name for name in (
         'action_direction.py', 'layer_generation.py', 'layer_modules.py', 'layer_prompt.py',
@@ -57,9 +58,14 @@ WORKER_FILES = {
         'app/handlers/analyze.py',
         'app/handlers/ingest.py',
         'app/browser_protocol.py',
+        'app/hyperframes/brief_planner.py',
+        'app/hyperframes/coupled_motion.py',
         'app/hyperframes/layer_generation.py',
         'app/hyperframes/layer_stream.py',
+        'app/hyperframes/mechanism_art.py',
+        'app/hyperframes/scene_direction.py',
         'app/hyperframes/metering.py',
+        'app/hyperframes/sound_cues.py',
         'app/reaper.py',
         'app/hyperframes/layer_modules.py',
         'app/hyperframes/layer_prompt.py',
@@ -81,6 +87,7 @@ WORKER_FILES = {
         'scripts/verify_worker_image.py',
     )
 }
+WORKER_FILES.update({path: f'/work/{path}' for path in (*SOUND_CATALOGS, GRAPHIC_CATALOG)})
 RELEASE_FILES = {
     '.github/tests/test_coolify_deployment.py',
     '.github/tests/test_deploy_trigger.py',
@@ -96,7 +103,8 @@ REPOSITORY_LABEL = 'org.opencontainers.image.source=https://github.com/raihan-ri
 
 
 def worker_changes(changes):
-    shared = {'.dockerignore', 'packages/hyperframes/assets/fonts.json', 'packages/shared/src/workerEvents.ts'}
+    shared = {'.dockerignore', 'packages/hyperframes/assets/fonts.json', 'packages/shared/src/workerEvents.ts',
+              *SOUND_CATALOGS, STYLE_CATALOG, GRAPHIC_CATALOG}
     tests = ('apps/downloader/tests/', 'apps/downloader/browser-runtime/test/')
     return {path for path in changes if path in shared or
             (path.startswith('apps/downloader/') and not path.startswith(tests))}

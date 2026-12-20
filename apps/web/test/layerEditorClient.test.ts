@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { afterEach, expect, test, vi } from 'vitest'
-import { changedLayerFields, layerCommand } from '../components/hyperframes/layerEditorClient'
+import { applyLayerDelta, changedLayerFields, layerCommand, layerDelta } from '../components/hyperframes/layerEditorClient'
+import { DEFAULT_OUTPUT } from '../../../packages/hyperframes/src/contracts'
 
 import { applyLayerSuggestion } from '../components/hyperframes/layerTimelineState'
 import { makeLayer } from '../../../packages/hyperframes/src/layers'
@@ -9,6 +10,15 @@ import { makeLayer } from '../../../packages/hyperframes/src/layers'
 afterEach(() => {
   sessionStorage.clear()
   vi.unstubAllGlobals()
+})
+
+test('applies and undoes a subtitle entrance on a text layer from an older project', () => {
+  const layer = makeLayer('text', 'old-caption', 0, 80)
+  const old = { version: 1 as const, output: DEFAULT_OUTPUT, groups: [], layers: [layer] }
+  const edited = { ...old, layers: [{ ...layer, subtitleAnimation: 'line-wipe' as const }] }
+  const saved = applyLayerDelta(old, layerDelta(old, edited))
+  expect(saved.layers).toEqual(edited.layers)
+  expect(applyLayerDelta(saved, layerDelta(saved, old)).layers[0]).toMatchObject({ kind: 'text', subtitleAnimation: null })
 })
 
 test('resending an unchanged layer prompt reuses the receipt after a lost response', async () => {

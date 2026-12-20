@@ -19,6 +19,10 @@ def test_automatic_accent_follows_visible_art_instead_of_a_skipped_label():
              "slots": [reveal("text", 18), reveal("shape", 40)]}
     cues = automatic_cues({"scenes": [scene]}, 30)
     assert cues[-1] == {"sceneId": "intro", "soundId": "builtin:sfx:bell", "at": 40}
+    scene["slots"][1].update(start=150, end=180)
+    plan = {"scenes": [scene]}
+    layers = plan_sound_cues(automatic_cues(plan, 30), OUTPUT, plan)
+    assert layers[-1]["layer"]["start"] == 162
     assert automatic_cues(None, 30) == [{"soundId": "builtin:sfx:pop", "at": 0}]
 
 
@@ -29,7 +33,7 @@ def test_sound_plan_validates_sources_and_keeps_subframe_cues():
         {**cue, "soundId": "https://example.com/a.wav"}, {**cue, "at": True},
         {**cue, "at": 100}, {**cue, "sceneId": "missing"}, cue, cue,
     ], OUTPUT, STORYBOARD)
-    assert len(sound_catalog()) == 147
+    assert len(sound_catalog()) == 197
     assert len(plan) == 1
     assert plan[0]["layer"]["start"] == 89
     assert plan[0]["layer"]["end"] == 90

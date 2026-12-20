@@ -155,7 +155,7 @@ export function HyperframeEditor({ ownerId: initialOwner, initialBalance, initia
     {!target?.layered && <section aria-label="Empty timeline" className="border-t border-border p-4">
       <div className={layerStyles.actions}><h2 className="mr-auto text-sm font-bold">Timeline</h2>
         <button ref={styleOpener} type="button" className={layerStyles.button} disabled={!interactive || blankBusy || tier?.manual === false} onClick={() => setStylesOpen(true)}>Layer styles</button>
-        <AddLayerForm images={{}} targets={[]} enabled={generationEnabled} busy={blankBusy || !interactive} onAdd={layer => startBlank({ kind: 'manual', layer })}
+        <AddLayerForm images={{}} targets={[]} enabled={generationEnabled} busy={blankBusy || !interactive} onAdd={(layer, graphic) => startBlank({ kind: 'manual', layer, graphic })}
           onSound={soundId => startBlank({ kind: 'sound', soundId })}
           disclosureRef={layerDisclosure} onPrompt={input => startBlank({ kind: 'prompt', input })} />
       </div>

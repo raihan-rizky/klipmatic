@@ -2,6 +2,7 @@ import fonts from '../assets/fonts.json'
 import { validateOutput } from './bundle'
 import type { OutputSettings } from './contracts'
 import { getSoundEffect } from './sound-catalog'
+import { CAMERA_MOVES, type SceneCamera } from './scene-camera'
 import { LAYER_EASINGS, LINK_STYLES, parseDrawing, parseTransformKeys, type ArtLink, type LayerEasing,
   type TransformKey, type VectorPath } from './layer-art'
 import { parseActionScene, type ActionScene } from './action-scene/data'
@@ -13,6 +14,7 @@ export const ADDABLE_LAYER_KINDS = ['background', 'shape', 'image', 'text', 'eff
 export const LAYER_KINDS = [...ADDABLE_LAYER_KINDS, 'action', 'motion', 'sound'] as const
 export const EFFECTS = ['rise', 'focus', 'grain', 'snap', 'wipe', 'bounce', 'heartbeat'] as const
 export const SHAPES = ['rectangle', 'ellipse', 'triangle', 'grid', 'shade'] as const
+export const SUBTITLE_ANIMATIONS = ['none', 'fade-up', 'word-reveal', 'line-wipe'] as const
 export const LAYER_FONTS = [...new Set(fonts.map(font => font.family))]
 export const MAX_LAYERS = 48
 export const MAX_SOUND_LAYERS = 12
@@ -56,6 +58,7 @@ export interface TextLayer extends LayerBase {
   color: string
   align: 'left' | 'center' | 'right'
   textFit?: GeneratedTextFit | null
+  subtitleAnimation?: typeof SUBTITLE_ANIMATIONS[number] | null
 }
 
 export type MotionLayer = LayerBase & { kind: 'motion'; part: MotionPart }
@@ -94,6 +97,7 @@ export interface LayerGroup extends Timing {
   opacity: number
   hidden: boolean
   motionShots?: MotionShot[]
+  camera?: SceneCamera
 }
 
 export interface Composition {
@@ -199,6 +203,9 @@ export function parseLayer(input: unknown, frames: number): Layer {
         weight: number(value.weight, 100, 900, true), size: number(value.size, .008, .45),
         color: color(value.color), align: option(value.align, ['left', 'center', 'right']),
         ...(value.textFit === undefined ? {} : { textFit: parseTextFit(value.textFit) }),
+        ...(value.subtitleAnimation === undefined ? {} : {
+          subtitleAnimation: value.subtitleAnimation === null ? null : option(value.subtitleAnimation, SUBTITLE_ANIMATIONS),
+        }),
       }
     case 'image': {
       const assetId = value.assetId == null ? null : text(value.assetId, 36)
@@ -231,9 +238,11 @@ export function parseLayer(input: unknown, frames: number): Layer {
 
 export function parseLayerGroup(input: unknown, frames: number): LayerGroup {
   const value = object(input)
+  const camera = value.camera === undefined ? undefined : object(value.camera)
   return {
     id: id(value.id), name: text(value.name, 80), styleId: id(value.styleId),
     ...(value.scene === true ? { scene: true as const } : {}),
+    ...(camera && { camera: { move: option(camera.move, CAMERA_MOVES), amount: number(camera.amount, 0, .16) } }),
     ...(value.motionShots !== undefined ? { motionShots: parseMotionShots(value.motionShots) } : {}),
     presentation: option(value.presentation, ['separate', 'grouped']),
     ...timing(value, frames), x: number(value.x, -2, 2), y: number(value.y, -2, 2),
@@ -316,6 +325,9 @@ export function changedLayerFields(before: Layer, after: Layer): string[] {
   if (before.kind === 'text' && after.kind === 'text' && JSON.stringify(before.textFit ?? null) !== JSON.stringify(after.textFit ?? null)) {
     fields.add('textFit')
   }
+  if (before.kind === 'text' && after.kind === 'text' && (before.subtitleAnimation ?? null) !== (after.subtitleAnimation ?? null)) {
+    fields.add('subtitleAnimation')
+  }
   if (fields.has('start') || fields.has('end')) {
     fields.add('start')
     fields.add('end')
@@ -338,7 +350,8 @@ export function mergeComposition(scene: Composition, edits: CompositionChanges):
     if (current?.kind !== value.kind) continue
     const edited = new Set(fields)
     const updates = Object.entries(value).filter(([field]) =>
-      field !== 'id' && field !== 'kind' && edited.has(field) && (Object.hasOwn(current, field) || (current.kind === 'text' && field === 'textFit')),
+      field !== 'id' && field !== 'kind' && edited.has(field) && (Object.hasOwn(current, field) ||
+        (current.kind === 'text' && (field === 'textFit' || field === 'subtitleAnimation'))),
     )
     const clearFit = current.kind === 'text' && current.textFit && value.kind === 'text' &&
       edited.has('text') && current.text !== value.text && !edited.has('textFit')
