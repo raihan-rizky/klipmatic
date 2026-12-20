@@ -1,9 +1,9 @@
 import { mkdir, realpath, lstat, rm, writeFile, readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import {
-  allocateLease, egressFingerprint, ProxyTransportFailure, retryAfterEpoch, sessionDiagnostic, SessionError,
+  allocateLease, egressFingerprint, ProxyTransportFailure, retryAfterEpoch, sessionDiagnostic, SessionError, validateConfig,
 } from './proxy.mjs';
-import { allocateFromProvider, configured711Proxy, workerStandby } from './allocator.mjs';
+import { allocateFromProvider, configured711Proxy, primary711Proxy, workerStandby } from './allocator.mjs';
 import { launchMcp } from './mcp.mjs';
 import { readSourceContext, refusedPlaybackStatuses, watchVideoId } from './watch-page.mjs';
 import { resolveShareUrl } from './share-links.mjs';
@@ -40,14 +40,21 @@ export async function startSession(input, options = {}) {
   const deadlineEpochMs = Math.min(input.deadlineEpochMs, Date.now() + 120_000);
   const config = options.config ?? JSON.parse(await readFile(process.env.CLIPROXY_SESSION_CONFIG_FILE, 'utf8'));
   const excludedEgress = [...input.excludedEgress];
+  if (config.provider !== undefined) validateConfig(config);
+  if (config.provider === '711proxy') {
+    if (new URL(input.url).protocol !== 'https:') throw new SessionError('PROXY_CONFIG');
+    return startLeaseSession(input, options, {
+      config, deadlineEpochMs, excludedEgress, allocator: primary711Proxy(config), httpsSourceOnly: true,
+    });
+  }
   let standby = workerStandby(config);
   if (options.enableAllocatorFailover === true) {
     if (typeof options.allocatorRequest !== 'function') throw new SessionError('PROXY_CONFIG');
     standby = configured711Proxy(config.fallback711Proxy);
   }
-  const failover = Boolean(standby);
-  if (failover && new URL(input.url).protocol !== 'https:') throw new SessionError('PROXY_CONFIG');
-  const bootstrap = { config, deadlineEpochMs, excludedEgress, failover };
+  const httpsSourceOnly = Boolean(standby);
+  if (httpsSourceOnly && new URL(input.url).protocol !== 'https:') throw new SessionError('PROXY_CONFIG');
+  const bootstrap = { config, deadlineEpochMs, excludedEgress, httpsSourceOnly };
   try {
     return await startLeaseSession(input, options, bootstrap);
   } catch (error) {
@@ -59,7 +66,7 @@ export async function startSession(input, options = {}) {
   return startLeaseSession(input, options, { ...bootstrap, allocator: standby });
 }
 
-async function startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress, allocator, failover }) {
+async function startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress, allocator, httpsSourceOnly }) {
   const signal = options.signal;
   const checkCancelled = () => { if (signal?.aborted) throw new SessionError('SESSION_CANCELLED'); };
   checkCancelled();
@@ -125,7 +132,7 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
       ? await allocateFromProvider(allocator, { deadlineEpochMs, signal, request: options.allocatorRequest }) : undefined;
     const acquire = options.leaseFactory ?? allocateLease;
     lease = await acquire(config, { excludedEgress, maxAllocations: 1, deadlineEpochMs, signal, sourceUrl: input.url,
-      allocatedRoute, deferSource: true, httpsSourceOnly: failover, onProxyBytes: options.onProxyBytes });
+      allocatedRoute, deferSource: true, httpsSourceOnly, onProxyBytes: options.onProxyBytes });
     checkCancelled();
     phase = 'persist_egress';
     await options.onEvent?.('lease_verified', { egressFingerprint: lease.fingerprint });

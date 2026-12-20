@@ -119,6 +119,62 @@ function issuerResponse(receive, statusCode, headers, body = '') {
   return request;
 }
 
+test('711Proxy primary allocates directly without CLIProxy credentials or retries on refusal', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const { validateConfig } = await import('../proxy.mjs');
+  const fixture = await setup(t);
+  const config = {
+    provider: '711proxy', gatewayIps: ['8.8.4.4'], ttlSeconds: 1800,
+    fingerprintKey: fixture.config.fingerprintKey, egressUrl: 'https://neutral.invalid/ip',
+  };
+  validateConfig(config);
+  for (const invalid of [{ gatewayIps: [] }, { provider: 'unknown' }, { fallback711Proxy: {} },
+    { egressUrl: 'http://127.0.0.1' }, { password: 'unused' }]) {
+    assert.throws(() => validateConfig({ ...config, ...invalid }), { category: 'PROXY_CONFIG' });
+  }
+  const requests = [];
+  await assert.rejects(startSession({ ...fixture.request(1), url: watchUrl }, {
+    config,
+    allocatorRequest(endpoint, options, receive) {
+      requests.push(endpoint.hostname);
+      return issuerResponse(receive, 403, {});
+    },
+  }), { category: 'PROXY_AUTH', httpStatus: 403 });
+  assert.deepEqual(requests, ['as.rotgbapi.trustsource.live']);
+  assert.equal(fixture.tunnelHeaders.length, 0);
+});
+
+test('711Proxy primary sends only the verified sticky route to the browser lease', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const { allocateLease } = await import('../proxy.mjs');
+  const fixture = await setup(t);
+  const config = {
+    provider: '711proxy', gatewayIps: ['8.8.4.4'], ttlSeconds: 1800,
+    fingerprintKey: fixture.config.fingerprintKey, egressUrl: 'https://neutral.invalid/ip',
+  };
+  const state = { starts: [], media: [], closed: 0, watchUrl, watchPlayer,
+    route: url => url === config.egressUrl ? fixture.config.egressUrl : url };
+  const events = [];
+  const session = await startSession({ ...fixture.request(1), url: watchUrl }, {
+    config, mcpFactory: browserFactory(state),
+    onEvent: name => events.push(name),
+    allocatorRequest(_endpoint, _options, receive) {
+      return issuerResponse(receive, 200, { 'content-type': 'text/plain' }, '8.8.4.4:45678');
+    },
+    async leaseFactory(settings, options) {
+      assert.equal(settings.provider, '711proxy');
+      assert.equal(options.allocatedRoute.proxy.href, 'http://8.8.4.4:45678/');
+      assert.equal(options.maxAllocations, 1);
+      assert.ok(options.deferSource && options.httpsSourceOnly);
+      // Substitute the loopback proxy only after checking the selected route.
+      return allocateLease(fixture.config, { ...options, allocatedRoute: undefined });
+    },
+  });
+  t.after(() => session.close());
+  assert.deepEqual(events, ['lease_verified']);
+  assert.equal(state.starts.length, 1);
+});
+
 test('a private whitelist configuration enables one fallback on a primary transport error', async t => {
   const { startSession } = await import('../browser.mjs');
   const fixture = await setup(t, { connectStatus: 503 });

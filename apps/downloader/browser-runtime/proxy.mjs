@@ -58,16 +58,30 @@ export function publicIPv4(address) {
   return typeof address === 'string' && isIPv4(address) && !reserved.check(address);
 }
 
+export function validate711Settings({ ttlSeconds, gatewayIps }) {
+  if (!Number.isInteger(ttlSeconds) || ttlSeconds < 300 || ttlSeconds > 10800 || ttlSeconds % 60 !== 0
+    || !Array.isArray(gatewayIps) || !gatewayIps.length || !gatewayIps.every(publicIPv4)) {
+    throw new SessionError('PROXY_CONFIG');
+  }
+}
+
 export function validateConfig(config) {
-  if (!config || typeof config.host !== 'string' || !/^[a-zA-Z0-9.-]+$/.test(config.host)
+  if (!config || typeof config.fingerprintKey !== 'string' || config.fingerprintKey.length < 32
+    || typeof config.egressUrl !== 'string') throw new SessionError('PROXY_CONFIG');
+  if (config.provider === '711proxy') {
+    validate711Settings(config);
+    const keys = ['provider', 'ttlSeconds', 'gatewayIps', 'fingerprintKey', 'egressUrl'];
+    if (!config.egressUrl.startsWith('https://') || Object.keys(config).some(key => !keys.includes(key))) {
+      throw new SessionError('PROXY_CONFIG');
+    }
+  } else if ((config.provider !== undefined && config.provider !== 'cliproxy')
+    || typeof config.host !== 'string' || !/^[a-zA-Z0-9.-]+$/.test(config.host)
     || !Number.isInteger(config.port) || config.port < 1 || config.port > 65535
     || typeof config.password !== 'string' || !config.password || /[\r\n]/.test(config.password)
     || typeof config.usernameTemplate !== 'string'
     || config.usernameTemplate.split('{session}').length !== 2
     || /[\r\n:]/.test(config.usernameTemplate)
-    || !Number.isInteger(config.ttlSeconds) || config.ttlSeconds < 120 || config.ttlSeconds > 7200
-    || typeof config.fingerprintKey !== 'string' || config.fingerprintKey.length < 32
-    || typeof config.egressUrl !== 'string') {
+    || !Number.isInteger(config.ttlSeconds) || config.ttlSeconds < 120 || config.ttlSeconds > 7200) {
     throw new SessionError('PROXY_CONFIG');
   }
   let probe;
@@ -163,6 +177,8 @@ export async function allocateLease(config, { excludedEgress = [], maxAllocation
   deadlineEpochMs = Date.now() + 120_000, signal, sourceUrl, onProxyBytes, allocatedRoute,
   deferSource = false, httpsSourceOnly = false } = {}) {
   validateConfig(config);
+  const primary711 = config.provider === '711proxy';
+  if (primary711 && !allocatedRoute) throw new SessionError('PROXY_CONFIG');
   if (![1, 2].includes(maxAllocations) || !Array.isArray(excludedEgress)) throw new SessionError('PROXY_CONFIG');
   const target = new URL(config.egressUrl);
   const probeAuthority = urlAuthority(target);
@@ -187,10 +203,10 @@ export async function allocateLease(config, { excludedEgress = [], maxAllocation
         || !Number.isFinite(allocatedRoute.expiresAt) || allocatedRoute.expiresAt <= Date.now()) {
         throw new SessionError('PROXY_CONFIG');
       }
-      const standby = config.fallback711Proxy;
-      if (standby?.enabled === true) {
-        if (standby.provider !== '711proxy' || target.protocol !== 'https:' || upstream.protocol !== 'http:'
-          || !publicIPv4(upstream.hostname) || !standby.gatewayIps?.includes(upstream.hostname)
+      const provider = primary711 ? config : config.fallback711Proxy;
+      if (primary711 || provider?.enabled === true) {
+        if (provider.provider !== '711proxy' || target.protocol !== 'https:' || upstream.protocol !== 'http:'
+          || !publicIPv4(upstream.hostname) || !provider.gatewayIps?.includes(upstream.hostname)
           || Number(upstream.port) < 1024 || upstream.href !== upstream.origin + '/') {
           throw new SessionError('PROXY_CONFIG');
         }

@@ -1,7 +1,7 @@
 import { lookup } from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
-import { publicIPv4, retryAfterEpoch, SessionError } from './proxy.mjs';
+import { publicIPv4, retryAfterEpoch, SessionError, validate711Settings } from './proxy.mjs';
 
 const maxResponseBytes = 2048;
 
@@ -15,6 +15,10 @@ function lookupPublic(host, _options, callback) {
     if (error || !publicIPv4(address)) return callback(invalidAllocation());
     callback(null, address, 4);
   });
+}
+
+export function primary711Proxy({ provider, ttlSeconds, gatewayIps }) {
+  return configured711Proxy({ provider, ttlSeconds, gatewayIps, enabled: true });
 }
 
 export function workerStandby(config) {
@@ -43,9 +47,8 @@ export function configured711Proxy(entry) {
   }
   if (entry.enabled === true) {
     const { ttlSeconds, gatewayIps } = entry;
-    if (!Number.isInteger(ttlSeconds) || ttlSeconds < 300 || ttlSeconds > 10800 || ttlSeconds % 60 !== 0
-      || !Array.isArray(gatewayIps) || !gatewayIps.length || !gatewayIps.every(publicIPv4)
-      || Object.keys(entry).some(key => !['provider', 'enabled', 'ttlSeconds', 'gatewayIps'].includes(key))) {
+    validate711Settings(entry);
+    if (Object.keys(entry).some(key => !['provider', 'enabled', 'ttlSeconds', 'gatewayIps'].includes(key))) {
       throw new SessionError('PROXY_CONFIG');
     }
     return { endpoint: new URL(stickyAsia + ttlSeconds / 60), ttlSeconds, gatewayIps: new Set(gatewayIps) };
