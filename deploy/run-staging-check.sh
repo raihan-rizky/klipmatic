@@ -9,6 +9,12 @@ fi
 
 revision=$1
 project=$2
+mode=${KLIPMATIC_STAGE_MODE:-release}
+bundle_origin=${KLIPMATIC_WEB_BUNDLE_ORIGIN:-http://localhost:3000}
+case "$mode" in
+  release|pr) ;;
+  *) printf 'Unknown staging mode: %s\n' "$mode" >&2; exit 2 ;;
+esac
 profile=${KLIPMATIC_RELEASE_PROFILE:-browser-only}
 case "$profile" in
   browser-only|browser-compat) ;;
@@ -20,6 +26,10 @@ work=$(realpath "$(mktemp -d "${TMPDIR:-/tmp}/klipmatic-stage.XXXXXX")")
 compose=(docker compose --project-name "$project" --env-file "$env_file"
   -f docker-compose.production.yml -f deploy/docker-compose.staging.yml)
 if [[ "$profile" == browser-compat ]]; then
+  if [[ "$mode" == pr ]]; then
+    printf 'PR staging uses the browser-only profile.\n' >&2
+    exit 2
+  fi
   compose+=(-f deploy/docker-compose.staging-compat.yml)
 fi
 launched=false
@@ -30,6 +40,13 @@ finish() {
   trap - EXIT
   if $launched; then
     "${compose[@]}" down --timeout 15 --volumes --remove-orphans >&2 || code=1
+  fi
+  if [[ -n "${KLIPMATIC_REALTIME_REPORT:-}" ]]; then
+    if [[ ! -s "$work/realtime.json" ]]; then
+      printf '{"status":"failed","revision":"%s","deployment_id":"%s","stage":"%s"}\n' \
+        "$revision" "$project" "$stage" > "$work/realtime.json"
+    fi
+    cp "$work/realtime.json" "$KLIPMATIC_REALTIME_REPORT" || code=1
   fi
   if [[ -s "$work/report.json" && $code == 0 ]]; then
     cat "$work/report.json"
@@ -139,7 +156,18 @@ for resource in (*config["networks"].values(), *config["volumes"].values()):
 PY
 
 stage=images
-"${compose[@]}" pull --quiet >&2
+up_services=()
+if [[ "$mode" == pr ]]; then
+  [[ "$(git rev-parse HEAD)" == "$revision" ]] || { echo 'PR staging requires the checked-out merge candidate.' >&2; exit 2; }
+  bundle_origin=$APP_URL
+  local_images=(edge web postgres migrate supabase-gateway minio storage-init youtube-adapter worker)
+  docker buildx bake -f docker-compose.build.yml --load \
+    --set "*.labels.org.opencontainers.image.revision=$revision" "${local_images[@]}" >&2
+  "${compose[@]}" pull --quiet auth rest realtime bgutil-pot >&2
+  up_services=(edge worker)
+else
+  "${compose[@]}" pull --quiet >&2
+fi
 
 stage=worker_preflight
 worker_image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["services"]["worker"]["image"])' "$work/compose.json")
@@ -156,19 +184,21 @@ preflight=("${compose[@]}" run --rm --no-deps --pull never --entrypoint uv worke
 timeout --kill-after=5s 310s "${preflight[@]}" >&2
 
 stage=startup
-"${compose[@]}" up -d --wait --wait-timeout 300 --no-build --pull never >&2
+"${compose[@]}" up -d --wait --wait-timeout 300 --no-build --pull never "${up_services[@]}" >&2
 
 stage=identity
-python3 - "$revision" "$work/compose.json" "${compose[@]}" > "$work/images.json" <<'PY'
+python3 - "$revision" "$work/compose.json" "$mode" "${compose[@]}" > "$work/images.json" <<'PY'
 import json
 import subprocess
 import sys
 from pathlib import Path
 
-revision, path, *compose = sys.argv[1:]
+revision, path, mode, *compose = sys.argv[1:]
 services = json.loads(Path(path).read_text())["services"]
 images = {}
 for name, service in services.items():
+    if mode == "pr" and name == "hyperframes-worker":
+        continue
     ref = service["image"]
     container = subprocess.check_output(compose + ["ps", "--all", "--quiet", name], text=True, timeout=20).strip()
     info = json.loads(subprocess.check_output(["docker", "inspect", "--type", "container", container],
@@ -185,11 +215,27 @@ for name, service in services.items():
                 (image["Config"].get("Labels") or {}).get("org.opencontainers.image.revision") != revision):
             sys.exit(f"{name} is not running the requested revision")
         digest = next((value for value in image["RepoDigests"] if value.startswith(ref.rsplit(":", 1)[0] + "@")), None)
-        if not digest:
+        if mode == "release" and not digest:
             sys.exit(f"{name} lacks a registry digest")
-        images[name] = {"image": ref, "id": image["Id"], "digest": digest}
+        images[name] = {"image": ref, "id": image["Id"]}
+        if mode == "release":
+            images[name]["digest"] = digest
 print(json.dumps(images))
 PY
+
+stage=realtime
+realtime_exit=0
+bun build apps/web/scripts/staged-realtime.mjs --target=node --loader=.py:text --outfile "$work/realtime.mjs" >&2 &&
+  timeout --kill-after=5s 235s "${compose[@]}" run --rm --no-deps --pull never -T --entrypoint node \
+    -e APP_URL="$APP_URL" -e SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" -e KLIPMATIC_WEB_BUNDLE_ORIGIN="$bundle_origin" \
+    worker --input-type=module - "$revision" "$project" < "$work/realtime.mjs" > "$work/realtime.json" &&
+  python3 -m deploy.staging_realtime "$work/realtime.json" "$revision" "$project" || realtime_exit=$?
+if [[ "$mode" == pr ]]; then
+  if [[ "$realtime_exit" == 0 ]]; then
+    cp "$work/realtime.json" "$work/report.json"
+  fi
+  exit "$realtime_exit"
+fi
 
 stage=owner
 psql=("${compose[@]}" exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1
@@ -233,17 +279,24 @@ select json_build_object(
 SQL
   fi
 fi
-python3 - "$revision" "$project" "$work" "$smoke_exit" "$browser_exit" "$profile" > "$work/report.json" <<'PY'
+python3 - "$revision" "$project" "$work" "$smoke_exit" "$browser_exit" "$profile" "$realtime_exit" > "$work/report.json" <<'PY'
 import json
 import re
 import sys
 from pathlib import Path
 from uuid import UUID
+from deploy.staging_realtime import verify_realtime
 from deploy.trigger import BROWSER_FIXTURE_SHA
 
-revision, project, directory, storage_exit, browser_exit, profile = sys.argv[1:]
+revision, project, directory, storage_exit, browser_exit, profile, realtime_exit = sys.argv[1:]
 root = Path(directory)
 images = json.loads((root / "images.json").read_text())
+try:
+    verify_realtime(json.loads((root / "realtime.json").read_text()), revision, project)
+    realtime_passed = realtime_exit == "0"
+except (OSError, ValueError):
+    realtime_passed = False
+
 smoke = {"revision": revision, "deployment_id": project, "status": "failed", "stage": "browser_export.verify"}
 try:
     probe = json.loads((root / "smoke.json").read_text())
@@ -254,7 +307,7 @@ try:
     evidence = json.loads((root / "browser-db.json").read_text())
     recovery = browser.get("recovery", {})
     jobs = evidence["server_render_jobs"]
-    verified = (storage_exit == browser_exit == "0" and probe["status"] == "passed"
+    verified = (realtime_passed and storage_exit == browser_exit == "0" and probe["status"] == "passed"
                 and probe["revision"] == revision and probe["deployment_id"] == project
                 and probe["stage"] == "browser_storage.verify" and probe["fixture_sha256"] == BROWSER_FIXTURE_SHA
                 and (browser["width"], browser["height"], browser["frame_count"]) == (1080, 1920, 300)
@@ -280,6 +333,8 @@ if not verified:
                 break
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
+if not realtime_passed and storage_exit == browser_exit == "0":
+    smoke["stage"] = "realtime.verify"
 smoke["status"] = "passed" if verified else "failed"
 print(json.dumps({"schema_version": 2, "profile": profile, "revision": revision,
                   "status": smoke["status"], "images": images, "smoke": smoke}))

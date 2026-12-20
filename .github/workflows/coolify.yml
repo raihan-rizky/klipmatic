@@ -62,13 +62,14 @@ jobs:
   staging-smoke:
     needs: images
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     permissions:
       contents: read
       packages: read
     outputs:
       revision: ${{ steps.qualification.outputs.revision }}
       receipt: ${{ steps.qualification.outputs.receipt }}
+      project: ${{ steps.qualification.outputs.project }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,25 +84,31 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Verify the release images in isolated staging
+      - name: Verify Realtime and MP4 export on the release images
         id: qualification
         env:
           COMPOSE_PROFILES: ''
+          KLIPMATIC_WEB_BUNDLE_ORIGIN: ${{ vars.APP_URL }}
         run: |
           set -euo pipefail
           REVISION="$RELEASE_SHA"
           mkdir -p "$RUNNER_TEMP/staging"
           touch "$RUNNER_TEMP/staging/compose.env"
           project="klipmatic-stage-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          export KLIPMATIC_REALTIME_REPORT="$RUNNER_TEMP/staging/realtime.json"
           bash deploy/run-staging-check.sh "$REVISION" "$project" "$RUNNER_TEMP/staging/compose.env" \
             > "$RUNNER_TEMP/staging/report.json"
           python3 deploy/trigger.py --verify-staging "$RUNNER_TEMP/staging/report.json" "$REVISION" 2
-          printf 'revision=%s\nreceipt=staging-smoke-%s-%s\n' "$REVISION" "$REVISION" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          python3 -m deploy.staging_realtime "$KLIPMATIC_REALTIME_REPORT" "$REVISION" "$project"
+          printf 'revision=%s\nreceipt=staging-smoke-%s-%s\nproject=%s\n' \
+            "$REVISION" "$REVISION" "$GITHUB_RUN_ATTEMPT" "$project" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: staging-smoke-${{ env.RELEASE_SHA }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/staging/report.json
+          path: |
+            ${{ runner.temp }}/staging/report.json
+            ${{ runner.temp }}/staging/realtime.json
           if-no-files-found: error
           retention-days: 14
 
@@ -129,7 +136,13 @@ jobs:
       - name: Verify staging evidence before loading deployment credentials
         env:
           DEPLOY_COMMIT: ${{ github.event.workflow_run.head_sha }}
-        run: python3 deploy/trigger.py --verify-staging "$RUNNER_TEMP/staging/report.json" "$DEPLOY_COMMIT" 2
+          STAGING_PROJECT: ${{ needs.staging-smoke.outputs.project }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$DEPLOY_COMMIT"
+          python3 deploy/trigger.py --verify-staging "$RUNNER_TEMP/staging/report.json" "$DEPLOY_COMMIT" 2
+          python3 -m deploy.staging_realtime "$RUNNER_TEMP/staging/realtime.json" "$DEPLOY_COMMIT" "$STAGING_PROJECT"
       - name: Deploy commit yang lulus CI ke Coolify
         env:
           DEPLOY_COMMIT: ${{ github.event.workflow_run.head_sha }}
