@@ -43,6 +43,9 @@ export function progressLabel(job: JobState, nowMs = Date.now()): string {
         return 'Konfigurasi pengambilan video perlu diperiksa oleh pengelola.'
       }
       if (job.errorCode==='RESOURCE_LIMIT') return 'Kapasitas pemrosesan belum mencukupi.'
+      if (job.errorCode === 'SOURCE_BLOCKED' && job.reason === 'SOURCE_RESTRICTED' && !job.canRetry) {
+        return `${messageFor('SOURCE_BLOCKED')} Jika kamu punya file asli, pilih Video baru lalu tempel tautan Google Drive yang bisa diakses Klipmatic.`
+      }
       return messageFor((job.errorCode ?? 'INTERNAL') as ErrorCode)
   }
 }
