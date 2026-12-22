@@ -104,7 +104,7 @@ def run_claimed(conn: psycopg.Connection, job: Job, handlers: dict[str, Handler]
             "http_status": error.http_status, "response_from": error.response_from,
         }.items() if value is not None}
         if error.waits_for_capacity:
-            deferred = defer_job(conn, job)
+            deferred = defer_job(conn, job, retry_after=error.retry_after)
             emit(log, 'job.capacity_wait' if deferred else 'job.lease_lost',
                  duration_ms=elapsed_ms(started), **failure_fields)
             return True

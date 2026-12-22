@@ -115,16 +115,13 @@ test('mobile inspector opens as a sheet', async () => {
   expect(screen.getAllByText('Inspector content')).toHaveLength(2)
 })
 
-test('ready clip renders layered timeline and autosaves a split', async () => {
+test('ready clip mounts the layered timeline from the stream URL', async () => {
   const payload = makeReadyPayload()
   const track = payload.clip.editSpec.timeline.tracks.find(item => item.id === payload.clip.editSpec.timeline.primaryTrackId)!
   track.clips[0]!.sourceOut = track.clips[0]!.sourceIn + 6
   payload.clip.editSpec.timeline.duration = 6
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
-    if (url.endsWith('/segment')) {
-      return new Response(new Blob(['media'], { type: 'video/mp4' }))
-    }
     if (url.endsWith('/api/clips/clip-1') && init?.method !== 'PATCH') {
       return Response.json(payload)
     }
@@ -145,6 +142,9 @@ test('ready clip renders layered timeline and autosaves a split', async () => {
   render(<ClipEditor clipId="clip-1" />)
 
   expect(await screen.findByLabelText('Preview video vertikal')).toBeVisible()
+  const video = screen.getAllByTestId('asset-media-candidate').find((media) => media instanceof HTMLVideoElement)
+  expect(video).toHaveAttribute('src', '/api/clips/clip-1/segment')
+  expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/segment'))).toBe(false)
   expect((screen.getByLabelText('Posisi playhead') as HTMLInputElement).valueAsNumber).toBe(3)
   expect(
     screen.getByRole('region', { name: 'Timeline editor' }),
@@ -454,14 +454,7 @@ test('processing clip recovers from a transient polling error', async () => {
       ),
     )
     .mockResolvedValueOnce(Response.json(ready))
-    .mockResolvedValueOnce(
-      new Response(new Blob(['media'], { type: 'video/mp4' })),
-    )
   vi.stubGlobal('fetch', fetchMock)
-  Object.assign(URL, {
-    createObjectURL: vi.fn(() => 'blob:clip-1'),
-    revokeObjectURL: vi.fn(),
-  })
   vi
     .spyOn(HTMLMediaElement.prototype, 'pause')
     .mockImplementation(() => undefined)
@@ -485,7 +478,7 @@ test('processing clip recovers from a transient polling error', async () => {
     await vi.advanceTimersByTimeAsync(2000)
   })
 
-  expect(fetchMock).toHaveBeenCalledTimes(4)
+  expect(fetchMock).toHaveBeenCalledTimes(3)
   expect(screen.getByLabelText('Preview video vertikal')).toBeVisible()
 })
 
@@ -593,6 +586,7 @@ test('playback survives a playhead re-render (no controller recreation)', async 
   })
   const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined)
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined)
+  vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4)
   const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
 
   render(<ClipEditor clipId="clip-1" />)

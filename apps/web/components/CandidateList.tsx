@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { Clock3, ImageOff, Play, Quote, Sparkles } from 'lucide-react'
+import { Clock3, ImageOff, Play, Quote } from 'lucide-react'
 import { clipStyleLabel, recommendClipStyle } from '@klipmatic/engine'
 import { type CandidateView, formatRange } from '@/lib/candidates'
 import {
@@ -21,11 +21,21 @@ function durationLabel(startSec: number, endSec: number) {
   return `${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, '0')}`
 }
 
+function mediaNotes(evidence: CandidateView['mediaEvidence']): string[] {
+  const labels: string[] = []
+  if (evidence?.shotChanges !== undefined) labels.push(`${evidence.shotChanges} pergantian gambar`)
+  if (evidence?.leadingSilenceSec && evidence.leadingSilenceSec >= 0.7) {
+    const seconds = evidence.leadingSilenceSec.toLocaleString('id-ID', { maximumFractionDigits: 1 })
+    labels.push(`Hening di awal ${seconds} dtk`)
+  }
+  return labels
+}
+
 export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
-  const [activeIndex, setActiveIndex] = useState<number | null>(null)
+  const [browse, setBrowse] = useState<{ id: string; order: Pick<CandidateView, 'id' | 'rank' | 'score'>[] } | null>(null)
   const [broken, setBroken] = useState<Record<string, boolean>>({})
   const [clipIds, setClipIds] = useState<Record<string, string>>({})
-  const previewButtons = useRef<Array<HTMLButtonElement | null>>([])
+  const previewButtons = useRef(new Map<string, HTMLButtonElement>())
 
   if (candidates.length === 0) {
     return (
@@ -36,7 +46,20 @@ export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
     )
   }
 
-  const activeCandidate = activeIndex === null ? null : candidates[activeIndex] ?? null
+  const byId = new Map(candidates.map(candidate => [candidate.id, candidate]))
+  const activeBrowse = browse && byId.has(browse.id) ? browse : null
+  const listed = activeBrowse ? activeBrowse.order.flatMap(previous => {
+    const candidate = byId.get(previous.id)
+    return candidate ? [{ ...candidate, ...previous }] : []
+  }) : candidates
+  const activeIndex = listed.findIndex(candidate => candidate.id === activeBrowse?.id)
+  const activeCandidate = listed[activeIndex]
+
+  function browseTo(index: number) {
+    const candidate = listed[index]
+    if (candidate) setBrowse({ id: candidate.id,
+      order: activeBrowse?.order ?? listed.map(({ id, rank, score }) => ({ id, rank, score })) })
+  }
 
   function rememberClip(candidateId: string, clipId: string) {
     setClipIds((current) => ({ ...current, [candidateId]: clipId }))
@@ -45,25 +68,27 @@ export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
   return (
     <>
       <ol className="grid gap-4 xl:grid-cols-2">
-        {candidates.map((candidate, index) => {
+        {listed.map((candidate, index) => {
           const hasPoster = Boolean(candidate.thumbnailUrl) && !broken[candidate.id]
+          const notes = mediaNotes(candidate.mediaEvidence)
           return (
             <li key={candidate.id}>
               <Card className="group flex h-full flex-col overflow-hidden rounded-lg transition duration-200 hover:-translate-y-0.5 hover:border-primary/30">
                 <button
                   ref={(element) => {
-                    previewButtons.current[index] = element
+                    if (element) previewButtons.current.set(candidate.id, element)
+                    else previewButtons.current.delete(candidate.id)
                   }}
                   type="button"
                   aria-label={`Preview ${candidate.title}`}
-                  className="relative block aspect-video w-full overflow-hidden bg-surface-soft text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
-                  onClick={() => setActiveIndex(index)}
+                  className="relative block aspect-video w-full cursor-pointer overflow-hidden bg-surface-soft text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                  onClick={() => browseTo(index)}
                 >
                   {hasPoster ? (
                     <img
                       src={candidate.thumbnailUrl!}
                       alt={candidate.title}
-                      className="size-full object-cover transition duration-300 group-hover:scale-[1.02]"
+                      className="size-full object-cover motion-safe:transition motion-safe:duration-300 motion-safe:group-hover:scale-[1.02]"
                       onError={() => setBroken((current) => ({
                         ...current,
                         [candidate.id]: true,
@@ -80,15 +105,15 @@ export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
                   <span className="absolute left-3 top-3 rounded-md bg-black/80 px-2.5 py-1 text-xs font-black text-white">
                     #{candidate.rank}
                   </span>
-                  {candidate.previewStatus === 'rendering' && (
+                  {candidate.previewStatus === 'rendering' && !candidate.sourcePreviewUrl && (
                     <span
                       data-testid="candidate-preview-rendering"
-                      className="absolute right-3 top-3 animate-pulse rounded-md bg-primary/90 px-2.5 py-1 text-xs font-bold text-white"
+                      className="absolute right-3 top-3 rounded-md bg-black/80 px-2.5 py-1 text-xs font-bold text-white"
                     >
                       Menyiapkan preview…
                     </span>
                   )}
-                  {candidate.previewStatus === 'failed' && (
+                  {candidate.previewStatus === 'failed' && !candidate.sourcePreviewUrl && (
                     <span
                       data-testid="candidate-preview-failed"
                       className="absolute right-3 top-3 rounded-md bg-destructive/90 px-2.5 py-1 text-xs font-bold text-white"
@@ -122,8 +147,7 @@ export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
                     <h2 className="text-xl font-black tracking-normal sm:text-2xl">
                       {candidate.title}
                     </h2>
-                    <div className="mt-4 flex gap-3 rounded-lg border border-primary/10 bg-primary/5 p-4">
-                      <Sparkles className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                    <div className="mt-4 rounded-lg border border-border bg-surface-soft p-4">
                       <p className="text-sm font-semibold leading-6 text-foreground">
                         {candidate.hookText}
                       </p>
@@ -133,6 +157,7 @@ export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
                         <em>{candidate.reason}</em>
                       </p>
                     )}
+                    {notes.length > 0 && <p className="mt-3 text-xs leading-5 text-muted">{notes.join(' · ')}</p>}
                   </div>
 
                   <Accordion type="single" collapsible className="mt-4">
@@ -162,22 +187,22 @@ export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
         })}
       </ol>
 
-      {activeCandidate && activeIndex !== null && (
+      {activeCandidate && (
         <CandidatePreviewModal
           candidate={activeCandidate}
           open
           hasPrevious={activeIndex > 0}
-          hasNext={activeIndex < candidates.length - 1}
+          hasNext={activeIndex < listed.length - 1}
           initialClipId={activeCandidate.savedClipId ?? clipIds[activeCandidate.id] ?? null}
           onOpenChange={(open) => {
             if (!open) {
-              const opener = previewButtons.current[activeIndex]
-              setActiveIndex(null)
-              window.setTimeout(() => opener?.focus(), 0)
+              const id = activeCandidate.id
+              setBrowse(null)
+              window.setTimeout(() => previewButtons.current.get(id)?.focus(), 0)
             }
           }}
-          onPrevious={() => setActiveIndex((current) => current === null ? null : current - 1)}
-          onNext={() => setActiveIndex((current) => current === null ? null : current + 1)}
+          onPrevious={() => browseTo(activeIndex - 1)}
+          onNext={() => browseTo(activeIndex + 1)}
           onClipResolved={rememberClip}
         />
       )}

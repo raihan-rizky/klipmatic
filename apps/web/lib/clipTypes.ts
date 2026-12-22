@@ -33,6 +33,8 @@ export interface ClipEditorPayload {
     timingPrecision: 'word' | 'estimated'
   }
   words: TranscriptWord[]
+  reframeSuggestion?: NonNullable<EditSpecV3['reframe']>
+  trackingPending?: boolean
   segment: {
     status: 'pending' | 'ready' | 'failed'
     isFixture?: boolean

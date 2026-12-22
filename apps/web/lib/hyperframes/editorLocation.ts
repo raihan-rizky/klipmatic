@@ -9,6 +9,10 @@ export function editorHref(projectId?: string, revisionId?: string, exportId?: s
   return '/editor?' + query
 }
 
+export function editorClipHref(clipId: string): string {
+  return '/editor?' + new URLSearchParams({ clip: clipId })
+}
+
 export function editorReturnPath(value: unknown): string {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return '/'
   const url = new URL(value, 'https://klipmatic.invalid')
@@ -21,6 +25,11 @@ export function editorReturnPath(value: unknown): string {
   if (url.pathname !== '/editor') return '/'
   const project = url.searchParams.get('project')
   const revision = url.searchParams.get('revision')
+  const clipId = url.searchParams.get('clip')
+  if (clipId !== null) {
+    return project === null && revision === null && !url.searchParams.has('export') && !url.searchParams.has('starter') && UUID.test(clipId)
+      ? editorClipHref(clipId) : '/'
+  }
   if (project === null && revision === null) return '/editor'
   if (!project || !UUID.test(project) || (revision !== null && !UUID.test(revision))) return '/'
   const exportId = url.searchParams.get('export')

@@ -4,11 +4,12 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from app.errors import JobError
-from app.handlers import render_previews
-from app.queue import Job
 
-from tests.pipeline_fakes import batch_options, claimed_job
+from app.errors import JobError
+from app.handlers import fetch_segments, render_previews
+from app.queue import Job, claim_job, defer_job
+from tests.conftest import new_conn
+from tests.pipeline_fakes import MemoryStorage, batch_options, claimed_job
 
 
 def setup_project_with_candidates(conn, count: int):
@@ -103,14 +104,53 @@ def test_candidate_preview_job_renders_only_the_requested_range(conn, tmp_path):
         dest.write_bytes(b'video')
         return dest
 
+    def crop_after_source_is_ready(src, dest, focus, **kwargs):
+        row = conn.execute('''select bytes from media_segments
+            where source_id=%s and start_sec=40 and end_sec=55 and not is_fixture''', (sid,)).fetchone()
+        assert row == (5,)
+        conn.commit()
+        return fake_crop(src, dest, focus, **kwargs)
+
     render_previews.handle_render_previews(conn, job, storage=storage, download=fake_download,
-        extract_frames=fake_extract_frames, compute_focus=lambda _: .5, crop=fake_crop,
+        extract_frames=fake_extract_frames, compute_focus=lambda _: .5, crop=crop_after_source_is_ready,
         workdir=tmp_path, **batch_options(tmp_path))
 
     assert downloads == [(40, 55)]
-    assert storage.put_file.call_count == 1
+    assert [call.args[0].split('/')[0] for call in storage.put_file.call_args_list] == ['segments', 'previews']
     assert conn.execute('select preview_status from clip_candidates where project_id = %s order by score desc',
                         (pid,)).fetchall() == [('pending',), ('pending',), ('ready',)]
+
+
+def test_editor_fetch_joins_a_warm_preview_transfer(conn, tmp_path):
+    uid, sid, pid, ids = setup_project_with_candidates(conn, count=1)
+    warm = claimed_job(conn, 'render_candidate_preview', {'source_id': sid, 'candidate_id': ids[0]},
+                       user_id=uid, project_id=pid)
+    editor = claimed_job(conn, 'fetch_segments', {'source_id': sid, 'ranges': [{'start_sec': 0, 'end_sec': 15}]},
+                         user_id=uid, project_id=pid)
+    storage = MemoryStorage()
+    duplicate_download = MagicMock(side_effect=AssertionError('The editor opened a second transfer.'))
+
+    def download_warm(_url, _start, _end, dest, **kwargs):
+        with new_conn() as second_worker:
+            with pytest.raises(JobError) as deferred:
+                fetch_segments.handle_fetch_segments(second_worker, editor, storage=storage, download=duplicate_download,
+                                                     workdir=tmp_path, **batch_options(tmp_path))
+            assert deferred.value.waits_for_capacity
+            assert deferred.value.retry_after is not None
+            assert defer_job(second_worker, editor, retry_after=deferred.value.retry_after)
+        dest.write_bytes(b'verified unbaked segment')
+
+    render_previews.handle_render_previews(conn, warm, storage=storage, download=download_warm,
+        extract_frames=fake_extract_frames, crop=fake_crop, workdir=tmp_path, **batch_options(tmp_path))
+    assert conn.execute('select status, attempts from jobs where id=%s', (editor.id,)).fetchone() == ('queued', 0)
+    conn.execute('update jobs set run_after=now() where id=%s', (editor.id,))
+    conn.commit()
+    successor = claim_job(conn, 'editor-after-preview', ('fetch_segments',))
+    assert successor is not None and successor.id == editor.id
+    fetch_segments.handle_fetch_segments(conn, successor, storage=storage, download=duplicate_download,
+                                         workdir=tmp_path, **batch_options(tmp_path))
+    assert conn.execute('select status from jobs where id=%s', (editor.id,)).fetchone() == ('done',)
+    duplicate_download.assert_not_called()
 
 
 def test_marks_candidate_rendering_before_download(conn, tmp_path):

@@ -1,6 +1,6 @@
 import { HyperframeError } from '@/lib/hyperframes/errors'
 import { NextResponse } from 'next/server'
-import { ClipNotFoundError, loadClipEditor, updateClip } from '@/lib/clips'
+import { ClipNotFoundError, loadClipEditor, loadClipFraming, updateClip } from '@/lib/clips'
 import { ClipEditConflictError, ClipEditVersionError, type ClipUpdateInput } from '@/lib/clipEditWrites'
 import { sql } from '@/lib/db'
 import { errorFields, withRequestLogging } from '@/lib/observability'
@@ -16,7 +16,7 @@ function missing() {
 
 export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(
   '/api/clips/[id]',
-  async (_req, ctx, log) => {
+  async (request, ctx, log) => {
   const account = await currentAppUser()
   const uid = account?.id
   if (!uid) {
@@ -26,7 +26,11 @@ export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(
     )
   }
   try {
-    const payload = await loadClipEditor(sql, uid, (await ctx.params).id)
+    const { id } = await ctx.params
+    if (new URL(request.url).searchParams.get('view') === 'framing') {
+      return NextResponse.json(await loadClipFraming(sql, uid, id), { headers: { 'Cache-Control': 'private, no-store' } })
+    }
+    const payload = await loadClipEditor(sql, uid, id)
     const manualEditing = account.operator || await clipAllowed(sql, account.guest, 'manual')
     return NextResponse.json({ ...payload, manualEditing })
   } catch (error) {

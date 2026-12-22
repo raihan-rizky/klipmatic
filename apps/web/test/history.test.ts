@@ -94,7 +94,7 @@ test('shows saved clip work and existing HyperFrames projects in the editor view
   const page = await listHistory(db, owner, 'editor')
   expect(page.items).toEqual([
     expect.objectContaining({ kind: 'editor', id: editor, title: 'Judul pembuka', href: expect.stringContaining(`project=${editor}`) }),
-    expect.objectContaining({ kind: 'clip', id: savedClip, href: `/clips/${savedClip}`, activityAt: '2025-04-17T08:00:00.000Z' }),
+    expect.objectContaining({ kind: 'clip', id: savedClip, href: `/editor?clip=${savedClip}`, activityAt: '2025-04-17T08:00:00.000Z' }),
   ])
   expect(page.items.map(item => item.id)).not.toContain(previewClip)
 })

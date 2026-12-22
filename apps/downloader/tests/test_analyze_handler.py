@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from unittest.mock import MagicMock
 
 import psycopg
@@ -7,6 +8,7 @@ import pytest
 from app.crypto import ApiKeyRecord
 from app.errors import JobError, StaleAttempt
 from app.handlers.analyze import compute_input_hash, handle_analyze
+from app.providers.llm import nebius_key_from_env, nine_router_key_from_env
 from app.queue import Job
 from tests.pipeline_fakes import claimed_job
 
@@ -92,7 +94,7 @@ def test_menulis_kandidat_dan_mencatat_llm_run(conn, deps):
     handle_analyze(conn, _job(conn, sid, pid, uid), **deps)
 
     rows = conn.execute(
-        "select title, hook_text, start_sec, end_sec, score, transcript_slice "
+        "select title, hook_text, start_sec, end_sec, score, transcript_slice, base_score, analysis_evidence "
         "from clip_candidates where project_id = %s order by score desc",
         (pid,),
     ).fetchall()
@@ -100,35 +102,63 @@ def test_menulis_kandidat_dan_mencatat_llm_run(conn, deps):
     assert rows[0][1] == "Hook satu"
     assert float(rows[0][2]) == 10.0
     assert rows[0][5]
+    assert rows[0][4] == rows[0][6]
+    assert rows[0][7]['transcript']['timing'] == 'word'
 
     run = conn.execute(
         "select provider, model, prompt_version, input_hash from llm_runs where source_id = %s",
         (sid,),
     ).fetchone()
     assert run[0] == "gemini"
-    assert run[2] == "highlights_v1"
+    assert run[2] == "highlights_v2"
     assert len(run[3]) == 64
 
 
-def test_analysis_queues_top_two_previews_separately_from_the_thumbnail_pipeline(conn, deps, monkeypatch):
-    monkeypatch.setenv('PREVIEW_WARMUP_COUNT', '2')
+def test_analysis_queues_top_two_previews_separately_from_the_thumbnail_pipeline(conn, deps):
     result = json.loads(LLM_OUTPUT)
     result['candidates'].append({
         'title': 'Tiga', 'hook_text': 'Hook tiga', 'reason': 'Alasan',
-        'start_sec': 200, 'end_sec': 270, 'score': .5,
+        'start_sec': 180, 'end_sec': 250, 'score': .5,
     })
     deps['call'] = lambda *_: json.dumps(result)
     uid, sid, pid = _setup(conn)
     handle_analyze(conn, _job(conn, sid, pid, uid), **deps)
 
-    previews = conn.execute('''select c.title from jobs j join clip_candidates c
+    previews = conn.execute('''select c.title, j.priority from jobs j join clip_candidates c
         on j.payload->>'candidate_id' = c.id::text
         where j.project_id = %s and j.type = 'render_candidate_preview' order by c.score desc''', (pid,)).fetchall()
-    assert previews == [('Satu',), ('Dua',)]
+    assert previews == [('Satu', 5), ('Dua', 0)]
     assert conn.execute("select count(*) from clip_candidates where project_id = %s and preview_status = 'deferred'",
                         (pid,)).fetchone() == (3,)
-    assert conn.execute("select payload->>'preview_strategy' from jobs where project_id = %s and type = 'prepare_thumbnails'",
-                        (pid,)).fetchone() == ('on_demand',)
+    assert conn.execute("select payload->>'preview_strategy', priority from jobs where project_id = %s and type = 'prepare_thumbnails'",
+                        (pid,)).fetchone() == ('on_demand', 0)
+
+
+def test_replacing_the_transcript_object_recomputes_the_shared_result(conn, deps):
+    uid, sid, first = _setup(conn)
+    handle_analyze(conn, _job(conn, sid, first, uid), **deps)
+    old_id = conn.execute("select id from transcripts where source_id=%s", (sid,)).fetchone()[0]
+    conn.execute("update transcripts set r2_key='transcripts/second.json' where id=%s", (old_id,))
+    second = conn.execute("insert into projects (user_id,source_id,title) values (%s,%s,'second') returning id",
+                          (uid, sid)).fetchone()[0]
+    conn.commit()
+    deps['storage'].get_bytes.return_value = json.dumps({**TRANSCRIPT, 'timing_precision': 'estimated'}).encode()
+    calls = []
+    deps['call'] = lambda *_: calls.append(True) or LLM_OUTPUT
+    handle_analyze(conn, _job(conn, sid, str(second), uid), **deps)
+    assert calls == [True]
+    assert conn.execute('select count(distinct input_hash) from llm_runs where source_id=%s', (sid,)).fetchone() == (2,)
+    assert conn.execute("select distinct analysis_evidence->'transcript'->>'timing' from clip_candidates where project_id=%s",
+                        (second,)).fetchone() == ('estimated',)
+
+
+def test_analysis_reads_the_newest_transcript_object_when_a_source_has_two_models(conn, deps):
+    uid, sid, project = _setup(conn)
+    conn.execute('''insert into transcripts (source_id,provider,model,language,r2_key,word_count,created_at)
+        values (%s,'youtube_caption','another-model','id','transcripts/latest.json',200,clock_timestamp())''', (sid,))
+    conn.commit()
+    handle_analyze(conn, _job(conn, sid, project, uid), **deps)
+    deps['storage'].get_bytes.assert_called_once_with('transcripts/latest.json')
 
 
 def test_nebius_env_didahulukan_atas_byok_user(conn, deps, monkeypatch):
@@ -217,12 +247,17 @@ def test_cache_dipakai_bersama_lintas_user_pada_sumber_publik(conn, deps):
     )
 
 
-def test_model_berbeda_menghasilkan_input_hash_berbeda(conn, deps):
-    a = compute_input_hash("t1", "highlights_v1", "gemini-3.1-flash-lite")
-    b = compute_input_hash("t1", "highlights_v1", "gpt-5-nano")
-    c = compute_input_hash("t1", "highlights_v2", "gemini-3.1-flash-lite")
-    d = compute_input_hash("t2", "highlights_v1", "gemini-3.1-flash-lite")
-    assert len({a, b, c, d}) == 4
+def test_work_key_tracks_revision_provider_order_and_actual_model():
+    other = replace(KEY, model='other-model')
+    revision = ('transcript-id', 'transcripts/first.json', 300, 'highlights_v2')
+    primary = compute_input_hash(*revision, (KEY, other), 0)
+    swapped = compute_input_hash(*revision, (other, KEY), 0)
+    fallback = compute_input_hash(*revision, (KEY, other), 1)
+    endpoint = compute_input_hash(*revision, (replace(KEY, base_url='https://another.test'), other), 0)
+    second = compute_input_hash('transcript-id', 'transcripts/second.json', 300, 'highlights_v2', (KEY, other), 0)
+    assert len({primary, swapped, fallback, endpoint, second}) == 5
+    rotated = compute_input_hash(*revision, (replace(KEY, id='next', secret='new-secret'), other), 0)
+    assert rotated == primary
 
 
 def test_transkrip_belum_ada_ditolak_terminal(conn, deps):
@@ -456,11 +491,11 @@ def test_failed_operator_llm_key_falls_back_to_router(conn, deps, monkeypatch):
     run = conn.execute(
         "select provider, model, input_hash from llm_runs where source_id = %s", (sid,)
     ).fetchone()
-    transcript_id = str(
-        conn.execute("select id from transcripts where source_id = %s", (sid,)).fetchone()[0]
-    )
+    transcript_id, transcript_key = conn.execute(
+        "select id,r2_key from transcripts where source_id=%s", (sid,)).fetchone()
     assert run[:2] == ("openai_compat", "cx/gpt-6-luna")
-    assert run[2] == compute_input_hash(transcript_id, "highlights_v1", "cx/gpt-6-luna")
+    routes = (nebius_key_from_env(), nine_router_key_from_env())
+    assert run[2] == compute_input_hash(str(transcript_id), transcript_key, 300, 'highlights_v2', routes, 1)
 
 
 def test_failed_user_byok_is_treated_as_unusable_and_falls_back_to_router(conn, deps, monkeypatch):

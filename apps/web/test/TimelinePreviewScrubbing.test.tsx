@@ -64,7 +64,7 @@ test('scrubbing seeks playback controller ke playhead yang dipilih', () => {
   expect(seek).toHaveBeenCalledWith(8)
 })
 
-test('redraws a paused scrub after the decoder has produced the sought frame', () => {
+test('redraws a decoded scrub while an image overlay is still loading', () => {
   vi.useFakeTimers()
   const drawImage = vi.fn()
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
@@ -72,9 +72,32 @@ test('redraws a paused scrub after the decoder has produced the sought frame', (
   } as unknown as CanvasRenderingContext2D)
   const target = { ...editorContext.assets['asset-candidate']!, name: 'Candidate.mp4',
     status: 'ready' as const, url: '/candidate.mp4', bytes: 1000, expiresAt: null, expiresSoon: false }
-  const spec = makeEditorSpec()
+  const sticker: ResolvedMediaAsset = {
+    ...target,
+    id: 'sticker',
+    mediaType: 'image',
+    url: '/sticker.png',
+    hasAudio: false,
+    duration: null,
+  }
+  const source = makeEditorSpec()
+  const spec = {
+    ...source,
+    timeline: {
+      ...source.timeline,
+      tracks: [...source.timeline.tracks, {
+        type: 'video' as const,
+        id: 'overlay',
+        name: 'Overlay',
+        order: 10,
+        hidden: false,
+        locked: false,
+        clips: [{ id: 'sticker-clip', assetId: sticker.id, timelineStart: 0, sourceIn: 0, sourceOut: 15, muted: false }],
+      }],
+    },
+  }
   render(<TimelinePreview
-    spec={spec} assets={[target]} words={[]} playhead={0} playing={false}
+    spec={spec} assets={[target, sticker]} words={[]} playhead={0} playing={false}
     onPlayheadChange={vi.fn()} onPlayingChange={vi.fn()} onStall={vi.fn()}
   />)
   const video = screen.getAllByTestId('asset-media-candidate').find(media => media instanceof HTMLVideoElement)!
@@ -89,9 +112,12 @@ test('redraws a paused scrub after the decoder has produced the sought frame', (
   })
   expect(drawImage).not.toHaveBeenCalled()
   Object.defineProperty(video, 'readyState', { value: HTMLMediaElement.HAVE_CURRENT_DATA })
+  seek.mockClear()
+  fireEvent.loadedData(video)
   fireEvent.seeked(video)
   act(() => vi.advanceTimersByTime(40))
   expect(drawImage).toHaveBeenCalledOnce()
+  expect(seek).not.toHaveBeenCalled()
 })
 
 test('paints an empty output frame when scrubbing across a timeline gap', () => {

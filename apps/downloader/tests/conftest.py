@@ -73,6 +73,7 @@ def pytest_collection_modifyitems(config, items):
     integration_files = {
         "test_attempt_supervision.py",
         "test_browser_protocol.py",
+        "test_candidate_tracking.py",
         "test_compose_worker_config.py",
         "test_ffmpeg.py",
         "test_media_validation.py",
