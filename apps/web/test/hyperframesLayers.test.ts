@@ -60,6 +60,42 @@ test.each(Object.entries(exampleFilms))('queues the exact %s film when generatin
   expect(project.revisions[0]?.input).toMatchObject(selection)
 })
 
+test('polling and manual retry retain ready shots and their edit while continuing the locked outline', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
+    draft: { ...DEFAULT_DRAFT, prompt: 'iklankan kopi pagi', motionStyleId: 'editorial-cutout' },
+    expectedVersion: 0, requestKey: randomUUID(),
+  })
+  const first = await getLayerScene(sql, owner, projectId, revisionId)
+  const runId = first.generation!.scene!.runId
+  const outline = [{ id: 'opening', name: 'Opening', start: 0, end: 90 },
+    { id: 'close', name: 'Close', start: 90, end: first.document.output.duration * 30 }]
+  const group: LayerGroup = { id: 'scene-close', name: 'Close', styleId: 'editorial-cutout',
+    scene: true, start: outline[1]!.start, end: outline[1]!.end, presentation: 'separate', x: 0, y: 0, scale: 1, opacity: 1, hidden: false }
+  const layer = { ...makeLayer('shape', 'scene-close-cup', group.start, group.end), name: 'Edited cup', groupId: group.id }
+  await sql`update hyperframe_layer_scenes set state='generating',
+    document=${sql.json(JSON.parse(JSON.stringify({ ...first.document, groups: [group], layers: [layer] })))},
+    sequence=sequence+1 where revision_id=${revisionId}`
+  const progress = { outline, attempt: 2, limit: 3, approved: { close: {} } }
+  await sql`update hyperframe_layer_runs set status='running', request=request || ${sql.json({ shotRepair: progress })} where id=${runId}`
+  const partial = await getLayerScene(sql, owner, projectId, revisionId, first.sequence, true, first.generation?.cursor)
+  expect(partial?.generation?.scene?.shotRepair).toMatchObject({
+    attempt: 2, shots: [{ id: 'scene-opening', state: 'pending' }, { id: 'scene-close', state: 'ready' }],
+  })
+  await sql`update hyperframe_layer_runs set status='failed' where id=${runId}`
+  await sql`update hyperframe_layer_scenes set state='failed' where revision_id=${revisionId}`
+  const failed = await getLayerScene(sql, owner, projectId, revisionId)
+  expect(failed.generation?.scene).toMatchObject({ retryable: true,
+    shotRepair: { shots: [{ state: 'failed' }, { state: 'ready' }] } })
+  await retryLayerRun(sql, owner, projectId, revisionId, runId, randomUUID())
+  const retry = await getLayerScene(sql, owner, projectId, revisionId)
+  expect(retry.document).toEqual(partial?.document)
+  expect(retry.generation?.scene).toMatchObject({ stage: 'queued',
+    shotRepair: { attempt: 0, shots: [{ state: 'pending' }, { state: 'ready' }] } })
+  const [saved] = await sql`select request from hyperframe_layer_runs where id=${retry.generation!.scene!.runId}`
+  expect(saved?.request).toMatchObject({ shotRepair: { ...progress, attempt: 0 } })
+})
+
 test('a starter prompt captures exactly its current members and leaves the timeline editable', async () => {
   const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
   const { revisionId } = await createBlankLayerScene(sql, owner, projectId, DEFAULT_DRAFT, randomUUID())

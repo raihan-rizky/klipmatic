@@ -4,6 +4,7 @@ import pytest
 
 from app.errors import JobError
 from app.hyperframes.brief_planner import brief_intent, compile_brief_storyboard
+from app.hyperframes.recurring_art import expand_scene_instances
 from tests.test_brief_planner import OUTPUT, REQUEST
 
 
@@ -55,6 +56,23 @@ def test_instances_keep_identity_and_pose():
                 assert new[delta] * zoom == pytest.approx(old[delta] * old_zoom)
     part(scenes[1], "right")["drawing"][0]["commands"][0][1] = .8
     assert part(scenes[0], "right")["drawing"][0]["commands"][0][1] == 0
+
+
+def test_unambiguous_local_repairs_preserve_animation_and_instance_members():
+    _, _, board = shoe_records()
+    first, second, _ = board["scenes"]
+    library = {}
+    expand_scene_instances(first, library)
+    second["instances"][0].update(id="right", parts=["right", "trim"])
+    repaired_copy = expand_scene_instances(second, library, repair=True)
+    assert repaired_copy["instanceSources"] == {"right": "pair", "trim": "pair"}
+    assert all(part["keyframes"] == slide(0, -.065) for part in repaired_copy["elements"])
+
+    first["instances"][0]["parts"] = ["right"]
+    first["elements"][1]["keyframes"][-1][4] = 16
+    standalone = expand_scene_instances(first, {}, repair=True, allow_standalone=True)
+    assert standalone["rigidParts"] == {}
+    assert standalone["elements"][1]["keyframes"][-1][4] == 16
 
 
 @pytest.mark.parametrize("problem", ["forward", "unknown", "duplicate", "collision", "overflow", "rotation"])

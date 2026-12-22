@@ -47,13 +47,16 @@ function runTime(run: LayerGenerationRun, now: number, reconnecting: boolean) {
   const upper = remaining !== null && remaining > 0 ? Math.ceil(remaining / 5000) * 5 : 0
   const since = Math.max(0, Math.floor((end - Date.parse(run.lastProgressAt ?? run.stageAt)) / 1000))
   const label = generationLabels[run.stage]
-  const stage = run.stage === 'generating_layers' && run.mode === 'change' ? 'Generating changes' : run.personal ? label.replace('Luna',run.personal.model) : label
+  const repair = !run.finishedAt && run.shotRepair?.attempt ? run.shotRepair : null
+  const stage = repair ? `Repairing remaining shots · ${repair.attempt} of ${repair.limit}`
+    : run.stage === 'generating_layers' && run.mode === 'change' ? 'Generating changes'
+      : run.personal ? label.replace('Luna',run.personal.model) : label
   return {
     elapsed,
     since: !run.finishedAt && since >= 10 ? 'Last update ' + since + ' s ago' : null,
     estimate: upper ? (run.personal?.model ?? 'Luna') + ' estimates ' + (lower && lower < upper ? lower + '–' : '') + upper + ' s left' : null,
     lastStage: reconnecting && !run.finishedAt ? stage : null,
-    title: reconnecting && !run.finishedAt ? 'Reconnecting' : slow ? 'Still generating' : stage,
+    title: reconnecting && !run.finishedAt ? 'Reconnecting' : slow && !repair ? 'Still generating' : stage,
     hasEstimate: Boolean(eta && !run.finishedAt),
     slow,
   }
@@ -73,11 +76,13 @@ export function LayerGenerationStrip({ run, reconnecting, observedAt, layerNames
   const now = useRunClock(observedAt, Boolean(run && !run.finishedAt))
   if (!run) return reconnecting ? <p className={styles.generationReconnect} role="status">Reconnecting</p> : null
   const time = runTime(run, now, reconnecting)
-  const slots = run.slots
+  const shots = run.shotRepair?.shots
+  const slots = shots?.length ? shots : run.slots
   const location = detail?.runId === run.runId ? slots?.find(slot => slot.id === detail.id) : undefined
   const failed = slots?.filter(slot => slot.state === 'failed').length ?? 0
   const skipped = slots?.filter(slot => slot.state === 'skipped').length ?? 0
-  const count = slots && run.readyCount + ' of ' + slots.length + ' layers ready'
+  const ready = shots?.length ? shots.filter(shot => shot.state === 'ready').length : run.readyCount
+  const count = slots && ready + ' of ' + slots.length + (shots?.length ? ' shots ready' : ' layers ready')
   const summary = [count, skipped ? skipped + ' skipped' : null, failed ? failed + ' failed' : null].filter(Boolean).join(' · ')
   return <section className={styles.generationStrip} data-stage={time.slow ? 'slow' : run.stage} aria-label="Generation progress">
     <div className={styles.generationLabel}>
@@ -90,16 +95,16 @@ export function LayerGenerationStrip({ run, reconnecting, observedAt, layerNames
       {run.retryable && !/^(CONTENT_BLOCKED|STORAGE|UPLOAD|RENDER)/.test(run.failure?.code ?? '') && <PersonalVideoButton styleReview={run.styleReview} label="Retry with my key" onConfirm={id => onRetry(run.runId,id)} />}
     </div>
     {slots && <div className={styles.generationSummary}>
-      <div className={styles.generationMarks} role="group" aria-label="Layers in this generation">
+      <div className={styles.generationMarks} role="group" aria-label={shots?.length ? 'Shots in this generation' : 'Layers in this generation'}>
         {slots.map((slot, index) => {
-          const label = (layerNames[slot.id] ?? 'Layer ' + (index + 1)) + ', ' + slotLabels[slot.state]
+          const label = (layerNames[slot.id] ?? ('name' in slot ? slot.name : 'Layer ' + (index + 1))) + ', ' + slotLabels[slot.state]
           return <button key={slot.id} type="button" className={styles.generationMark} data-state={slot.state}
             aria-pressed={selectedId === slot.id || location?.id === slot.id} aria-label={label} title={label}
             onClick={() => { setDetail(slot.state === 'skipped' ? { runId: run.runId, id: slot.id } : null); onSelectSlot(slot.id) }} />
         })}
       </div>
       <span>{count}{(skipped > 0 || failed > 0) && <small>{skipped > 0 ? ' · ' + skipped + ' skipped' : ''}{failed > 0 ? ' · ' + failed + ' failed' : ''}</small>}</span>
-      {location?.reason && <p className={styles.generationDetail}>{skipNotes[location.reason]}</p>}
+      {location && 'reason' in location && location.reason && <p className={styles.generationDetail}>{skipNotes[location.reason]}</p>}
     </div>}
     <div className={styles.generationTime}><strong>{time.elapsed}</strong>{time.estimate && <span>{time.estimate}</span>}
       {time.lastStage && <span>{time.lastStage}</span>}
