@@ -25,6 +25,9 @@ DIRECTION = (
     "Build it from repeated ink strokes, nested open circles, counter-sliding bands or diagonal rules. "
     "Every art layer must follow the brief or the poster's construction. Use different constructions across cuts. "
     "Shift the ink and color plates in opposite directions, then register them to the grid and hold.",
+    "For a product or character brief, give the actual subject distinctive contours and animate it independently. "
+    "Reserve a clear band for a short headline. The renderer can build the paper grid and moving ink plate "
+    "when your illustrated scene does not supply them.",
 )
 
 
@@ -159,18 +162,52 @@ def literal_records(brief, output):
             {"type": "storyboard", "scenes": scenes}, {"type": "done"}]
 
 
-def check_art(scene):
-    objects = scene["elements"]
-    labels = [item for item in objects if item["kind"] == "text"]
-    if (labels or scene["hasCaption"]) and not any(item["size"] >= .085 and item["width"] >= .24 for item in labels):
-        fail("needs the Swiss reference's large, editable poster headline.")
+def has_headline(objects):
+    return any(item["kind"] == "text" and item["size"] >= .085 and item["width"] >= .24 for item in objects)
+
+
+def ink_strokes(objects):
     large = [item for item in objects if item["width"] * item["height"] >= .12]
-    strokes = sum(
+    return sum(
         len(re.findall(r"[mM]", piece["d"])) for item in large for piece in item.get("painting", [])
         if piece["stroke"] >= .6
     ) + sum(
         sum(command[0] == "M" for command in piece["commands"])
         for item in large for piece in item.get("drawing", []) if piece["stroke"] >= .005
     )
-    if strokes < 6:
+
+
+def supporting_plates(objects, output, index):
+    if ink_strokes(objects) >= 6:
+        return []
+    occupied = {item["id"] for item in objects}
+
+    def layer(key, name, box, pieces):
+        suffix = 1
+        identifier = key
+        while identifier in occupied:
+            suffix += 1
+            identifier = f"{key}-{suffix}"
+        x, y, width, height = box
+        return {"id": identifier, "name": name, "kind": "shape", "x": x, "y": y, "width": width, "height": height,
+                "painting": pieces}
+
+    aspect = output["width"] / output["height"]
+    if aspect < 1:
+        width = min(.85, .62 / aspect)
+        box = ((1 - width) / 2, .273, width, width * aspect)
+    else:
+        side = min(.65, .82 / aspect)
+        box = ((1 - side) / 2, .09, side, side * aspect)
+    builds = (ink_columns, ink_intervals, diagonal_rules, open_circle, opposing_weights)
+    return [layer("print-grid", "Kisi kertas", (0, 0, 1, 1), grid(6 if aspect < 1 else 12)),
+            layer("print-plate", "Pelat tinta", box, builds[index % len(builds)]())]
+
+
+def check_art(scene):
+    objects = scene["elements"]
+    if ((scene["hasCaption"] or any(item["kind"] == "text" for item in objects))
+            and not has_headline(objects) and not scene.get("captionAsHeading")):
+        fail("needs the Swiss reference's large, editable poster headline.")
+    if ink_strokes(objects) < 6:
         fail("needs a substantial Swiss ink plate made from repeated columns, arcs, or diagonal strokes.")

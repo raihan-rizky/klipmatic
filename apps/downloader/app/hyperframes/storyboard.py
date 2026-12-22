@@ -272,7 +272,9 @@ def compile_storyboard_scene(planned: dict, event: dict) -> list[dict]:
     if planned.get("hasCaption") is False:
         return planned["slots"]
     content = {}
-    fields = [("headline", "shortHeadline", "headlineVerbatim", "title", .048 if planned.get("visual") or planned.get("authoredIds") else .058)]
+    reference_heading = planned.get("captionAsHeading")
+    min_heading_size = .048 if planned.get("visual") or planned.get("authoredIds") else .058
+    fields = [("headline", "shortHeadline", "headlineVerbatim", "title", .085 if reference_heading else min_heading_size)]
     if planned["hasBody"]:
         fields.append(("body", "shortBody", "bodyVerbatim", "body", .034))
     remaining = planned["maxReadingUnits"]
@@ -289,7 +291,7 @@ def compile_storyboard_scene(planned: dict, event: dict) -> list[dict]:
             if literal is not None:
                 fit["preserveWhole"] = True
             fit["verticalAlign"] = "bottom" if planned["hasBody"] else "center"
-            if planned.get("authoredIds") and planned["slots"][0]["kind"] == "background":
+            if planned.get("authoredIds") and planned["slots"][0]["kind"] == "background" and not reference_heading:
                 fit["backingColor"] = planned["slots"][0]["color"]
         if not fit["verbatim"] and fits_text_limit(alternate, 1200) and alternate.strip():
             fit["alternate"] = alternate.strip()

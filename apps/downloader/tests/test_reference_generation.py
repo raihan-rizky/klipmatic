@@ -340,6 +340,50 @@ def test_swiss_wordmark_uses_the_grid_and_moving_ink_instead_of_tiny_accents(con
     assert len({tuple(paths) for paths in plates}) >= 4
 
 
+PHONE_BRIEF = "video promosi hp samsul galaksi a67"
+
+
+def swiss_phone_detail():
+    subject = {"id": "phone", "evidence": "hp samsul galaksi a67"}
+    phone = {
+        "id": "case", "name": "Bodi ponsel", "kind": "shape", "subjectId": "phone",
+        "x": .28, "y": .28, "width": .44, "height": .48,
+        "painting": [
+            {"d": "M12 1H88Q99 1 99 12V88Q99 99 88 99H12Q1 99 1 88V12Q1 1 12 1Z", "color": "#131820"},
+            {"d": "M15 5H85Q94 5 94 14V86Q94 95 85 95H15Q6 95 6 86V14Q6 5 15 5Z", "color": "#515672"},
+            {"d": "M8 15H91V91H8ZM12 19V80H86V19Z", "color": "#9b9dc2"},
+            {"d": "M30 28a13 10 0 1 0 26 0a13 10 0 1 0 -26 0Z", "color": "#161921"},
+            {"d": "M30 57a13 10 0 1 0 26 0a13 10 0 1 0 -26 0Z", "color": "#161921"},
+            {"d": "M35 28a8 6 0 1 0 16 0a8 6 0 1 0 -16 0Z", "color": "#7d96cf"},
+        ],
+        "keyframes": [[0, .19, -.04, .84, 14, 1, 1], [48, 0, 0, 1, 0, 1, 1], [100, 0, 0, 1, 0, 1, 1]],
+    }
+    beat = {"id": "detail", "name": "Ritme kamera", "subjects": ["phone"], "weight": 3,
+            "before": "Lensa di luar grid", "action": "Kamera ponsel bergeser ke tengah",
+            "payoff": "Cincin lensa sejajar", "shot": "detail", "camera": "locked", "elements": [phone]}
+    return [{"type": "intent", "mode": "visual", "subjects": [subject]},
+            {"type": "storyboard", "scenes": [beat]},
+            {"type": "scene", "id": "detail", "headline": "Samsul Galaksi A67"}, {"type": "done"}]
+
+
+@pytest.mark.parametrize("brief", [PHONE_BRIEF, PHONE_BRIEF + ". Tanpa teks."])
+def test_swiss_finishing_keeps_phone_art_and_supports_a_missing_registration_plate(brief):
+    records = swiss_phone_detail()
+    request = {**REQUEST, "prompt": brief, "profile": {"id": swiss_grid.STYLE_ID, "version": 1}}
+    plan, document = reference_review.candidate(records, request, EMPTY, [], FONTS, None)
+    layers = document["layers"]
+    product = next(layer for layer in layers if layer["id"] == "scene-detail-case")
+    assert product["keyframes"] == records[1]["scenes"][0]["elements"][0]["keyframes"]
+    assert len([layer for layer in layers if layer.get("painting")]) == 3
+    if brief == PHONE_BRIEF:
+        text, = [layer for layer in layers if layer["kind"] == "text"]
+        assert text["text"] == "Samsul Galaksi A67" and text["size"] >= .085
+    else:
+        assert not any(layer["kind"] == "text" for layer in layers)
+    if HAS_REVIEW_BROWSER:
+        assert len(reference_review.render_samples(document, plan, [])) == 1
+
+
 @pytest.mark.skipif(not HAS_REVIEW_BROWSER, reason="requires the built worker player and Chromium")
 @pytest.mark.parametrize("style", [swiss_grid.STYLE_ID, "editorial-cutout", "doorless-bento-keynote",
                                    "doorless-local-vs-cloud-stack"])

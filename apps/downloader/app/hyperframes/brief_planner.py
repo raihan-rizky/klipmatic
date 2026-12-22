@@ -11,7 +11,7 @@ from app.hyperframes.coupled_motion import MOTION_PROTOCOL, resolve_drives
 from app.hyperframes.fonts import font_manifest
 from app.hyperframes.mechanism_art import expand_mechanism
 from app.hyperframes.recurring_art import carry_pose, expand_instances, expand_scene_instances
-from app.hyperframes import reference_style
+from app.hyperframes import reference_style, swiss_grid
 from app.hyperframes.scene_direction import SCENE_DIRECTION, SUBTITLE_ANIMATIONS, graphic_layer, scene_camera
 from app.hyperframes.motion_graphics import motion_graphics_guidance
 from app.hyperframes.storyboard import MIN_SCENE_FRAMES, color, distribute_frames, readable_color
@@ -533,7 +533,9 @@ def normalize_brief_scene(raw, index, intent, assets, fonts, output, profile, st
     refs &= represented
     if not refs:
         fail(f'scene "{key}" needs a shape or image tagged with a scene subjectId, or editable text for typography.')
-    if intent["mode"] == "visual" and not describes_subject(cues, intent, refs, elements):
+    # A detail shot can depict a grounded subject using a part name or a synonym.
+    # For reference takes the pixel verdict checks identity and action in every shot.
+    if intent["mode"] == "visual" and not profile.get("referenceArt") and not describes_subject(cues, intent, refs, elements):
         fail("needs a brief subject named in the depicted objects or the action. Redraw this scene around the stated subject.")
     rigid = raw["rigidParts"]
     for name in set(rigid.values()):
@@ -566,11 +568,18 @@ def normalize_brief_scene(raw, index, intent, assets, fonts, output, profile, st
         movement = [(0, 100)]
     if not movement:
         fail(f'needs a visible action on a brief subject for "{label(raw.get("name"))}".')
+    swiss_plates = []
+    caption_as_heading = False
+    has_caption = raw.get("captions") is not False
+    if profile.get("referenceArt") and profile["id"] == swiss_grid.STYLE_ID:
+        swiss_plates = [element(spec, refs, assets, fonts) for spec in swiss_grid.supporting_plates(elements, output, index)]
+        caption_as_heading = has_caption and not swiss_grid.has_headline(elements)
+        elements = [*swiss_plates, *elements]
     return {**raw, **cues, "id": key, "subjects": sorted(refs), "name": label(raw.get("name")), "elements": elements,
             "couplings": sorted(couplings), "attachments": attachments, "linear": mechanical, "drives": drives, "contacts": contacts,
             "weight": scalar(raw.get("weight"), 1, 12, field="scene weight", whole=True),
             "firstMotion": min(start for start, _ in movement), "lastMotion": max(end for _, end in movement),
-            "hasCaption": raw.get("captions") is not False}
+            "hasCaption": has_caption, "captionAsHeading": caption_as_heading, "printPlateIds": [item["id"] for item in swiss_plates]}
 
 
 def validate_brief_coverage(intent, beats):
@@ -867,10 +876,16 @@ def scene_layers(beat, group, profile, output, starter, index, previous_scenes, 
         if typeset:
             caption.update({field: typeset[field] for field in ("name", "font", "weight", "color")})
         animation = beat.get("subtitleAnimation", "fade-up")
-        if beat.get("titleRole") in ("primary", "supporting"):
-            caption.update(title_region(beat["titleRole"], slots, group, output, placement=beat.get("titlePlacement"),
-                                        preserve_pose=bool(beat["instanceSources"])))
-            caption["align"] = "center"
+        title_role = beat.get("titleRole")
+        if beat["captionAsHeading"] or title_role in ("primary", "supporting"):
+            backing = {group["id"] + "-" + key for key in beat["printPlateIds"]}
+            artwork = [item for item in slots if item["id"] not in backing]
+            caption.update(title_region("primary" if beat["captionAsHeading"] else title_role, artwork, group, output,
+                                        placement=beat.get("titlePlacement"), preserve_pose=bool(beat["instanceSources"])))
+            if beat["captionAsHeading"]:
+                caption.update(x=.075, width=.85, size=.105, align="left")
+            else:
+                caption["align"] = "center"
             delay = 0
         if animation not in SUBTITLE_ANIMATIONS:
             fail("needs a supported subtitle animation.")
@@ -936,6 +951,8 @@ def compile_brief_shot(beat, intent, output, profile, starter, index, start, len
     for key in ("titleQuote", "titleRole"):
         if key in beat:
             scene[key] = beat[key]
+    if beat["captionAsHeading"]:
+        scene["captionAsHeading"] = True
     if beat["hasCaption"] and slots[-1]["id"] != group["id"] + "-title":
         scene["titleLayerId"] = slots[-1]["id"]
     if beat.get("mechanism") or beat["contacts"]:
