@@ -24,7 +24,7 @@ test('the verified operator can change timeouts for new claims, even when creati
     await db`update generation_policy set settings=jsonb_set(settings,'{cap}','220')`
     const inFlight = await claimGeneration()
     expect(inFlight.seconds).toBe(1200)
-    await db.unsafe(readFileSync(new URL('../../../packages/db/migrations/0025_generation_timeouts.sql', import.meta.url), 'utf8'))
+    await db.unsafe(readFileSync(new URL('../../../packages/db/migrations/0026_generation_timeouts.sql', import.meta.url), 'utf8'))
     expect((await claimGeneration()).seconds).toBe(1800)
 
     vi.doMock('@/lib/db', () => ({ sql: db }))
