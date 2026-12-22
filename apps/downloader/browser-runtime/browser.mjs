@@ -1,6 +1,6 @@
 import { mkdir, realpath, lstat, rm, writeFile, readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { allocateLease, egressFingerprint, proxyCanRetry, sessionDiagnostic, SessionError } from './proxy.mjs';
+import { createLeaseAllocator, egressFingerprint, proxyCanRetry, sessionDiagnostic, SessionError } from './proxy.mjs';
 import { launchMcp } from './mcp.mjs';
 import { resolveShareUrl } from './share-links.mjs';
 
@@ -36,18 +36,19 @@ export async function startSession(input, options = {}) {
   const deadlineEpochMs = Math.min(input.deadlineEpochMs, Date.now() + 120_000);
   const config = options.config ?? JSON.parse(await readFile(process.env.CLIPROXY_SESSION_CONFIG_FILE, 'utf8'));
   const excludedEgress = [...input.excludedEgress];
+  const context = { config, deadlineEpochMs, excludedEgress, allocate: createLeaseAllocator(config) };
   try {
-    return await startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress });
+    return await startLeaseSession(input, options, context);
   } catch (error) {
     const proxyPhase = error.responseFrom === 'proxy'
       || ['allocate_proxy', 'browser_egress', 'verify_egress'].includes(error.phase);
     if (!proxyPhase || !proxyCanRetry(error) || options.signal?.aborted || Date.now() + 4000 >= deadlineEpochMs) throw error;
     await options.onEvent?.('bootstrap_retry', sessionDiagnostic(error));
-    return startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress });
+    return startLeaseSession(input, options, context);
   }
 }
 
-async function startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress }) {
+async function startLeaseSession(input, options, { config, deadlineEpochMs, excludedEgress, allocate }) {
   const signal = options.signal;
   const checkCancelled = () => { if (signal?.aborted) throw new SessionError('SESSION_CANCELLED'); };
   checkCancelled();
@@ -108,7 +109,7 @@ async function startLeaseSession(input, options, { config, deadlineEpochMs, excl
     profileReal = await realpath(input.profileDir);
     checkCancelled();
     phase = 'allocate_proxy';
-    lease = await allocateLease(config, {
+    lease = await allocate({
       excludedEgress, maxAllocations: 1, deadlineEpochMs, signal, sourceUrl: input.url, onProxyBytes: options.onProxyBytes,
     });
     checkCancelled();
