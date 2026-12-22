@@ -62,10 +62,20 @@ def verify_local_media(path, *, kind, expected_duration=None, session=None):
         else:
             if info.media_type != 'video' or not info.duration_sec or not math.isfinite(info.duration_sec):
                 raise ValueError
-            if expected_duration is not None and abs(info.duration_sec-expected_duration) > max(.2, min(1, expected_duration*.02)):
+            duration = expected_duration if expected_duration is not None else info.duration_sec
+            tolerance = max(.2, min(1, duration*.02))
+            if abs(info.duration_sec-duration) > tolerance:
                 raise ValueError
-            if kind == 'preview' and abs(info.width/info.height-9/16) > .03:
+            if kind in ('preview', 'preview_with_audio') and abs(info.width/info.height-9/16) > .03:
                 raise ValueError
+            if kind == 'preview_with_audio':
+                if not info.video_interval or not info.audio_interval:
+                    raise ValueError
+                video_start, video_end = info.video_interval
+                audio_start, audio_end = info.audio_interval
+                if (abs(video_end-video_start-duration) > tolerance
+                        or audio_start > video_start+tolerance or audio_end < video_end-tolerance):
+                    raise ValueError
         decoded = run_command(['ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-err_detect', 'explode',
             '-protocol_whitelist', 'file,pipe', '-i', str(path), '-threads', '1', '-f', 'null', '-'],
             tool='ffmpeg', operation='verify_batch_media', timeout_sec=300,
@@ -152,10 +162,13 @@ def run_media_batch(conn, job, url, items, *, limits, session_factory, resolve_m
             pipeline_progress(conn, job, 55, phase='previews')
             for index, (item, path) in enumerate(staged):
                 try:
-                    output = process(item, path, session)
-                    verify(output.path, kind=output.kind, expected_duration=output.duration, session=session)
+                    outputs = process(item, path, session)
+                    if isinstance(outputs, MediaOutput):
+                        outputs = (outputs,)
+                    for output in outputs:
+                        verify(output.path, kind=output.kind, expected_duration=output.duration, session=session)
+                        publish(item, output, session)
                     pipeline_progress(conn, job, 55+(index+1)*40//max(1, len(staged)))
-                    publish(item, output, session)
                     recorded.add(item.key)
                 except StaleAttempt:
                     raise

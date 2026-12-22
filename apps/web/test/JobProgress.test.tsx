@@ -17,6 +17,15 @@ beforeEach(()=>{
 })
 afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals()})
 async function mount(){await act(async()=>{render(<JobProgress projectId="project-1" />)})}
+test('a permanent source refusal directs the owner to import an original', async () => {
+  const job = { ...base, status: 'failed', attempts: 1, reason: 'SOURCE_RESTRICTED', can_retry: false }
+  fetcher.mockResolvedValue(Response.json({ job, server_time: '2026-12-12T12:00:00Z' }))
+  await mount()
+  expect(screen.getByRole('status')).toHaveTextContent(/file asli.*Google Drive/)
+  expect(screen.getByRole('link', { name: 'Video baru' })).toHaveAttribute('href', '/')
+  expect(screen.queryByRole('button', { name: 'Coba lagi' })).toBeNull()
+})
+
 test.each(['ingest','prepare_thumbnails','render_previews'])('terminal %s stops polling and offers explicit retry',async type=>{
   fetcher.mockResolvedValue(Response.json({job:{...base,type},server_time:'2026-12-12T12:00:00Z'}))
   await mount()

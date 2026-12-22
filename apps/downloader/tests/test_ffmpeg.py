@@ -161,7 +161,7 @@ def _probe_video(path: Path) -> dict:
     out = subprocess.run(
         [
             "ffprobe", "-v", "error", "-select_streams", "v:0",
-            "-show_entries", "stream=codec_name,width,height",
+            "-show_entries", "stream=codec_name,width,height,sample_aspect_ratio,display_aspect_ratio",
             "-of", "json", str(path),
         ],
         check=True,
@@ -182,6 +182,8 @@ def test_crop_vertical_menghasilkan_9_16_h264(tmp_path: Path):
     assert stream["codec_name"] == "h264"
     assert stream["width"] == 720
     assert stream["height"] == 1280
+    assert stream["sample_aspect_ratio"] == "1:1"
+    assert stream["display_aspect_ratio"] == "9:16"
 
 
 def test_crop_vertical_focus_kiri_memilih_sisi_merah(tmp_path: Path):

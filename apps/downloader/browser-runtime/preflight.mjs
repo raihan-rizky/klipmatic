@@ -2,6 +2,7 @@ import { readFile, lstat } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { validateConfig } from './proxy.mjs';
+import { workerStandby } from './allocator.mjs';
 
 // Offline checks only: no browser, proxy lease or external network request.
 let reason = 'PROXY_CONFIG';
@@ -9,7 +10,9 @@ try {
   const path = process.env.CLIPROXY_SESSION_CONFIG_FILE;
   const info = await lstat(path);
   if (!info.isFile() || info.isSymbolicLink() || (info.mode & 0o077) || info.size > 16384) throw new Error();
-  validateConfig(JSON.parse(await readFile(path, 'utf8')));
+  const config = JSON.parse(await readFile(path, 'utf8'));
+  validateConfig(config);
+  workerStandby(config);
   reason = 'BROWSER_CONFIG';
   const pins = JSON.parse(await readFile(new URL('./runtime-lock.json', import.meta.url), 'utf8'));
   if (process.versions.node !== pins.node) throw new Error();

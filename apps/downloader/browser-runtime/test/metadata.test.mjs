@@ -30,3 +30,22 @@ test('upstream retry delay is normalized without exposing headers', async () => 
   assert.equal(invalid.retryAfterEpochMs, null);
   assert.equal(JSON.stringify(invalid).includes('private-header'), false);
 });
+
+test('the metadata adapter reports an explicit login or permission refusal', async () => {
+  const { sourceHttpError } = await import('../metadata.mjs');
+  for (const status of [401, 403]) {
+    const error = sourceHttpError(new Response('', { status, headers: { 'retry-after': '600' } }), 0);
+    assert.equal(error.category, 'SOURCE_RESTRICTED');
+    assert.equal(error.httpStatus, status);
+    assert.equal(error.retryAfterEpochMs, 600000);
+  }
+});
+
+test('the metadata adapter refuses details returned with a playback restriction', async () => {
+  const { metadataFromInfo } = await import('../metadata.mjs');
+  for (const status of ['LOGIN_REQUIRED', 'AGE_CHECK_REQUIRED', 'UNPLAYABLE']) {
+    assert.throws(() => metadataFromInfo({ playability_status: { status },
+      basic_info: { title: 'Blocked', duration: 123, is_private: false, is_unlisted: false } }),
+    { category: 'SOURCE_RESTRICTED', responseFrom: 'source' });
+  }
+});

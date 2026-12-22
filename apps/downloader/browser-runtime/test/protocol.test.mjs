@@ -55,6 +55,20 @@ test('protocol redacts upstream credentials on failure and rejects invalid actio
   assert.equal(stderr, '');
 });
 
+test('source job payloads cannot opt into the isolated allocator test flag', async () => {
+  const { runProtocol } = await import('../runner.mjs');
+  const input = new PassThrough(), output = new PassThrough(), signals = new EventEmitter();
+  let observed;
+  const running = runProtocol({ input, output, signals, start: async (_payload, options) => {
+    observed = options;
+    return { ready: {}, close: async () => {} };
+  } });
+  input.end(JSON.stringify({ id: 1, action: 'start', payload: { enableAllocatorFailover: true } }) + '\n');
+  await running;
+  assert.ok(observed);
+  assert.equal(observed.enableAllocatorFailover, undefined);
+});
+
 for (const stop of ['SIGTERM', 'EOF']) test(`${stop} cancels pending bootstrap and awaits cleanup`, async () => {
   const { runProtocol } = await import('../runner.mjs');
   const input = new PassThrough(), output = new PassThrough(), signals = new EventEmitter();

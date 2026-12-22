@@ -102,6 +102,7 @@ def run_claimed(conn: psycopg.Connection, job: Job, handlers: dict[str, Handler]
         failure_fields = {key: value for key, value in {
             "error_code": error.code, "reason": error.reason, "phase": error.phase,
             "http_status": error.http_status, "response_from": error.response_from,
+            "playback_reason": error.playback_reason,
         }.items() if value is not None}
         if error.waits_for_capacity:
             deferred = defer_job(conn, job)

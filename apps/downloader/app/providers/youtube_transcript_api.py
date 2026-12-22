@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 
 import requests
+from youtube_transcript_api import AgeRestricted, RequestBlocked, VideoUnavailable, VideoUnplayable
 
 from app.errors import JobError, StaleAttempt
 from app.providers.transcription import TranscriptResult
@@ -49,8 +50,8 @@ class TranscriptHttpSession(requests.Session):
         kwargs['timeout'] = self._source_session.operation_timeout(20)
         response = super().request(method, url, **kwargs)
         self._source_session.check_source()
-        if response.status_code in (403, 407, 429) or (response.status_code >= 400 and 'Retry-After' in response.headers):
-            error = http_error(response.status_code, response.headers.get('Retry-After'))
+        if response.status_code in (401, 403, 407, 429) or (response.status_code >= 400 and 'Retry-After' in response.headers):
+            error = http_error(response.status_code, response.headers.get('Retry-After'), source_access=True)
             response.close()
             raise error
         return response
@@ -87,6 +88,12 @@ def fetch_youtube_transcript(
         if error.blocks_source_fallback or error.reason not in {'SOURCE_HTTP', 'SOURCE_NETWORK', 'SOURCE_TIMEOUT'}:
             raise
         return None
+    except AgeRestricted:
+        raise JobError('SOURCE_AGE_RESTRICTED', terminal=True, reason='SOURCE_RESTRICTED', response_from='source') from None
+    except VideoUnavailable:
+        raise JobError('SOURCE_UNAVAILABLE', terminal=True, reason='SOURCE_UNAVAILABLE', response_from='source') from None
+    except (RequestBlocked, VideoUnplayable):
+        raise JobError('SOURCE_BLOCKED', terminal=True, reason='SOURCE_RESTRICTED', response_from='source') from None
     except Exception as error:  # noqa: BLE001 - exceptions vary by library version
         log.info("youtube transcript fallback unavailable: %s", type(error).__name__)
         return None

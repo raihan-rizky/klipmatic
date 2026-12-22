@@ -91,17 +91,20 @@ def _write_candidates(
                 slice_transcript(words, c.start_sec, c.end_sec),
             ),
         )
+    reuse_range = conn.execute('select kind from sources where id=%s', (source_id,)).fetchone() == ('youtube',)
     conn.execute("""
         insert into jobs (type, payload, project_id, user_id)
         select 'render_candidate_preview',
-          jsonb_build_object('candidate_id', id::text, 'source_id', %s::text),
+          jsonb_build_object('candidate_id', id::text, 'source_id', %s::text, 'reuse_candidate_range', %s::boolean),
           project_id, %s::uuid
         from clip_candidates where project_id = %s
         order by score desc, start_sec, id
         limit (select (settings->>'warmup')::int from generation_policy)
-        """, (source_id, job.user_id, project_id))
-    finish_pipeline_job(conn, job, next_type='prepare_thumbnails',
-        next_payload={'source_id': source_id, 'project_id': project_id, 'preview_strategy': 'on_demand'})
+        """, (source_id, reuse_range, job.user_id, project_id))
+    next_payload = {'source_id': source_id, 'project_id': project_id, 'preview_strategy': 'on_demand'}
+    if reuse_range:
+        next_payload['reuse_candidate_range'] = True
+    finish_pipeline_job(conn, job, next_type='prepare_thumbnails', next_payload=next_payload)
     for thumbnail_key in old_thumbnail_keys:
         try:
             storage.delete(thumbnail_key)

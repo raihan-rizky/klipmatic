@@ -1,12 +1,17 @@
 import { Innertube } from 'youtubei.js';
 import { fetch, ProxyAgent } from 'undici';
 import { retryAfterEpoch, SessionError } from './proxy.mjs';
+import { refusedPlaybackStatuses } from './watch-page.mjs';
 
 export function sourceHttpError(response, now = Date.now()) {
-  return new SessionError('SOURCE_HTTP', response.status, retryAfterEpoch(response.headers.get('retry-after'), now), 'source');
+  const category = [401, 403].includes(response.status) ? 'SOURCE_RESTRICTED' : 'SOURCE_HTTP';
+  return new SessionError(category, response.status, retryAfterEpoch(response.headers.get('retry-after'), now), 'source');
 }
 
 export function metadataFromInfo(info) {
+  if (refusedPlaybackStatuses.includes(info.playability_status?.status)) {
+    throw new SessionError('SOURCE_RESTRICTED', null, null, 'source');
+  }
   const video = info.basic_info ?? {};
   return {
     title: video.title ?? null,
@@ -46,7 +51,13 @@ export async function createMetadataClient(ready, cookieHeader) {
         if (!['youtu.be', 'youtube.com', 'www.youtube.com'].includes(parsed.hostname)
           || !/^[a-zA-Z0-9_-]{11}$/.test(id ?? '')) throw new SessionError('SOURCE_UNSUPPORTED');
         try { return metadataFromInfo(await client.getBasicInfo(id)); }
-        catch (error) { throw error instanceof SessionError ? error : new SessionError('EXTRACTOR'); }
+        catch (error) {
+          if (error instanceof SessionError) throw error;
+          if (refusedPlaybackStatuses.includes(error.info?.status)) {
+            throw new SessionError('SOURCE_RESTRICTED', null, null, 'source');
+          }
+          throw new SessionError('EXTRACTOR');
+        }
       },
       close: () => dispatcher.destroy(),
     };

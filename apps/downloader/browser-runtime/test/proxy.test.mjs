@@ -65,17 +65,17 @@ test('reports upstream bytes once per closed relay including discarded allocatio
   assert.equal(totals[0], lease.metrics().upstreamRxBytes + lease.metrics().upstreamTxBytes);
   await assert.rejects(allocateLease(server.config, { excludedEgress: [lease.fingerprint], onProxyBytes }),
     { category: 'PROXY_UNAVAILABLE' });
-  assert.equal(totals.length, 3);
+  assert.equal(totals.length, 2);
   assert.ok(totals.every(bytes => Number.isSafeInteger(bytes) && bytes > 0));
 });
 
-test('repeated exit IP exhausts only two allocations', async t => {
+test('an excluded exit IP fails closed without another allocation', async t => {
   const { allocateLease } = await import('../proxy.mjs');
   const server = await upstream(t, { fixedIp: '203.0.113.9' });
   await assert.rejects(allocateLease(server.config,
     { excludedEgress: [fingerprint('203.0.113.9')], maxAllocations: 2 }),
   { category: 'PROXY_UNAVAILABLE' });
-  assert.equal(server.usernames.size, 2);
+  assert.equal(server.usernames.size, 1);
 });
 
 test('proxy authentication failure stops after one allocation', async t => {
@@ -154,12 +154,18 @@ test('a proxy Retry-After ends lease allocation and preserves its deadline', asy
   assert.equal(server.usernames.size, 1);
 });
 
-test('a zero Retry-After permits the spare lease for a transient 503', async t => {
+test('an explicit Retry-After preserves the directive on a proxy 503', async t => {
   const { allocateLease } = await import('../proxy.mjs');
   const server = await upstream(t, { connectStatus: 503, connectRetryAfter: '0' });
   server.config.egressUrl = 'https://example.invalid/egress';
-  await assert.rejects(allocateLease(server.config), { category: 'PROXY_UNAVAILABLE', httpStatus: 503 });
-  assert.equal(server.usernames.size, 2);
+  const began = Date.now();
+  await assert.rejects(allocateLease(server.config), error => {
+    assert.equal(error.category, 'PROXY_UNAVAILABLE');
+    assert.equal(error.httpStatus, 503);
+    assert.ok(error.retryAfterEpochMs >= began);
+    return true;
+  });
+  assert.equal(server.usernames.size, 1);
 });
 
 test('a stalled CONNECT ends within the allocated probe deadline', async t => {

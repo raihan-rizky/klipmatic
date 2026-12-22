@@ -87,6 +87,11 @@ class DownloadContext:
         return self._ready.extractor_args
 
     @property
+    def page_metadata(self):
+        self.check_source()
+        return self._ready.page_metadata
+
+    @property
     def resolved_url(self):
         return self._ready.resolved_url
 

@@ -4,10 +4,11 @@ from __future__ import annotations
 import json
 import re
 import sys
+from urllib.parse import urlsplit
 
 import yt_dlp
 from yt_dlp.globals import plugin_dirs
-from yt_dlp.networking.exceptions import ProxyError
+from yt_dlp.networking.exceptions import HTTPError, ProxyError
 
 from app.errors import JobError
 from app.source_errors import classify_source_error, http_error
@@ -22,6 +23,22 @@ class QuietLogger:
 
     def error(self, *_):
         pass
+
+
+class SourceDownloader(yt_dlp.YoutubeDL):
+    def urlopen(self, request):
+        try:
+            return super().urlopen(request)
+        except HTTPError as error:
+            host = urlsplit(error.response.url).hostname
+            source_access = host in ('www.youtube.com', 'youtube.com', 'm.youtube.com', 'music.youtube.com',
+                                     'youtubei.googleapis.com')
+            failure = http_error(error.status, error.response.headers.get('Retry-After'), source_access=source_access)
+            if failure.reason not in {'RATE_LIMIT', 'SOURCE_RESTRICTED'} and failure.retry_after is None:
+                raise
+            # yt-dlp can catch player transport errors and try other clients.
+            error.close()
+            raise failure from None
 
 
 def proxy_failure(error):
@@ -42,6 +59,8 @@ def failure_record(error):
         if current is None or id(current) in seen:
             continue
         seen.add(id(current))
+        if isinstance(current, JobError):
+            return current
         if isinstance(current, ProxyError):
             return proxy_failure(current)
         response = getattr(current, 'response', None)
@@ -67,7 +86,7 @@ def main(argv=None):
         options = {**parsed.ydl_opts, 'dump_single_json': False, 'forcejson': False,
                    'logger': QuietLogger(), 'quiet': True, 'no_warnings': True,
                    'cachedir': False, 'skip_download': True, 'ignoreerrors': False}
-        with yt_dlp.YoutubeDL(options) as extractor:
+        with SourceDownloader(options) as extractor:
             captions = bool(options.get('writesubtitles') or options.get('writeautomaticsub'))
             data = extractor.extract_info(parsed.urls[0], download=captions)
             if not isinstance(data, dict):

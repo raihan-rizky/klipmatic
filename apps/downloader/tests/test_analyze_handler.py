@@ -125,6 +125,8 @@ def test_analysis_queues_top_two_previews_separately_from_the_thumbnail_pipeline
         on j.payload->>'candidate_id' = c.id::text
         where j.project_id = %s and j.type = 'render_candidate_preview' order by c.score desc''', (pid,)).fetchall()
     assert previews == [('Satu',), ('Dua',)]
+    assert conn.execute("""select count(*) from jobs where project_id=%s and type='render_candidate_preview'
+        and payload->>'reuse_candidate_range'='true'""", (pid,)).fetchone() == (2,)
     assert conn.execute("select count(*) from clip_candidates where project_id = %s and preview_status = 'deferred'",
                         (pid,)).fetchone() == (3,)
     assert conn.execute("select payload->>'preview_strategy' from jobs where project_id = %s and type = 'prepare_thumbnails'",
@@ -290,6 +292,7 @@ def test_analyze_enqueues_thumbnail_job(conn, deps):
     assert row[0] == "prepare_thumbnails"
     assert row[1]["source_id"] == sid
     assert row[1]["project_id"] == pid
+    assert row[1]["reuse_candidate_range"] is True
     assert str(row[2]) == uid
     assert str(row[3]) == pid
 

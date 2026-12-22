@@ -26,18 +26,34 @@ _CATEGORIES = frozenset({'PROTOCOL', 'BROWSER_CONFIG', 'PROXY_CONFIG', 'PROXY_AU
 _PHASES = ('profile', 'allocate_proxy', 'persist_egress', 'launch_browser', 'browser_egress',
            'source_navigation', 'source_context', 'read_cookies', 'stop_browser', 'verify_egress', 'metadata')
 _RESPONSE_ORIGINS = ('proxy', 'egress_probe', 'source')
+_PLAYBACK_CODES = {
+    'LOGIN_REQUIRED': 'SOURCE_BLOCKED',
+    'ACCOUNT_REDIRECT': 'SOURCE_BLOCKED',
+    'BOT_CHECK': 'SOURCE_BLOCKED',
+    'CAPTCHA': 'SOURCE_BLOCKED',
+    'CONTENT_CHECK_REQUIRED': 'SOURCE_BLOCKED',
+    'UNPLAYABLE': 'SOURCE_BLOCKED',
+    'ERROR': 'SOURCE_BLOCKED',
+    'AGE_CHECK_REQUIRED': 'SOURCE_AGE_RESTRICTED',
+    'AGE_VERIFICATION_REQUIRED': 'SOURCE_AGE_RESTRICTED',
+    'GEO_RESTRICTED': 'SOURCE_GEOBLOCKED',
+    'PRIVATE': 'SOURCE_UNAVAILABLE',
+    'VIDEO_UNAVAILABLE': 'SOURCE_UNAVAILABLE',
+}
 log = logging.getLogger(__name__)
 
 
 def session_error(reason, http_status=None):
-    if reason == 'SOURCE_HTTP' and type(http_status) is int and 100 <= http_status <= 599:
-        return http_error(http_status)
+    status = http_status if type(http_status) is int and 100 <= http_status <= 599 else None
+    if reason == 'SOURCE_HTTP' and status is not None:
+        return http_error(status)
     if reason == 'EXTRACTOR':
         return JobError('INTERNAL', 'Source extraction did not complete.', reason='EXTRACTOR')
     if reason == 'SOURCE_UNSUPPORTED':
         return JobError('SOURCE_UNSUPPORTED', 'This source is not supported.', True, reason='SOURCE_UNSUPPORTED')
+    if reason == 'SOURCE_RESTRICTED':
+        return JobError('SOURCE_BLOCKED', 'Source access was refused.', True, reason=reason, http_status=status)
     reason = reason if isinstance(reason, str) and reason in _CATEGORIES else 'PROTOCOL'
-    status = http_status if type(http_status) is int and 100 <= http_status <= 599 else None
     return JobError('INTERNAL', 'The source session could not complete.',
                     reason in {'PROXY_AUTH', 'PROXY_CONFIG', 'BROWSER_CONFIG', 'UNSUPPORTED_PLATFORM'},
                     reason=reason, http_status=status)
@@ -56,11 +72,19 @@ def _decode_retry_after(after):
 def _decode_failure(data):
     if not isinstance(data, dict):
         raise session_error('PROTOCOL')
-    failure = session_error(data.get('category'), data.get('httpStatus'))
     phase = data.get('phase')
+    response_from = data.get('responseFrom')
+    playback = data.get('playbackReason')
+    if (data.get('category') == 'SOURCE_RESTRICTED' and phase == 'source_context'
+            and response_from == 'source' and data.get('httpStatus') is None
+            and isinstance(playback, str) and playback in _PLAYBACK_CODES):
+        code = _PLAYBACK_CODES[playback]
+        failure = JobError(code, 'Source access was refused.', True, playback_reason=playback,
+                           reason='SOURCE_UNAVAILABLE' if code == 'SOURCE_UNAVAILABLE' else 'SOURCE_RESTRICTED')
+    else:
+        failure = session_error(data.get('category'), data.get('httpStatus'))
     if phase in _PHASES:
         failure.phase = phase
-    response_from = data.get('responseFrom')
     if response_from in _RESPONSE_ORIGINS:
         failure.response_from = response_from
     failure.retry_after = _decode_retry_after(data.get('retryAfterEpochMs'))
@@ -84,11 +108,14 @@ class SessionRequest:
 
 
 class SessionReady:
-    __slots__ = ('cookie_file', 'egress_fingerprint', 'expires_at', 'extractor_args', 'proxy_url', 'user_agent', 'resolved_url')
+    __slots__ = ('cookie_file', 'egress_fingerprint', 'expires_at', 'extractor_args', 'page_metadata', 'proxy_url',
+                 'user_agent', 'resolved_url')
 
-    def __init__(self, proxy_url, cookie_file, user_agent, egress_fingerprint, expires_at, extractor_args, *, resolved_url=None):
+    def __init__(self, proxy_url, cookie_file, user_agent, egress_fingerprint, expires_at, extractor_args,
+                 page_metadata=None, *, resolved_url=None):
         self.proxy_url, self.cookie_file, self.user_agent = proxy_url, Path(cookie_file), user_agent
         self.egress_fingerprint, self.expires_at, self.extractor_args = egress_fingerprint, expires_at, tuple(extractor_args)
+        self.page_metadata = page_metadata
         self.resolved_url = resolved_url
 
     def __repr__(self):
@@ -120,7 +147,7 @@ class SessionReady:
                 if not re.fullmatch(pattern, resolved, re.ASCII):
                     raise ValueError()
             return cls(data['proxyUrl'], cookie, data['userAgent'], data['egressFingerprint'], expires,
-                       data['extractorArgs'], resolved_url=resolved)
+                       data['extractorArgs'], data.get('pageMetadata'), resolved_url=resolved)
         except (KeyError, TypeError, ValueError):
             raise session_error('PROTOCOL') from None
 

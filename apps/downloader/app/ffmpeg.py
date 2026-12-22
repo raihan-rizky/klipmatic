@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +25,19 @@ class MediaProbe:
     width: int | None
     height: int | None
     has_audio: bool
+    video_interval: tuple[float, float] | None = None
+    audio_interval: tuple[float, float] | None = None
+
+
+def _stream_interval(stream: dict | None) -> tuple[float, float] | None:
+    if stream is None:
+        return None
+    try:
+        start, duration = float(stream['start_time']), float(stream['duration'])
+    except (KeyError, TypeError, ValueError):
+        return None
+    end = start + duration
+    return (start, end) if duration > 0 and math.isfinite(start) and math.isfinite(end) else None
 
 
 def _positive_float(value: object) -> float | None:
@@ -101,6 +115,8 @@ def probe_media(path: Path, *, session=None) -> MediaProbe:
         int(visual["width"]) if visual.get("width") else None,
         int(visual["height"]) if visual.get("height") else None,
         audio is not None,
+        _stream_interval(visual),
+        _stream_interval(audio),
     )
 
 
@@ -124,11 +140,13 @@ def extract_audio(src: Path, dest: Path, *, session=None) -> Path:
     return dest
 
 
-def extract_thumbnail(src: Path, dest: Path, *, session=None) -> Path:
+def extract_thumbnail(src: Path, dest: Path, *, at_sec: float = 0, session=None) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
+    seek = ["-ss", str(at_sec)] if at_sec else []
     proc = run_command(
         [
             "ffmpeg",
+            *seek,
             "-i",
             str(src),
             "-frames:v",
@@ -184,10 +202,11 @@ def crop_vertical(
     # Koma dalam ekspresi harus di-escape dengan backslash agar parser filtergraph
     # tidak menganggapnya sebagai pemisah antar-filter.
     fx = str(float(focus_x))
+    # Crop rounds to a chroma-aligned width. Keep the preview's display ratio at the target size.
     vf = (
         "crop=ih*9/16:ih:"
         f"min(max({fx}*iw-(ih*9/16)/2\\,0)\\,iw-ih*9/16):0,"
-        f"scale={width}:{height}:flags=lanczos"
+        f"scale={width}:{height}:flags=lanczos,setsar=1"
     )
     proc = run_command(
         [
