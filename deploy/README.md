@@ -8,6 +8,12 @@ jaringan dan kredensial tersendiri. `IMAGE_TAG` memilih rilis backend yang
 kompatibel dengan branch dev. `DEV_WEB_REVISION` memilih commit web di branch
 `dev`. Keduanya harus berupa SHA lengkap.
 
+Image dev memakai layer image web rilis yang sudah tersedia pada VPS, lalu
+menambahkan file web yang berubah. Saat mengganti rilis dasar, samakan
+Actions variable `KLIPMATIC_DEV_BASE_WEB_REVISION` dengan `IMAGE_TAG`
+dan build ulang branch `dev`. Gunakan `docker system df -v` untuk melihat
+ukuran unik image dev di VPS.
+
 Buat konfigurasi dev sekali dan simpan di luar checkout.
 
 ```bash
