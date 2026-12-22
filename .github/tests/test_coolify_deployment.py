@@ -78,6 +78,18 @@ class CoolifyDeploymentTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIsNone(build_release_image.compact_dockerfile('worker', changes | {path}, base=base))
 
+    def test_vector_contract_update_rebuilds_the_painter_on_the_same_worker_layers(self):
+        contract = build_release_image.VECTOR_CONTRACT
+        planner = 'apps/downloader/app/hyperframes/brief_art.py'
+        recipe, count = build_release_image.patch_live_worker({contract, planner})
+        checked_in = (ROOT / build_release_image.WORKER_DOCKERFILE).read_text(encoding='utf-8')
+        stage = checked_in.split(' AS reference-player\n', 1)[1].split('\nFROM ', 1)[0]
+        self.assertIn(stage, recipe)
+        self.assertIn(f'COPY {planner} /work/{planner}', recipe)
+        self.assertIn('COPY --from=reference-player /reference-player.js /opt/klipmatic/reference-player.js', recipe)
+        self.assertEqual(count, 2)
+        self.assertIsNone(build_release_image.patch_live_worker({contract, 'apps/downloader/uv.lock'}))
+
     def test_browser_cutover_preserves_worker_layers_and_updates_the_storage_probe(self):
         changes = {'apps/web/lib/browserMp4.ts', 'docker-compose.build.yml', 'packages/db/migrations/0011_client_render_cutover.sql',
                    'apps/downloader/scripts/release_smoke.py', 'apps/downloader/scripts/fixtures/browser-smoke.mp4'}

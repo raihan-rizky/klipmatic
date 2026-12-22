@@ -20,8 +20,8 @@ PATCH_BASES = {
     ),
 }
 LIVE_WORKER_PATCH_BASE = (
-    '3461d95a571137a8882012e6ec3863afe8cdb47f',
-    'sha256:46301fe0f4df0968828a9ff2f48eb0f085209f06040ceaaf9249911ee649a808',
+    'eb9ad5c12750f83c9d9bd20498a3990164dcda40',
+    'sha256:87352e7e5fa46062ac52001783775b85a94f3fdc30dbbd40057259852082ac32',
 )
 RUNNING_BASE = '560c391fe0998c9d7c6488ace90c8440c25d084b'
 WORKER_BASE = 'ff61b562f4ea602d41d93793740429992c7fee7b'
@@ -54,6 +54,7 @@ RUNNING_WORKER_FILES = {
     )
 }
 WORKER_DOCKERFILE = 'apps/downloader/Dockerfile'
+VECTOR_CONTRACT = 'packages/hyperframes/src/layer-art.ts'
 FONTS_COPY = 'COPY packages/hyperframes/assets/fonts.json /work/packages/hyperframes/assets/fonts.json'
 
 WORKER_FILES = {
@@ -62,6 +63,7 @@ WORKER_FILES = {
         'app/handlers/analyze.py',
         'app/handlers/ingest.py',
         'app/browser_protocol.py',
+        'app/hyperframes/brief_art.py',
         'app/hyperframes/brief_planner.py',
         'app/hyperframes/coupled_motion.py',
         'app/hyperframes/layer_generation.py',
@@ -151,6 +153,26 @@ def compact_dockerfile(service, changes, *, base=None):
     return '\n'.join([*lines, ''])
 
 
+def patch_live_worker(changes):
+    if 'docker-compose.build.yml' in changes:
+        return None
+    rebuild_player = VECTOR_CONTRACT in changes
+    sources = changes - {VECTOR_CONTRACT}
+    recipe = compact_dockerfile('worker', sources, base=LIVE_WORKER_PATCH_BASE)
+    if not recipe:
+        return None
+    added = len(sources & WORKER_FILES.keys())
+    if rebuild_player:
+        dockerfile = Path(WORKER_DOCKERFILE).read_text(encoding='utf-8')
+        stage = re.search(r'^FROM [^\n]+ AS reference-player\n.*?(?=^FROM )', dockerfile, re.M | re.S)
+        if not stage:
+            return None
+        # Build the exact painter recipe from the release source and keep the installed runtime layers.
+        recipe = stage[0] + recipe + 'COPY --from=reference-player /reference-player.js /opt/klipmatic/reference-player.js\n'
+        added += 1
+    return recipe, added
+
+
 def catalog_copy_only(previous, current):
     sounds = ''.join(f'\nCOPY {path} /work/{path}' for path in SOUND_CATALOGS)
     styles = f'\nCOPY {STYLE_CATALOG} /work/{STYLE_CATALOG}'
@@ -213,10 +235,10 @@ def main():
     if service == 'worker':
         base_revision, base_digest = LIVE_WORKER_PATCH_BASE
         changes = changes_from(base_revision, revision)
-        if changes is not None and 'docker-compose.build.yml' not in changes and uses_worker_recipe(revision):
-            dockerfile = compact_dockerfile(service, changes, base=LIVE_WORKER_PATCH_BASE)
-            if dockerfile:
-                patched_layers = len(changes & WORKER_FILES.keys())
+        if changes is not None and uses_worker_recipe(revision):
+            patched = patch_live_worker(changes)
+            if patched:
+                dockerfile, patched_layers = patched
     if dockerfile is None and service in RUNNING_DIGESTS:
         base_revision = WORKER_BASE if service == 'worker' else RUNNING_BASE
         changes = changes_from(base_revision, revision)
