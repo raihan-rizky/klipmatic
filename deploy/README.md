@@ -23,18 +23,19 @@ python3 deploy/init-dev-web.py /etc/klipmatic-dev/compose.env
 
 Salin nilai publik `SUPABASE_ANON_KEY` dari file tersebut ke Actions variable
 `KLIPMATIC_DEV_SUPABASE_ANON_KEY` sebelum push ke `dev`. Tambahkan
-`IMAGE_TAG` dan `DEV_WEB_REVISION` ke file konfigurasi pada VPS. Setelah build
-lulus, pull dan jalankan stack dev dari root checkout `dev`.
+`IMAGE_TAG` ke file konfigurasi pada VPS. Jalankan deployment dari root
+checkout `dev` setelah image commit itu tersedia di GHCR.
 
 ```bash
-docker compose -p klipmatic-dev --env-file /etc/klipmatic-dev/compose.env \
-  -f docker-compose.production.yml -f deploy/docker-compose.dev-web.yml pull
-docker compose -p klipmatic-dev --env-file /etc/klipmatic-dev/compose.env \
-  -f docker-compose.production.yml -f deploy/docker-compose.dev-web.yml \
-  up -d --no-build --pull never --wait
+git pull --ff-only
+bash deploy/deploy-dev-web.sh
 ```
 
-Nginx meneruskan hostname dev dari port 80 ke `127.0.0.1:13080`. Pasang
+Script mencatat `DEV_WEB_REVISION` dan melepas image web dev sebelumnya
+setelah health check berhasil.
+
+Di Dahono, target ingress untuk `klipmatic-dev.abyte.my.id` adalah port
+`3000`. Nginx meneruskan trafik dari port itu ke `127.0.0.1:13080`. Pasang
 `deploy/klipmatic-dev-nginx.conf` pada host Dahono, jalankan `nginx -t`, lalu
 reload Nginx. Periksa `/api/health` melalui URL HTTPS dev dan pastikan respons
 menyertakan `X-Klipmatic-Environment: dev`.
