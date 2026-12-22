@@ -30,3 +30,4 @@ apply_if_missing "select 1 from information_schema.columns where table_schema='p
 apply_if_missing "select 1 where to_regclass('public.generation_policy') is not null" 0021_generation_policy
 apply_if_missing "select 1 where to_regclass('public.video_key_actions') is not null" 0022_personal_video_keys
 apply_if_missing "select 1 where to_regclass('public.clip_scene_sources') is not null" 0023_clip_scene_sources
+apply_if_missing "select 1 from information_schema.columns where table_schema='public' and table_name='video_key_actions' and column_name='allow_style_review'" 0024_style_review_grant

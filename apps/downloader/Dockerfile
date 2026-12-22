@@ -1,6 +1,14 @@
 ARG WORKER_BASE=ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 FROM denoland/deno:bin-2.9.4 AS deno
 
+FROM oven/bun:1.3.13 AS reference-player
+WORKDIR /build
+COPY packages/hyperframes/src packages/hyperframes/src
+COPY packages/hyperframes/assets/*.json packages/hyperframes/assets/
+COPY packages/hyperframes/scripts/style-examples/render-take.ts \
+     packages/hyperframes/scripts/style-examples/review-pixels.ts packages/hyperframes/scripts/style-examples/
+RUN bun build packages/hyperframes/scripts/style-examples/render-take.ts --target browser --outfile /reference-player.js
+
 FROM node:24.23.0-bookworm-slim AS browser-runtime
 WORKDIR /opt/browser-runtime
 COPY apps/downloader/browser-runtime/package.json apps/downloader/browser-runtime/package-lock.json apps/downloader/browser-runtime/runtime-lock.json ./
@@ -37,6 +45,8 @@ COPY apps/downloader/pyproject.toml apps/downloader/uv.lock ./
 RUN uv sync --locked --no-dev --no-cache
 
 COPY apps/downloader/app ./app
+COPY --from=reference-player /reference-player.js /opt/klipmatic/reference-player.js
+ENV KLIPMATIC_REFERENCE_PLAYER=/opt/klipmatic/reference-player.js
 COPY apps/downloader/scripts ./scripts
 ARG SOURCE_REVISION=unknown
 ENV SOURCE_REVISION=${SOURCE_REVISION}
@@ -48,6 +58,8 @@ COPY packages/hyperframes/assets/original-sounds.json /work/packages/hyperframes
 COPY packages/hyperframes/assets/kenney-sounds.json /work/packages/hyperframes/assets/kenney-sounds.json
 COPY packages/hyperframes/assets/luna-profiles.json /work/packages/hyperframes/assets/luna-profiles.json
 COPY packages/hyperframes/assets/graphic-accents.json /work/packages/hyperframes/assets/graphic-accents.json
+COPY packages/hyperframes/assets/fonts /work/packages/hyperframes/assets/fonts
+COPY packages/hyperframes/assets/generation-references /work/packages/hyperframes/assets/generation-references
 RUN uv run --no-sync python -c "from app.face_focus import _create_detector; _create_detector().close()"
 
 CMD ["uv", "run", "--no-sync", "python", "-m", "app.worker"]

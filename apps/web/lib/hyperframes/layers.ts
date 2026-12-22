@@ -5,12 +5,14 @@ import { sceneTransitionKey, type SceneTransitionChange } from '../../../../pack
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { compileModuleCatalog, type LayerModuleOptions } from '../../../../packages/hyperframes/src/layer-modules'
 import { LUNA_PROFILE_VERSION } from '../../../../packages/hyperframes/src/luna-profiles'
+import exampleFilms from '../../../../packages/hyperframes/assets/style-examples.json'
 import { HyperframeError, notFound, requireId } from './errors'
 import { hasGenerationWork, layerGenerationReport, type GenerationRunRow, type LayerGenerationReport, type LayerGenerationMode } from './generationProgress'
 import { layerAssets } from './layerAssets'
 import { lockProject } from './projects'
 import { finishRequest, reserveRequest } from './requests'
 import type { HyperframeDraft } from './types'
+import { referenceStyleId } from './types'
 import { requireVersion, validateDraft } from './validation'
 import { ownedWorkerProgress, recoverOwnedWorkerJob, type WorkerAvailabilitySnapshot } from '../workerJobs'
 
@@ -51,6 +53,8 @@ interface LayerRun {
   actionDirection?: true
   motionStyleId?: HyperframeDraft['motionStyleId']
   briefPlanner?: 1
+  referenceArt?: 1
+  referenceDigest?: string
   profile?: { id: string; version: number }
   storyboardPlan?: { scenes: Array<{ id: string; group: Pick<Composition['groups'][number], 'id'> }> }
   resumeSceneIds?: string[]
@@ -120,13 +124,14 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
     from hyperframe_layer_scenes s join projects p on p.id=s.project_id
     left join lateral (
       select coalesce(jsonb_agg(jsonb_build_object(
-        'run_id',r.id,'target_id',r.target_id,'mode',r.mode,'personal',r.personal,'status',r.status,'created_at',r.created_at,
+        'run_id',r.id,'target_id',r.target_id,'mode',r.mode,'personal',r.personal,'style_review',r.style_review,'status',r.status,'created_at',r.created_at,
         'failure',case when r.status='failed' then jsonb_build_object('code',j.error_code,'message',r.error_message) end,
         'job_at',j.updated_at,'job_attempt',j.attempts,'job_running',j.status='running','attempt_data',to_jsonb(a),
         'timed_out_at',case when j.status='running' and j.worker_deadline_at <= statement_timestamp() then j.worker_deadline_at end
       ) order by r.target_id),'[]') as runs
       from (
-        select distinct on (scope.target_id) r.id,scope.target_id,scope.mode,r.request->'personalVideo' as personal,r.status,r.created_at,r.error_message
+        select distinct on (scope.target_id) r.id,scope.target_id,scope.mode,r.request->'personalVideo' as personal,
+          (r.request->>'referenceArt'='1' and not (r.request ? 'storyboardPlan')) as style_review,r.status,r.created_at,r.error_message
         from hyperframe_layer_runs r
         cross join lateral (select r.request->>'mode' as mode,
           case when r.request->>'mode'='scene' then '' else coalesce(r.target_id,r.request->'slots'->0->>'id') end as target_id) scope
@@ -237,6 +242,10 @@ function modulePalette(draft: HyperframeDraft): LayerModuleOptions | undefined {
 export async function startLayerGeneration(tx: TransactionSql, userId: string, projectId: string, revisionId: string, draft: HyperframeDraft, carried?: Composition) {
   const style = draft.layerStyleId ? findLayerStyle(draft.layerStyleId) : undefined
   const modular = draft.generationMode === 'modules'
+  const profileId = draft.styleProfileId ?? draft.motionStyleId ?? 'auto'
+  const selectedFilm = referenceStyleId(draft)
+  const reference = selectedFilm && exampleFilms[selectedFilm as keyof typeof exampleFilms]
+  if (selectedFilm && !reference) throw new HyperframeError('INVALID_STYLE', 'Select an available example film.')
   let scene = carried ?? createComposition(draft.output)
   let slots: VisualLayer[] = []
   let plan: Array<{ layer: VisualLayer; before: string[]; prepared?: boolean }> = []
@@ -270,7 +279,8 @@ export async function startLayerGeneration(tx: TransactionSql, userId: string, p
     ...(!modular && !slots.length ? { guided: true, actionDirection: true } : {}),
     ...(!modular && !style ? {
       briefPlanner: 1 as const,
-      profile: { id: draft.styleProfileId ?? draft.motionStyleId ?? 'auto', version: LUNA_PROFILE_VERSION },
+      profile: { id: profileId, version: LUNA_PROFILE_VERSION },
+      ...(reference && { referenceArt: 1 as const, referenceDigest: reference.sourceDigest }),
     } : {}),
     ...(draft.motionStyleId ? { motionStyleId: draft.motionStyleId } : {}),
   }, plan)

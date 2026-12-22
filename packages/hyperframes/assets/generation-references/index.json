@@ -1,0 +1,7247 @@
+{
+  "animation-diagram": {
+    "sourceDigest": "d9ef43e9a1cc4e1bd570b9850131aa1b4167845458d4389f51b97ff27e885f25",
+    "medium": "vector",
+    "techniques": [
+      "Ink contours on warm paper",
+      "Interconnected illustrated stations",
+      "Travel along the process"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      40,
+      42,
+      80,
+      119
+    ],
+    "description": "Potongan tubuh manusia digambar seperti pabrik. Mesin kecil dan jalur penghubung tersusun di atas kertas krem.",
+    "surface": "paper",
+    "durationMs": 5000,
+    "frameTimesMs": [
+      0,
+      1667,
+      1750,
+      3333,
+      4958
+    ],
+    "motionFrameIndices": [
+      103,
+      107,
+      111,
+      115,
+      119
+    ],
+    "motionTimesMs": [
+      4292,
+      4458,
+      4625,
+      4792,
+      4958
+    ],
+    "medianFrameMs": 42,
+    "movingAreaByQuarter": [
+      0.0,
+      0.0,
+      0.0,
+      0.315
+    ],
+    "lighting": {
+      "key": "#faf9f5",
+      "fill": "#c2c3c8",
+      "ambient": 0.438
+    }
+  },
+  "doorless-3d-globe-network": {
+    "sourceDigest": "38a2ae77933be19a9af4c1b048f8d327a283cb79",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "Natural Earth coastlines",
+      "GLSL ocean and atmospheric scattering",
+      "Helical cable cutaway",
+      "Orbital relay and projected labels"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Di dasar laut yang biru, selubung kabel terbuka dan menampakkan penguat optik di tengahnya.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "motionTimesMs": [
+      510,
+      595,
+      680,
+      765,
+      850
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.238,
+      0.293,
+      0.205,
+      0.098
+    ],
+    "lighting": {
+      "key": "#d0dadf",
+      "fill": "#b1b6bb",
+      "ambient": 0.488
+    }
+  },
+  "doorless-agent-swarm-orch": {
+    "sourceDigest": "99fb6cc7f7568fb5470d40231df7d8bb2e29b4c7",
+    "medium": "volume",
+    "techniques": [
+      "180 instanced polyhedra",
+      "Geodesic face centroids",
+      "Emissive conductor and physical rim light"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Gugus polihedron emas dan pirus mengelilingi inti pucat di ruang gelap.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      19,
+      21,
+      23,
+      25,
+      27
+    ],
+    "motionTimesMs": [
+      1615,
+      1785,
+      1955,
+      2125,
+      2295
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.119,
+      0.128,
+      0.134,
+      0.074
+    ],
+    "lighting": {
+      "key": "#c1c3c0",
+      "fill": "#b2b3b5",
+      "ambient": 0.567
+    }
+  },
+  "doorless-ai-automation-pipeline": {
+    "sourceDigest": "462f04c028a20abfeea87b09a0814ce074a3ef35",
+    "medium": "volume",
+    "techniques": [
+      "Three.js ACESFilmic tone mapping",
+      "PCFSoftShadowMap soft shadows",
+      "Physical World · sunlit-concrete",
+      "Brushed brass and refractive glass"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Piringan kuningan berjejer di atas dudukan hitam. Lintasan berakhir di roda besar bergigi.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      12,
+      14,
+      16,
+      18,
+      20
+    ],
+    "motionTimesMs": [
+      1020,
+      1190,
+      1360,
+      1530,
+      1700
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.046,
+      0.067,
+      0.062,
+      0.045
+    ],
+    "lighting": {
+      "key": "#f9f7f5",
+      "fill": "#c6c4c3",
+      "ambient": 0.481
+    }
+  },
+  "doorless-ai-risk-creature-fable": {
+    "sourceDigest": "1b794024c28386e7d773b4146962d58e83fd7446",
+    "medium": "mixed",
+    "techniques": [
+      "Three.js articulated extruded silhouettes",
+      "Perspective projection and flat cel shading on Canvas",
+      "Seeded screen print textures and parallax",
+      "Animated capability bars and branching outcomes"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Dua potret kelinci tampil dalam medali di bawah tulisan “Two Choices”.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      27,
+      28,
+      29,
+      30,
+      31
+    ],
+    "motionTimesMs": [
+      2295,
+      2380,
+      2465,
+      2550,
+      2635
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.235,
+      0.223,
+      0.228,
+      0.272
+    ],
+    "lighting": {
+      "key": "#f9f6e9",
+      "fill": "#b2b0b3",
+      "ambient": 0.291
+    }
+  },
+  "doorless-algorithm-manim-canvas": {
+    "sourceDigest": "175b7fe82d09ca2560b13c7524cee61a38375720",
+    "medium": "vector",
+    "techniques": [
+      "ExplainerStage Canvas 2D",
+      "Three.js vectors and splines",
+      "Dijkstra and A* search traces",
+      "Marching squares contours"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Dua jaringan titik ungu menampilkan jejak pencarian yang berbeda. Jalur kanan bersinar kuning.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      29,
+      30,
+      31,
+      32,
+      33
+    ],
+    "motionTimesMs": [
+      2465,
+      2550,
+      2635,
+      2720,
+      2805
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.095,
+      0.038,
+      0.048,
+      0.059
+    ],
+    "lighting": {
+      "key": "#d2c8e0",
+      "fill": "#b9b3c9",
+      "ambient": 0.536
+    }
+  },
+  "doorless-amerra-medical-3d": {
+    "sourceDigest": "6fb91443aff28994003bf273b489fe4ae0b1922b",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "Parametric anatomy",
+      "Fresnel cutaway",
+      "Instanced cells"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Ujung alat putih terlihat dari dekat di bawah lubang hidung pada model wajah.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      31,
+      33,
+      35,
+      37,
+      39
+    ],
+    "motionTimesMs": [
+      2635,
+      2805,
+      2975,
+      3145,
+      3315
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.157,
+      0.211,
+      0.321,
+      0.372
+    ],
+    "lighting": {
+      "key": "#f5f4e7",
+      "fill": "#bcb7b7",
+      "ambient": 0.409
+    }
+  },
+  "doorless-anatomy-orbit-tutorial": {
+    "sourceDigest": "acb792b1e7e3ce0660a88d5269c2f5be56087fac",
+    "medium": "volume",
+    "techniques": [
+      "Three.js orthographic orbit",
+      "Spline-lofted anatomy",
+      "Fibre bump mapping",
+      "Translucent fascia",
+      "Projected Canvas leaders"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Lapisan otot merah menutupi tulang bahu. Garis keterangan menunjuk ke otot di bawahnya.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      22,
+      24,
+      26,
+      28,
+      30
+    ],
+    "motionTimesMs": [
+      1870,
+      2040,
+      2210,
+      2380,
+      2550
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.237,
+      0.109,
+      0.189,
+      0.165
+    ],
+    "lighting": {
+      "key": "#e6e3dd",
+      "fill": "#c6c1c2",
+      "ambient": 0.494
+    }
+  },
+  "doorless-ancient-athens-3d": {
+    "sourceDigest": "5853926d9cf1c58dae8b1a57ae024e2f473dd086",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "Instanced fluted columns",
+      "Procedural stone and terrain",
+      "Perspective camera paths"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Bangunan klasik putih berdiri di atas tapak tanah. Deret tiang dan atapnya terlihat dari atas.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "motionTimesMs": [
+      2975,
+      3060,
+      3145,
+      3230,
+      3315
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.204,
+      0.223,
+      0.196,
+      0.216
+    ],
+    "lighting": {
+      "key": "#f6f5f3",
+      "fill": "#d3ccc7",
+      "ambient": 0.475
+    }
+  },
+  "doorless-ancient-civ-mapboard": {
+    "sourceDigest": "04f79cb73a0541489b73217c834428cd8bb22170",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D ink portraits",
+      "Three.js Bézier routes",
+      "Seeded parchment grain",
+      "Two-scale coastal cartography"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Potret bertutup kepala tinggi muncul di tepi peta pesisir berwarna pasir dan terakota.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      27,
+      28,
+      29,
+      30,
+      31
+    ],
+    "motionTimesMs": [
+      2295,
+      2380,
+      2465,
+      2550,
+      2635
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.151,
+      0.094,
+      0.107,
+      0.067
+    ],
+    "lighting": {
+      "key": "#fefcf7",
+      "fill": "#d4c8c1",
+      "ambient": 0.475
+    }
+  },
+  "doorless-api-cost-showdown": {
+    "sourceDigest": "b932bf6b248365cfa02f5e810e48a8f3ec46109a",
+    "medium": "volume",
+    "techniques": [
+      "Parallel brass balance linkage",
+      "Damped impact response",
+      "Refractive crystal wafer",
+      "Die-stamped pricing"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Sebuah neraca kuningan membandingkan beban gelap dengan lempeng pucat berlabel harga.",
+    "surface": "ink",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      9,
+      10,
+      11,
+      12,
+      13
+    ],
+    "motionTimesMs": [
+      765,
+      850,
+      935,
+      1020,
+      1105
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.019,
+      0.015,
+      0.002,
+      0.0
+    ],
+    "lighting": {
+      "key": "#fcfcfa",
+      "fill": "#e3e2dc",
+      "ambient": 0.58
+    }
+  },
+  "doorless-astrum-space-odyssey": {
+    "sourceDigest": "8561aae6d9a39ca1e1e99d24da4aa2f9e583881b",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "GLSL",
+      "Procedural atmospheres",
+      "Perspective camera"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Antena parabola putih memenuhi bingkai dengan latar permukaan langit gelap.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      1,
+      3,
+      5,
+      7,
+      9
+    ],
+    "motionTimesMs": [
+      85,
+      255,
+      425,
+      595,
+      765
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.237,
+      0.234,
+      0.181,
+      0.215
+    ],
+    "lighting": {
+      "key": "#e2e2e1",
+      "fill": "#b2b3b5",
+      "ambient": 0.46
+    }
+  },
+  "doorless-aviation-blackbox-radar": {
+    "sourceDigest": "402fe32b6e2c373c94c5ac71e3d2112411866c04",
+    "medium": "volume",
+    "techniques": [
+      "Four-engine jet with lofted airfoils and shadowed nacelles",
+      "Banked horizon and procedural cloud deck",
+      "ATC sweep with a frozen last fix",
+      "Synchronized FDR profiles and simulated CVR waveform"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Pesawat putih terlihat dari samping di atas awan, dengan gelombang suara dan angka ketinggian.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      0,
+      2,
+      4,
+      6,
+      8
+    ],
+    "motionTimesMs": [
+      0,
+      170,
+      340,
+      510,
+      680
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.247,
+      0.282,
+      0.194,
+      0.204
+    ],
+    "lighting": {
+      "key": "#ebebef",
+      "fill": "#afb3b7",
+      "ambient": 0.371
+    }
+  },
+  "doorless-aviation-design-chronicle": {
+    "sourceDigest": "6b12195ff8be2b0b2b3d393b9ea827fa328ebcac",
+    "medium": "volume",
+    "techniques": [
+      "Three.js lofted airframe and exposed cabin ribs",
+      "Procedural metal skin, ice ridges and layered cloud fields",
+      "Orthographic wing comparison and polar route projection",
+      "Time-driven perspective camera and Canvas compositing"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Dua denah pesawat berjejer. Ujung sayap versi kanan disorot kuning.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      9,
+      11,
+      13,
+      15,
+      17
+    ],
+    "motionTimesMs": [
+      765,
+      935,
+      1105,
+      1275,
+      1445
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.123,
+      0.199,
+      0.134,
+      0.179
+    ],
+    "lighting": {
+      "key": "#d5e1de",
+      "fill": "#b3b5ba",
+      "ambient": 0.48
+    }
+  },
+  "doorless-battle-map-tactics": {
+    "sourceDigest": "4cb028a042eb54c03b79e3b8f8e32c238f2e793e",
+    "medium": "volume",
+    "techniques": [
+      "Three.js PhysicalWorld with instanced miniature ranks",
+      "Procedural parchment relief, engraved contours and riverbanks",
+      "Perspective camera tracking and projected tactical arrows",
+      "Deterministic formation choreography and impact rings"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      4,
+      6,
+      8,
+      11
+    ],
+    "description": "Miniatur merah dan biru berbaris di atas peta relief berkontur dengan sungai di sisinya.",
+    "surface": "paper",
+    "durationMs": 1020,
+    "frameTimesMs": [
+      0,
+      340,
+      510,
+      680,
+      935
+    ],
+    "motionFrameIndices": [
+      7,
+      8,
+      9,
+      10,
+      11
+    ],
+    "motionTimesMs": [
+      595,
+      680,
+      765,
+      850,
+      935
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.115,
+      0.131,
+      0.17,
+      0.232
+    ],
+    "lighting": {
+      "key": "#f5ebd8",
+      "fill": "#b9b6b2",
+      "ambient": 0.391
+    }
+  },
+  "doorless-bazbattles-war-parchment": {
+    "sourceDigest": "e186dae275a9e027ea897d2044d7b7830867b8aa",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D hillshading",
+      "Three.js spline paths",
+      "Seeded engraving and parchment grain"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Potret dalam perisai merah dan hijau muncul di atas peta merah tua bergaya ukiran.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      29,
+      31,
+      33,
+      35,
+      37
+    ],
+    "motionTimesMs": [
+      2465,
+      2635,
+      2805,
+      2975,
+      3145
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.111,
+      0.131,
+      0.146,
+      0.318
+    ],
+    "lighting": {
+      "key": "#ccc3be",
+      "fill": "#aeaeae",
+      "ambient": 0.522
+    }
+  },
+  "doorless-before-after-ux-slider": {
+    "sourceDigest": "dd8751e491c5f2f8d3f4a19a68435ed375e77669",
+    "medium": "volume",
+    "techniques": [
+      "Optical glass transmission",
+      "Brushed brass end fittings",
+      "Position-driven block alignment",
+      "Daylight contact shadows"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Silinder kaca melintas di atas balok abu-abu yang berubah menjadi deret kontrol biru.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      14,
+      16,
+      18,
+      20,
+      22
+    ],
+    "motionTimesMs": [
+      1190,
+      1360,
+      1530,
+      1700,
+      1870
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.01,
+      0.024,
+      0.02,
+      0.0
+    ],
+    "lighting": {
+      "key": "#f9f8f7",
+      "fill": "#edeeef",
+      "ambient": 0.58
+    }
+  },
+  "doorless-bento-keynote": {
+    "sourceDigest": "51e3bb79853ebf34ab750ed690dd62067aeb6773",
+    "medium": "volume",
+    "techniques": [
+      "Milled six-pocket tray",
+      "Ceramic compartment liners",
+      "Sculpted hardware lift",
+      "Three.js orbital camera"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Komponen perangkat keras terangkat dari enam ceruk pada baki keramik pucat.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      29,
+      31,
+      33,
+      35,
+      37
+    ],
+    "motionTimesMs": [
+      2465,
+      2635,
+      2805,
+      2975,
+      3145
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.016,
+      0.032,
+      0.025,
+      0.037
+    ],
+    "lighting": {
+      "key": "#f9f8f7",
+      "fill": "#e5e6e5",
+      "ambient": 0.568
+    }
+  },
+  "doorless-billion-dark-cinema": {
+    "sourceDigest": "e9cf2d2d48fe8d2b15ba1645f3faac50403af0c9",
+    "medium": "volume",
+    "techniques": [
+      "Three.js turned brass and fluted obsidian",
+      "Procedural studio reflections and grazing light",
+      "Animated glass and granular sand",
+      "Perspective camera shifts and registered serif titles"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Jam pasir bercahaya emas berdiri di atas alas hitam di samping judul serif putih.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      15,
+      17,
+      19,
+      21,
+      23
+    ],
+    "motionTimesMs": [
+      1275,
+      1445,
+      1615,
+      1785,
+      1955
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.161,
+      0.142,
+      0.25,
+      0.071
+    ],
+    "lighting": {
+      "key": "#e0d4c3",
+      "fill": "#afafb0",
+      "ambient": 0.467
+    }
+  },
+  "doorless-bio-cellular-micro": {
+    "sourceDigest": "652acda0fdf38f2b81129070a12b312b90e3f776",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "Procedural tissue surfaces",
+      "Acinar cross section",
+      "Projected anatomical labels"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Penampang pankreas menampakkan saluran di tengah jaringan bertekstur.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      29,
+      31,
+      33,
+      35,
+      37
+    ],
+    "motionTimesMs": [
+      2465,
+      2635,
+      2805,
+      2975,
+      3145
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.463,
+      0.59,
+      0.356,
+      0.408
+    ],
+    "lighting": {
+      "key": "#eff6fb",
+      "fill": "#cdbdbc",
+      "ambient": 0.423
+    }
+  },
+  "doorless-blackhole-glsl": {
+    "sourceDigest": "ff37083c877e5d1fa5a6b5792dfa93c0b8905400",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "GLSL Schwarzschild ray tracing",
+      "Doppler beaming",
+      "Articulated EVA suit"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Cincin gas melengkung mengitari pusat hitam. Satu sisi menyala jingga, sisi lain biru.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      30,
+      32,
+      34,
+      36,
+      38
+    ],
+    "motionTimesMs": [
+      2550,
+      2720,
+      2890,
+      3060,
+      3230
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.441,
+      0.25,
+      0.473,
+      0.435
+    ],
+    "lighting": {
+      "key": "#ebe9e8",
+      "fill": "#b1afb4",
+      "ambient": 0.409
+    }
+  },
+  "doorless-border-microcartography": {
+    "sourceDigest": "6462ba6d51deeed4429a4c49a087c870ec73660c",
+    "medium": "vector",
+    "techniques": [
+      "Three.js orthographic projection",
+      "Canvas vector boundaries and seeded hillshading",
+      "Geographic callouts and magnified border traces",
+      "Area-normalized silhouette comparison"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Wilayah kecil di Roma diperbesar dalam inset bundar pada peta Italia.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "motionTimesMs": [
+      85,
+      170,
+      255,
+      340,
+      425
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.257,
+      0.23,
+      0.109,
+      0.011
+    ],
+    "lighting": {
+      "key": "#e8e3dc",
+      "fill": "#b0b8bf",
+      "ambient": 0.465
+    }
+  },
+  "doorless-branch-hardware-3d": {
+    "sourceDigest": "cc96a76a5113949c35e7eaff5b79c32328b37ba2",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "Instanced components",
+      "Procedural PCB and die textures",
+      "Projected callouts"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Titik cahaya mengikuti satu jalur tembaga di antara deretan kontak pada papan sirkuit.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      16,
+      17,
+      18,
+      19,
+      20
+    ],
+    "motionTimesMs": [
+      1360,
+      1445,
+      1530,
+      1615,
+      1700
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.427,
+      0.589,
+      0.419,
+      0.223
+    ],
+    "lighting": {
+      "key": "#ebebe7",
+      "fill": "#b6b6b6",
+      "ambient": 0.37
+    }
+  },
+  "doorless-canon-ship-turntable": {
+    "sourceDigest": "35d19b9a7be9b8dd40c78bf3311e11fcb4fc0e25",
+    "medium": "volume",
+    "techniques": [
+      "Three.js section-lofted hull and telescoping landing gear",
+      "Procedural PMREM hangar lighting, panel wear and shadow mapping",
+      "Perspective orbit and orthographic clearance grid",
+      "Depth-layered Canvas scenery and silhouette wipes"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Sebuah wahana berwarna abu-abu berdiri di atas kaki teleskopik dengan garis ukur tinggi.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      2,
+      4,
+      6,
+      8,
+      10
+    ],
+    "motionTimesMs": [
+      170,
+      340,
+      510,
+      680,
+      850
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.323,
+      0.307,
+      0.285,
+      0.305
+    ],
+    "lighting": {
+      "key": "#dbdbdc",
+      "fill": "#b0b2b4",
+      "ambient": 0.441
+    }
+  },
+  "doorless-casually-minimal-doodle": {
+    "sourceDigest": "9e319aa39aef1d6f7e5b4482db6320899f354200",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D line art",
+      "Cutout reaction poses",
+      "Stepped chart reveals"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Piramida warna-warni berisi pembagian waktu dikelilingi potongan gambar tokoh.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "motionTimesMs": [
+      85,
+      170,
+      255,
+      340,
+      425
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.223,
+      0.153,
+      0.142,
+      0.08
+    ],
+    "lighting": {
+      "key": "#fefefe",
+      "fill": "#d6d0ce",
+      "ambient": 0.473
+    }
+  },
+  "doorless-cellular-bio-3d": {
+    "sourceDigest": "47a2459de34877821b403c53b8190216d1301a93",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "Refractive membranes",
+      "Instanced phospholipids",
+      "Depth of field"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Sel bening memperlihatkan inti gelap dan partikel halus di balik membrannya.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      0,
+      2,
+      4,
+      6,
+      8
+    ],
+    "motionTimesMs": [
+      0,
+      170,
+      340,
+      510,
+      680
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.623,
+      0.305,
+      0.271,
+      0.219
+    ],
+    "lighting": {
+      "key": "#e8e9eb",
+      "fill": "#bebcc1",
+      "ambient": 0.452
+    }
+  },
+  "doorless-cgpgrey-stick-logic": {
+    "sourceDigest": "e0f4b2b13eec2e80371ae8db5cba188f54225f00",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D",
+      "Articulated stick figures",
+      "Seeded paper texture",
+      "Hard cuts and camera punches"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Tiga figur garis mengenakan penanda berbeda dengan angka dan kartu warna di bawahnya.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      31,
+      32,
+      33,
+      34,
+      35
+    ],
+    "motionTimesMs": [
+      2635,
+      2720,
+      2805,
+      2890,
+      2975
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.19,
+      0.152,
+      0.251,
+      0.202
+    ],
+    "lighting": {
+      "key": "#f0f2f3",
+      "fill": "#c2bfbe",
+      "ambient": 0.422
+    }
+  },
+  "doorless-cinema-code-diff": {
+    "sourceDigest": "539c94ba186724fab8fb58f78a66d0bf69beb2f9",
+    "medium": "volume",
+    "techniques": [
+      "Machined brass rail bench",
+      "Eight ejecting iron sorts",
+      "Four-to-one timed traversal"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Balok-balok gelap melayang di atas dua rel kuningan. Satu balok hijau menandai perbedaannya.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      9,
+      10,
+      11,
+      12,
+      13
+    ],
+    "motionTimesMs": [
+      765,
+      850,
+      935,
+      1020,
+      1105
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.017,
+      0.035,
+      0.004,
+      0.007
+    ],
+    "lighting": {
+      "key": "#f8f7f5",
+      "fill": "#d4d1ca",
+      "ambient": 0.568
+    }
+  },
+  "doorless-civic-infra-exploded": {
+    "sourceDigest": "6577bd642b9a6b9a9f1503eb16b2846c647bc730",
+    "medium": "volume",
+    "techniques": [
+      "Three.js orthographic diorama",
+      "Axial cable teardown",
+      "Procedural relief globe",
+      "Arc-length signal tracking",
+      "Canvas light bloom"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Dua ujung kabel gelap terpisah sehingga serat-serat kaca bercahaya terlihat di antaranya.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      13,
+      15,
+      17,
+      19,
+      21
+    ],
+    "motionTimesMs": [
+      1105,
+      1275,
+      1445,
+      1615,
+      1785
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.177,
+      0.192,
+      0.179,
+      0.198
+    ],
+    "lighting": {
+      "key": "#d5d9d9",
+      "fill": "#aeb1b4",
+      "ambient": 0.499
+    }
+  },
+  "doorless-clean-vector-explainer": {
+    "sourceDigest": "c446384b51cd6845a749e369bfe59db6b7161c18",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D vector cutouts",
+      "Two-link inverse kinematics",
+      "Three.js Bézier paths",
+      "Analytical springs",
+      "Multiplane parallax"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Panggung vektor berlatar pegunungan senja membingkai sebuah objek hijau yang disorot.",
+    "surface": "ink",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "motionTimesMs": [
+      2975,
+      3060,
+      3145,
+      3230,
+      3315
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.111,
+      0.18,
+      0.127,
+      0.196
+    ],
+    "lighting": {
+      "key": "#dad1cf",
+      "fill": "#aeafb1",
+      "ambient": 0.486
+    }
+  },
+  "doorless-cli-terminal-launch": {
+    "sourceDigest": "ea5ffc85a9e1d82ef7bf325a09384c14a4f513cd",
+    "medium": "volume",
+    "techniques": [
+      "Anodized instrument enclosure",
+      "Key travel and live repo payload",
+      "Recessed CanvasTexture OLED"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Konsol krem dengan tombol jingga menampilkan perintah di layar kecilnya.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      2,
+      4,
+      6,
+      8,
+      10
+    ],
+    "motionTimesMs": [
+      170,
+      340,
+      510,
+      680,
+      850
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.045,
+      0.003,
+      0.001,
+      0.0
+    ],
+    "lighting": {
+      "key": "#f8f7f5",
+      "fill": "#d2d0cb",
+      "ambient": 0.546
+    }
+  },
+  "doorless-clinical-procedure-3d": {
+    "sourceDigest": "3a2ef456a1279f054563e141292eca78934b7c69",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "Parametric anatomy",
+      "Deformable tissue layers",
+      "Canvas stage timeline"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Model klinis memperlihatkan tangan bersarung menopang bayi pada tahap kelahiran.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      19,
+      21,
+      23,
+      25,
+      27
+    ],
+    "motionTimesMs": [
+      1615,
+      1785,
+      1955,
+      2125,
+      2295
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.136,
+      0.18,
+      0.339,
+      0.099
+    ],
+    "lighting": {
+      "key": "#f1e0d6",
+      "fill": "#afb7ba",
+      "ambient": 0.425
+    }
+  },
+  "doorless-coldfusion-empire": {
+    "sourceDigest": "f104cffa421e830f917146068bd90aa0bb361846",
+    "medium": "mixed",
+    "techniques": [
+      "Three.js projection and Canvas 2D compositing",
+      "Layered macro focus and seeded grain",
+      "Animated CRT flight simulator",
+      "Chalk trusses and parallel signal paths",
+      "Illustrated photographic plate and frosted glass"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Dua jalur cahaya melintasi rangka putih seperti gambar kapur di atas latar gelap.",
+    "surface": "ink",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      30,
+      32,
+      34,
+      36,
+      38
+    ],
+    "motionTimesMs": [
+      2550,
+      2720,
+      2890,
+      3060,
+      3230
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.48,
+      0.333,
+      0.255,
+      0.357
+    ],
+    "lighting": {
+      "key": "#dcdddc",
+      "fill": "#b1b3b5",
+      "ambient": 0.459
+    }
+  },
+  "doorless-cosmos-ambient-odyssey": {
+    "sourceDigest": "f4095d0a9418787f17b251c6932858151debabbe",
+    "medium": "volume",
+    "techniques": [
+      "Three.js perspective camera",
+      "Seeded 3D particle fields",
+      "Canvas 2D additive star sprites",
+      "Procedural nebulae"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Serabut putih keunguan menghubungkan gugus cahaya dalam ruang bintang gelap.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      25,
+      27,
+      29,
+      31,
+      33
+    ],
+    "motionTimesMs": [
+      2125,
+      2295,
+      2465,
+      2635,
+      2805
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.196,
+      0.244,
+      0.257,
+      0.224
+    ],
+    "lighting": {
+      "key": "#cccad7",
+      "fill": "#aeafb1",
+      "ambient": 0.528
+    }
+  },
+  "doorless-crash-physics-3d": {
+    "sourceDigest": "c17a3f5065f8a326477ae7d36ed8fb1289ae9b77",
+    "medium": "volume",
+    "techniques": [
+      "Three.js lofted car bodies",
+      "Time-parametric collision replay",
+      "World-space trajectory ribbons and contact normal"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Mobil kuning di jalan gelap diterangi jejak merah dalam tayangan ulang dari atas.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "motionTimesMs": [
+      2975,
+      3060,
+      3145,
+      3230,
+      3315
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.373,
+      0.715,
+      0.642,
+      0.613
+    ],
+    "lighting": {
+      "key": "#e7e8e4",
+      "fill": "#bbb5b6",
+      "ambient": 0.417
+    }
+  },
+  "doorless-cyberpunk-glitch": {
+    "sourceDigest": "dbfe82b0d47fa3b09bd4beb624c0e36908621d47",
+    "medium": "volume",
+    "techniques": [
+      "Three.js Physical World",
+      "Beveled obsidian sections",
+      "Emissive crimson core",
+      "Polished stone reflection"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Lapisan hitam mengilap terpisah seperti irisan, dengan celah merah menyala di antaranya.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      29,
+      31,
+      33,
+      35,
+      37
+    ],
+    "motionTimesMs": [
+      2465,
+      2635,
+      2805,
+      2975,
+      3145
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.02,
+      0.039,
+      0.033,
+      0.05
+    ],
+    "lighting": {
+      "key": "#cac5c7",
+      "fill": "#afb1b3",
+      "ambient": 0.565
+    }
+  },
+  "doorless-day30-challenge-tracker": {
+    "sourceDigest": "b2c13633f63dcaf5a8b03e6ea152b5226b9dd0a7",
+    "medium": "volume",
+    "techniques": [
+      "Three.js physical world (sunlit-concrete)",
+      "Six-by-five oak frame with brass axles",
+      "Double-sided numbered wood and gold tiles",
+      "Time-indexed mechanical half-turns"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Papan kayu memuat tiga puluh petak bernomor pada poros yang dapat dibalik.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      7,
+      8,
+      9,
+      10,
+      11
+    ],
+    "motionTimesMs": [
+      595,
+      680,
+      765,
+      850,
+      935
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.013,
+      0.014,
+      0.011,
+      0.006
+    ],
+    "lighting": {
+      "key": "#f9f8f6",
+      "fill": "#e8dbc7",
+      "ambient": 0.517
+    }
+  },
+  "doorless-dayone-docu-essay": {
+    "sourceDigest": "143b7c7a75e08e998d1f438a1712ab8582eaf9af",
+    "medium": "vector",
+    "techniques": [
+      "Canvas ink silhouettes and articulated character poses",
+      "Three.js Bézier paths for charge transfer and marker strokes",
+      "Hand-lettered captions and seven-segment clock",
+      "Seeded grain, localized light and dual-aspect camera blocking"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Tokoh pucat berbaring di samping jam digital merah pada bidang hitam.",
+    "surface": "ink",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      11,
+      13,
+      15,
+      17,
+      19
+    ],
+    "motionTimesMs": [
+      935,
+      1105,
+      1275,
+      1445,
+      1615
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.059,
+      0.217,
+      0.043,
+      0.005
+    ],
+    "lighting": {
+      "key": "#dad8d5",
+      "fill": "#aeaeae",
+      "ambient": 0.551
+    }
+  },
+  "doorless-desktop-stickman-studio": {
+    "sourceDigest": "241526505698fbd4de3b3ea76654addb7b672cc4",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D vector animation",
+      "Two-bone inverse kinematics",
+      "Three.js perspective debris",
+      "Seeded ballistic sparks",
+      "ExplainerStage camera"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Sebuah jendela gambar di desktop menampilkan figur garis, berdampingan dengan jendela gelap berisi panah.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      21,
+      23,
+      25,
+      27,
+      29
+    ],
+    "motionTimesMs": [
+      1785,
+      1955,
+      2125,
+      2295,
+      2465
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.485,
+      0.393,
+      0.548,
+      0.303
+    ],
+    "lighting": {
+      "key": "#fafbfd",
+      "fill": "#b3b4bd",
+      "ambient": 0.288
+    }
+  },
+  "doorless-domain-knowledge-poster": {
+    "sourceDigest": "2e9d6e042c5e9e211f024b70c12c060b53d7bdce",
+    "medium": "vector",
+    "techniques": [
+      "Hand-drawn vector lettering",
+      "Seeded paper grain",
+      "Three.js orbital projection",
+      "Continuous map camera"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Potongan peta pengetahuan berisi rumus, diagram, dan tulisan tangan pada bidang pastel.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      33,
+      34,
+      35,
+      36,
+      37
+    ],
+    "motionTimesMs": [
+      2805,
+      2890,
+      2975,
+      3060,
+      3145
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.603,
+      0.426,
+      0.405,
+      0.349
+    ],
+    "lighting": {
+      "key": "#f6edea",
+      "fill": "#cfcbcd",
+      "ambient": 0.499
+    }
+  },
+  "doorless-domino-chain-3d": {
+    "sourceDigest": "113f979c9db261a976e612a13279ebad477ca8fd",
+    "medium": "volume",
+    "techniques": [
+      "Three.js ACES filmic daylight and PCF soft shadows",
+      "Bevelled stone with recessed pips and centre bars",
+      "Analytic edge pivots and moving contact constraints",
+      "Seeded grass, treeline and instanced city blocks"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Keping domino batu yang makin tinggi berderet di padang rumput.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "motionTimesMs": [
+      425,
+      510,
+      595,
+      680,
+      765
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.642,
+      0.493,
+      0.574,
+      0.412
+    ],
+    "lighting": {
+      "key": "#e9ebec",
+      "fill": "#c1c2bf",
+      "ambient": 0.47
+    }
+  },
+  "doorless-dopamine-brain-spike": {
+    "sourceDigest": "049d382023639918d0865c4584e4f4ee88370b0d",
+    "medium": "volume",
+    "techniques": [
+      "Three.js perspective projection",
+      "Translucent synaptic cutaway",
+      "Depth-sorted vesicles and membrane proteins",
+      "Animated response curves"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Partikel kuning mendekati protein hijau dan biru pada tampilan sinaps berlatarkan hitam.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      6,
+      8,
+      10,
+      12,
+      14
+    ],
+    "motionTimesMs": [
+      510,
+      680,
+      850,
+      1020,
+      1190
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.146,
+      0.165,
+      0.134,
+      0.022
+    ],
+    "lighting": {
+      "key": "#bfc4cd",
+      "fill": "#adadad",
+      "ambient": 0.565
+    }
+  },
+  "doorless-eastory-frontline-map": {
+    "sourceDigest": "aa1dc42633fc561c10f090aebaf463e15f0dbe85",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D",
+      "Natural Earth vectors",
+      "Keyframed front contours",
+      "Three.js orthographic projection"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Peta kertas menampilkan tanggal, garis batas merah, dan penanda dua warna.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      16,
+      17,
+      18,
+      19,
+      20
+    ],
+    "motionTimesMs": [
+      1360,
+      1445,
+      1530,
+      1615,
+      1700
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.218,
+      0.256,
+      0.182,
+      0.215
+    ],
+    "lighting": {
+      "key": "#f2e9e2",
+      "fill": "#d3cac7",
+      "ambient": 0.497
+    }
+  },
+  "doorless-empire-rank-timeline": {
+    "sourceDigest": "5dda004ac8565670de8208d35b5da432c5c55549",
+    "medium": "vector",
+    "techniques": [
+      "Three.js orthographic camera",
+      "Canvas Path2D coastline masks",
+      "Peak-area ranking bars",
+      "Milestone year scrubber"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Peta hijau Dinasti Qing pada tahun 1790 sejajar dengan batang peringkat luas wilayah.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      29,
+      31,
+      33,
+      35,
+      37
+    ],
+    "motionTimesMs": [
+      2465,
+      2635,
+      2805,
+      2975,
+      3145
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.083,
+      0.102,
+      0.118,
+      0.133
+    ],
+    "lighting": {
+      "key": "#fbfcfb",
+      "fill": "#bfc1c1",
+      "ambient": 0.326
+    }
+  },
+  "doorless-empire-territory-timelapse": {
+    "sourceDigest": "2ed0c413dd2d6182e9828e5be46fc5aa40a75eeb",
+    "medium": "mixed",
+    "techniques": [
+      "Procedural shaded relief",
+      "Three.js orthographic camera",
+      "3D intermodal freight yard",
+      "Time-based service territories",
+      "Projected freight paths"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Rute berwarna bertemu di Chicago. Lingkar pembesar memperlihatkan paket pada sistem pengiriman.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      7,
+      8,
+      9,
+      10,
+      11
+    ],
+    "motionTimesMs": [
+      595,
+      680,
+      765,
+      850,
+      935
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.247,
+      0.254,
+      0.218,
+      0.179
+    ],
+    "lighting": {
+      "key": "#ede0cd",
+      "fill": "#b1b9ba",
+      "ambient": 0.447
+    }
+  },
+  "doorless-engineering-force-diagram": {
+    "sourceDigest": "86a7f228d8bd4779ea30e0858050000a8b3603dd",
+    "medium": "vector",
+    "techniques": [
+      "Three.js orthographic projection",
+      "Canvas 2D",
+      "Variable-area flow",
+      "Pressure vectors",
+      "Section plots"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Panah tekanan biru memenuhi potongan saluran yang menyempit, dengan dua nilai tekanan di sampingnya.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      21,
+      22,
+      23,
+      24,
+      25
+    ],
+    "motionTimesMs": [
+      1785,
+      1870,
+      1955,
+      2040,
+      2125
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.15,
+      0.081,
+      0.19,
+      0.06
+    ],
+    "lighting": {
+      "key": "#d3e9f3",
+      "fill": "#b2b0b8",
+      "ambient": 0.415
+    }
+  },
+  "doorless-epichistory-3d-campaign": {
+    "sourceDigest": "5bde213b4c018a045c5683b0bd3c9fb428e145f3",
+    "medium": "mixed",
+    "techniques": [
+      "Three.js perspective projection",
+      "Seeded cloud and bathymetric painting",
+      "Articulated cel animation",
+      "Canvas 2D"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Sebuah pulau disorot pada peta laut gelap bersama panah arah angin.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      29,
+      31,
+      33,
+      35,
+      37
+    ],
+    "motionTimesMs": [
+      2465,
+      2635,
+      2805,
+      2975,
+      3145
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.218,
+      0.136,
+      0.275,
+      0.117
+    ],
+    "lighting": {
+      "key": "#e6ded9",
+      "fill": "#b7b7ba",
+      "ambient": 0.472
+    }
+  },
+  "doorless-evolution-agent-blobs": {
+    "sourceDigest": "ef720886b03d876c736e4ee00b6ff73c52ce32b8",
+    "medium": "volume",
+    "techniques": [
+      "Three.js instanced lathed characters",
+      "Seeded hawk–dove selection model",
+      "Pairwise contact resolution and food trajectories",
+      "Shape-preserving cubic population curves"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Makhluk merah dan biru tersebar pada bidang bundar di samping grafik dua garis.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      20,
+      22,
+      24,
+      26,
+      28
+    ],
+    "motionTimesMs": [
+      1700,
+      1870,
+      2040,
+      2210,
+      2380
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.176,
+      0.132,
+      0.238,
+      0.135
+    ],
+    "lighting": {
+      "key": "#f3f0e7",
+      "fill": "#b6b7b7",
+      "ambient": 0.385
+    }
+  },
+  "doorless-exploded-3d": {
+    "sourceDigest": "ac94b4425a57bfb4a95328701dc4f7023ac46d08",
+    "medium": "volume",
+    "techniques": [
+      "Three.js PBR + planar reflection",
+      "Animated section planes",
+      "Instanced fins, rotors and microvias",
+      "Spline flow shaders",
+      "Projected component labels"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Papan komputasi berlapis tampak miring dengan lintasan terang di antara modulnya.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      2,
+      4,
+      6,
+      8,
+      10
+    ],
+    "motionTimesMs": [
+      170,
+      340,
+      510,
+      680,
+      850
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.212,
+      0.195,
+      0.147,
+      0.096
+    ],
+    "lighting": {
+      "key": "#cacfcf",
+      "fill": "#b1b4b9",
+      "ambient": 0.531
+    }
+  },
+  "doorless-fern-3d-crime-room": {
+    "sourceDigest": "c8f00f342f7fe3b84f83e43725be110db04e9fff",
+    "medium": "volume",
+    "techniques": [
+      "Three.js Physical World · noir-maquette",
+      "ACES filmic tone mapping and PCF soft shadows",
+      "Instanced architecture and articulated vault hardware",
+      "Procedural light shafts and seeded airborne dust",
+      "Two-link leg IK and camera-projected plan drawings"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      4,
+      6,
+      8,
+      12
+    ],
+    "description": "Sebuah ruangan miniatur terbuka dari atas. Dinding, meja, dan pintu brankas diterangi cahaya dingin.",
+    "surface": "ink",
+    "durationMs": 1105,
+    "frameTimesMs": [
+      0,
+      340,
+      510,
+      680,
+      1020
+    ],
+    "motionFrameIndices": [
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "motionTimesMs": [
+      425,
+      510,
+      595,
+      680,
+      765
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.027,
+      0.036,
+      0.341,
+      0.085
+    ],
+    "lighting": {
+      "key": "#d0dbdf",
+      "fill": "#aeb1b3",
+      "ambient": 0.46
+    }
+  },
+  "doorless-finance-diorama-3d": {
+    "sourceDigest": "d3383e7ab788281f31e71edf341282d527f5f913",
+    "medium": "mixed",
+    "techniques": [
+      "Multiplane cel animation",
+      "Three.js perspective projection",
+      "Engraved securities",
+      "Practical lighting"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Dua tokoh berjas bertemu di bawah lampu meja dalam diorama bernuansa cokelat.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      21,
+      23,
+      25,
+      27,
+      29
+    ],
+    "motionTimesMs": [
+      1785,
+      1955,
+      2125,
+      2295,
+      2465
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.143,
+      0.118,
+      0.238,
+      0.053
+    ],
+    "lighting": {
+      "key": "#efe9df",
+      "fill": "#adadad",
+      "ambient": 0.344
+    }
+  },
+  "doorless-flotilla-track-diagram": {
+    "sourceDigest": "b2d2c9ec31e10bbb7cdf851c4a3c5ee0ada81ee2",
+    "medium": "vector",
+    "techniques": [
+      "Three.js orthographic projection",
+      "Canvas 2D procedural sea, flags and relief silhouettes",
+      "Time-coded track animation and loss counter"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Siluet kapal kuning, bendera, dan garis bertitik tersusun pada bagan laut biru tua.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      9,
+      10,
+      11,
+      12,
+      13
+    ],
+    "motionTimesMs": [
+      765,
+      850,
+      935,
+      1020,
+      1105
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.085,
+      0.082,
+      0.077,
+      0.068
+    ],
+    "lighting": {
+      "key": "#dbd6bf",
+      "fill": "#aeb2b7",
+      "ambient": 0.497
+    }
+  },
+  "doorless-founder-mrr-milestone": {
+    "sourceDigest": "c50dc4b85656f42efa58df4986bbbd6db82cf56a",
+    "medium": "volume",
+    "techniques": [
+      "Twelve sequenced stone treads",
+      "Stepped architectural arcade",
+      "Gilded summit arch",
+      "Sunlit cloud deck"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Dua belas anak tangga batu putih naik melintasi awan menuju lengkung keemasan.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      9,
+      11,
+      13,
+      15,
+      17
+    ],
+    "motionTimesMs": [
+      765,
+      935,
+      1105,
+      1275,
+      1445
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.078,
+      0.143,
+      0.084,
+      0.0
+    ],
+    "lighting": {
+      "key": "#f7f9f9",
+      "fill": "#b3bdcd",
+      "ambient": 0.331
+    }
+  },
+  "doorless-geo-puzzle-diagram": {
+    "sourceDigest": "738b12f948a9f2a1fb1d77eb97afe12ee83e8b9b",
+    "medium": "mixed",
+    "techniques": [
+      "Canvas 2D relief shading",
+      "Matched coastline maps",
+      "Three.js orthographic cutaway",
+      "Animated trade routes"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Blok penampang memperlihatkan endapan delta dari tanah ke air berwarna biru.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "motionTimesMs": [
+      680,
+      765,
+      850,
+      935,
+      1020
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.206,
+      0.355,
+      0.105,
+      0.137
+    ],
+    "lighting": {
+      "key": "#fbf6eb",
+      "fill": "#c4cbd7",
+      "ambient": 0.435
+    }
+  },
+  "doorless-geohistory-map-chronicle": {
+    "sourceDigest": "9767d567f9c92757fc41627914af7341f58264b2",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D",
+      "Natural Earth vector paths",
+      "Projected city anchors",
+      "Animated border and territory masks"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Peta Jerman menampilkan dua bidang warna, tanggal, dan penanda di dekat Frankfurt.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      21,
+      23,
+      25,
+      27,
+      29
+    ],
+    "motionTimesMs": [
+      1785,
+      1955,
+      2125,
+      2295,
+      2465
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.156,
+      0.128,
+      0.251,
+      0.174
+    ],
+    "lighting": {
+      "key": "#fafafa",
+      "fill": "#bbd1da",
+      "ambient": 0.401
+    }
+  },
+  "doorless-geopolitics-chokepoint": {
+    "sourceDigest": "b2af54d1a6cdaa6eca2c2667d307ff57df6e5e1c",
+    "medium": "volume",
+    "techniques": [
+      "Three.js spherical relief mesh",
+      "Natural Earth vector cartography",
+      "Procedural bathymetric bands and adaptive graticule",
+      "Instanced tankers and animated GLSL lane ribbons",
+      "Camera-tracked calipers and paper annotations"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Pita pengukur melintasi selat pada relief laut. Peta kecil menunjukkan letaknya pada daratan.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      4,
+      6,
+      8,
+      10,
+      12
+    ],
+    "motionTimesMs": [
+      340,
+      510,
+      680,
+      850,
+      1020
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.328,
+      0.237,
+      0.159,
+      0.107
+    ],
+    "lighting": {
+      "key": "#f1ebdd",
+      "fill": "#afb4b6",
+      "ambient": 0.368
+    }
+  },
+  "doorless-github-3d-skyline": {
+    "sourceDigest": "0647a173dd496930cd37dc87c563162fdd34795e",
+    "medium": "volume",
+    "techniques": [
+      "Three.js Skyline",
+      "16x7 Commit Grid",
+      "3D Drone Flythrough",
+      "PRNG Spring Towers"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Menara emas menjulang di tengah blok-blok hijau seperti kota pada kisi hitam.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      9,
+      11,
+      13,
+      15,
+      17
+    ],
+    "motionTimesMs": [
+      765,
+      935,
+      1105,
+      1275,
+      1445
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.17,
+      0.537,
+      0.263,
+      0.014
+    ],
+    "lighting": {
+      "key": "#d0e8db",
+      "fill": "#afb0b2",
+      "ambient": 0.394
+    }
+  },
+  "doorless-globaldata-3d-scale": {
+    "sourceDigest": "c763eb624c8ff207debdc3b1ea21da10de045cec",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "Procedural terrain and crater relief",
+      "Planar reflections",
+      "Perspective tracking"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Beberapa benda langit bertekstur batu berjajar di studio gelap dengan keterangan diameter.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      14,
+      16,
+      18,
+      20,
+      22
+    ],
+    "motionTimesMs": [
+      1190,
+      1360,
+      1530,
+      1700,
+      1870
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.23,
+      0.318,
+      0.336,
+      0.218
+    ],
+    "lighting": {
+      "key": "#e3e0dd",
+      "fill": "#adadad",
+      "ambient": 0.378
+    }
+  },
+  "doorless-heritage-architecture-walk": {
+    "sourceDigest": "185095491dae0d663040c6b4102ef2b5ab2716ef",
+    "medium": "volume",
+    "techniques": [
+      "Three.js instanced masonry and fluted shafts",
+      "Procedural marble, timber and terracotta",
+      "Perspective dimension lines",
+      "Sequenced roof cutaway"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Kamera mengarah ke atas melalui lorong batu dengan langit-langit berkotak dan puncak lengkung.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      0,
+      2,
+      4,
+      6,
+      8
+    ],
+    "motionTimesMs": [
+      0,
+      170,
+      340,
+      510,
+      680
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.616,
+      0.454,
+      0.663,
+      0.234
+    ],
+    "lighting": {
+      "key": "#e6e3df",
+      "fill": "#bbb6b4",
+      "ambient": 0.449
+    }
+  },
+  "doorless-hoog-3d-monolith": {
+    "sourceDigest": "bd957c2699fce8b081e7db99ae97afbdc1482c86",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "ACES filmic lighting",
+      "Planar reflections",
+      "Projected callouts"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Sebuah kapal berada di antara dua menara pada maket infrastruktur dengan air biru.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      29,
+      31,
+      33,
+      35,
+      37
+    ],
+    "motionTimesMs": [
+      2465,
+      2635,
+      2805,
+      2975,
+      3145
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.312,
+      0.27,
+      0.326,
+      0.245
+    ],
+    "lighting": {
+      "key": "#d2d2ce",
+      "fill": "#b1b3b4",
+      "ambient": 0.491
+    }
+  },
+  "doorless-illustrated-civilization-story": {
+    "sourceDigest": "12cefec4f4b3771e891a5b6194d46e7bdd7e27bf",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D ink paths",
+      "Articulated cutouts",
+      "Seeded paper grain",
+      "Three.js orthographic seal projection"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Gambar tembikar dan cap tanah liat tampil sebagai panel ilustrasi di atas papan gelap.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "motionTimesMs": [
+      510,
+      595,
+      680,
+      765,
+      850
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.124,
+      0.177,
+      0.232,
+      0.113
+    ],
+    "lighting": {
+      "key": "#f3f3f3",
+      "fill": "#b6b6b7",
+      "ambient": 0.341
+    }
+  },
+  "doorless-industrial-flow-cutaway": {
+    "sourceDigest": "341b0668f2b5a7b3464d58ecf9d4932e48cdf750",
+    "medium": "volume",
+    "techniques": [
+      "Three.js sectional CAD",
+      "Procedural studio reflections",
+      "Instanced vapor and liquid flow",
+      "Animated liquid surfaces",
+      "Projected Canvas callouts"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Cairan keemasan dan butiran uap terlihat di dalam bejana industri yang dibuka penampangnya.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      25,
+      27,
+      29,
+      31,
+      33
+    ],
+    "motionTimesMs": [
+      2125,
+      2295,
+      2465,
+      2635,
+      2805
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.425,
+      0.558,
+      0.462,
+      0.356
+    ],
+    "lighting": {
+      "key": "#e3e7de",
+      "fill": "#adafb0",
+      "ambient": 0.365
+    }
+  },
+  "doorless-inflation-basket-shrink": {
+    "sourceDigest": "07a7b8b32cb2ebc55094b147646a12a96ad820ec",
+    "medium": "volume",
+    "techniques": [
+      "Torn newsprint headlines",
+      "Reeded gold dollar relief",
+      "PBR wire basket and groceries",
+      "Mechanical weigh-in",
+      "Annual CPI-U purchasing power plot"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Kaleng oat berada di atas timbangan merah dengan label bobot 450 gram.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      4,
+      6,
+      8,
+      10,
+      12
+    ],
+    "motionTimesMs": [
+      340,
+      510,
+      680,
+      850,
+      1020
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.244,
+      0.195,
+      0.178,
+      0.037
+    ],
+    "lighting": {
+      "key": "#faf4e3",
+      "fill": "#b3b1b1",
+      "ambient": 0.375
+    }
+  },
+  "doorless-infographics-flat-motion": {
+    "sourceDigest": "09ac974a05a3e43479fd8b3ce03446e0f9d2f8f7",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D",
+      "Articulated character rigs",
+      "ExplainerStage camera",
+      "Three.js vector math"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Tokoh vektor berjas berdiri di bawah papan merah dan jingga bertuliskan “Buy” dan “Sell”.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      30,
+      32,
+      34,
+      36,
+      38
+    ],
+    "motionTimesMs": [
+      2550,
+      2720,
+      2890,
+      3060,
+      3230
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.257,
+      0.249,
+      0.298,
+      0.22
+    ],
+    "lighting": {
+      "key": "#fefdfa",
+      "fill": "#bfbcbf",
+      "ambient": 0.359
+    }
+  },
+  "doorless-intuitive-3d-physics": {
+    "sourceDigest": "42e362c1c9d6dd1b3f76eb7d26fa9030b84b7582",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "Orthographic camera",
+      "Phong shading",
+      "Electric field vectors",
+      "Canvas 2D labels"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Diagram berlapis memperlihatkan bagian biru dan kuning serta titik-titik elektron di dekat gerbang.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "motionTimesMs": [
+      1615,
+      1700,
+      1785,
+      1870,
+      1955
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.134,
+      0.085,
+      0.153,
+      0.088
+    ],
+    "lighting": {
+      "key": "#cdcdd1",
+      "fill": "#adadad",
+      "ambient": 0.51
+    }
+  },
+  "doorless-iphone-spatial-reel": {
+    "sourceDigest": "cbbd692bb02fe7be4f0c45f7f302132b7d762cd4",
+    "medium": "volume",
+    "techniques": [
+      "Three.js PBR",
+      "Dynamic Island UI",
+      "Warm Cyclorama",
+      "3D Callout Tracking"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Ponsel miring di antara kartu metrik putih menampilkan indikator bundar pada layar gelap.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      22,
+      24,
+      26,
+      28,
+      30
+    ],
+    "motionTimesMs": [
+      1870,
+      2040,
+      2210,
+      2380,
+      2550
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.035,
+      0.059,
+      0.103,
+      0.025
+    ],
+    "lighting": {
+      "key": "#fcfbf8",
+      "fill": "#c8c8cb",
+      "ambient": 0.546
+    }
+  },
+  "doorless-kento-bento-blueprint": {
+    "sourceDigest": "318808fb7e109ac817693f3d0cd3314de0c86614",
+    "medium": "mixed",
+    "techniques": [
+      "Canvas 2D",
+      "Articulated ink portraits",
+      "Architectural cutaway",
+      "Seeded paper grain"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Foto topeng rubah terletak di atas kayu dengan cap waktu di bawahnya.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      20,
+      21,
+      22,
+      23,
+      24
+    ],
+    "motionTimesMs": [
+      1700,
+      1785,
+      1870,
+      1955,
+      2040
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.187,
+      0.286,
+      0.276,
+      0.208
+    ],
+    "lighting": {
+      "key": "#f5ede6",
+      "fill": "#b4b2b4",
+      "ambient": 0.385
+    }
+  },
+  "doorless-kinetic-data-poster": {
+    "sourceDigest": "0acb5200c926793a74a3ec84883b882293751acb",
+    "medium": "vector",
+    "techniques": [
+      "Three.js orthographic projection",
+      "Canvas vector illustration",
+      "Area-scaled symbols",
+      "Ranked bars and projections"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Mobil merah dalam lingkaran kuning berdampingan dengan angka besar 96,2 persen.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "motionTimesMs": [
+      1615,
+      1700,
+      1785,
+      1870,
+      1955
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.226,
+      0.166,
+      0.204,
+      0.121
+    ],
+    "lighting": {
+      "key": "#f0e7d7",
+      "fill": "#b5b3b9",
+      "ambient": 0.41
+    }
+  },
+  "doorless-kinetic-stomp-drums": {
+    "sourceDigest": "86bc5b8485ae3c14f916a1e81c1f18d55093bb9f",
+    "medium": "vector",
+    "techniques": [
+      "Beat Color Inversion",
+      "Spring Type Slam",
+      "Kinetic Sunburst",
+      "Percussion Camera"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Tulisan hitam “Render 60 FPS” memenuhi panggung merah muda di antara tanda ketukan.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "motionTimesMs": [
+      850,
+      935,
+      1020,
+      1105,
+      1190
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.202,
+      0.309,
+      0.277,
+      0.027
+    ],
+    "lighting": {
+      "key": "#eafacf",
+      "fill": "#b0b0b0",
+      "ambient": 0.314
+    }
+  },
+  "doorless-kurzgesagt-cosmos": {
+    "sourceDigest": "710eaa6f2d54d8be4104c002051725d3253d4431",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D vector animation",
+      "Three.js vector math",
+      "Articulated character rigs",
+      "Procedural marbling"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Dua astronot berwarna pastel terlihat dari dekat dengan helm membulat dan bayangan berwarna.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      31,
+      33,
+      35,
+      37,
+      39
+    ],
+    "motionTimesMs": [
+      2635,
+      2805,
+      2975,
+      3145,
+      3315
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.48,
+      0.429,
+      0.346,
+      0.673
+    ],
+    "lighting": {
+      "key": "#f9fefb",
+      "fill": "#b0bbba",
+      "ambient": 0.326
+    }
+  },
+  "doorless-lemmino-noir-dossier": {
+    "sourceDigest": "1da48cdc0d632c56d9dd13df30703e89a487ea10",
+    "medium": "volume",
+    "techniques": [
+      "Three.js perspective survey",
+      "Instanced plaster architecture",
+      "ACES filmic lighting and soft shadows",
+      "Canvas engraving and movable type"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Satu irisan merah menonjol dari model gedung abu-abu di tengah kota yang redup.",
+    "surface": "ink",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      17,
+      18,
+      19,
+      20,
+      21
+    ],
+    "motionTimesMs": [
+      1445,
+      1530,
+      1615,
+      1700,
+      1785
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.193,
+      0.369,
+      0.294,
+      0.177
+    ],
+    "lighting": {
+      "key": "#e4e4e4",
+      "fill": "#b2b2b2",
+      "ambient": 0.402
+    }
+  },
+  "doorless-lesics-engineering-3d": {
+    "sourceDigest": "f356e8b7f5db65e3a0189750f4ad8915b7565941",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "Lathed steel and wound copper",
+      "Six-step commutation",
+      "Projected annotations"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Bagian dalam motor listrik tampak dari depan berdampingan dengan tiga sinyal berwarna.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      31,
+      33,
+      35,
+      37,
+      39
+    ],
+    "motionTimesMs": [
+      2635,
+      2805,
+      2975,
+      3145,
+      3315
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.25,
+      0.184,
+      0.177,
+      0.295
+    ],
+    "lighting": {
+      "key": "#fefefe",
+      "fill": "#c0bebd",
+      "ambient": 0.364
+    }
+  },
+  "doorless-liquid-glass-manifesto": {
+    "sourceDigest": "e72b613b0888df65ed7553918518ac5625431130",
+    "medium": "volume",
+    "techniques": [
+      "Three.js ACESFilmic tone mapping",
+      "PCFSoftShadowMap soft shadows",
+      "Physical World · gallery-daylight",
+      "Lathed transmission optics"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Keping kaca di depan bola merah dan biru membelokkan tampilan benda di belakangnya.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      22,
+      24,
+      26,
+      28,
+      30
+    ],
+    "motionTimesMs": [
+      1870,
+      2040,
+      2210,
+      2380,
+      2550
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.041,
+      0.058,
+      0.139,
+      0.01
+    ],
+    "lighting": {
+      "key": "#f9f8f7",
+      "fill": "#e2dfe2",
+      "ambient": 0.58
+    }
+  },
+  "doorless-llm-transformer-3d": {
+    "sourceDigest": "6928c4240719b89ebc390123d7d01b88f3973d92",
+    "medium": "volume",
+    "techniques": [
+      "Three.js WebGL",
+      "Procedural weight matrices",
+      "Causal attention tubes",
+      "Softmax probability towers",
+      "Projected serif typography"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Kisi transparan berlabel lapisan transformer berjajar di atas panggung hitam.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      9,
+      10,
+      11,
+      12,
+      13
+    ],
+    "motionTimesMs": [
+      765,
+      850,
+      935,
+      1020,
+      1105
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.228,
+      0.166,
+      0.134,
+      0.073
+    ],
+    "lighting": {
+      "key": "#cfcfcc",
+      "fill": "#aeaeae",
+      "ambient": 0.517
+    }
+  },
+  "doorless-local-vs-cloud-stack": {
+    "sourceDigest": "c9d1e2c4374e5acc2e62bb4a53b2efc0a5a61490",
+    "medium": "volume",
+    "techniques": [
+      "CNC aluminum enclosure",
+      "Procedural quarter-sawn oak",
+      "Continuous cloud isosurface",
+      "Spline-routed cable traffic"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Kotak komputasi pucat dan awan gelap terhubung oleh kabel merah di atas alas kayu.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "motionTimesMs": [
+      1615,
+      1700,
+      1785,
+      1870,
+      1955
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.002,
+      0.004,
+      0.005,
+      0.0
+    ],
+    "lighting": {
+      "key": "#f9f7f5",
+      "fill": "#e3e0dd",
+      "ambient": 0.58
+    }
+  },
+  "doorless-macbook-3d-showcase": {
+    "sourceDigest": "dcfd8ae2203506c7f3fe78ab321321ffb673244a",
+    "medium": "volume",
+    "techniques": [
+      "Three.js ACESFilmic tone mapping",
+      "PCFSoftShadowMap soft shadows",
+      "Physical World · gallery-daylight",
+      "Live 2304 × 1404 CanvasTexture"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Laptop logam terbuka dengan layar biru mengilap di atas meja putih.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      16,
+      17,
+      18,
+      19,
+      20
+    ],
+    "motionTimesMs": [
+      1360,
+      1445,
+      1530,
+      1615,
+      1700
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.166,
+      0.123,
+      0.061,
+      0.069
+    ],
+    "lighting": {
+      "key": "#fbfbfb",
+      "fill": "#d4d9e1",
+      "ambient": 0.555
+    }
+  },
+  "doorless-machine-cutaway-3d": {
+    "sourceDigest": "4c53d410f8e44d3fcea6b6488064886038ea4900",
+    "medium": "volume",
+    "techniques": [
+      "Three.js hard-surface modeling",
+      "Split cylinder meshes",
+      "Pivot-driven hydraulic linkage",
+      "Projected Canvas labels"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Silinder hidraulik tampil dalam penampang dengan batang, piston merah, dan ruang fluida.",
+    "surface": "ink",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "motionTimesMs": [
+      510,
+      595,
+      680,
+      765,
+      850
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.329,
+      0.133,
+      0.17,
+      0.252
+    ],
+    "lighting": {
+      "key": "#e0dbce",
+      "fill": "#aeaeae",
+      "ambient": 0.435
+    }
+  },
+  "doorless-macmave-3d-mystery": {
+    "sourceDigest": "35c3b5c1e6eebde72ce673b6efaf360addbbfbff",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "Procedural terrain and aircraft",
+      "Depth-aware volumetric searchlight",
+      "Rippling lake reflections"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Wajah tokoh berpakaian terang muncul dari latar cokelat kemerahan yang gelap.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      9,
+      10,
+      11,
+      12,
+      13
+    ],
+    "motionTimesMs": [
+      765,
+      850,
+      935,
+      1020,
+      1105
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.113,
+      0.338,
+      0.221,
+      0.044
+    ],
+    "lighting": {
+      "key": "#d5d7db",
+      "fill": "#b7b5b7",
+      "ambient": 0.478
+    }
+  },
+  "doorless-macro-cycle-clock": {
+    "sourceDigest": "fc4a8c02d51d4217a8179048d5d96ecf6003a041",
+    "medium": "mixed",
+    "techniques": [
+      "Hand-lettered vector titles",
+      "Three.js orthographic camera and extruded brass gears",
+      "Analytical tooth phasing",
+      "Illustrated enamel dials"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Tiga roda gigi kuningan berputar di samping huruf putih ramping pada papan biru tua.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      19,
+      21,
+      23,
+      25,
+      27
+    ],
+    "motionTimesMs": [
+      1615,
+      1785,
+      1955,
+      2125,
+      2295
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.215,
+      0.207,
+      0.195,
+      0.125
+    ],
+    "lighting": {
+      "key": "#d1ccc7",
+      "fill": "#aeb0b6",
+      "ambient": 0.526
+    }
+  },
+  "doorless-magnates-corkboard": {
+    "sourceDigest": "a6f4895fdc56914dff7cca4686551ca321705aaa",
+    "medium": "volume",
+    "techniques": [
+      "Three.js PhysicalWorld with ACES and soft spot shadows",
+      "Procedural photo prints and curled paper",
+      "Instanced brass pins and animated yarn splines",
+      "Depth-based focus and volumetric dust",
+      "Dual-aspect editorial typography"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Formulir transfer dan kartu bukti menempel pada papan investigasi dalam sorotan lampu.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "motionTimesMs": [
+      510,
+      595,
+      680,
+      765,
+      850
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.303,
+      0.184,
+      0.166,
+      0.198
+    ],
+    "lighting": {
+      "key": "#e6e2da",
+      "fill": "#afb0b1",
+      "ambient": 0.405
+    }
+  },
+  "doorless-metro-line-growth": {
+    "sourceDigest": "5b49fb0b10efbff9bd4155b504160c767e135a32",
+    "medium": "vector",
+    "techniques": [
+      "Three.js centripetal route splines",
+      "Seeded Canvas 2D street atlas",
+      "Arc-length station openings and distance counter",
+      "ExplainerStage dual-aspect camera"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Jalur metro warna-warni melintasi peta jalan dengan tahun 1977 di sudutnya.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      0,
+      2,
+      4,
+      6,
+      8
+    ],
+    "motionTimesMs": [
+      0,
+      170,
+      340,
+      510,
+      680
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.132,
+      0.08,
+      0.041,
+      0.013
+    ],
+    "lighting": {
+      "key": "#f1f1f1",
+      "fill": "#d9dcdf",
+      "ambient": 0.562
+    }
+  },
+  "doorless-military-toe-cards": {
+    "sourceDigest": "f32a3356f6c8bf0dbcdcc73affb4a820b3a7e813",
+    "medium": "vector",
+    "techniques": [
+      "Three.js orthographic card projection",
+      "Canvas vector vehicle and crew sprites",
+      "Seeded print grain",
+      "Animated organization trees"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Empat ikon tenaga medis dan satu ambulans terlihat pada kartu berwarna krem.",
+    "surface": "ink",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "motionTimesMs": [
+      2975,
+      3060,
+      3145,
+      3230,
+      3315
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.113,
+      0.266,
+      0.212,
+      0.146
+    ],
+    "lighting": {
+      "key": "#fdfaf1",
+      "fill": "#b2b8b6",
+      "ambient": 0.307
+    }
+  },
+  "doorless-mindset-minimal-ink": {
+    "sourceDigest": "ad87f71dd8442440a705871f0868fcb32112222f",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D ink contours and hand lettering",
+      "Three.js spatial thought orbits",
+      "Damped balance and pendulum motion",
+      "Seeded maze generation and route tracing"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Figur garis menunjuk ponsel dicoret merah dengan tulisan “Hit mute” di sebelahnya.",
+    "surface": "ink",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      29,
+      30,
+      31,
+      32,
+      33
+    ],
+    "motionTimesMs": [
+      2465,
+      2550,
+      2635,
+      2720,
+      2805
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.067,
+      0.065,
+      0.066,
+      0.056
+    ],
+    "lighting": {
+      "key": "#d0cdcc",
+      "fill": "#bdbdbd",
+      "ambient": 0.576
+    }
+  },
+  "doorless-motorsport-crash-replay": {
+    "sourceDigest": "1e3e036bbb3517f94f0cce8be830ee69ff60c7dd",
+    "medium": "volume",
+    "techniques": [
+      "Three.js swept bodywork, banked road mesh and procedural track textures",
+      "Time-sampled Catmull–Rom racing lines and trailing vortex ribbons",
+      "Wheel-relative impact vectors and projected dual-aspect replay cameras",
+      "ExplainerStage telemetry, seeded sparks, skid marks and gravel spray"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Mobil balap merah dan biru berdampingan di tikungan dengan panel data tayangan ulang.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      30,
+      32,
+      34,
+      36,
+      38
+    ],
+    "motionTimesMs": [
+      2550,
+      2720,
+      2890,
+      3060,
+      3230
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.448,
+      0.31,
+      0.324,
+      0.421
+    ],
+    "lighting": {
+      "key": "#e9e5e1",
+      "fill": "#bebabd",
+      "ambient": 0.47
+    }
+  },
+  "doorless-nasa-cosmos-sim": {
+    "sourceDigest": "82d7edec2d3ca6b03086699a756d1bd7782ad207",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "WebGL 2",
+      "Schwarzschild ray table",
+      "Procedural starfields"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Pita cahaya jingga membentuk cincin dan lengkungan di sekitar pusat yang gelap.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      22,
+      24,
+      26,
+      28,
+      30
+    ],
+    "motionTimesMs": [
+      1870,
+      2040,
+      2210,
+      2380,
+      2550
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.186,
+      0.214,
+      0.348,
+      0.217
+    ],
+    "lighting": {
+      "key": "#efe2d3",
+      "fill": "#aeaeae",
+      "ambient": 0.407
+    }
+  },
+  "doorless-nation-animated-chronicle": {
+    "sourceDigest": "551470d4aceda190248a43360f8e93b21a030658",
+    "medium": "mixed",
+    "techniques": [
+      "Three.js perspective projection of a hinged atlas",
+      "Canvas cutout characters with articulated poses",
+      "Shared-edge territorial morphs",
+      "Seeded paper grain and engraved terrain",
+      "Dual-aspect chapter ruler"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Wilayah berwarna pada atlas terbuka disertai keterangan bab dan penunjuk tahun.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "motionTimesMs": [
+      170,
+      255,
+      340,
+      425,
+      510
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.477,
+      0.131,
+      0.154,
+      0.189
+    ],
+    "lighting": {
+      "key": "#f0e8da",
+      "fill": "#bbb5b9",
+      "ambient": 0.42
+    }
+  },
+  "doorless-nautical-diagram-cutaway": {
+    "sourceDigest": "78dd58a789b6de910a894ca6511f98bb51a9c9ff",
+    "medium": "volume",
+    "techniques": [
+      "Three.js orthographic projection",
+      "Canvas 2D hull lofts",
+      "Animated section planes",
+      "Buoyancy vectors"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Penampang kapal miring pada air biru dengan panah gaya apung dan berat di sisinya.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      34,
+      35,
+      36,
+      37,
+      38
+    ],
+    "motionTimesMs": [
+      2890,
+      2975,
+      3060,
+      3145,
+      3230
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.209,
+      0.162,
+      0.083,
+      0.132
+    ],
+    "lighting": {
+      "key": "#e0e9e9",
+      "fill": "#aebac6",
+      "ambient": 0.481
+    }
+  },
+  "doorless-naval-convoy-chart": {
+    "sourceDigest": "66dd40be11ae7547985e088c692155448a9bdc8f",
+    "medium": "volume",
+    "techniques": [
+      "Three.js airframe projection",
+      "Procedural ocean and storm clouds",
+      "Engraved route chart",
+      "Time-sampled wakes"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Siluet kapal penumpang muncul di atas laut kelabu di bawah judul putih besar.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      22,
+      24,
+      26,
+      28,
+      30
+    ],
+    "motionTimesMs": [
+      1870,
+      2040,
+      2210,
+      2380,
+      2550
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.111,
+      0.086,
+      0.311,
+      0.02
+    ],
+    "lighting": {
+      "key": "#dbdad9",
+      "fill": "#b2b3b6",
+      "ambient": 0.48
+    }
+  },
+  "doorless-old-vs-new-workflow": {
+    "sourceDigest": "4dac2b6589e05058e15087b3b3a309a24abd46b4",
+    "medium": "volume",
+    "techniques": [
+      "Three.js physical world (sunlit-concrete)",
+      "Ten radiused bends in a cutaway pipe",
+      "Elevated twin brass rails",
+      "Arc-length bearing travel and catching cups"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Lintasan berliku dan rel lurus tersusun pada meja dengan bola logam di ujung rel.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "motionTimesMs": [
+      1615,
+      1700,
+      1785,
+      1870,
+      1955
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.003,
+      0.005,
+      0.004,
+      0.002
+    ],
+    "lighting": {
+      "key": "#f8f7f5",
+      "fill": "#dedcd5",
+      "ambient": 0.58
+    }
+  },
+  "doorless-ops-room-track": {
+    "sourceDigest": "136931e54cf8b64588dbab9da3d17ead31593812",
+    "medium": "mixed",
+    "techniques": [
+      "Procedural coastal hillshade and bathymetric contours",
+      "Three.js arc-length Catmull–Rom tracks",
+      "Canvas vector formations and foaming wakes",
+      "Time-synced GMT dial and range rings"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Dua pesawat dan jejak putih terlihat pada bagan pesisir hijau dengan dial waktu.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      22,
+      24,
+      26,
+      28,
+      30
+    ],
+    "motionTimesMs": [
+      1870,
+      2040,
+      2210,
+      2380,
+      2550
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.1,
+      0.124,
+      0.155,
+      0.077
+    ],
+    "lighting": {
+      "key": "#c9d2cc",
+      "fill": "#afb6b9",
+      "ambient": 0.515
+    }
+  },
+  "doorless-organ-physiology-anim": {
+    "sourceDigest": "dbed28f0528dc15c12002eb3e97d201ca97b0548",
+    "medium": "volume",
+    "techniques": [
+      "Three.js biconcave cell meshes",
+      "Procedural vessel cross-sections",
+      "Layered glass and fluid surfaces",
+      "Anatomical spline lofts",
+      "Projected pointer callouts"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Garis biru vena safena terlihat di sepanjang kaki pada model anatomi.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      30,
+      32,
+      34,
+      36,
+      38
+    ],
+    "motionTimesMs": [
+      2550,
+      2720,
+      2890,
+      3060,
+      3230
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.121,
+      0.096,
+      0.119,
+      0.081
+    ],
+    "lighting": {
+      "key": "#fdf7f6",
+      "fill": "#afafb2",
+      "ambient": 0.352
+    }
+  },
+  "doorless-oversimplified-history-stage": {
+    "sourceDigest": "7cbf62c65f88a670ce27023ef137efa84a8a3420",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D",
+      "Articulated cutouts",
+      "Curved front arrows",
+      "Reaction zooms"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Dua tokoh kartun bertopi mengapit meja di depan latar pedesaan hijau.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      16,
+      17,
+      18,
+      19,
+      20
+    ],
+    "motionTimesMs": [
+      1360,
+      1445,
+      1530,
+      1615,
+      1700
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.192,
+      0.245,
+      0.371,
+      0.087
+    ],
+    "lighting": {
+      "key": "#eeeceb",
+      "fill": "#c0bdbb",
+      "ambient": 0.441
+    }
+  },
+  "doorless-pareto-80-20-lever": {
+    "sourceDigest": "ac61b13bb39da3cbd49713b28d78babe98240737",
+    "medium": "mixed",
+    "techniques": [
+      "Three.js orthographic camera and articulated lever",
+      "Canvas vector extrusion and hand-drawn lettering",
+      "Analytic rolling contact and directional highlights"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Bola kuning besar di atas tuas dibandingkan dengan tumpukan cakram abu-abu.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      17,
+      19,
+      21,
+      23,
+      25
+    ],
+    "motionTimesMs": [
+      1445,
+      1615,
+      1785,
+      1955,
+      2125
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.12,
+      0.21,
+      0.254,
+      0.108
+    ],
+    "lighting": {
+      "key": "#fbfbfb",
+      "fill": "#c9bebf",
+      "ambient": 0.385
+    }
+  },
+  "doorless-pharma-moa-whiteboard": {
+    "sourceDigest": "e7944177272228e7443282195baa40563f70c5c8",
+    "medium": "vector",
+    "techniques": [
+      "Canvas organ cutaway",
+      "Marker-traced pathways",
+      "Receptor occupancy animation",
+      "Three.js molecular projection"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Papan putih menampilkan lambung, bagian sel, dan reseptor berwarna dengan tulisan tangan.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      31,
+      33,
+      35,
+      37,
+      39
+    ],
+    "motionTimesMs": [
+      2635,
+      2805,
+      2975,
+      3145,
+      3315
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.138,
+      0.105,
+      0.161,
+      0.123
+    ],
+    "lighting": {
+      "key": "#fefefe",
+      "fill": "#cfdce2",
+      "ambient": 0.486
+    }
+  },
+  "doorless-polity-year-morph": {
+    "sourceDigest": "a5e0d5363266dadea7f78159ae1412ba67620911",
+    "medium": "vector",
+    "techniques": [
+      "Three.js orthographic camera",
+      "Canvas 2D coastline clipping",
+      "Geographic border interpolation",
+      "Synchronized circular detail map"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Peta dunia gelap berisi wilayah warna-warni dan inset bundar, dengan tahun di sudutnya.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "motionTimesMs": [
+      2975,
+      3060,
+      3145,
+      3230,
+      3315
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.119,
+      0.051,
+      0.048,
+      0.114
+    ],
+    "lighting": {
+      "key": "#d4ecca",
+      "fill": "#b3b3b3",
+      "ambient": 0.43
+    }
+  },
+  "doorless-polymatter-vector-econ": {
+    "sourceDigest": "86169862e448657537bbe43ed16ef019d7bc6e6b",
+    "medium": "vector",
+    "techniques": [
+      "Seeded aerial cartography",
+      "Foil product cutouts",
+      "Tracked route",
+      "Wheel-to-coin match cut"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Rute biru membentang dari ikon toko ke rumah pada foto peta jalan.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      17,
+      18,
+      19,
+      20,
+      21
+    ],
+    "motionTimesMs": [
+      1445,
+      1530,
+      1615,
+      1700,
+      1785
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.133,
+      0.287,
+      0.351,
+      0.178
+    ],
+    "lighting": {
+      "key": "#f4f2ea",
+      "fill": "#b3b6b4",
+      "ambient": 0.362
+    }
+  },
+  "doorless-ponzi-pyramid-collapse": {
+    "sourceDigest": "afde69521c352610b036dd63561d59171025df4b",
+    "medium": "mixed",
+    "techniques": [
+      "Four faceted glass courses with gold rims",
+      "Procedural banknotes and illustrated investors",
+      "Perspective camera with native portrait blocking",
+      "Fractured foundation and time-based ballistic landings"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Dua tokoh bundar mengapit piramida bertingkat dalam bingkai merah bertuliskan “Whose money?”.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      31,
+      33,
+      35,
+      37,
+      39
+    ],
+    "motionTimesMs": [
+      2635,
+      2805,
+      2975,
+      3145,
+      3315
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.142,
+      0.204,
+      0.115,
+      0.17
+    ],
+    "lighting": {
+      "key": "#fefefe",
+      "fill": "#dcc5c4",
+      "ambient": 0.409
+    }
+  },
+  "doorless-pricing-tier-magnet": {
+    "sourceDigest": "66cfc289110e301bb748b7fc9d7c5ad2f6ac1eb1",
+    "medium": "volume",
+    "techniques": [
+      "Fluted architectural plinths",
+      "Gilded magnetic collector",
+      "Curved silver bead trajectories",
+      "Daylight contact shadows"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Butiran logam berkumpul di antara tiga alas paket, di sekitar alas biru bertepi emas.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      12,
+      14,
+      16,
+      18,
+      20
+    ],
+    "motionTimesMs": [
+      1020,
+      1190,
+      1360,
+      1530,
+      1700
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.005,
+      0.016,
+      0.016,
+      0.005
+    ],
+    "lighting": {
+      "key": "#f9f8f7",
+      "fill": "#ececeb",
+      "ambient": 0.58
+    }
+  },
+  "doorless-product-hunt-teaser": {
+    "sourceDigest": "be8141a14788f01168c5d057f31dd5b115b2d5fa",
+    "medium": "volume",
+    "techniques": [
+      "Hinged split-flap digits",
+      "Brushed terracotta and brass",
+      "Ballistic upvote tokens",
+      "Three.js trophy lift"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Penghitung mekanis merah dan kuningan menunjukkan 099 di antara keping kecil.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      17,
+      18,
+      19,
+      20,
+      21
+    ],
+    "motionTimesMs": [
+      1445,
+      1530,
+      1615,
+      1700,
+      1785
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.012,
+      0.026,
+      0.013,
+      0.009
+    ],
+    "lighting": {
+      "key": "#f8f7f5",
+      "fill": "#ede3da",
+      "ambient": 0.58
+    }
+  },
+  "doorless-prompt-to-profit-loop": {
+    "sourceDigest": "1c93acb976882166e646ee4f1ece2a144ffccf22",
+    "medium": "volume",
+    "techniques": [
+      "Nested gimbal bearings",
+      "Brushed brass and cobalt enamel",
+      "Veined marble plinth",
+      "Analytical rotor acceleration"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Cincin gimbal emas dan biru bersarang di atas tumpuan marmer.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      17,
+      19,
+      21,
+      23,
+      25
+    ],
+    "motionTimesMs": [
+      1445,
+      1615,
+      1785,
+      1955,
+      2125
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.063,
+      0.088,
+      0.087,
+      0.074
+    ],
+    "lighting": {
+      "key": "#fcfcfa",
+      "fill": "#efede8",
+      "ambient": 0.58
+    }
+  },
+  "doorless-quantum-fluid-shader": {
+    "sourceDigest": "4fbf6940accef8ac8ba128a524992902569d1c2f",
+    "medium": "volume",
+    "techniques": [
+      "Three.js Physical World",
+      "Instanced silver beads",
+      "Radial standing-wave nodes",
+      "Machined steel and brass"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Bintik logam berkilau membentuk gelang pada permukaan piringan hitam.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      15,
+      17,
+      19,
+      21,
+      23
+    ],
+    "motionTimesMs": [
+      1275,
+      1445,
+      1615,
+      1785,
+      1955
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.029,
+      0.086,
+      0.051,
+      0.0
+    ],
+    "lighting": {
+      "key": "#bec1c4",
+      "fill": "#b3b6b8",
+      "ambient": 0.58
+    }
+  },
+  "doorless-quiz-countdown-hook": {
+    "sourceDigest": "047f8166e823d2e26ecb1507b4433cc250a25c6e",
+    "medium": "volume",
+    "techniques": [
+      "Three.js physical world (gallery-daylight)",
+      "Pivoted brass metronome",
+      "Lettered hollow ceramic vessels",
+      "Hinged lid and rising illuminated sphere"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Metronom kuningan berdiri di sebelah tiga bejana keramik bertanda A, B, dan C.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      27,
+      28,
+      29,
+      30,
+      31
+    ],
+    "motionTimesMs": [
+      2295,
+      2380,
+      2465,
+      2550,
+      2635
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.014,
+      0.014,
+      0.034,
+      0.009
+    ],
+    "lighting": {
+      "key": "#f9f9f7",
+      "fill": "#dbdada",
+      "ambient": 0.565
+    }
+  },
+  "doorless-quote-highlighter-reel": {
+    "sourceDigest": "6e7a4edf8189ddece82eeb199f4d8ecd870b8250",
+    "medium": "vector",
+    "techniques": [
+      "Affine page projection",
+      "Seeded rag-paper fibers",
+      "Chisel-nib ink geometry",
+      "Intaglio portrait"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Kutipan tercetak pada halaman buku krem dengan guratan tinta hijau di bawahnya.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "motionTimesMs": [
+      255,
+      340,
+      425,
+      510,
+      595
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.25,
+      0.211,
+      0.116,
+      0.101
+    ],
+    "lighting": {
+      "key": "#fcf7eb",
+      "fill": "#bab8b7",
+      "ambient": 0.307
+    }
+  },
+  "doorless-realdata-3d-columns": {
+    "sourceDigest": "fd726658ee36f5e4cf59c7759d0d9719cc35cbed",
+    "medium": "volume",
+    "techniques": [
+      "Three.js",
+      "Procedural sculpture",
+      "Perspective tracking shots",
+      "Projected metric placards"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Patung dengan ukuran berbeda berjajar di atas alas berskala dan berlabel tinggi.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      26,
+      28,
+      30,
+      32,
+      34
+    ],
+    "motionTimesMs": [
+      2210,
+      2380,
+      2550,
+      2720,
+      2890
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.273,
+      0.324,
+      0.536,
+      0.489
+    ],
+    "lighting": {
+      "key": "#f2fafb",
+      "fill": "#c3bfc1",
+      "ambient": 0.405
+    }
+  },
+  "doorless-receipt-expose-scroll": {
+    "sourceDigest": "bdada620a99c04d9724c889d7bf621df879262c3",
+    "medium": "vector",
+    "techniques": [
+      "Perspective paper feed",
+      "Thermal print grain",
+      "Hand-drawn fee circles",
+      "Stacked markup ruler"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Struk kertas krem di samping panel hitam memperlihatkan biaya yang dilingkari merah.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "motionTimesMs": [
+      1615,
+      1700,
+      1785,
+      1870,
+      1955
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.2,
+      0.212,
+      0.151,
+      0.109
+    ],
+    "lighting": {
+      "key": "#f4eee4",
+      "fill": "#b5b4b4",
+      "ambient": 0.476
+    }
+  },
+  "doorless-rich-vs-broke-cashflow": {
+    "sourceDigest": "a98ffad8f10bef6a398a096065e5c271d5e9410c",
+    "medium": "mixed",
+    "techniques": [
+      "Articulated vector portraits and layered city parallax",
+      "Two-weight geometric lettering",
+      "Three.js perspective projection with shaded coin relief",
+      "Open payment chute and rotating dividend wheel"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Koin emas bergerak di depan tokoh berjas menuju lambang pabrik bercahaya pada latar kota.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      24,
+      26,
+      28,
+      30,
+      32
+    ],
+    "motionTimesMs": [
+      2040,
+      2210,
+      2380,
+      2550,
+      2720
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.213,
+      0.202,
+      0.231,
+      0.225
+    ],
+    "lighting": {
+      "key": "#e5e2d9",
+      "fill": "#c2b9c7",
+      "ambient": 0.489
+    }
+  },
+  "doorless-rise-fall-map-essay": {
+    "sourceDigest": "c74d8deb4d221c0719fdea708332cdaf52b2ff69",
+    "medium": "vector",
+    "techniques": [
+      "Articulated Canvas 2D characters and cutout props",
+      "Axonometric harbor and Three.js sailing curve",
+      "Projected Natural Earth coastlines and a clipped territory wipe",
+      "Hard cuts and aspect-specific camera blocking"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Dua tokoh ilustrasi mengapit sebuah dokumen pada panggung dengan bidang hijau dan jingga.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      30,
+      31,
+      32,
+      33,
+      34
+    ],
+    "motionTimesMs": [
+      2550,
+      2635,
+      2720,
+      2805,
+      2890
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.173,
+      0.249,
+      0.19,
+      0.101
+    ],
+    "lighting": {
+      "key": "#f4e7d0",
+      "fill": "#b4b4bb",
+      "ambient": 0.457
+    }
+  },
+  "doorless-saas-spatial-tour": {
+    "sourceDigest": "0aca1ba13f2b40253ec69bc96827da3fe2ba4cdc",
+    "medium": "volume",
+    "techniques": [
+      "Refractive optical glass",
+      "Anodized aperture frames",
+      "Z-axis exploded assembly",
+      "Three.js daylight shadows"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Panel kaca bundar di dalam bingkai logam terpisah sepanjang satu sumbu.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      29,
+      31,
+      33,
+      35,
+      37
+    ],
+    "motionTimesMs": [
+      2465,
+      2635,
+      2805,
+      2975,
+      3145
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.018,
+      0.072,
+      0.016,
+      0.071
+    ],
+    "lighting": {
+      "key": "#f9f8f7",
+      "fill": "#d8dbe4",
+      "ambient": 0.58
+    }
+  },
+  "doorless-satire-punch-explainer": {
+    "sourceDigest": "e11e1987f65a8d813aa95755c41088adeb2f3e25",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D stroke lettering and articulated stick figures",
+      "Three.js orthographic projection with edge-pivot domino contacts",
+      "Analytical gauge springs and 12-frame musical accents"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Meter suhu dan gambar prosesor muncul di bawah tulisan tangan merah putih pada papan hitam.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      9,
+      11,
+      13,
+      15,
+      17
+    ],
+    "motionTimesMs": [
+      765,
+      935,
+      1105,
+      1275,
+      1445
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.184,
+      0.201,
+      0.179,
+      0.118
+    ],
+    "lighting": {
+      "key": "#d3dddc",
+      "fill": "#aeaeae",
+      "ambient": 0.475
+    }
+  },
+  "doorless-schooloflife-vintage-collage": {
+    "sourceDigest": "e20057a85463d6f37d502ff128d3d26821804caa",
+    "medium": "vector",
+    "techniques": [
+      "Seeded paper grain",
+      "Cut-paper puppets",
+      "Two-colour ink animation",
+      "Match cuts"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Piringan turkuois berputar pada pemutar rekaman dengan tepi bergaris hitam.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      0,
+      2,
+      4,
+      6,
+      8
+    ],
+    "motionTimesMs": [
+      0,
+      170,
+      340,
+      510,
+      680
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.17,
+      0.222,
+      0.155,
+      0.031
+    ],
+    "lighting": {
+      "key": "#fefefe",
+      "fill": "#d6c9c3",
+      "ambient": 0.42
+    }
+  },
+  "doorless-science-scale-journeys": {
+    "sourceDigest": "0e031b08f2ffd0d0e5680c5711e671a1ff172718",
+    "medium": "volume",
+    "techniques": [
+      "Three.js perspective geometry and software depth buffer",
+      "Procedural cloud relief and reflective metal",
+      "Solar filaments and layered stellar shells"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Semburan plasma bercahaya membumbung dari permukaan bintang berwarna merah muda.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      9,
+      10,
+      11,
+      12,
+      13
+    ],
+    "motionTimesMs": [
+      765,
+      850,
+      935,
+      1020,
+      1105
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.218,
+      0.328,
+      0.31,
+      0.1
+    ],
+    "lighting": {
+      "key": "#f3f2ee",
+      "fill": "#adadad",
+      "ambient": 0.312
+    }
+  },
+  "doorless-side-hustle-scoreboard": {
+    "sourceDigest": "621b900206e494bc560214249c5c7b073419963e",
+    "medium": "volume",
+    "techniques": [
+      "Architectural material studies",
+      "Staggered load and rebound",
+      "Telescoping titanium column",
+      "Sunlit plaza shadows"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Kolom berbagai bahan berdiri sejajar. Kolom emas di kanan menjulang paling tinggi.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      9,
+      10,
+      11,
+      12,
+      13
+    ],
+    "motionTimesMs": [
+      765,
+      850,
+      935,
+      1020,
+      1105
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.017,
+      0.037,
+      0.018,
+      0.001
+    ],
+    "lighting": {
+      "key": "#f5f7f8",
+      "fill": "#d0cdcb",
+      "ambient": 0.486
+    }
+  },
+  "doorless-siege-fortress-diagram": {
+    "sourceDigest": "509acb7bb4a5c608e2c1209eb39b59826cfb7fc2",
+    "medium": "mixed",
+    "techniques": [
+      "Three.js orthographic projection",
+      "Canvas ink and relief shading",
+      "Seeded map engraving",
+      "ExplainerStage"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Tembok kota berbentuk bintang tampak dari atas pada peta hijau di tepi laut biru.",
+    "surface": "ink",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      13,
+      15,
+      17,
+      19,
+      21
+    ],
+    "motionTimesMs": [
+      1105,
+      1275,
+      1445,
+      1615,
+      1785
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.352,
+      0.453,
+      0.228,
+      0.311
+    ],
+    "lighting": {
+      "key": "#deeae9",
+      "fill": "#c5c7c5",
+      "ambient": 0.524
+    }
+  },
+  "doorless-social-thread-viral": {
+    "sourceDigest": "a411717ee90f15dece64e05062d6aed49e737c72",
+    "medium": "volume",
+    "techniques": [
+      "Folded paper geometry",
+      "Branching flight formation",
+      "Gallery daylight and soft shadows"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Pesawat kertas warna-warni terbang dalam formasi bercabang di atas panggung pucat.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      5,
+      7,
+      9,
+      11,
+      13
+    ],
+    "motionTimesMs": [
+      425,
+      595,
+      765,
+      935,
+      1105
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.09,
+      0.107,
+      0.069,
+      0.029
+    ],
+    "lighting": {
+      "key": "#fdfcfb",
+      "fill": "#ede4e5",
+      "ambient": 0.58
+    }
+  },
+  "doorless-spatial-command-k": {
+    "sourceDigest": "32c48040cf35ebd20cff633f6c130a049837d713",
+    "medium": "volume",
+    "techniques": [
+      "Machined ceramic keycaps",
+      "Helical brass switches",
+      "Five optical paths",
+      "Three.js contact shadows"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Dua tombol keramik besar dengan simbol pintasan berada di bawah ikon perintah berwarna.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      9,
+      10,
+      11,
+      12,
+      13
+    ],
+    "motionTimesMs": [
+      765,
+      850,
+      935,
+      1020,
+      1105
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.014,
+      0.02,
+      0.012,
+      0.005
+    ],
+    "lighting": {
+      "key": "#f8f7f5",
+      "fill": "#e6e5e3",
+      "ambient": 0.58
+    }
+  },
+  "doorless-speculative-ship-systems": {
+    "sourceDigest": "f537cfd7f6766f82384d425986df55b19784baa6",
+    "medium": "volume",
+    "techniques": [
+      "Three.js hard-surface modeling",
+      "Sectioned hull meshes",
+      "Projected callouts",
+      "Procedural nebula",
+      "Canvas vector lettering"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Model wahana antariksa terbuka memperlihatkan modul silinder dengan latar nebula merah.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      15,
+      17,
+      19,
+      21,
+      23
+    ],
+    "motionTimesMs": [
+      1275,
+      1445,
+      1615,
+      1785,
+      1955
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.175,
+      0.174,
+      0.144,
+      0.133
+    ],
+    "lighting": {
+      "key": "#f9ede0",
+      "fill": "#b8b1b3",
+      "ambient": 0.378
+    }
+  },
+  "doorless-split-timeline-heist": {
+    "sourceDigest": "e8d7efaa9e8c97dc52edc27665ab1af0af22e541",
+    "medium": "volume",
+    "techniques": [
+      "Synchronized orthographic cameras",
+      "Articulated figure and coachwork",
+      "Filmic lighting and contact shadows",
+      "Projected callout arrows"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      4,
+      6,
+      8,
+      11
+    ],
+    "description": "Dua sudut pandang memperlihatkan mobil kuning di dekat dinding pucat dengan penanda waktu.",
+    "surface": "flat",
+    "durationMs": 1020,
+    "frameTimesMs": [
+      0,
+      340,
+      510,
+      680,
+      935
+    ],
+    "motionFrameIndices": [
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "motionTimesMs": [
+      510,
+      595,
+      680,
+      765,
+      850
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.077,
+      0.082,
+      0.48,
+      0.294
+    ],
+    "lighting": {
+      "key": "#f0e9e1",
+      "fill": "#c8c4c2",
+      "ambient": 0.51
+    }
+  },
+  "doorless-sports-telestrator": {
+    "sourceDigest": "e788b25519435ee24b80e7356cd39c8bea0f0d3f",
+    "medium": "mixed",
+    "techniques": [
+      "Three.js perspective camera",
+      "Cel-shaded vector illustration",
+      "Seeded letterpress type",
+      "Freeze-frame telestration",
+      "Projected goal net and ball physics"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Penanda pemain pada lapangan hijau terhubung oleh garis sorotan kuning.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      26,
+      27,
+      28,
+      29,
+      30
+    ],
+    "motionTimesMs": [
+      2210,
+      2295,
+      2380,
+      2465,
+      2550
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.247,
+      0.144,
+      0.296,
+      0.204
+    ],
+    "lighting": {
+      "key": "#ececd4",
+      "fill": "#b3c3c0",
+      "ambient": 0.468
+    }
+  },
+  "doorless-spotlight-map-flyover": {
+    "sourceDigest": "9a96175a74af244dfd4599fc66f276bb0473bd53",
+    "medium": "volume",
+    "techniques": [
+      "Three.js ACES filmic lighting and PCF soft shadows",
+      "Procedural volcanic ridges, surf and a ship-relative wake",
+      "Instanced container stacks and animated gantry crane",
+      "Spotlit island relief and arc-length shipping lanes"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Kapal kecil mengikuti jalur bercahaya di antara relief pulau yang muncul dari laut gelap.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      13,
+      14,
+      15,
+      16,
+      17
+    ],
+    "motionTimesMs": [
+      1105,
+      1190,
+      1275,
+      1360,
+      1445
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.268,
+      0.746,
+      0.234,
+      0.045
+    ],
+    "lighting": {
+      "key": "#e3e8e4",
+      "fill": "#aeb2b6",
+      "ambient": 0.412
+    }
+  },
+  "doorless-stat-chart-race": {
+    "sourceDigest": "db23637c62b7ebe7510e91e86ab59e262d681368",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D bar race",
+      "Three.js orthographic projection",
+      "Procedural pictograms",
+      "Stacked area timeline"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Batang warna-warni menunjukkan peringkat pada tahun 1864 di sebelah piktogram.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      15,
+      17,
+      19,
+      21,
+      23
+    ],
+    "motionTimesMs": [
+      1275,
+      1445,
+      1615,
+      1785,
+      1955
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.13,
+      0.138,
+      0.135,
+      0.094
+    ],
+    "lighting": {
+      "key": "#fefefe",
+      "fill": "#b5b8bf",
+      "ambient": 0.333
+    }
+  },
+  "doorless-stick-qa-history": {
+    "sourceDigest": "21a5406eeb7af27775f274e09212ffa49c385fa6",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D jointed cutouts",
+      "Three.js cloth projection",
+      "Tricolor silhouette maps",
+      "Deterministic pose timing"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Tokoh bergaya figur garis berdiri di depan kapal layar di bawah pertanyaan warna pirus.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      20,
+      21,
+      22,
+      23,
+      24
+    ],
+    "motionTimesMs": [
+      1700,
+      1785,
+      1870,
+      1955,
+      2040
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.175,
+      0.346,
+      0.312,
+      0.096
+    ],
+    "lighting": {
+      "key": "#f5ede3",
+      "fill": "#b9bbc1",
+      "ambient": 0.433
+    }
+  },
+  "doorless-structural-load-sketch": {
+    "sourceDigest": "fd4b2e56f8c44437d7dbd8b8bacbf544b5be793b",
+    "medium": "vector",
+    "techniques": [
+      "Three.js orthographic projection",
+      "Canvas 2D section drafting",
+      "Seeded soil and aggregate",
+      "Shear and moment diagrams"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Penampang dinding penahan tanah berdampingan dengan diagram panah geser.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      18,
+      19,
+      20,
+      21,
+      22
+    ],
+    "motionTimesMs": [
+      1530,
+      1615,
+      1700,
+      1785,
+      1870
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.059,
+      0.085,
+      0.069,
+      0.059
+    ],
+    "lighting": {
+      "key": "#dde0dc",
+      "fill": "#b8c0c7",
+      "ambient": 0.523
+    }
+  },
+  "doorless-sunnyv2-rise-fall": {
+    "sourceDigest": "9ba5872c509da5c5782bf31f81ef512e38cd68bf",
+    "medium": "mixed",
+    "techniques": [
+      "Canvas vector portrait and hand-lettered headlines",
+      "Time-synced subscriber curves",
+      "Three.js ACES filmic lighting and soft shadows",
+      "Eight interlocking brushed-gold solids with emissive fracture faces"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Benda keemasan yang retak menyala di samping kata putih “Three minutes” pada bidang hitam.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      22,
+      24,
+      26,
+      28,
+      30
+    ],
+    "motionTimesMs": [
+      1870,
+      2040,
+      2210,
+      2380,
+      2550
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.338,
+      0.139,
+      0.175,
+      0.115
+    ],
+    "lighting": {
+      "key": "#f2e9de",
+      "fill": "#adadad",
+      "ambient": 0.388
+    }
+  },
+  "doorless-swiss-kinetic": {
+    "sourceDigest": "49c1eb27c329843fe1e2ec58d69ba732bd6f3c28",
+    "medium": "vector",
+    "techniques": [
+      "Modular Column Grid",
+      "Counter-Sliding Type",
+      "Signal-to-Ink Matrix",
+      "Diagonal Rhythm"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Tipografi hitam merah dan lingkaran konsentris menempati kisi cetak berwarna gading.",
+    "surface": "ink",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      26,
+      28,
+      30,
+      32,
+      34
+    ],
+    "motionTimesMs": [
+      2210,
+      2380,
+      2550,
+      2720,
+      2890
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.089,
+      0.102,
+      0.113,
+      0.116
+    ],
+    "lighting": {
+      "key": "#fbf9f5",
+      "fill": "#d7c9c7",
+      "ambient": 0.522
+    }
+  },
+  "doorless-system-arch-iso": {
+    "sourceDigest": "1793a66a9b80052d3416bc25c508116be4595aec",
+    "medium": "mixed",
+    "techniques": [
+      "Three.js orthographic projection",
+      "Canvas vector shading",
+      "Arc-length request paths",
+      "Cache-aside animation"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Diagram pada bidang putih menghubungkan server, cache, dan basis data dengan panah bernomor.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      19,
+      21,
+      23,
+      25,
+      27
+    ],
+    "motionTimesMs": [
+      1615,
+      1785,
+      1955,
+      2125,
+      2295
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.1,
+      0.091,
+      0.165,
+      0.048
+    ],
+    "lighting": {
+      "key": "#fefefe",
+      "fill": "#b2b2b3",
+      "ambient": 0.365
+    }
+  },
+  "doorless-teded-editorial-cutout": {
+    "sourceDigest": "edb718751fab4a03f0b6fea6949af0513e169324",
+    "medium": "vector",
+    "techniques": [
+      "Canvas 2D",
+      "Articulated cutouts",
+      "Seeded paper grain",
+      "Multiplane parallax",
+      "Bézier flight paths"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Karakter kecil melayang di bawah payung merah putih di atas lanskap kertas.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      25,
+      26,
+      27,
+      28,
+      29
+    ],
+    "motionTimesMs": [
+      2125,
+      2210,
+      2295,
+      2380,
+      2465
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.187,
+      0.31,
+      0.413,
+      0.149
+    ],
+    "lighting": {
+      "key": "#f1f4eb",
+      "fill": "#d1cec9",
+      "ambient": 0.518
+    }
+  },
+  "doorless-token-senate-diagram": {
+    "sourceDigest": "3a122df9adfe5ca17730fd15a92f675d878f8709",
+    "medium": "vector",
+    "techniques": [
+      "Three.js orthographic camera",
+      "Canvas 2D engraving",
+      "Procedural harbor plan",
+      "Position-based vote tally"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Deret keping merah dan biru mengapit medali bundar pada papan suara.",
+    "surface": "ink",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      16,
+      17,
+      18,
+      19,
+      20
+    ],
+    "motionTimesMs": [
+      1360,
+      1445,
+      1530,
+      1615,
+      1700
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.203,
+      0.213,
+      0.155,
+      0.161
+    ],
+    "lighting": {
+      "key": "#faf7ee",
+      "fill": "#d5d6d9",
+      "ambient": 0.501
+    }
+  },
+  "doorless-tool-stack-blueprint": {
+    "sourceDigest": "e219fb94515b4f2d6ace0933591d663c20326404",
+    "medium": "volume",
+    "techniques": [
+      "Axonometric projection",
+      "Exploded glass assembly",
+      "Layer-local vector masks",
+      "Inter-layer light beams"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Tiga bidang transparan terpisah secara vertikal dalam gambar aksonometri berlatar biru.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      22,
+      23,
+      24,
+      25,
+      26
+    ],
+    "motionTimesMs": [
+      1870,
+      1955,
+      2040,
+      2125,
+      2210
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.206,
+      0.218,
+      0.15,
+      0.116
+    ],
+    "lighting": {
+      "key": "#b9c0c7",
+      "fill": "#b1b5bc",
+      "ambient": 0.575
+    }
+  },
+  "doorless-viral-retention-hook": {
+    "sourceDigest": "8bee9152f06707e4f5b21508739aacaf56dadef2",
+    "medium": "volume",
+    "techniques": [
+      "Stratified limestone cutaway",
+      "Hinged magnetic bridge",
+      "Analytical rolling and free fall"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Bola emas berada pada dua tebing berlapis yang dihubungkan jembatan merah.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      29,
+      31,
+      33,
+      35,
+      37
+    ],
+    "motionTimesMs": [
+      2465,
+      2635,
+      2805,
+      2975,
+      3145
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.019,
+      0.02,
+      0.02,
+      0.028
+    ],
+    "lighting": {
+      "key": "#f9f9f9",
+      "fill": "#c1c3c8",
+      "ambient": 0.375
+    }
+  },
+  "doorless-vox-halftone": {
+    "sourceDigest": "671db8f0a2825bd9df8fc84597198ca374efd13f",
+    "medium": "volume",
+    "techniques": [
+      "Satellite relief with elevation displacement",
+      "Textured print cartography",
+      "Photographic magnification",
+      "Orthographic architectural model",
+      "Spherical night map and great-circle arcs"
+    ],
+    "projection": "orthographic",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Menara kaca berdiri di tengah model kota pucat yang terlihat dari atas.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      25,
+      26,
+      27,
+      28,
+      29
+    ],
+    "motionTimesMs": [
+      2125,
+      2210,
+      2295,
+      2380,
+      2465
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.32,
+      0.302,
+      0.35,
+      0.192
+    ],
+    "lighting": {
+      "key": "#edeeeb",
+      "fill": "#b3b5bb",
+      "ambient": 0.38
+    }
+  },
+  "doorless-wealth-compounding": {
+    "sourceDigest": "313dc2d2c0def4dc037637a452647291fb1da083",
+    "medium": "mixed",
+    "techniques": [
+      "Torn paper masks and engraved banknote detail",
+      "Hand-drawn condensed vector lettering",
+      "Proportional Sankey ribbons",
+      "Three.js brass flywheel and milled coin stacks",
+      "Annual interest crossover plot"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Kurva bunga pada lembar kertas krem dibandingkan dengan setoran merah di atas bingkai hijau.",
+    "surface": "paper",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      9,
+      11,
+      13,
+      15,
+      17
+    ],
+    "motionTimesMs": [
+      765,
+      935,
+      1105,
+      1275,
+      1445
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.198,
+      0.298,
+      0.162,
+      0.154
+    ],
+    "lighting": {
+      "key": "#f9f6ed",
+      "fill": "#b6bfb8",
+      "ambient": 0.372
+    }
+  },
+  "doorless-wealth-scale-skyscraper": {
+    "sourceDigest": "22931c08f06d57bc13541ee936d34a83dec9b330",
+    "medium": "volume",
+    "techniques": [
+      "Three.js instanced beveled cubes",
+      "Procedural Earth and atmospheric scattering",
+      "Perspective camera cuts and projected rulers",
+      "ACES filmic lighting and directional shadows"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Kubus emas berukuran raksasa berdiri di sisi gedung kota di bawah angka satu miliar.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      12,
+      14,
+      16,
+      18,
+      20
+    ],
+    "motionTimesMs": [
+      1020,
+      1190,
+      1360,
+      1530,
+      1700
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.323,
+      0.43,
+      0.378,
+      0.115
+    ],
+    "lighting": {
+      "key": "#e8e6d7",
+      "fill": "#aeafb1",
+      "ambient": 0.388
+    }
+  },
+  "doorless-year-wrapped-recap": {
+    "sourceDigest": "087b78b03665f2baef373c2aac010f4cfe68c723",
+    "medium": "volume",
+    "techniques": [
+      "Starburst Ribbons",
+      "Rolling Odometer",
+      "Memphis Geometry",
+      "3D Holo Tarot"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      13,
+      20,
+      26,
+      39
+    ],
+    "description": "Cincin warna-warni mengambang di atas kontur ungu di samping persentase waktu tonton.",
+    "surface": "flat",
+    "durationMs": 3400,
+    "frameTimesMs": [
+      0,
+      1105,
+      1700,
+      2210,
+      3315
+    ],
+    "motionFrameIndices": [
+      17,
+      19,
+      21,
+      23,
+      25
+    ],
+    "motionTimesMs": [
+      1445,
+      1615,
+      1785,
+      1955,
+      2125
+    ],
+    "medianFrameMs": 85,
+    "movingAreaByQuarter": [
+      0.291,
+      0.303,
+      0.215,
+      0.166
+    ],
+    "lighting": {
+      "key": "#d1cad1",
+      "fill": "#bcb3c4",
+      "ambient": 0.573
+    }
+  },
+  "editorial-cutout": {
+    "sourceDigest": "067ce13a727d9413f9ee6f10629e156a61aecca280768f3c6640b00fdb9cb8d9",
+    "medium": "vector",
+    "techniques": [
+      "Pierced red paper silhouettes",
+      "Indigo layers and warm transmitted light",
+      "Multiplane parallax"
+    ],
+    "projection": "perspective",
+    "frameIndices": [
+      0,
+      40,
+      67,
+      80,
+      119
+    ],
+    "description": "Sosok Nian merah dan ornamen kertas bundar yang bercahaya terlihat di antara atap desa nila.",
+    "surface": "paper",
+    "durationMs": 5000,
+    "frameTimesMs": [
+      0,
+      1667,
+      2792,
+      3333,
+      4958
+    ],
+    "motionFrameIndices": [
+      0,
+      4,
+      8,
+      12,
+      16
+    ],
+    "motionTimesMs": [
+      0,
+      167,
+      333,
+      500,
+      667
+    ],
+    "medianFrameMs": 42,
+    "movingAreaByQuarter": [
+      0.131,
+      0.079,
+      0.065,
+      0.021
+    ],
+    "lighting": {
+      "key": "#dcd1db",
+      "fill": "#b1b3ba",
+      "ambient": 0.465
+    }
+  }
+}

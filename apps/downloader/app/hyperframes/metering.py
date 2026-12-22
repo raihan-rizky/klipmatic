@@ -14,7 +14,7 @@ def log_threshold(event_id):
     log.warning(json.dumps({"event": "generation.threshold", "id": str(event_id)}))
 
 
-def reserve_call(conn, job, prompt, personal=False):
+def reserve_call(conn, job, prompt, personal=False, image_count=0, review=False):
     assert_lease(conn, job)
     row = conn.execute("""
         select u.origin,u.is_video,u.token_limit,u.exempt from generation_usage u
@@ -27,8 +27,8 @@ def reserve_call(conn, job, prompt, personal=False):
         raise JobError("WORKER_LOST", "Reservasi generasi tidak tersedia.", terminal=True)
     origin, is_video, limit, exempt = row
     # Byte fallback upper bound for the assembled UTF-8 message plus chat framing.
-    input_bound = len(prompt.encode("utf-8")) + 256
-    output = 16384
+    input_bound = len(prompt.encode("utf-8")) + 256 + 4096 * image_count
+    output = 2048 if review else 16384
     if not is_video and not exempt:
         conn.execute("select pg_advisory_xact_lock(59203,hashtext(%s))", (str(origin),))
         spent, = conn.execute("""
@@ -40,8 +40,15 @@ def reserve_call(conn, job, prompt, personal=False):
             conn.rollback()
             raise JobError("TOKEN_LIMIT", f"Sisa {max(0, limit - spent)} token belum cukup untuk konteks dan hasil edit.", terminal=True)
     if personal:
-        claimed = conn.execute("""update video_key_actions set dispatched_at=now() where run_id=%s and owner_id=%s
-            and dispatched_at is null returning id""", (job.payload["run_id"], job.user_id)).fetchone()
+        if review:
+            claimed = conn.execute("""update video_key_actions a set style_reviewed_at=now()
+                from hyperframe_layer_runs r where a.run_id=r.id and r.id=%s and a.owner_id=%s
+                and r.request->>'referenceArt'='1' and r.request->>'mode'='scene'
+                and a.allow_style_review and a.dispatched_at is not null and a.style_reviewed_at is null
+                returning a.id""", (job.payload["run_id"], job.user_id)).fetchone()
+        else:
+            claimed = conn.execute("""update video_key_actions set dispatched_at=now() where run_id=%s and owner_id=%s
+                and dispatched_at is null returning id""", (job.payload["run_id"], job.user_id)).fetchone()
         if not claimed:
             conn.rollback()
             raise JobError("KEY_REQUIRED", "Confirm another request before retrying.", terminal=True)
@@ -52,12 +59,17 @@ def reserve_call(conn, job, prompt, personal=False):
     return receipt, output
 
 
-def metered_records(conn, job, provider, prompt, personal=False, **stream_options):
+def metered_records(conn, job, provider, prompt, personal=False, review=False, **stream_options):
     usage = []
     refused = False
     from app.hyperframes.personal_stream import personal_records
     stream = personal_records if personal else provider_records
-    receipt, output = reserve_call(conn, job, prompt, personal=True) if personal else reserve_call(conn, job, prompt)
+    options = {"image_count": len(stream_options["images"])} if stream_options.get("images") else {}
+    if personal:
+        options["personal"] = True
+    if review:
+        options["review"] = True
+    receipt, output = reserve_call(conn, job, prompt, **options)
     try:
         yield from stream(provider, prompt, output_limit=output, on_usage=usage.append, **stream_options)
     except JobError as error:

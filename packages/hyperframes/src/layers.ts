@@ -1,6 +1,7 @@
 import fonts from '../assets/fonts.json'
 import { validateOutput } from './bundle'
 import type { OutputSettings } from './contracts'
+import { parseFigure, parseModel, parsePainting, type FlatFigure, type ArtModel, type PaintedPiece } from './reference-art/data'
 import { getSoundEffect } from './sound-catalog'
 import { CAMERA_MOVES, type SceneCamera } from './scene-camera'
 import { LAYER_EASINGS, LINK_STYLES, parseDrawing, parseTransformKeys, type ArtLink, type LayerEasing,
@@ -65,6 +66,7 @@ export interface TextLayer extends LayerBase {
 export type MotionLayer = LayerBase & { kind: 'motion'; part: MotionPart }
 export type ShapeLayer = LayerBase & {
   kind: 'shape'; shape: typeof SHAPES[number]; color: string; drawing?: VectorPath[]; link?: ArtLink
+  figure?: FlatFigure; model?: ArtModel; painting?: PaintedPiece[]
 }
 
 export interface SoundLayer extends LayerBase {
@@ -220,6 +222,12 @@ export function parseLayer(input: unknown, frames: number): Layer {
       return { ...base, kind, part: parseMotionPart(value.part) }
     case 'shape': {
       const shape = { ...base, kind, color: color(value.color), shape: option(value.shape, SHAPES) }
+      if ([value.drawing, value.link, value.figure, value.model, value.painting].filter(field => field !== undefined).length > 1) {
+        throw new Error('Choose one source of shape geometry.')
+      }
+      if (value.figure !== undefined) return { ...shape, figure: parseFigure(value.figure) }
+      if (value.model !== undefined) return { ...shape, model: parseModel(value.model) }
+      if (value.painting !== undefined) return { ...shape, painting: parsePainting(value.painting) }
       if (value.link !== undefined) {
         const link = object(value.link)
         const from = id(link.from), to = id(link.to)

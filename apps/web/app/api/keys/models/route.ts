@@ -55,8 +55,8 @@ export async function POST(req: Request) {
         await writeFile(handoff+'/'+id,JSON.stringify(sealed),{mode:0o640,flag:'wx'})
         staged = true
       }
-      await sql`insert into video_key_actions(id,owner_id,provider,endpoint,model,saved_key,saved_endpoint,key_version,expires_at)
-        values(${id},${user.id},${provider},${endpoint},${model},${input.keyId || null},${input.keyId ? baseUrl : null},${version},now()+make_interval(mins=>${settings.oneTimeMinutes}::int))`
+      await sql`insert into video_key_actions(id,owner_id,provider,endpoint,model,saved_key,saved_endpoint,key_version,allow_style_review,expires_at)
+        values(${id},${user.id},${provider},${endpoint},${model},${input.keyId || null},${input.keyId ? baseUrl : null},${version},${input.styleReview === true},now()+make_interval(mins=>${settings.oneTimeMinutes}::int))`
     } catch {
       if (staged) await unlink(handoff+'/'+id).catch(() => {})
       throw new HyperframeError('KEY_UNAVAILABLE','Could not prepare the key. Retry or use Luna.',503)

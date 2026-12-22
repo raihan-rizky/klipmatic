@@ -13,6 +13,7 @@ export interface LayerGenerationSlot {
 }
 
 export interface LayerGenerationRun {
+  styleReview?: boolean
   failure?: {code:string | null;message:string | null}
   personal?: {provider:string;model:string}
   runId: string
@@ -56,6 +57,7 @@ interface AttemptRow {
 }
 
 export interface GenerationRunRow {
+  style_review?: boolean
   failure?: {code:string | null;message:string | null}
   personal?: {provider:string;model:string}
   run_id: string
@@ -96,6 +98,7 @@ function runProgress(row: GenerationRunRow, unfinishedRuns: ReadonlySet<string>)
     ? iso(slot.settledAt) : latest, stageAt)
   return {
     ...(row.failure && {failure:row.failure}),
+    ...(row.style_review && {styleReview: true}),
     ...(row.personal && {personal:row.personal}),
     runId: row.run_id, attempt: attempt?.attempt ?? Math.max(1, row.job_attempt ?? 0), mode: row.mode,
     stage, queuedAt, stageAt, lastProgressAt, finishedAt: finished ? iso(finished) : null,

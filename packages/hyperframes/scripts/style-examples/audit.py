@@ -20,7 +20,7 @@ def capture(path):
     return video
 
 
-def inspect(sources, profile, item):
+def inspect(sources, profile, item, generation):
     key = profile["id"]
     clip = PUBLIC.parent / item["clip"].lstrip("/")
     poster = PUBLIC.parent / item["poster"].lstrip("/")
@@ -71,6 +71,19 @@ def inspect(sources, profile, item):
 
     output = capture(clip)
     still = cv2.imread(str(poster))
+    tiles = cv2.imread(str(ASSETS / "generation-references" / (key + ".jpg")))
+    tile_w, tile_h = 256, round(256 * item["height"] / item["width"])
+    columns = len(generation["frameIndices"])
+    assert generation["sourceDigest"] == item["sourceDigest"], key
+    assert tiles is not None and tiles.shape[:2] == (2*tile_h, columns*tile_w), key
+    sampled = {}
+    for row, (frames_field, times_field) in enumerate([("frameIndices", "frameTimesMs"), ("motionFrameIndices", "motionTimesMs")]):
+        indices = generation[frames_field]
+        assert sorted(set(indices)) == indices and len(indices) == columns, key
+        assert [round(pts[i]) for i in indices] == generation[times_field], key
+        for col, i in enumerate(indices):
+            crop = tiles[row*tile_h:(row+1)*tile_h, col*tile_w:(col+1)*tile_w]
+            sampled.setdefault(i, []).append(cv2.resize(crop, (96,54), interpolation=cv2.INTER_AREA))
     assert still is not None and still.shape[:2][::-1] == dimensions, key
     samples, worst = [], 0
     try:
@@ -89,6 +102,9 @@ def inspect(sources, profile, item):
             layout_error = cv2.absdiff(cv2.resize(reference, (96, 54), interpolation=cv2.INTER_AREA),
                                        cv2.resize(picture, (96, 54), interpolation=cv2.INTER_AREA)).mean()
             assert error < 6 and layout_error < 3.5, (key, index, error, layout_error)
+            for tile in sampled.get(index, []):
+                actual = cv2.resize(picture, (96,54), interpolation=cv2.INTER_AREA)
+                assert cv2.absdiff(tile, actual).mean() < 4, (key, "generation reference", index)
             worst = max(worst, error)
             if index == item["frame"]:
                 assert cv2.absdiff(still, reference).mean() < 6, (key, "poster", index)
@@ -117,10 +133,11 @@ def main():
     cv2.setNumThreads(1)
     sources = Sources(args.cache)
     manifest = read_json(ASSETS / "style-examples.json")
+    generation = read_json(ASSETS / "generation-references/index.json")
     profiles = [p for p in read_json(ASSETS / "luna-profiles.json")["profiles"] if p["id"] != "auto"]
-    assert {p["id"] for p in profiles} == manifest.keys() and len(profiles) == 134
+    assert {p["id"] for p in profiles} == manifest.keys() == generation.keys() and len(profiles) == 134
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        results = list(pool.map(lambda p: inspect(sources, p, manifest[p["id"]]), profiles))
+        results = list(pool.map(lambda p: inspect(sources, p, manifest[p["id"]], generation[p["id"]]), profiles))
     if args.sheets:
         args.sheets.mkdir(parents=True, exist_ok=True)
         for first in range(0, len(results), 16):
@@ -133,7 +150,7 @@ def main():
                     sheet.paste(frame, (x+j*160, y))
                 draw.text((x+3, y+92), key, fill="white")
             sheet.save(args.sheets / f"styles-{first+1:03}.jpg", quality=88)
-    print(f"Verified {len(results)} matched sources and posters, {sum(row[3] for row in results)} timed frames; "
+    print(f"Verified {len(results)} matched sources, posters and generation filmstrips, {sum(row[3] for row in results)} timed frames; "
           f"maximum mean channel error {max(row[2] for row in results):.2f}/255.")
 
 

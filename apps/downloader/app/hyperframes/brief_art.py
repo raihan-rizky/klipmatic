@@ -128,11 +128,21 @@ def element(raw, subjects, assets, fonts, *, default_font="Inter"):
     if "keyframes" in raw or "keys" in raw:
         data["keyframes"] = animation_keys(raw.get("keyframes", raw.get("keys")))
     if kind == "shape":
+        if "figure" in raw or "model" in raw or "painting" in raw:
+            from app.hyperframes.reference_style import figure, model, painting
+            if sum(k in raw for k in ("figure", "model", "painting", "drawing", "link")) != 1:
+                fail("needs exactly one source of geometry on each editable shape.")
+            if "figure" in raw:
+                data["figure"] = figure(raw["figure"])
+            elif "model" in raw:
+                data["model"] = model(raw["model"])
+            else:
+                data["painting"] = painting(raw["painting"])
         if raw.get("moveWith") is not None:
             data["moveWith"] = identifier(raw["moveWith"])
         # A path or connector supplies its own geometry. Its native shape is
         # only the editor's bounding rectangle, never a second painted object.
-        shape = "rectangle" if "drawing" in raw or "link" in raw else raw.get("shape", "rectangle")
+        shape = "rectangle" if any(k in data for k in ("figure", "model", "painting")) or "drawing" in raw or "link" in raw else raw.get("shape", "rectangle")
         if shape not in SHAPES:
             fail("needs rectangle, ellipse, circle, or triangle. For a custom contour, use kind shape with drawing paths.")
         if subject_id and shape in ("grid", "shade"):
