@@ -18,6 +18,7 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
 export function sameDraft(a: HyperframeDraft, b: HyperframeDraft): boolean {
   return a.prompt === b.prompt && a.starterId === b.starterId && a.generationMode === b.generationMode &&
     a.motionStyleId === b.motionStyleId && a.styleProfileId === b.styleProfileId &&
+    (a.refinePrompts !== false) === (b.refinePrompts !== false) &&
     (a.layerStyleId ?? null) === (b.layerStyleId ?? null) &&
     (a.layerPresentation ?? 'separate') === (b.layerPresentation ?? 'separate') && a.output.width === b.output.width &&
     a.output.height === b.output.height && a.output.duration === b.output.duration && a.assetIds.join(',') === b.assetIds.join(',')
@@ -181,7 +182,10 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
 
   const restore = useCallback((revision: HyperframeRevisionDto) => {
     setSelectedId(revision.id)
-    const next = { ...revision.input, baseRevisionId: revision.sourceStatus === 'ready' ? revision.id : revision.input.baseRevisionId }
+    const next = {
+      ...revision.input, refinePrompts: draftRef.current.refinePrompts,
+      baseRevisionId: revision.sourceStatus === 'ready' ? revision.id : revision.input.baseRevisionId,
+    }
     draftRef.current = next
     setDraft(next)
     setFiles([])

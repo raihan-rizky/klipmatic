@@ -1,3 +1,4 @@
+import asyncio
 import json
 from dataclasses import replace
 
@@ -37,6 +38,8 @@ def test_openai_compat_stream_publishes_content_instead_of_reasoning():
         assert body["stream_options"]["include_usage"]
         assert body["max_tokens"] == 2048
         assert "response_format" not in body
+        assert request.extensions["timeout"]["read"] == 600
+        assert request.extensions["timeout"]["connect"] == 12
         records = [
             {"choices": [{"delta": {"reasoning_content": "private"}}]},
             {"choices": [{"delta": {"content": '{"type":"done"}\n'}}]},
@@ -46,14 +49,40 @@ def test_openai_compat_stream_publishes_content_instead_of_reasoning():
         return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, text=sse)
 
     key = ApiKeyRecord("demo", "openai_compat", "https://example.test/v1", "cx/gpt-6-luna", "fixture")
-    with httpx.Client(transport=httpx.MockTransport(response)) as client:
-        usage = []
-        stream = provider_records(key, "Layer prompt", effort="medium", on_text=lambda: seen.append("text"),
-                                  output_limit=2048, on_usage=usage.append, http=client)
-        assert next(stream) == {"type": "done"}
-        stream.close()
-        assert usage == [50]
+    usage = []
+    stream = provider_records(key, "Layer prompt", effort="medium", on_text=lambda: seen.append("text"),
+                              output_limit=2048, on_usage=usage.append, transport=httpx.MockTransport(response))
+    assert next(stream) == {"type": "done"}
+    stream.close()
+    assert usage == [50]
     assert seen == ["text"]
+
+
+def test_response_deadline_interrupts_a_stalled_read_after_publishing_a_record():
+    closed = []
+
+    class StalledStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            first = {"choices": [{"delta": {"content": '{"type":"plan"}\n'}}]}
+            yield f"data: {json.dumps(first)}\n\n".encode()
+            await asyncio.sleep(2)
+            yield b'data: [DONE]\n\n'
+
+        async def aclose(self):
+            closed.append(True)
+
+    def response(request):
+        assert request.extensions["timeout"]["read"] == 90
+        return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, stream=StalledStream())
+
+    key = ApiKeyRecord("demo", "openai_compat", "https://example.test/v1", "cx/gpt-6-luna", "fixture")
+    stream = provider_records(key, "Layer prompt", idle_seconds=90, response_seconds=0.5,
+                              transport=httpx.MockTransport(response))
+    assert next(stream) == {"type": "plan"}
+    with pytest.raises(JobError, match="Waktu respons model habis") as error:
+        next(stream)
+    assert error.value.code == "LAYER_STREAM_INCOMPLETE"
+    assert closed == [True]
 
 
 def test_records_recovers_at_an_ndjson_boundary():
@@ -282,6 +311,7 @@ def test_group_prompt_publishes_one_scoped_result_and_respects_a_newer_member_pr
 
     def stream(_key, prompt):
         assert 'After the estimate, return one NDJSON record: {"type":"group"' in prompt
+        assert "Background layer." in prompt and "Text layer." in prompt and "Image layer." not in prompt
         if newer:
             with new_conn() as writer:
                 writer.execute("""insert into hyperframe_layer_runs (id,revision_id,project_id,ordinal,target_id,request)
@@ -345,7 +375,9 @@ def test_scoped_text_edit_publishes_a_patch_without_reading_unrelated_assets(con
     conn.execute("insert into profiles (user_id) values (%s)", (user,))
     project = conn.execute("insert into projects (user_id,kind,title) values (%s,'hyperframes','Scoped') returning id", (user,)).fetchone()[0]
     conn.execute("insert into hyperframe_projects (project_id) values (%s)", (project,))
-    revision = conn.execute("insert into hyperframe_revisions (project_id,number,input) values (%s,1,'{}') returning id", (project,)).fetchone()[0]
+    draft = {"styleProfileId": "doorless-swiss-kinetic"}
+    revision = conn.execute("insert into hyperframe_revisions (project_id,number,input) values (%s,1,%s) returning id",
+                            (project, Jsonb(draft))).fetchone()[0]
     title = layer_generation.normalize_layer(
         {"id": "title", "text": "First", "hidden": True}, {"id": "title", "kind": "text", "start": 30, "end": 180},
         300, [], ["Inter"], set(),
@@ -354,7 +386,8 @@ def test_scoped_text_edit_publishes_a_patch_without_reading_unrelated_assets(con
     document = {"version": 1, "output": {"width": 1080, "height": 1080, "duration": 10, "fps": 30},
                 "groups": [], "layers": [title, other]}
     conn.execute("insert into hyperframe_layer_scenes (revision_id,project_id,document) values (%s,%s,%s)", (revision, project, Jsonb(document)))
-    request = {"mode": "change", "targetId": "title", "slots": [title], "expected": title, "prompt": "Update the wording"}
+    request = {"mode": "change", "targetId": "title", "slots": [title], "expected": title, "prompt": "Update the wording",
+               "refinePrompts": False}
     run = conn.execute("""insert into hyperframe_layer_runs (id,revision_id,project_id,ordinal,target_id,request)
         values (gen_random_uuid(),%s,%s,1,'title',%s) returning id""", (revision, project, Jsonb(request))).fetchone()[0]
     conn.execute("update hyperframe_layer_scenes set pending=%s where revision_id=%s",
@@ -374,6 +407,10 @@ def test_scoped_text_edit_publishes_a_patch_without_reading_unrelated_assets(con
 
     def stream(_key, prompt):
         assert "Unrelated long caption" not in prompt
+        assert "Text layer." not in prompt
+        assert "Apply the instruction directly" in prompt
+        data = json.loads(prompt.split("REQUEST_DATA:\n", 1)[1])
+        assert data["selectedStyle"]["id"] == draft["styleProfileId"]
         yield {"type": "estimate", "lowerSeconds": 2, "upperSeconds": 6}
         yield {"type": "layer", "layer": {"id": "title", "patch": {"text": "Updated headline"}}}
 

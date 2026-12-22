@@ -22,6 +22,11 @@ export const sharedFields = {
   threshold: ['Peringatan pada video ke', 1, 100000],
   resetDay: ['Tanggal reset', 1, 28],
 } as const
+export const timeoutFields = {
+  generationTimeoutMinutes: ['Percobaan generasi (menit)', 1, 120],
+  providerIdleTimeoutMinutes: ['Tanpa data dari model (menit)', 1, 120],
+  providerResponseTimeoutMinutes: ['Total per respons model (menit)', 1, 120],
+} as const
 export const resources = {
   oneTimeMinutes: ['Masa berlaku key sekali pakai (menit)', 1, 120],
   projectMiB: ['MiB per proyek', 1, 300],
@@ -40,7 +45,7 @@ export const costs = {
   included: ['Video dalam langganan', 1, 100000],
   seconds: ['Durasi acuan (detik)', 1, 3600],
 } as const
-const numbers = { ...sharedFields, ...resources, ...costs }
+const numbers = { ...sharedFields, ...timeoutFields, ...resources, ...costs }
 export type Tier = Record<keyof typeof permissions, boolean> & Record<keyof typeof tierFields, number> & {
   duration: Duration
   durations: Duration[]
@@ -101,6 +106,10 @@ export function policyError(value: unknown): string | undefined {
   if (invalid) return invalid
   const data = value as Settings
   if (data.alerts && data.threshold > data.cap) return 'Peringatan harus dalam batas bulanan.'
+  if (data.providerIdleTimeoutMinutes > data.providerResponseTimeoutMinutes ||
+      data.providerResponseTimeoutMinutes > data.generationTimeoutMinutes) {
+    return 'Batas tanpa data tidak boleh melebihi batas respons model. Batas respons tidak boleh melebihi batas generasi.'
+  }
   if (data.projectMiB > data.userMiB || data.userMiB > data.sharedMiB) return 'Batas proyek, pengguna, dan total harus berurutan.'
   if (typeof data.zone !== 'string' || !/^(UTC|[A-Za-z_]+(?:\/[A-Za-z_+0-9-]+)+)$/.test(data.zone)) return 'Zona waktu tidak valid.'
   try { new Intl.DateTimeFormat('id', { timeZone: data.zone }) }

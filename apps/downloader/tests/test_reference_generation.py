@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from app.hyperframes import reference_review, reference_style, swiss_grid
+from app.hyperframes import reference_repair, reference_review, reference_style, swiss_grid
 from app.hyperframes.action_direction import VisualDirectionError
 from app.hyperframes.brief_planner import brief_intent, compile_brief_storyboard
 from app.hyperframes.fonts import font_manifest
@@ -129,23 +129,42 @@ def test_worker_repairs_a_rejected_render_before_it_publishes(conn, monkeypatch)
     def samples(doc, plan, assets):
         reviewed.append(doc)
         saved = conn.execute("select document->'layers' from hyperframe_layer_scenes").fetchone()[0]
-        assert {layer["groupId"] for layer in saved} == (set() if len(reviewed) == 1 else {"scene-pasokan", "scene-sepakat"})
+        assert {layer["groupId"] for layer in saved} == (set() if len(reviewed) == 1 else {"scene-pasar", "scene-sepakat"})
         return ["sample"]*len(plan["scenes"])
     monkeypatch.setattr(reference_review, "render_samples", samples)
     pass_shots = [verdict(i) for i in ("pasar","pasokan","sepakat")]
     rejected = deepcopy(pass_shots)
-    rejected[0].update(motion=False, repair="Show the fruit moving into the buyer's hand.")
+    rejected[1].update(motion=False, repair="Show the second crate coming into view.")
     replacement = sample_records()
-    replacement[1]["scenes"] = replacement[1]["scenes"][:1]
-    responses = [sample_records(), [{"shots": rejected}], replacement, [{"shots":pass_shots[:1]}]]
+    replacement[1]["scenes"] = replacement[1]["scenes"][1:2]
+    responses = [sample_records(), [{"shots": rejected}], replacement, [{"shots": pass_shots[1:2]}]]
     (doc,state), error, calls = run_brief(conn, monkeypatch, responses, request=REQUEST, output=OUTPUT)
     assert error is None and state == "ready"
-    assert len(calls) == 4 and "buyer's hand" in calls[2]
+    assert len(calls) == 4 and "second crate" in calls[2]
+    instructions, payload = calls[2].rsplit("\nInput: ", 1)
+    repair = json.loads(payload)["repair"]
+    pending, = repair["pending"]
+    first, last = repair["ready"]
+    assert pending["id"] == "pasokan"
+    assert first["id"] == "pasar" and first["before"] == "Satu peti menunggu di meja."
+    assert first["payoff"] == "Peti jeruk berpindah ke pembeli."
+    assert last["id"] == "sepakat" and last["before"] == "Pembeli dan pedagang menunggu."
+    assert first["end"] == pending["start"] and pending["end"] == last["start"]
+    assert "preceding shot's payoff" in instructions and "following shot's opening" in instructions
+    assert "open on a composed first frame" not in instructions
     assert len(reviewed) == 2
     assert {layer["id"]: layer for layer in doc["layers"]} == {layer["id"]: layer for layer in reviewed[-1]["layers"]}
     saved = conn.execute("select request->'storyboardPlan' from hyperframe_layer_runs").fetchone()[0]
     assert saved["referenceDigest"] == reference_style.catalog()[STYLE]["sourceDigest"]
     assert [s["id"] for s in saved["visualReview"]] == ["pasar","pasokan","sepakat"]
+
+
+def test_repair_context_can_resume_a_checkpoint_with_only_the_saved_action():
+    shot = {"id": "opening", "name": "Opening", "start": 0, "end": 90}
+    state = {"errors": {}, "outline": [shot], "approved": {"opening": {"beat": {"action": "Reveal the logo."}}}}
+    assert reference_repair.repair_context(state, "Finish the take.")["ready"] == [
+        {**shot, "action": "Reveal the logo."}
+    ]
 
 
 @pytest.mark.parametrize("last_attempt_succeeds", [True, False])

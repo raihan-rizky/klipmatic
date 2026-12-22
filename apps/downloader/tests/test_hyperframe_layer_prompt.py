@@ -6,8 +6,8 @@ import pytest
 from PIL import Image
 
 from app.errors import JobError
-from app.hyperframes import inputs
-from app.hyperframes.layer_prompt import build_scoped_prompt, scoped_layer_fields
+from app.hyperframes import inputs, reference_style
+from app.hyperframes.layer_prompt import build_group_prompt, build_scoped_prompt, scoped_layer_fields
 
 
 def layer(layer_id, kind="text", **overrides):
@@ -112,6 +112,77 @@ def test_scoped_text_prompt_distinguishes_frame_timing_from_fractional_geometry(
     assert "y and height are fractions of the output height" in rules
     assert "x=0.16 stays x=0.16" in rules
     assert "text size is a fraction of the shorter output dimension" in rules
+
+
+@pytest.mark.parametrize("kind, detail", [
+    ("background", "full-bleed base"),
+    ("shape", "frame, divider, marker or subject accent"),
+    ("image", "contain for a complete logo or UI"),
+    ("text", "headline, label or caption"),
+    ("effect", "fine grain for print texture"),
+    ("action", "starting pose, a visible interaction or state change"),
+    ("motion", "existing actor's keyed poses"),
+])
+def test_each_scoped_edit_kind_refines_only_its_own_layer_by_default(kind, detail):
+    target = layer("target", kind)
+    request = {"mode": "change", "slots": [target], "expected": target, "prompt": 'Keep “Klipmatic”.'}
+    document = {"output": {"width": 1080, "height": 1920, "fps": 30, "duration": 15}, "layers": [target]}
+    draft = {"styleProfileId": "doorless-bento-keynote"}
+
+    def prompt(**options):
+        return build_scoped_prompt({**request, **options}, document, [], ["Inter"], draft=draft)
+
+    default = prompt()
+    enabled, data = default.split("\nREQUEST_DATA:\n", 1)
+    disabled, same_data = prompt(refinePrompts=False).split("\nREQUEST_DATA:\n", 1)
+    assert default == prompt(refinePrompts=True)
+    assert detail in enabled and f"\n{kind.title()} layer." in enabled
+    assert enabled.count(" layer. ") == 1
+    assert detail not in disabled and "Apply the instruction directly" in disabled
+    assert "Only these patch fields are editable" in disabled
+    assert data == same_data
+    assert json.loads(data)["instruction"] == request["prompt"]
+
+
+def test_mixed_group_uses_only_present_kinds_and_its_own_style():
+    group = {"id": "paper", "styleId": "editorial-cutout", "start": 0, "end": 300}
+    layers = [layer("caption", groupId="paper"), layer("shape", "shape", groupId="paper"),
+              layer("label", groupId="paper")]
+    document = {"output": {"width": 1080, "height": 1920, "fps": 30, "duration": 10},
+                "layers": layers, "groups": [group]}
+    request = {"mode": "change", "groupId": "paper", "slots": layers, "prompt": "Make the intro quieter"}
+    draft = {"styleProfileId": "doorless-bento-keynote"}
+
+    def prompt(**options):
+        return build_group_prompt({**request, **options}, document, ["unused-image"], ["Inter"], draft=draft)
+
+    enabled, data = prompt().rsplit("\n", 1)
+    disabled, same_data = prompt(refinePrompts=False).rsplit("\n", 1)
+    context = json.loads(data)
+    assert enabled.count("\nText layer.") == 1 and enabled.count("\nShape layer.") == 1
+    assert "Image layer." not in enabled and "Effect layer." not in enabled
+    assert "Text layer." not in disabled and "Shape layer." not in disabled
+    assert "Keep ID, kind, group membership and effect targets" in disabled
+    assert data == same_data and context["ownedImages"] == []
+    assert context["selectedStyle"]["id"] == group["styleId"]
+    assert [item["layer"]["id"] for item in context["layers"]] == [layer["id"] for layer in layers]
+
+    group["styleId"] = "auto-scene"
+    fallback = json.loads(prompt().rsplit("\n", 1)[1])["selectedStyle"]
+    assert fallback["id"] == draft["styleProfileId"]
+
+
+def test_new_ungrouped_layer_gets_the_selected_example_direction_for_every_catalog_style():
+    document = {"output": {"width": 1080, "height": 1920, "fps": 30, "duration": 15}}
+    request = {"mode": "new", "slots": [layer("caption")], "prompt": "Add the channel name"}
+    examples = reference_style.catalog()
+    assert examples
+    for style_id, example in examples.items():
+        result = build_scoped_prompt(request, document, [], ["Inter"], draft={"styleProfileId": style_id})
+        style = json.loads(result.split("\nREQUEST_DATA:\n", 1)[1])["selectedStyle"]
+        assert style["id"] == style_id and style["direction"], style_id
+        assert style["description"] == example["description"], style_id
+        assert style["medium"] == example["medium"] and style["techniques"] == example["techniques"], style_id
 
 
 def test_change_prompt_contains_only_the_target_relevant_group_and_owned_asset():
