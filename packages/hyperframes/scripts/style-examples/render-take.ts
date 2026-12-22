@@ -74,20 +74,24 @@ async function run({scene: raw, groups, assets, fonts, visualSubject, reference}
   analysisContext.imageSmoothingQuality = 'high'
   const limits = await readLimits(reference, analysisContext)
   const renderer = createLayerCanvasRenderer(layerCanvasContext(canvas), scene, { image: id => images.get(id) })
-  const strips: string[] = []
+  const strips: Array<string | null> = []
   const movingPairs: Record<string, FramePair[]> = {}
+  const failures: Record<string, {reason: string; layers?: string[]}> = {}
   const labels = new Set(visualSubject ? scene.layers.filter(layer => layer.kind === 'text').map(label => label.id) : [])
   try {
-    const overflow = renderer.textReviewIds()
-    if (overflow.length) {
-      report('text-review',JSON.stringify(overflow))
-      return
-    }
+    const overflowing = new Set(renderer.textReviewIds())
     const ratio = 320 / Math.max(canvas.width, canvas.height)
     const w = Math.round(canvas.width * ratio), h = Math.round(canvas.height * ratio)
     for (const id of groups) {
       const group = scene.groups.find(group => group.id === id)
       if (!group) throw new Error('Review scene is missing.')
+      const overflow = scene.layers.filter(layer => overflowing.has(layer.id) &&
+        (layer.groupId === id || (!layer.groupId && layer.end > group.start && layer.start < group.end)))
+      if (overflow.length) {
+        failures[id] = { reason: 'text-review', layers: overflow.map(layer => layer.id) }
+        strips.push(null)
+        continue
+      }
       const sheet = document.createElement('canvas')
       sheet.width = w * 5; sheet.height = h
       const ctx = sheet.getContext('2d')!
@@ -108,14 +112,15 @@ async function run({scene: raw, groups, assets, fonts, visualSubject, reference}
       }
       const review = reviewPixels(frames, limits, mask)
       if (review.failure) {
-        report(review.failure, id)
-        return
+        failures[id] = { reason: review.failure }
+        strips.push(null)
+        continue
       }
       movingPairs[id] = review.movingPairs
       strips.push(sheet.toDataURL('image/jpeg', .87).split(',')[1]!)
     }
   } finally { renderer.dispose() }
-  report('frames', JSON.stringify({ strips, movingPairs }))
+  report('frames', JSON.stringify({ strips, movingPairs, failures }))
 }
 // Let Chromium report navigation ready before starting the synchronous canvas draws.
 window.addEventListener('load', () => {

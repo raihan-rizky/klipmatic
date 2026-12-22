@@ -57,6 +57,28 @@ test('reconnecting leaves readiness visible and hides the old estimate', () => {
   expect(screen.queryByText(/Luna estimates .* left/)).toBeNull()
 })
 
+test('approved shots remain selectable while Luna repairs an unfinished shot', () => {
+  const select = vi.fn()
+  const repairRun: LayerGenerationRun = {
+    ...run, eta: null, slots: null, shotRepair: { attempt: 2, limit: 3, shots: [
+      { id: 'scene-open', name: 'Opening', start: 0, end: 90, state: 'pending' },
+      { id: 'scene-close', name: 'Closing', start: 90, end: 300, state: 'ready' },
+    ] },
+  }
+  const props = { observedAt, reconnecting: false, layerNames: {}, selectedId: null,
+    onSelectSlot: select, onRetry: () => {} }
+  const { rerender } = render(<LayerGenerationStrip {...props} run={repairRun} />)
+  expect(screen.getByText('Repairing remaining shots · 2 of 3')).toBeTruthy()
+  expect(screen.getByText('1 of 2 shots ready')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Opening, Pending' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Closing, Ready' }))
+  expect(select).toHaveBeenCalledWith('scene-close')
+  rerender(<LayerGenerationStrip {...props} run={{ ...repairRun, finishedAt: observedAt, stage: 'failed', retryable: true }} />)
+  expect(screen.getByRole('button', { name: 'Closing, Ready' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Retry with Luna' })).toBeTruthy()
+  expect(screen.queryByText('Repairing remaining shots · 2 of 3')).toBeNull()
+})
+
 test('timeline estimates follow their own layer run and end at timeout', () => {
   const headline = { ...run, mode: 'change' as const }
   const logo = { ...run, runId: 'logo', mode: 'new' as const, stage: 'queued' as const, eta: null }

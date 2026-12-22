@@ -56,6 +56,7 @@ interface LayerRun {
   referenceArt?: 1
   referenceDigest?: string
   profile?: { id: string; version: number }
+  shotRepair?: { attempt: number }
   storyboardPlan?: { scenes: Array<{ id: string; group: Pick<Composition['groups'][number], 'id'> }> }
   resumeSceneIds?: string[]
 }
@@ -126,12 +127,18 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
       select coalesce(jsonb_agg(jsonb_build_object(
         'run_id',r.id,'target_id',r.target_id,'mode',r.mode,'personal',r.personal,'style_review',r.style_review,'status',r.status,'created_at',r.created_at,
         'failure',case when r.status='failed' then jsonb_build_object('code',j.error_code,'message',r.error_message) end,
+        'shot_repair',case when r.shot_repair is not null then jsonb_build_object(
+          'attempt',r.shot_repair->'attempt','limit',r.shot_repair->'limit','outline',r.shot_repair->'outline',
+          'approved',array(select jsonb_object_keys(r.shot_repair->'approved')),
+          'visible',array(select item->>'id' from jsonb_array_elements(s.document->'groups') item)
+        ) end,
         'job_at',j.updated_at,'job_attempt',j.attempts,'job_running',j.status='running','attempt_data',to_jsonb(a),
         'timed_out_at',case when j.status='running' and j.worker_deadline_at <= statement_timestamp() then j.worker_deadline_at end
       ) order by r.target_id),'[]') as runs
       from (
         select distinct on (scope.target_id) r.id,scope.target_id,scope.mode,r.request->'personalVideo' as personal,
-          (r.request->>'referenceArt'='1' and not (r.request ? 'storyboardPlan')) as style_review,r.status,r.created_at,r.error_message
+          (r.request->>'referenceArt'='1' and not (r.request ? 'storyboardPlan')) as style_review,
+          r.request->'shotRepair' as shot_repair,r.status,r.created_at,r.error_message
         from hyperframe_layer_runs r
         cross join lateral (select r.request->>'mode' as mode,
           case when r.request->>'mode'='scene' then '' else coalesce(r.target_id,r.request->'slots'->0->>'id') end as target_id) scope
@@ -471,6 +478,7 @@ export async function retryLayerRun(sql: Sql, userId: string, projectId: string,
     })
     const retry = {
       ...old, slots: slots.length ? plan.filter(item => !item.prepared).map(item => item.layer) : old.slots,
+      ...(old.shotRepair && { shotRepair: { ...old.shotRepair, attempt: 0 } }),
       ...(old.modulePlan ? { fixedPreset: true } : {}),
       ...(slots.length ? { styleEffect: undefined } : {}),
       ...(old.guided && old.storyboardPlan ? {
