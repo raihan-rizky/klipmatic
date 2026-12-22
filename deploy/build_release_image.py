@@ -19,6 +19,10 @@ PATCH_BASES = {
         'sha256:f275d98d5f14fbd487f94b50323ba873fcef6e3ef524829d567b68a776535949',
     ),
 }
+LIVE_WORKER_PATCH_BASE = (
+    '3461d95a571137a8882012e6ec3863afe8cdb47f',
+    'sha256:46301fe0f4df0968828a9ff2f48eb0f085209f06040ceaaf9249911ee649a808',
+)
 RUNNING_BASE = '560c391fe0998c9d7c6488ace90c8440c25d084b'
 WORKER_BASE = 'ff61b562f4ea602d41d93793740429992c7fee7b'
 RUNNING_DIGESTS = {
@@ -62,6 +66,9 @@ WORKER_FILES = {
         'app/hyperframes/coupled_motion.py',
         'app/hyperframes/layer_generation.py',
         'app/hyperframes/layer_stream.py',
+        'app/hyperframes/reference_review.py',
+        'app/hyperframes/storyboard.py',
+        'app/hyperframes/swiss_grid.py',
         'app/hyperframes/mechanism_art.py',
         'app/hyperframes/scene_direction.py',
         'app/hyperframes/metering.py',
@@ -126,12 +133,12 @@ def uses_worker_recipe(revision):
     }
 
 
-def compact_dockerfile(service, changes):
+def compact_dockerfile(service, changes, *, base=None):
     if service == 'worker':
         changes = worker_changes(changes)
     if service not in PATCH_BASES or changes - (RELEASE_FILES | WORKER_FILES.keys()):
         return None
-    _, base_digest = PATCH_BASES[service]
+    _, base_digest = base or PATCH_BASES[service]
     lines = [f'FROM {IMAGE_PREFIX}{service}@{base_digest}']
     if service == 'worker':
         for source, target in WORKER_FILES.items():
@@ -203,7 +210,14 @@ def main():
 
     dockerfile = None
     patched_layers = 0
-    if service in RUNNING_DIGESTS:
+    if service == 'worker':
+        base_revision, base_digest = LIVE_WORKER_PATCH_BASE
+        changes = changes_from(base_revision, revision)
+        if changes is not None and 'docker-compose.build.yml' not in changes and uses_worker_recipe(revision):
+            dockerfile = compact_dockerfile(service, changes, base=LIVE_WORKER_PATCH_BASE)
+            if dockerfile:
+                patched_layers = len(changes & WORKER_FILES.keys())
+    if dockerfile is None and service in RUNNING_DIGESTS:
         base_revision = WORKER_BASE if service == 'worker' else RUNNING_BASE
         changes = changes_from(base_revision, revision)
         if changes is not None and (service != 'worker' or uses_worker_recipe(revision)):

@@ -64,6 +64,20 @@ class CoolifyDeploymentTests(unittest.TestCase):
                 self.assertIsNone(build_release_image.compact_dockerfile('worker', {path}))
                 self.assertIsNone(build_release_image.compact_dockerfile('hyperframes-renderer', {path}))
 
+    def test_swiss_and_proxy_followup_layers_only_the_changed_files_on_the_live_worker(self):
+        base = build_release_image.LIVE_WORKER_PATCH_BASE
+        changes = {f'apps/downloader/app/hyperframes/{module}.py'
+                   for module in ('brief_planner', 'reference_review', 'storyboard', 'swiss_grid')}
+        changes.update(f'apps/downloader/browser-runtime/{module}.mjs' for module in ('browser', 'proxy'))
+        worker = build_release_image.compact_dockerfile('worker', changes, base=base)
+        self.assertEqual(worker.splitlines()[0], f'FROM {trigger.IMAGE_PREFIX}worker@{base[1]}')
+        self.assertCountEqual([line for line in worker.splitlines() if line.startswith('COPY ')],
+                              [f'COPY {source} /work/{source}' for source in changes])
+        for path in ('apps/downloader/Dockerfile', 'apps/downloader/browser-runtime/package-lock.json',
+                     'packages/hyperframes/scripts/style-examples/render-take.ts'):
+            with self.subTest(path=path):
+                self.assertIsNone(build_release_image.compact_dockerfile('worker', changes | {path}, base=base))
+
     def test_browser_cutover_preserves_worker_layers_and_updates_the_storage_probe(self):
         changes = {'apps/web/lib/browserMp4.ts', 'docker-compose.build.yml', 'packages/db/migrations/0011_client_render_cutover.sql',
                    'apps/downloader/scripts/release_smoke.py', 'apps/downloader/scripts/fixtures/browser-smoke.mp4'}
