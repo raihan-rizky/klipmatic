@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type postgres from 'postgres'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
+import exampleFilms from '../../../packages/hyperframes/assets/style-examples.json'
 import { makeLayer, type LayerGroup } from '../../../packages/hyperframes/src/layers'
 import { insertLayerModule } from '../../../packages/hyperframes/src/layer-modules'
+import { MOTION_STYLES } from '../../../packages/hyperframes/src/motion-styles'
 import { renderLayerSnapshot, listSavedVideos, retryLayerExport } from '../lib/hyperframes/exports'
 import { applyPromptResult, createBlankLayerScene, forkLayerScene, getLayerScene, promptLayer, retryLayerRun, saveLayerEdit } from '../lib/hyperframes/layers'
 import { layerDelta } from '../components/hyperframes/layerEditorClient'
@@ -39,30 +41,23 @@ test('a motion style is optional and mutually exclusive with starter layouts', (
   ]) expect(() => validateDraft({ ...DEFAULT_DRAFT, ...fields })).toThrow(expect.objectContaining({ code: 'INVALID_STYLE' }))
 })
 
-test.each(['animation-diagram', 'editorial-cutout'] as const)('queues and saves the chosen %s direction', async motionStyleId => {
+test.each(Object.entries(exampleFilms))('queues the exact %s film when generating a new version', async (id, film) => {
+  const motionStyle = MOTION_STYLES.find(style => style.id === id)
+  const selection = motionStyle ? { motionStyleId: motionStyle.id } : { styleProfileId: id }
   const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
   const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
-    draft: { ...DEFAULT_DRAFT, prompt: 'The cup fills', motionStyleId },
+    draft: { ...DEFAULT_DRAFT, prompt: 'video penjelasan prinsip ekonomi demand supply', ...selection },
     expectedVersion: 0, requestKey: randomUUID(),
   })
   const [row] = await sql`select request from hyperframe_layer_runs where revision_id=${revisionId}`
-  expect(row?.request).toMatchObject({ motionStyleId, guided: true, actionDirection: true, slots: [],
-    referenceArt: 1, profile: { id: motionStyleId, version: 1 } })
+  expect(row?.request).toMatchObject({
+    guided: true, actionDirection: true, slots: [], briefPlanner: 1,
+    referenceArt: 1, referenceDigest: film.sourceDigest, profile: { id, version: 1 },
+    ...(motionStyle && selection),
+  })
   const project = await getHyperframeProject(sql, owner, projectId)
-  expect(project.draft.motionStyleId).toBe(motionStyleId)
-  expect(project.revisions[0]?.input.motionStyleId).toBe(motionStyleId)
-})
-
-test('queues the selected Doorless film when generating a new version', async () => {
-  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
-  const id = 'doorless-infographics-flat-motion'
-  const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
-    draft: { ...DEFAULT_DRAFT, prompt: 'video penjelasan prinsip ekonomi demand supply', styleProfileId: id },
-    expectedVersion: 0, requestKey: randomUUID(),
-  })
-  const [row] = await sql`select request from hyperframe_layer_runs where revision_id=${revisionId}`
-  expect(row?.request).toMatchObject({ referenceArt: 1, referenceDigest: expect.stringMatching(/^[a-f0-9]{40}$/),
-    briefPlanner: 1, profile: {id, version: 1} })
+  expect(project.draft).toMatchObject(selection)
+  expect(project.revisions[0]?.input).toMatchObject(selection)
 })
 
 test('a starter prompt captures exactly its current members and leaves the timeline editable', async () => {

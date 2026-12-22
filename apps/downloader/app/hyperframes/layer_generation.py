@@ -9,7 +9,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from app.errors import JobError
-from app.hyperframes import reference_review, reference_style
+from app.hyperframes import reference_review, reference_style, swiss_grid
 from app.hyperframes.brief_profiles import profile_for
 from app.hyperframes.action_direction import (
     MOTION_STYLE_DIRECTION, REQUIRED_VISUAL, STAGES, VISUAL_INSTRUCTION, VisualDirectionError, normalize_actor,
@@ -803,7 +803,14 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
                                (job.payload["run_id"], job.user_id)).fetchone()
         if not consent or not consent[0]:
             raise JobError("KEY_REQUIRED", "Confirm generation and the reference film review with your model.", terminal=True)
-    key = load_personal_key(conn, job) if personal else hyperframe_provider()
+    reference = reference_style.selected(run) if not run.get("storyboardPlan") else None
+    literal = None
+    if (reference == swiss_grid.STYLE_ID and run["mode"] == "scene" and guided and not personal
+            and not assets and not slots and not document["layers"] and not document["groups"]):
+        literal = swiss_grid.literal_records(run["prompt"], document["output"])
+    key = None
+    if not literal:
+        key = load_personal_key(conn, job) if personal else hyperframe_provider()
     if group_edit or scoped or (catalog and not slots):
         author = build_group_prompt if group_edit else build_scoped_prompt
         composition = author(run, document, image_ids, fonts) if group_edit or scoped else module_prompt(catalog, run, document, image_ids, fonts)
@@ -815,10 +822,11 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
     effort = layer_effort(run["mode"] if generation_path == "layers" else generation_path,
                           default="medium" if run.get("briefPlanner") == 1 else "max")
     checkpoint_dispatch(conn, job, prompt, effort, generation_path)
-    reference = reference_style.selected(run) if not run.get("storyboardPlan") else None
-    reference_images = (reference_style.film_image(reference),) if reference else ()
+    reference_images = (reference_style.film_image(reference),) if reference and not literal else ()
 
     def open_response(instruction, images=reference_images, *, review=False):
+        if literal:
+            return iter(literal)
         if call is not None:
             return iter(call(key, instruction))
         return metered_records(conn, job, key, instruction, personal=personal, effort="low" if review else effort, multiline_objects=bool(guided),
@@ -839,9 +847,10 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
                         raise VisualDirectionError("needs a complete illustrated storyboard in JSON.") from error
                     approved, take = reference_review.candidate(records, run, document, image_ids, fonts, starter)
                     samples = reference_review.render_samples(take, approved, assets)
-                    judge = reference_review.review_prompt(reference, run, profile_for(run["profile"]), approved)
-                    approved["visualReview"] = reference_review.require_match(
-                        open_response(judge, (*reference_images, *samples), review=True), approved)
+                    if not literal:
+                        judge = reference_review.review_prompt(reference, run, profile_for(run["profile"]), approved)
+                        approved["visualReview"] = reference_review.require_match(
+                            open_response(judge, (*reference_images, *samples), review=True), approved)
                     approved["referenceDigest"] = reference_style.catalog()[reference]["sourceDigest"]
                     stream = iter([*(r for r in records if r.get("type") in ("intent", "storyboard")),
                                    *([approved["reviewedSounds"]] if approved.get("reviewedSounds") else []),

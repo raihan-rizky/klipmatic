@@ -728,6 +728,7 @@ def scene_layers(beat, group, profile, output, starter, index, previous_scenes, 
     ground = scene_ground(beat, profile, starter)
     ink = readable_color(ground, color(palette.get("foreground"), profile["ink"]))
     x, y, w, h = staging(profile, beat["shot"], index, portrait)
+    reference_art = profile.get("referenceArt")
 
     def stamp(item, suffix):
         return {**item, "id": group["id"] + "-" + suffix, "groupId": group["id"], "start": start, "end": end}
@@ -735,7 +736,7 @@ def scene_layers(beat, group, profile, output, starter, index, previous_scenes, 
     slots = [stamp({"kind": "background", "name": "Background", "x": 0, "y": 0, "width": 1, "height": 1,
                     "hidden": False, "opacity": 1, "color": ground}, "background")]
     # Reference shots can synchronize outer movement to a joint, prop or camera stop.
-    retime_opening = index == 0 and not profile.get("referenceArt")
+    retime_opening = index == 0 and not reference_art
     if retime_opening:
         time_opening(beat, length, output["fps"])
     fit_attachments(beat["attachments"], w, h)
@@ -761,10 +762,12 @@ def scene_layers(beat, group, profile, output, starter, index, previous_scenes, 
             part.update(x=0, y=0, width=1, height=1)
         if part["kind"] == "text":
             part["weight"] = font_weight(part["font"])
-            part["color"] = readable_color(ground, part["color"])
             part["textFit"] = {"minSize": min(.038, part["size"]), "maxReadingUnits": 80, "verbatim": True}
-            if defer_labels:
-                place_label(part, slots, ground, output)
+            # A reference label can be placed over a painted object such as a paper ribbon.
+            if not reference_art:
+                part["color"] = readable_color(ground, part["color"])
+                if defer_labels:
+                    place_label(part, slots, ground, output)
         placed[suffix] = stamp(part, suffix)
         slots.append(placed[suffix])
     carry_pose(beat, placed, previous_scenes, group["camera"])
@@ -797,7 +800,7 @@ def scene_layers(beat, group, profile, output, starter, index, previous_scenes, 
                 and beat["hasCaption"] and layer["kind"] == "text")]
     if beat["hasCaption"] or typeset:
         top, bottom = (.674, .744) if portrait else (.767, .932)
-        if profile.get("referenceArt"):
+        if reference_art:
             top, bottom = .84, .95
         left = 72 / 1080 if portrait else .07
         width = 888 / 1080 if portrait else .86

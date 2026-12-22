@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from app.hyperframes import reference_review, reference_style
+from app.hyperframes import reference_review, reference_style, swiss_grid
 from app.hyperframes.action_direction import VisualDirectionError
 from app.hyperframes.brief_planner import brief_intent, compile_brief_storyboard
 from app.hyperframes.fonts import font_manifest
@@ -16,6 +16,8 @@ from tests.reference_market import BRIEF, OUTPUT, REQUEST, STYLE, sample_records
 
 FONTS = sorted({f["family"] for f in font_manifest()})
 EMPTY = {"version": 1, "output": OUTPUT, "groups": [], "layers": []}
+HAS_REVIEW_BROWSER = all(Path(os.getenv(key, "")).is_file()
+                         for key in ("KLIPMATIC_REFERENCE_PLAYER", "BROWSER_EXECUTABLE"))
 
 
 def verdict(shot):
@@ -103,6 +105,24 @@ def test_review_requires_visible_art_motion_and_original_subject_in_every_shot()
         reference_review.require_match(iter([{"shots":passed[:-1]}]), plan)
 
 
+def test_review_cannot_use_a_pair_that_shows_no_measured_motion():
+    plan, _ = reference_review.candidate(sample_records(), REQUEST, EMPTY, [], FONTS, None)
+    shots = [verdict(beat["id"]) for beat in plan["scenes"]]
+    plan["movingFramePairs"] = {beat["id"]: [[2, 4]] for beat in plan["scenes"]}
+    with pytest.raises(VisualDirectionError, match="visible change between"):
+        reference_review.require_match(iter([{"shots": shots}]), plan)
+    for shot in shots:
+        shot["takeFrames"] = [2, 4]
+    assert reference_review.require_match(iter([{"shots": shots}]), plan)[0]["takeFrames"] == [2, 4]
+
+
+def test_dimensional_references_require_geometry_even_for_a_title_brief():
+    for style, reference in reference_style.catalog().items():
+        if reference["medium"] == "volume":
+            with pytest.raises(VisualDirectionError, match="modeled subject or setting"):
+                reference_style.check_art(style, [{"elements": [{"kind": "text", "width": .7, "height": .2}]}], "typography")
+
+
 def test_worker_repairs_a_rejected_render_before_it_publishes(conn, monkeypatch):
     from tests.test_brief_planner import run_brief
     reviewed = []
@@ -179,6 +199,91 @@ def test_reference_opening_keeps_a_subject_in_step_with_its_painted_joint():
     assert layer["painting"][0]["window"] == [45, 60]
 
 
+def test_reference_label_keeps_its_place_and_ink_on_the_painted_ribbon():
+    intent, event = chart_only()
+    beat = event["scenes"][0]
+    beat["captions"] = False
+    label = {"id": "price-label", "name": "Label harga", "kind": "text", "text": "Harga turun",
+             "x": .19, "y": .87, "width": .62, "height": .055, "color": "#161626"}
+    beat["elements"].extend([
+        {"id": "ribbon", "name": "Pita kertas", "kind": "shape",
+         "x": .17, "y": .85, "width": .66, "height": .10,
+         "painting": [{"d": "M0 0H100V100H0Z", "color": "#f9dfaa", "surface": "paper"}]},
+        label,
+    ])
+    run = {**REQUEST, "profile": {"id": "editorial-cutout", "version": 1}}
+    plan = compile_brief_storyboard(event, intent, OUTPUT, [], FONTS, run, None)
+    text = next(layer for layer in plan["scenes"][0]["slots"] if layer["kind"] == "text")
+    assert {key: text[key] for key in ("x", "y", "width", "height", "color")} == {
+        key: label[key] for key in ("x", "y", "width", "height", "color")
+    }
+    assert "backingColor" not in text["textFit"]
+
+
+def test_swiss_wordmark_uses_the_grid_and_moving_ink_instead_of_tiny_accents(conn, monkeypatch):
+    from tests.test_brief_planner import run_brief
+
+    opening = {"type": "intent", "mode": "typography", "subjects": [{"id": "title", "evidence": "Klipmatic"}]}
+    small_square = {"id": "square", "name": "Red square", "kind": "shape", "color": "#ff3b00",
+                    "x": .46, "y": .32, "width": .045, "height": .025,
+                    "keyframes": [[0, 0, 0, 1, 0, 1, 1], [100, .27, 0, 1, 0, 1, 1]]}
+    small_rule = {**small_square, "id": "rule", "name": "Blue line", "color": "#2563eb", "x": .53,
+                  "y": .45, "width": .26, "height": .008,
+                  "keyframes": [[0, 0, 0, 1, 0, 1, 1], [100, -.32, 0, 1, 0, 1, 1]]}
+    title = {"id": "name", "name": "Klipmatic", "text": "Klipmatic", "kind": "text", "subjectId": "title",
+             "x": .07, "y": .69, "width": .6, "height": .1, "size": .045, "color": "#0d0d0d"}
+    storyboard = {"type": "storyboard", "scenes": [{
+        "id": "wordmark", "name": "Klipmatic", "subjects": ["title"], "weight": 1, "shot": "wide",
+        "before": "Two small shapes", "action": "Move the shapes apart", "payoff": "Klipmatic appears",
+        "titleRole": "primary", "captions": False, "elements": [small_square, small_rule, title],
+    }]}
+    request = {**REQUEST, "prompt": "Klipmatic", "profile": {"id": swiss_grid.STYLE_ID, "version": 1}}
+    samples = []
+
+    def render(document, plan, assets):
+        samples.append(document)
+        return ["frame strip"] * len(plan["scenes"])
+
+    monkeypatch.setattr(reference_review, "render_samples", render)
+    (doc, state), error, calls = run_brief(conn, monkeypatch, [[opening, storyboard, {"type": "done"}]],
+                                         request=request, output=OUTPUT)
+    assert error is None and state == "ready"
+    assert calls == []
+    assert doc["layers"] == samples[0]["layers"]
+    assert len(doc["groups"]) >= 4 and doc["groups"][-1]["end"] == 450
+    titles = [layer for layer in doc["layers"] if layer["kind"] == "text"]
+    assert len(titles) == len(doc["groups"]) and all(layer["text"] == "Klipmatic" and layer["size"] >= .1 for layer in titles)
+    plates = [[part["d"] for part in layer["painting"]] for layer in doc["layers"]
+              if layer.get("painting") and any(part.get("window") for part in layer["painting"])]
+    assert len({tuple(paths) for paths in plates}) >= 4
+
+
+@pytest.mark.skipif(not HAS_REVIEW_BROWSER, reason="requires the built worker player and Chromium")
+@pytest.mark.parametrize("style", [swiss_grid.STYLE_ID, "editorial-cutout", "doorless-bento-keynote",
+                                   "doorless-local-vs-cloud-stack"])
+def test_painter_rejects_a_still_poster_with_only_a_moving_accent(style):
+    request = {**REQUEST, "prompt": "Klipmatic", "profile": {"id": swiss_grid.STYLE_ID, "version": 1}}
+    plan, scene = reference_review.candidate(swiss_grid.literal_records(request["prompt"], OUTPUT), request,
+                                             EMPTY, [], FONTS, None)
+    first = plan["scenes"][0]
+    group = first["group"]
+    group["styleId"] = style
+    for layer in scene["layers"]:
+        if layer["groupId"] != group["id"]:
+            continue
+        layer.pop("keyframes", None)
+        for part in layer.get("painting", []):
+            part.pop("shift", None)
+            part.pop("swing", None)
+    plate = next(layer for layer in scene["layers"] if layer["id"] == group["id"] + "-ink-plate")
+    accent = {k: v for k, v in plate.items() if k != "painting"}
+    accent.update(id="tiny-accent", color="#ff3b00", x=.5, y=.81, width=.02, height=.015,
+                  keyframes=[[0, 0, 0, 1, 0, 1, 1], [100, .3, 0, 1, 0, 1, 1]], easing="linear")
+    scene["layers"].append(accent)
+    with pytest.raises(VisualDirectionError, match="needs visible subject motion"):
+        reference_review.render_samples(scene, {**plan, "scenes": [first]}, [])
+
+
 def test_joint_motion_stops_and_camera_stops_preserve_rebounds_and_holds():
     part = {"mesh":"box","size":[1,1,1],"at":[0,0,0],"color":"#996633","spin":[0,80,0],
             "travel":[[0,0],[50,1.15],[72,.95],[100,1]],"interpolation":"linear","poseFps":12}
@@ -198,8 +303,7 @@ def test_joint_motion_stops_and_camera_stops_preserve_rebounds_and_holds():
         reference_style.painting([{"d":"M0 0L1e99 0Z","color":"#121212"}])
 
 
-@pytest.mark.skipif(not (Path(os.getenv("KLIPMATIC_REFERENCE_PLAYER", "")).is_file()
-                         and Path(os.getenv("BROWSER_EXECUTABLE", "")).is_file()), reason="requires the built worker player and Chromium")
+@pytest.mark.skipif(not HAS_REVIEW_BROWSER, reason="requires the built worker player and Chromium")
 def test_production_painter_accepts_the_market_and_rejects_motion_hidden_behind_it(conn, monkeypatch):
     from tests.test_brief_planner import run_brief
     result = {"shots": [verdict(i) for i in ("pasar", "pasokan", "sepakat")]}

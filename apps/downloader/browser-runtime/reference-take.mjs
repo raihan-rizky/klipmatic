@@ -3,13 +3,14 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import puppeteer from 'puppeteer-core'
 
-const [chrome, folder] = process.argv.slice(2)
+const [chrome, folder, mode] = process.argv.slice(2)
 const local = name => pathToFileURL(join(folder, name)).href
 const allowed = new Set(['index.html', 'player.js', 'data.js'].map(local))
+const graphicsArgs = mode === '--webgl' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []
 const browser = await puppeteer.launch({
   executablePath: chrome, headless: true, pipe: true, userDataDir: join(folder, 'profile'),
-  args: ['--disable-background-networking', '--disable-dev-shm-usage', '--use-angle=swiftshader',
-    '--enable-unsafe-swiftshader', ...(process.env.BROWSER_ALLOW_NO_SANDBOX === '1' ? ['--no-sandbox'] : [])],
+  args: ['--disable-background-networking', '--disable-dev-shm-usage', ...graphicsArgs,
+    ...(process.env.BROWSER_ALLOW_NO_SANDBOX === '1' ? ['--no-sandbox'] : [])],
 })
 try {
   const page = await browser.newPage()

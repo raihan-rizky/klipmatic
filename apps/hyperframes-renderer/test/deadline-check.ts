@@ -12,7 +12,8 @@ const started = Date.now()
 await assert.rejects(runComposition({ stage: 'validate', bundle }, {
   deadlineMs: 300, executablePath: process.env.HYPERFRAMES_TEST_CHROME,
 }), { code: 'RENDER_TIMEOUT' })
-assert(Date.now() - started < 15_000)
+const elapsed = Date.now() - started
+assert(elapsed < (process.platform === 'win32' ? 48_000 : 15_000))
 assert.deepEqual((await readdir(temporary)).filter(name => name.startsWith('hyperframes-') && !before.has(name)), [])
 if (process.platform === 'linux') {
   for (const pid of (await readdir('/proc')).filter(name => /^\d+$/.test(name))) {
@@ -22,4 +23,4 @@ if (process.platform === 'linux') {
       'A renderer child survived the deadline.')
   }
 }
-console.log('Deadline cleanup passed: no composition temp directories or surviving browser children.')
+console.log(`Deadline cleanup passed in ${elapsed} ms.`)

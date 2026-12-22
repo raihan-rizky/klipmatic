@@ -4,6 +4,7 @@ import json
 import re
 from functools import lru_cache
 
+from app.hyperframes import swiss_grid
 from app.hyperframes.brief_art import fail, paint, scalar
 from app.hyperframes.brief_profiles import CATALOG
 
@@ -68,6 +69,10 @@ def art_direction(key):
         "Film timing (milliseconds and fraction of visibly changing pixels in four successive quarters): " +
         json.dumps({field: reference[field] for field in ("durationMs", "frameTimesMs", "motionTimesMs", "movingAreaByQuarter")}) +
         ". Preserve this balance of action and holds while fitting the requested duration.",
+        "Use the example's distinctive silhouettes, materials, framing and part or camera choreography in each shot. "
+        "Build the subject at the scale of the reference's main artwork. Motion only on small trim, lettering over a "
+        "still subject, or a new palette on the same geometry cannot establish the style. For a brief about a wordmark, "
+        "compose the word in the film's actual visual medium and animate the surrounding construction.",
     ]
     if reference["medium"] in ("volume", "mixed"):
         rules.append(
@@ -96,8 +101,11 @@ def art_direction(key):
         rules.append("Articulate pierced silhouettes at paper rivets. Use 12 fps for joint poses, smooth camera slides on "
                      "parallel paper planes, short overshoots, hard holds and backlighting through the holes.")
     if key == "animation-diagram":
-        rules.append("Open the subject as a cutaway with separate working stations. Carry one object along the process. "
-                     "Time each machine stroke to the object's arrival. Keep leader lines and inked room edges registered.")
+        rules.append("Open the subject as a cutaway with a feed, working stations and a destination in view. Follow one object "
+                     "along the line, then move in to the working station as the object arrives. Keep the belt, inked room edges "
+                     "and leader lines registered. Time the separate machine strokes to the object's arrival.")
+    if key == swiss_grid.STYLE_ID:
+        rules.extend(swiss_grid.DIRECTION)
     if key == BOLD:
         rules.append(
             'Stage the action with the actual illustrated cast and a colored setting. Each person is an editable kind:shape element '
@@ -282,7 +290,8 @@ def check_art(key, beats, mode):
         objects = scene["elements"]
         if any(o.get("figure") for o in objects) and key != BOLD:
             fail("uses a character from a different reference film.")
-        if mode == "typography" and all(o["kind"] == "text" for o in objects):
+        if key == swiss_grid.STYLE_ID:
+            swiss_grid.check_art(scene)
             continue
         if key == BOLD:
             cast = any(o.get("figure") and o["width"] * o["height"] >= .075 for o in objects)
@@ -293,6 +302,8 @@ def check_art(key, beats, mode):
         elif catalog()[key]["medium"] == "volume":
             if not any(o.get("model") and len(o["model"]["parts"]) >= 3 for o in objects):
                 fail("needs a modeled subject or setting with independently built parts in the selected 3D medium.")
+        elif mode == "typography" and all(o["kind"] == "text" for o in objects):
+            continue
         elif not any(o.get("model") or o["kind"] == "image" or any(p["stroke"] == 0 for p in
                      [*o.get("drawing", []), *o.get("painting", [])]) for o in objects):
             # Some films are intentionally sparse line diagrams. Their actual rendered frames get checked below.

@@ -5,7 +5,8 @@ FROM oven/bun:1.3.13 AS reference-player
 WORKDIR /build
 COPY packages/hyperframes/src packages/hyperframes/src
 COPY packages/hyperframes/assets/*.json packages/hyperframes/assets/
-COPY packages/hyperframes/scripts/style-examples/render-take.ts packages/hyperframes/scripts/style-examples/
+COPY packages/hyperframes/scripts/style-examples/render-take.ts \
+     packages/hyperframes/scripts/style-examples/review-pixels.ts packages/hyperframes/scripts/style-examples/
 RUN bun build packages/hyperframes/scripts/style-examples/render-take.ts --target browser --outfile /reference-player.js
 
 FROM node:24.23.0-bookworm-slim AS browser-runtime

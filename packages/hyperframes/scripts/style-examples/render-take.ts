@@ -1,7 +1,9 @@
 import { createLayerCanvasRenderer, layerCanvasContext } from '../../src/layer-canvas'
+import { canvasLayerGeometry, type CanvasBounds } from '../../src/layer-canvas-geometry'
 import { compileLayerBundle } from '../../src/layer-bundle'
 import type { BundleAsset } from '../../src/contracts'
 import { parseComposition, type Composition } from '../../src/layers'
+import { type FramePair, referenceLimits, REVIEW_TILE_SIZE, reviewPixels } from './review-pixels'
 
 // Worker proof uses the production painter and font files. Paint in the final aspect ratio before sampling.
 interface Payload {
@@ -9,7 +11,8 @@ interface Payload {
   groups: string[]
   assets: BundleAsset[]
   fonts: {family: string; weight: number; data: string}[]
-  checkSubjectMotion: boolean
+  visualSubject: boolean
+  reference: { data: string; tiles: number; minimumMovingArea?: number }
 }
 declare global { interface Window { referenceTake: Payload } }
 
@@ -20,7 +23,29 @@ function report(id: string, content: string) {
   document.body.replaceChildren(result)
 }
 
-async function run({scene: raw, groups, assets, fonts, checkSubjectMotion}: Payload) {
+async function readLimits(reference: Payload['reference'], context: CanvasRenderingContext2D) {
+  const image = new Image()
+  image.src = 'data:image/jpeg;base64,' + reference.data
+  await image.decode()
+  const width = image.naturalWidth / reference.tiles
+  const height = image.naturalHeight / 2
+  const row = (y: number) => Array.from({ length: reference.tiles }, (_, x) => {
+    context.drawImage(image, x * width, y * height, width, height, 0, 0, REVIEW_TILE_SIZE, REVIEW_TILE_SIZE)
+    return context.getImageData(0, 0, REVIEW_TILE_SIZE, REVIEW_TILE_SIZE)
+  })
+  return referenceLimits(row(0), row(1), reference.minimumMovingArea)
+}
+
+function excludeLabel(mask: Uint8Array, bounds: CanvasBounds, width: number, height: number) {
+  const left = Math.max(0, Math.floor(bounds.x * REVIEW_TILE_SIZE / width) - 1)
+  const top = Math.max(0, Math.floor(bounds.y * REVIEW_TILE_SIZE / height) - 1)
+  const right = Math.min(REVIEW_TILE_SIZE, Math.ceil((bounds.x + bounds.width) * REVIEW_TILE_SIZE / width) + 1)
+  const bottom = Math.min(REVIEW_TILE_SIZE, Math.ceil((bounds.y + bounds.height) * REVIEW_TILE_SIZE / height) + 1)
+  if (right <= left) return
+  for (let y = top; y < bottom; y++) mask.fill(1, y * REVIEW_TILE_SIZE + left, y * REVIEW_TILE_SIZE + right)
+}
+
+async function run({scene: raw, groups, assets, fonts, visualSubject, reference}: Payload) {
   const paths = Object.fromEntries(assets.map(asset => [asset.path.split('/').at(-1)!.split('.')[0]!, asset.path]))
   let scene: Composition
   try {
@@ -43,8 +68,15 @@ async function run({scene: raw, groups, assets, fonts, checkSubjectMotion}: Payl
   }))
   const canvas = document.createElement('canvas')
   canvas.width = scene.output.width; canvas.height = scene.output.height
+  const analysis = document.createElement('canvas')
+  analysis.width = analysis.height = REVIEW_TILE_SIZE
+  const analysisContext = analysis.getContext('2d', { willReadFrequently: true })!
+  analysisContext.imageSmoothingQuality = 'high'
+  const limits = await readLimits(reference, analysisContext)
   const renderer = createLayerCanvasRenderer(layerCanvasContext(canvas), scene, { image: id => images.get(id) })
   const strips: string[] = []
+  const movingPairs: Record<string, FramePair[]> = {}
+  const labels = new Set(visualSubject ? scene.layers.filter(layer => layer.kind === 'text').map(label => label.id) : [])
   try {
     const overflow = renderer.textReviewIds()
     if (overflow.length) {
@@ -59,35 +91,33 @@ async function run({scene: raw, groups, assets, fonts, checkSubjectMotion}: Payl
       const sheet = document.createElement('canvas')
       sheet.width = w * 5; sheet.height = h
       const ctx = sheet.getContext('2d')!
+      const frames: ImageData[] = []
+      const mask = new Uint8Array(REVIEW_TILE_SIZE ** 2)
       for (const [i, at] of [.04, .22, .46, .70, .93].entries()) {
-        renderer.draw(group.start + Math.floor((group.end-group.start-1)*at))
+        const frame = group.start + Math.floor((group.end-group.start-1)*at)
+        renderer.draw(frame)
         ctx.drawImage(canvas, i*w, 0, w, h)
-      }
-      // A wrongly oriented, invisible or fully occluded rig can have valid pose keys.
-      // Count actual changed artwork pixels outside subtitle boxes before requesting judgment.
-      const members = scene.layers.filter(layer => layer.groupId === id)
-      if (checkSubjectMotion) {
-        const mask = new Uint8Array(w*h)
-        for (const label of members) {
-          if (label.kind !== 'text' || !label.subtitleAnimation || label.hidden) continue
-          for (let y=Math.max(0,Math.floor(label.y*h)-2); y<Math.min(h,Math.ceil((label.y+label.height)*h)+2); y++)
-            mask.fill(1,y*w+Math.max(0,Math.floor(label.x*w)-2),y*w+Math.min(w,Math.ceil((label.x+label.width)*w)+2))
-        }
-        const pixels = ctx.getImageData(0,0,sheet.width,h).data
-        let changed = 0
-        for (let y=0; y<h && changed<8; y++) for (let x=0; x<w && changed<8; x++) {
-          if (mask[y*w+x]) continue
-          const first = 4*(y*sheet.width+x)
-          for (let i=1; i<5; i++) {
-            const next = first + i*w*4
-            if ([0,1,2].some(channel => Math.abs(pixels[next+channel]!-pixels[first+channel]!)>8)) { changed++; break }
+        analysisContext.clearRect(0, 0, REVIEW_TILE_SIZE, REVIEW_TILE_SIZE)
+        analysisContext.drawImage(canvas, 0, 0, REVIEW_TILE_SIZE, REVIEW_TILE_SIZE)
+        frames.push(analysisContext.getImageData(0, 0, REVIEW_TILE_SIZE, REVIEW_TILE_SIZE))
+        if (labels.size) {
+          for (const hit of canvasLayerGeometry(scene, frame, { hasImage: id => images.has(id) })) {
+            if (labels.has(hit.id)) excludeLabel(mask, hit.bounds, canvas.width, canvas.height)
           }
         }
-        if (changed<8) { report('still-shot',id); return }
       }
+      const review = reviewPixels(frames, limits, mask)
+      if (review.failure) {
+        report(review.failure, id)
+        return
+      }
+      movingPairs[id] = review.movingPairs
       strips.push(sheet.toDataURL('image/jpeg', .87).split(',')[1]!)
     }
   } finally { renderer.dispose() }
-  report('frames',JSON.stringify(strips))
+  report('frames', JSON.stringify({ strips, movingPairs }))
 }
-run(window.referenceTake).catch(() => report('render-error','Frame rendering failed.'))
+// Let Chromium report navigation ready before starting the synchronous canvas draws.
+window.addEventListener('load', () => {
+  void run(window.referenceTake).catch(() => report('render-error','Frame rendering failed.'))
+}, { once: true })

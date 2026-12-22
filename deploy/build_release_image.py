@@ -108,7 +108,8 @@ def worker_changes(changes):
     tests = ('apps/downloader/tests/', 'apps/downloader/browser-runtime/test/')
     reference_inputs = ('packages/hyperframes/src/', 'packages/hyperframes/assets/generation-references/',
                         'packages/hyperframes/assets/fonts/')
-    shared.add('packages/hyperframes/scripts/style-examples/render-take.ts')
+    shared.update(('packages/hyperframes/scripts/style-examples/render-take.ts',
+                   'packages/hyperframes/scripts/style-examples/review-pixels.ts'))
     return {path for path in changes if path in shared or path.startswith(reference_inputs) or
             (path.startswith('apps/downloader/') and not path.startswith(tests))}
 

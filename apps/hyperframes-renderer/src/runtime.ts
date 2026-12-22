@@ -34,7 +34,17 @@ export class RenderCleanupTimeout extends Error {
 }
 
 const execute = promisify(execFile)
+const protocolTimeoutMs = 30_000
+const windows = process.platform === 'win32'
 const childEnv = { PATH: '/usr/local/bin:/usr/bin:/bin', LANG: 'C.UTF-8' }
+
+function browserEnvironment(directory: string): Record<string, string> {
+  if (!windows) return { ...childEnv, HOME: directory }
+  const systemRoot = process.env.SystemRoot
+  if (!systemRoot) throw new Error('Windows Chromium requires SystemRoot.')
+  return { SystemRoot: systemRoot, WINDIR: systemRoot, PATH: join(systemRoot, 'System32'),
+    LANG: childEnv.LANG, HOME: directory, TEMP: directory, TMP: directory }
+}
 const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }
 
 async function seek(page: Page, time: number): Promise<Buffer> {
@@ -72,14 +82,16 @@ export async function runComposition(request: RenderRequest, options: RuntimeOpt
     res.writeHead(200, { 'Content-Type': mime[extname(path)] ?? 'application/octet-stream', 'Content-Length': bytes.length, 'Content-Security-Policy': csp + (path.endsWith('.html') && path !== '_driver.html' ? '; sandbox allow-scripts' : ''), 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
     res.end(bytes)
   })
-  let browser: Browser | undefined
+  let launching: Promise<Browser> | undefined
   let encoder: ReturnType<typeof spawn> | undefined
   let deadline: ReturnType<typeof setTimeout> | undefined
   const abort = new AbortController()
+  // Cancelling a Windows launch can leave Chrome's CDP handshake pending.
+  // Let it settle first and close the browser over CDP during cleanup.
+  const browserAbort = windows ? new AbortController() : abort
   const cancel = (reason: unknown) => {
     abort.abort(reason)
     encoder?.kill('SIGKILL')
-    browser?.process()?.kill('SIGKILL')
   }
   const cancelExternal = () => cancel(options.signal?.reason)
   options.signal?.addEventListener('abort', cancelExternal, { once: true })
@@ -90,7 +102,13 @@ export async function runComposition(request: RenderRequest, options: RuntimeOpt
     origin = `http://127.0.0.1:${(server.address() as {port: number}).port}`
     allow = createResourcePolicy(origin, prefix, new Set(files.keys()))
     const work = async (): Promise<RenderResult> => {
-      browser = await puppeteer.launch({ executablePath: options.executablePath ?? '/usr/bin/chromium', headless: true, userDataDir: join(dir, 'profile'), env: { ...childEnv, HOME: dir }, signal: abort.signal, args: ['--disable-dev-shm-usage', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions', '--no-first-run', '--force-color-profile=srgb', '--disable-features=Translate,MediaRouter'], protocolTimeout: 30_000 })
+      launching = puppeteer.launch({ executablePath: options.executablePath ?? '/usr/bin/chromium',
+        headless: true, userDataDir: join(dir, 'profile'), env: browserEnvironment(dir),
+        pipe: windows, signal: browserAbort.signal, protocolTimeout: protocolTimeoutMs,
+        args: ['--disable-dev-shm-usage', '--disable-background-networking', '--disable-component-update',
+          '--disable-sync', '--disable-extensions', '--no-first-run', '--force-color-profile=srgb',
+          '--disable-features=Translate,MediaRouter'] })
+      const browser = await launching
       abort.signal.throwIfAborted()
       const page = await browser.newPage()
       await page.setViewport({ width: bundle.output.width, height: bundle.output.height, deviceScaleFactor: 1 })
@@ -179,23 +197,35 @@ export async function runComposition(request: RenderRequest, options: RuntimeOpt
   } finally {
     if (deadline) clearTimeout(deadline)
     options.signal?.removeEventListener('abort', cancelExternal)
-    abort.abort()
     encoder?.kill('SIGKILL')
     const closed = new Promise<void>(resolve => server.close(() => resolve()))
     server.closeAllConnections()
+    const closeBrowser = launching?.then(async browser => {
+      try {
+        await browser.close()
+      } catch (error) {
+        const child = browser.process()
+        if (!child) throw error
+        if (child.exitCode !== null || child.signalCode !== null) return
+        const exited = once(child, 'exit')
+        child.kill('SIGKILL')
+        await exited
+      }
+    }, () => {})
     const cleanup = async () => {
-      await running?.catch(() => {})
-      await browser?.close().catch(() => browser?.process()?.kill('SIGKILL'))
-      await closed
+      await Promise.all([running?.catch(() => {}), closeBrowser, closed])
       await rm(dir, { recursive: true, force: true, maxRetries: 3 })
     }
     let cleanupTimer: ReturnType<typeof setTimeout> | undefined
+    // Windows Chrome can take one CDP timeout to release its profile.
+    const cleanupMs = 14_000 + (windows ? protocolTimeoutMs : 0)
     try {
       await Promise.race([cleanup(), new Promise<never>((_, reject) => {
         cleanupTimer = setTimeout(() => {
-          browser?.process()?.kill('SIGKILL')
-          reject(new RenderCleanupTimeout('Renderer cleanup did not finish.'))
-        }, 14_000)
+          const error = new RenderCleanupTimeout('Renderer cleanup did not finish.')
+          reject(error)
+          browserAbort.abort(error)
+        }, cleanupMs)
       })])
     } finally { clearTimeout(cleanupTimer) }
   }
