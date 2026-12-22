@@ -330,12 +330,14 @@ def brief_prompt(run, output, starter, asset_ids, fonts, estimate, sounds, *, re
         if targeted:
             direction = (
                 "Repair only the IDs in repair.pending. Their frame intervals, order and intent are locked. "
-                "Return only the listed replacement shots and their caption records. Use repair.intent subject IDs "
+                "Return the listed replacement shots and their caption records. Use repair.intent subject IDs "
                 "and keep the brief's stated facts and exact wording. Omit an intent record.",
                 "Give the replacement its role in the existing sequence. For connected action, match the preceding shot's "
                 "payoff and set up the following shot's opening using the approved shots in repair.ready.",
                 *SHOT_PROTOCOL, *direction,
             )
+            if sounds:
+                direction += ("Include sound cues only for the shots listed in repair.pending.",)
         else:
             direction = (*INTENT_PROTOCOL, "Develop the brief into a timed sequence of one to six shots, then write "
                          "the storyboard.", PROMOTION_DIRECTION, *SHOT_PROTOCOL, *direction)

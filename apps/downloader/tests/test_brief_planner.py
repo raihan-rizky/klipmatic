@@ -6,7 +6,7 @@ from psycopg.types.json import Jsonb
 
 from app.errors import JobError
 from app.hyperframes import layer_generation
-from app.hyperframes.brief_planner import brief_intent, compile_brief_storyboard
+from app.hyperframes.brief_planner import brief_intent, brief_prompt, compile_brief_storyboard
 from app.hyperframes.brief_profiles import profile_for, profiles
 from app.hyperframes.fonts import font_manifest
 from app.queue import claim_job, fail_job
@@ -86,6 +86,18 @@ def test_caption_resume_does_not_plan_new_shots():
     assert [scene["id"] for scene in json.loads(payload)["remainingScenes"]] == ["close"]
     assert "Resume caption records" in instructions
     assert "carry the motion or visual motif across the cut" not in instructions
+
+
+def test_sound_enabled_repair_limits_new_cues_to_pending_shots():
+    request = {**REQUEST, "soundEffects": True}
+    pending = {"id": "close", "start": 90, "end": 300}
+    ready = {"id": "opening", "start": 0, "end": 90}
+    repair = {"direction": "Finish the take.", "pending": [pending], "ready": [ready]}
+    prompt = brief_prompt(request, OUTPUT, None, [], ["Inter"], "", layer_generation.sound_prompt(request), repair=repair)
+    instructions, payload = prompt.rsplit("\nInput: ", 1)
+    assert json.loads(payload)["repair"]["pending"] == [pending]
+    assert "Include sound cues only for the shots listed in repair.pending" in instructions
+    assert "Return only the listed replacement shots and their caption records" not in instructions
 
 
 def zipper_records():
