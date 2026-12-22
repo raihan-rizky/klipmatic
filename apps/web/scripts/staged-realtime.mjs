@@ -33,7 +33,7 @@ async function createProject(page) {
 
 async function queueFixture(db, { projectId, revisionId }, jobId) {
   const runId = randomUUID()
-  await db.begin(async tx => {
+  return db.begin(async tx => {
     const [scene] = await tx`
       select p.user_id, s.sequence from hyperframe_layer_scenes s join projects p on p.id=s.project_id
       where p.id=${projectId} and s.revision_id=${revisionId} for update of s`
@@ -47,6 +47,7 @@ async function queueFixture(db, { projectId, revisionId }, jobId) {
     await tx`insert into jobs (id,type,project_id,user_id,payload,max_attempts,run_after)
       values (${jobId},'hyperframes_layers',${projectId},${scene.user_id},
               ${tx.json({ revision_id: revisionId, run_id: runId })},1,'infinity')`
+    return scene.user_id
   })
 }
 
@@ -62,11 +63,32 @@ function completeInWorker(jobId) {
   })
 }
 
+async function replicationEvidence(db, ownerId, jobId) {
+  const [replication] = await db`
+    select current_setting('wal_level') = 'logical' as logical,
+      exists (select 1 from pg_publication_tables
+        where pubname='supabase_realtime' and schemaname='public' and tablename='jobs') as jobs_published,
+      (select count(*)::int from pg_replication_slots
+        where database=current_database() and slot_type='logical' and active) as active_slots`
+  const [tables] = await db`select to_regclass('realtime.subscription') is not null as subscriptions`
+  const subscriptions = tables.subscriptions ? (await db`
+    select count(*)::int as all_jobs,
+      count(*) filter (where claims->>'role'='authenticated' and claims->>'sub'=${ownerId})::int as owner
+    from realtime.subscription where entity = 'public.jobs'::regclass`)[0] : undefined
+  const ownerCanRead = await db.begin(async tx => {
+    await tx`select set_config('request.jwt.claims', ${JSON.stringify({ role: 'authenticated', sub: ownerId })}, true)`
+    await tx`set local role authenticated`
+    const [row] = await tx`select exists(select 1 from public.jobs where id=${jobId}) as visible`
+    return row.visible
+  })
+  return { ...replication, ownerCanRead, subscriptions }
+}
+
 async function run() {
   const started = performance.now()
   const [revision, deploymentId] = process.argv.slice(2)
   const report = { revision, deployment_id: deploymentId, status: 'failed', stage: 'setup' }
-  let closeProxy, browser, db
+  let closeProxy, browser, db, page, ownerId
   try {
     if (!/^[0-9a-f]{40}$/.test(revision) || !/^klipmatic-stage-[a-z0-9-]+$/.test(deploymentId)) {
       throw new Error('Expected the staging project and revision.')
@@ -91,13 +113,13 @@ async function run() {
     const jobId = randomUUID()
     report.project_id = fixture.projectId
     report.job_id = jobId
-    await queueFixture(db, fixture, jobId)
+    ownerId = await queueFixture(db, fixture, jobId)
 
     report.stage = 'subscription'
-    const page = await context.newPage()
+    page = await context.newPage()
     await page.evaluateOnNewDocument(installRealtimeProbe, {
       stagingOrigin: origin.origin, bundleOrigin, anonKey: process.env.SUPABASE_ANON_KEY,
-      topic: 'realtime:layer-jobs:' + fixture.revisionId, projectId: fixture.projectId, jobId,
+      topic: 'realtime:layer-jobs:' + fixture.revisionId, projectId: fixture.projectId, jobId, ownerId,
     })
     const editor = new URL('/editor', origin)
     editor.search = new URLSearchParams({ project: fixture.projectId, revision: fixture.revisionId })
@@ -134,6 +156,11 @@ async function run() {
     report.stage = 'editor_ready'
     report.status = 'passed'
   } catch (error) {
+    if (page && ownerId) {
+      report.socket = await page.evaluate(() => window.klipmaticRealtimeProbe?.observations).catch(() => undefined)
+      report.replication = await replicationEvidence(db, ownerId, report.job_id).catch(() => undefined)
+      process.stderr.write('Realtime diagnostics ' + JSON.stringify({ socket: report.socket, replication: report.replication }) + '\n')
+    }
     process.stderr.write('Realtime fixture failed during ' + report.stage + ' (' + error.name + ').\n')
     process.exitCode = 1
   } finally {
