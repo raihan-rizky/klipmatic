@@ -6,6 +6,7 @@ from app.hyperframes.storyboard import HEX_COLOR, SCENE_ID, fits_text_limit
 
 SHAPES = ("rectangle", "ellipse", "circle", "triangle", "grid", "shade")
 PATH_COMMANDS = {"M": 3, "L": 3, "Q": 5, "C": 7, "Z": 1}
+MAX_DRAWING_PATHS = 48
 
 
 def fail(detail):
@@ -78,15 +79,17 @@ def path_groups(commands):
 
 
 def drawing(raw):
-    if not isinstance(raw, list) or not 1 <= len(raw) <= 8:
-        fail("needs up to eight vector paths per object.")
+    if isinstance(raw, dict) and "commands" in raw:
+        raw = [raw]
+    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_DRAWING_PATHS:
+        fail("needs drawing as an array of one to 48 path objects, each with commands and stroke.")
     paths = []
     for item in raw:
         if not isinstance(item, dict):
             fail("contains an invalid vector path.")
         commands = item.get("commands")
         if not isinstance(commands, list) or not 2 <= len(commands) <= 8 * 48:
-            fail("needs between two and 48 commands per path, with up to eight paths per object.")
+            fail("needs between two and 48 commands per continuous contour.")
         parsed = []
         for command in commands:
             if (not isinstance(command, list) or not command or not isinstance(command[0], str)
@@ -94,8 +97,8 @@ def drawing(raw):
                 fail("contains an unsupported vector path command.")
             parsed.append([command[0], *(scalar(value, 0, 1, field="vector path coordinate") for value in command[1:])])
         for group in path_groups(parsed):
-            if len(paths) >= 8:
-                fail("needs up to eight vector paths per object.")
+            if len(paths) >= MAX_DRAWING_PATHS:
+                fail("needs at most 48 vector paths per editable object.")
             if group[0][0] != "M" or all(part[0] in ("M", "Z") for part in group):
                 fail("needs a vector path that starts at a point and draws an edge.")
             paths.append({"commands": group, "stroke": scalar(item.get("stroke", 0), 0, .25, field="vector stroke width"),

@@ -384,6 +384,29 @@ def test_swiss_finishing_keeps_phone_art_and_supports_a_missing_registration_pla
         assert len(reference_review.render_samples(document, plan, [])) == 1
 
 
+def test_swiss_phone_keeps_detailed_vector_paths_and_the_full_subject_motion():
+    records = swiss_phone_detail()
+    phone = records[1]["scenes"][0]["elements"][0]
+    del phone["painting"]
+    phone["drawing"] = [
+        {"commands": [["M", .04, .03], ["L", .96, .03], ["L", .96, .97], ["L", .04, .97], ["Z"]],
+         "stroke": 0, "color": "#22223b"},
+        {"commands": [["M", .09, .07], ["L", .91, .07], ["L", .91, .93], ["L", .09, .93], ["Z"]],
+         "stroke": 0, "color": "#595976"},
+    ] + [
+        {"commands": [["M", .14, .14 + i * .06], ["Q", .46, .14 + i * .06, .86, .17 + i * .06]],
+         "stroke": .025, "color": "#171723" if i % 2 else "#abaac9"}
+        for i in range(12)
+    ]
+    request = {**REQUEST, "prompt": PHONE_BRIEF, "profile": {"id": swiss_grid.STYLE_ID, "version": 1}}
+    plan, scene = reference_review.candidate(records, request, EMPTY, [], FONTS, None)
+    product = next(layer for layer in scene["layers"] if layer["id"] == "scene-detail-case")
+    assert product["drawing"] == phone["drawing"]
+    assert product["keyframes"] == phone["keyframes"]
+    if HAS_REVIEW_BROWSER:
+        assert len(reference_review.render_samples(scene, plan, [])) == 1
+
+
 @pytest.mark.skipif(not HAS_REVIEW_BROWSER, reason="requires the built worker player and Chromium")
 @pytest.mark.parametrize("style", [swiss_grid.STYLE_ID, "editorial-cutout", "doorless-bento-keynote",
                                    "doorless-local-vs-cloud-stack"])

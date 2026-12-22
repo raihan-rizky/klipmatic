@@ -223,7 +223,7 @@ VECTOR_ELEMENT_PROTOCOL = (
     'For a separate shape riding on a translating object, set moveWith to its parent element ID instead of giving it its own keys. '
     'For rotation or scaling keep rigid detail in the same drawing. Use reveal for drawing a trace or uncovering a surface. '
     'For repeating detail, draw several subpaths in one path with up to 48 commands. '
-    'Use up to eight paths per object and at most 48 visible timeline tracks across all scenes, including background and captions.',
+    'Use up to 48 paths per object and at most 48 visible timeline tracks across all scenes, including background and captions.',
     'Animated elements take keyframes [[percent, xOffset, yOffset, scale, rotationDegrees, opacity, reveal], ...]. '
     'Offsets are fractions of output width and height in -0.8–0.8. Scale is 0.1–3, rotation is -360–360, and opacity and reveal are 0–1. '
     'Use two to eight keys ordered by integer percentages. Start at 0 and end at 100. '
@@ -274,7 +274,9 @@ def brief_prompt(run, output, starter, asset_ids, fonts, estimate, sounds, *, re
                 "An element is one editable object with id, name, kind, x, y, width, height and subjectId if it depicts a "
                 "brief subject. Place it on the full output stage in fractions 0–1. Keep the resting box inside the frame. "
                 "Use six-digit hex colors. Use kind shape with one source of artwork: painting, model, figure when offered, "
-                "or drawing for simple support graphics. The filmstrip is visual guidance. Build original artwork. "
+                'or drawing:[{"commands":[["M",0,0],["L",1,1]],"stroke":0.02,"color":"#18181b"}] for normalized vectors. '
+                "Drawing accepts one to 48 path objects, using M, L, Q, C and Z and 0–1 coordinates. "
+                "Keep each continuous path within 48 commands. The filmstrip is visual guidance. Build original artwork. "
                 "Available uploaded images alone may be placed with kind:image and assetId. Use kind:text for short object labels "
                 "with text, size (0.022–0.28 of the short edge) and color; put subtitles in scene records. "
                 "Use at most 16 elements per shot and 48 timeline layers overall, including captions and backgrounds.",
