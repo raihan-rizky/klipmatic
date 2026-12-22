@@ -9,6 +9,7 @@ import httpx
 
 from app.crypto import ApiKeyRecord
 from app.errors import JobError
+from app.hyperframes.reference_style import attach_images
 from app.providers.llm import GenerationSettings, _request
 
 MAX_RESPONSE_BYTES = 256 * 1024
@@ -142,20 +143,23 @@ def output_chunks(response: httpx.Response, on_text: Callable[[], None] | None =
                 raise JobError("LAYER_STREAM_INCOMPLETE", "Hasil generasi mencapai batas keluaran.", terminal=True)
 
 
-def provider_records(key: ApiKeyRecord, prompt: str, *, effort: str = "max", multiline_objects: bool = False,
+def provider_records(key: ApiKeyRecord, prompt: str, *, effort: str = "max", multiline_objects: bool = False, images=(),
                      output_limit: int = 16384, on_usage: Callable[[int], None] | None = None,
                      on_text: Callable[[], None] | None = None, http: httpx.Client | None = None) -> Iterator[dict]:
     if http is None:
         with httpx.Client(timeout=httpx.Timeout(90, connect=12)) as client:
             yield from provider_records(key, prompt, effort=effort, multiline_objects=multiline_objects,
-                                        output_limit=output_limit, on_usage=on_usage, on_text=on_text, http=client)
+                                        output_limit=output_limit, on_usage=on_usage, on_text=on_text, http=client, images=images)
         return
     url, headers, body = _request(key, prompt, GenerationSettings(reasoning_effort=effort, max_output_tokens=output_limit))
     body.pop("response_format", None)
+    attach_images(body, key.provider, images)
     body["stream"] = True
     body["stream_options"] = {"include_usage": True}
     try:
         with http.stream("POST", url, headers=headers, json=body) as response:
+            if images and response.status_code in (400, 415, 422):
+                raise JobError("LAYER_PROVIDER_FAILED", "The model could not accept the style reference images.", terminal=True)
             if response.status_code != 200:
                 raise JobError("LAYER_PROVIDER_FAILED", "Layanan generasi gagal membuka aliran hasil.", terminal=True)
             decode = storyboard_records if multiline_objects else records

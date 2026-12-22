@@ -5,6 +5,7 @@ import { Eye, EyeOff, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { EFFECTS, LAYER_FONTS, SHAPES, SUBTITLE_ANIMATIONS, type Composition, type Layer, type LayerGroup, type Presentation } from '../../../../packages/hyperframes/src/layers'
 import { CAMERA_MOVES } from '../../../../packages/hyperframes/src/scene-camera'
+import { ACTORS, GESTURES } from '../../../../packages/hyperframes/src/reference-art/data'
 import { actionPoses, actionShots, actionStages, type ActionActor, type ActionKey, type ActionScene } from '../../../../packages/hyperframes/src/action-scene/data'
 import type { LayerGroupSuggestion, LayerSuggestion, PromptReviewChoice } from '@/lib/hyperframes/layers'
 import type { LayerGenerationRun } from '@/lib/hyperframes/generationProgress'
@@ -389,7 +390,7 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
               </select></label>
             </div>
           </>}
-          {layer && 'color' in layer && (layer.kind !== 'shape' || !layer.drawing?.every(path => path.color)) &&
+          {layer && 'color' in layer && (layer.kind !== 'shape' || (!layer.figure && !layer.model && !layer.painting && !layer.drawing?.every(path => path.color))) &&
             <label className={styles.label}>Color<input className={styles.field} type="color" value={layer.color} onChange={event => edit({ color: event.target.value })} /></label>}
           {layer?.kind === 'shape' && layer.drawing?.map((path, index, paths) => path.color &&
             <label key={index} className={styles.label}>Path {index + 1} color
@@ -427,7 +428,19 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
               <option value="cover">Cover</option><option value="contain">Contain</option>
             </select></label>
           </>}
-          {layer?.kind === 'shape' && !layer.link && !layer.drawing && <label className={styles.label}>Shape<select className={styles.field} value={layer.shape} onChange={event => edit({ shape: event.target.value as typeof layer.shape })}>
+          {layer?.kind === 'shape' && layer.figure && <>
+            {([['actor', 'Character', ACTORS], ['gesture', 'Gesture', GESTURES],
+              ['facing', 'Facing', ['left', 'right']], ['crop', 'Framing', ['full', 'bust']]] as const).map(([field, label, options]) =>
+              <label className={styles.label} key={field}>{label}<select className={styles.field} value={layer.figure![field]}
+                onChange={event => edit({figure: {...layer.figure!, [field]: event.target.value}})}>
+                {options.map(option => <option key={option}>{option}</option>)}</select></label>)}
+          </>}
+          {layer?.kind === 'shape' && layer.painting?.map((piece, index, pieces) =>
+            <label key={index} className={styles.label}>Contour {index + 1} color<input type="color" className={styles.field}
+              value={piece.color} onChange={event => edit({painting: pieces.map((p,i) => i === index ? {...p,color:event.target.value} : p)})} /></label>)}
+          {layer?.kind === 'shape' && layer.model && <Numeric label="Camera orbit (degrees)" min={-180} max={180}
+            value={layer.model.orbit} onChange={orbit => edit({model: {...layer.model!, orbit}})} />}
+          {layer?.kind === 'shape' && !layer.link && !layer.drawing && !layer.figure && !layer.model && !layer.painting && <label className={styles.label}>Shape<select className={styles.field} value={layer.shape} onChange={event => edit({ shape: event.target.value as typeof layer.shape })}>
             {SHAPES.map((shape, index) => <option key={shape} value={shape}>{['Rectangle', 'Ellipse', 'Triangle', 'Grid', 'Gradient'][index]}</option>)}
           </select></label>}
           {layer?.kind === 'effect' && <>

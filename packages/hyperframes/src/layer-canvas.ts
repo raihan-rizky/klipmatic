@@ -6,6 +6,11 @@ import { layoutGeneratedText, paintGeneratedText, type GeneratedTextLayout } fro
 import { drawAction } from './action-scene/main'
 import { drawMotion, planMotion } from './action-scene/motion-painter'
 import { layerArt } from './layer-art-render'
+import { drawFlatFigure } from './reference-art/flat-figure'
+import { modelGeometry } from './reference-art/geometry'
+import { modelWorld } from './reference-art/model-world'
+import { paintingStudio } from './reference-art/painting'
+import { referencePainter } from './reference-art/painter'
 import { sampleSceneCamera } from './scene-camera'
 
 export type LayerCanvasContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -79,6 +84,7 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
   const effects = scene.layers.filter((layer): layer is Effect => layer.kind === 'effect')
   const groups = new Map(scene.groups.map(group => [group.id, group]))
   const sceneCuts = findSceneCuts(scene)
+  const illustration = referencePainter(drawFlatFigure, modelGeometry, modelWorld, paintingStudio)
   const textLayouts = new Map<string, Piece[][]>()
   const fittedText = new Map<string, GeneratedTextLayout>()
   let groupSurface: LayerCanvasContext | undefined
@@ -246,7 +252,10 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
       if (image) fitImage(ctx, image, w, h, layer.fit)
     } else {
       ctx.fillStyle = layer.color
-      if (layer.kind === 'shape' && layer.drawing) {
+      if (layer.kind === 'shape' && (layer.figure || layer.model || layer.painting)) {
+        const { start, end } = canvasTimingFor(layer, timing)
+        illustration.draw(ctx, layer, w, h, frame, start, end, scene.output.fps)
+      } else if (layer.kind === 'shape' && layer.drawing) {
         layerArt.drawVector(ctx, layer.drawing, layer.color, w, h)
       } else if (layer.kind === 'shape' && layer.shape === 'ellipse') {
         ctx.beginPath(); ctx.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); ctx.fill()
@@ -323,6 +332,7 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
       context.restore()
     },
     dispose() {
+      illustration.dispose()
       textLayouts.clear()
       fittedText.clear()
       if (groupSurface) groupSurface.canvas.width = 0

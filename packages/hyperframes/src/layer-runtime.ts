@@ -5,11 +5,13 @@ import type { drawAction } from './action-scene/main'
 import type { drawMotion, planMotion } from './action-scene/motion-painter'
 import type { layerArtRenderer } from './layer-art-render'
 import type { sampleSceneCamera } from './scene-camera'
+import type { referencePainter } from './reference-art/painter'
 
 export type LayerTiming = Pick<Layer, 'id' | 'start' | 'end'>
 export type LayerTimingOverride = LayerTiming | readonly LayerTiming[]
 export type LayerPosition = Pick<Layer, 'id' | 'x' | 'y'>
 interface LayerRuntimeVisuals {
+  illustration?: ReturnType<typeof referencePainter>
   cuts: SceneCut[]
   sampleCut: typeof sampleSceneTransition
   layoutText: typeof layoutGeneratedText
@@ -139,7 +141,7 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
         node.style.backgroundColor = layer.color
         break
       case 'shape':
-        if ((layer.drawing || layer.link) && visuals?.art) {
+        if (((layer.drawing || layer.link) && visuals?.art) || ((layer.figure || layer.model || layer.painting) && visuals?.illustration)) {
           const canvas = stage.createElement('canvas')
           const w = layer.link ? width : layer.width * width
           const h = layer.link ? height : layer.height * height
@@ -149,7 +151,7 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
           Object.assign(canvas.style, { display: 'block', width: '100%', height: '100%' })
           const context = canvas.getContext('2d')
           if (context) artwork.set(layer.id, context)
-          if (context && layer.drawing) visuals.art.drawVector(context, layer.drawing, layer.color, canvas.width, canvas.height)
+          if (context && layer.drawing) visuals.art?.drawVector(context, layer.drawing, layer.color, canvas.width, canvas.height)
           node.append(canvas)
         } else if (layer.shape === 'grid') {
           node.style.backgroundImage = 'linear-gradient(' + layer.color + ' 1px, transparent 1px),linear-gradient(90deg,' + layer.color + ' 1px, transparent 1px)'
@@ -298,6 +300,15 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
         if (ctx && (!group || visible(group))) {
           const { start, end } = timing(layer)
           visuals?.drawAction?.(ctx, layer.visual, ctx.canvas.width, ctx.canvas.height, frame, start, end, scene.output.fps)
+        }
+      }
+      if (layer.kind === 'shape' && (layer.figure || layer.model || layer.painting) && visible(layer)) {
+        const group = layer.groupId && scene.groups.find(item => item.id === layer.groupId)
+        const ctx = artwork.get(layer.id)
+        if (ctx && (!group || visible(group))) {
+          const { start, end } = timing(layer)
+          ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+          visuals?.illustration?.draw(ctx, layer, ctx.canvas.width, ctx.canvas.height, frame, start, end, scene.output.fps)
         }
       }
       if (layer.kind === 'motion') {

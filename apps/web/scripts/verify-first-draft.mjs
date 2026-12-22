@@ -95,5 +95,5 @@ try {
 } finally {
   await browser?.close()
   await server?.close()
-  await rm(temp, { recursive: true, force: true })
+  await rm(temp, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 })
 }

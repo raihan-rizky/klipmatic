@@ -19,6 +19,7 @@ import { WorkerAvailability } from '@/components/WorkerAvailability'
 import { uploadMediaAsset } from '../editor/assetUpload'
 import { AddLayerForm, type LayerPrompt } from './AddLayerForm'
 import { PersonalVideoButton } from './PersonalVideoButton'
+import { referenceStyleId } from '@/lib/hyperframes/types'
 import { openLayerForm } from './EmptyLayerRow'
 import { DraftRecoveryPanel } from './DraftRecoveryPanel'
 import type { StarterChoices } from './LayerStyleBrowser'
@@ -585,7 +586,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
         await layerCommand(editor.path + '/resume', {})
         await editor.refresh()
       })}>Retry with Luna</button>
-      <PersonalVideoButton label="Retry with my key" onConfirm={fundingId => void perform(async () => {
+      <PersonalVideoButton styleReview={!!referenceStyleId(draft)} label="Retry with my key" onConfirm={fundingId => void perform(async () => {
         await layerCommand(editor.path + '/resume',{fundingId}); await editor.refresh()
       })} />
     </div>}

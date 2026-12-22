@@ -5,13 +5,13 @@ import type { PublicApiKey } from '@/lib/apiKeys'
 import { ModelPicker, keyRequest } from '../ModelPicker'
 import { PRESETS, type Provider } from '@/lib/apiKeyConfig'
 
-export function PersonalVideoButton({label,onConfirm,disabled=false}:{label:string;onConfirm:(id:string)=>void;disabled?:boolean}) {
+export function PersonalVideoButton({label,onConfirm,disabled=false,styleReview=false}:{label:string;onConfirm:(id:string)=>void;disabled?:boolean;styleReview?:boolean}) {
   const [open,setOpen] = useState(false)
   return <><button type="button" className="min-h-11 px-2 underline" disabled={disabled} onClick={() => setOpen(true)}>{label}</button>
-    {open && <KeyDialog onClose={() => setOpen(false)} onConfirm={id => {setOpen(false);onConfirm(id)}} />}</>
+    {open && <KeyDialog styleReview={styleReview} onClose={() => setOpen(false)} onConfirm={id => {setOpen(false);onConfirm(id)}} />}</>
 }
 
-function KeyDialog({onClose,onConfirm}:{onClose:()=>void;onConfirm:(id:string)=>void}) {
+function KeyDialog({onClose,onConfirm,styleReview}:{onClose:()=>void;onConfirm:(id:string)=>void;styleReview:boolean}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const pending = useRef(false)
   const [keys,setKeys] = useState<PublicApiKey[]>([])
@@ -56,13 +56,15 @@ function KeyDialog({onClose,onConfirm}:{onClose:()=>void;onConfirm:(id:string)=>
     {provider!=='gemini' && <label>HTTPS API endpoint<input className="block w-full" type="url" value={baseUrl} onChange={e=>setBase(e.target.value)} /></label>}
     <label>One-time API key<input className="block w-full" type="password" autoComplete="off" value={secret} onChange={e=>setSecret(e.target.value)} /></label></>}
     {owner ? <ModelPicker credential={credential} model={model} onChange={setModel}/> : <p role="status">Connecting to your session…</p>}
-    <p>Your prompt goes to {destination}. Your provider bills this request to your account.</p>
+    {styleReview
+      ? <p>Choose a model that accepts images. For a selected film style, {destination} receives your brief and the example in one request, then compares frames from your video with that example in a second request. Your provider bills up to two requests.</p>
+      : <p>Your prompt goes to {destination}. Your provider bills this request to your account.</p>}
     {error && <p role="alert">{error}</p>}
     <div className="flex justify-end gap-3"><button type="button" disabled={busy} onClick={onClose}>Cancel</button>
     <button type="button" className="rounded bg-primary p-2 text-primary-foreground" disabled={!owner || busy || !model.trim() || !(secret || keyId)} onClick={async () => {
       if (pending.current) return
       pending.current=true;setBusy(true);setError('')
-      try {const r=await keyRequest({...credential,action:'authorize',model}); onConfirm(r.fundingId)}
+      try {const r=await keyRequest({...credential,action:'authorize',model,styleReview}); onConfirm(r.fundingId)}
       catch(e){setError(e instanceof Error ? e.message : 'Could not prepare key.')}
       finally{pending.current=false;setBusy(false)}
     }}>Generate with my key</button></div></div>

@@ -12,6 +12,7 @@ import httpx
 from app.crypto import ApiKeyRecord, open_api_key
 from app.errors import JobError
 from app.hyperframes.layer_stream import output_chunks, records, storyboard_records
+from app.hyperframes.reference_style import attach_images
 
 HANDOFF = Path("/run/klipmatic-video-keys")
 
@@ -137,7 +138,7 @@ def events(response):
             data.clear()
 
 
-def personal_records(key, prompt, *, output_limit, on_usage, on_text=None, multiline_objects=False, effort=None):
+def personal_records(key, prompt, *, output_limit, on_usage, on_text=None, multiline_objects=False, effort=None, images=()):
     headers = {"Accept-Encoding": "identity"}
     if key.provider == "gemini":
         if not re.fullmatch(r"[\w.-]+", key.model):
@@ -156,11 +157,14 @@ def personal_records(key, prompt, *, output_limit, on_usage, on_text=None, multi
             if httpx.URL(key.base_url).host == "api.openai.com":
                 body["max_completion_tokens"] = body.pop("max_tokens")
                 body["stream_options"] = {"include_usage": True}
+    attach_images(body, key.provider, images)
     try:
         pinned, original = pinned_url(url)
         headers["Host"] = original.netloc.decode()
         with httpx.Client(trust_env=False, timeout=httpx.Timeout(90, connect=12)) as client:
             with client.stream("POST", pinned, headers=headers, json=body, extensions={"sni_hostname": original.host}) as response:
+                if images and response.status_code in (400, 415, 422):
+                    raise JobError("LAYER_PROVIDER_FAILED", "Choose a model that accepts the style reference images.", terminal=True)
                 if response.status_code != 200 or "text/event-stream" not in response.headers.get("content-type", ""):
                     raise JobError("LAYER_PROVIDER_FAILED", "Check the selected model and your provider balance.", terminal=True)
                 chunks = (output_chunks(response, on_usage=on_usage, lines=bounded_lines(response)) if key.provider == "openai_compat"
