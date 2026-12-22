@@ -11,7 +11,12 @@ const deps = vi.hoisted(() => {
   return {
     router: { refresh: vi.fn() },
     channel,
-    supabase: { channel: vi.fn(() => channel), removeChannel: vi.fn() },
+    supabase: {
+      auth: { getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: 'project-owner' } } }) },
+      realtime: { setAuth: vi.fn().mockResolvedValue(undefined) },
+      channel: vi.fn(() => channel),
+      removeChannel: vi.fn(),
+    },
   }
 })
 
@@ -20,13 +25,13 @@ vi.mock('@/lib/supabase/client', () => ({ supabaseBrowser: () => deps.supabase }
 
 afterEach(() => {
   cleanup()
-  deps.router.refresh.mockClear()
-  deps.channel.on.mockClear()
+  vi.clearAllMocks()
   vi.useRealTimers()
 })
 
-test('refreshes for terminal per-candidate and legacy preview jobs', () => {
+test('refreshes for terminal per-candidate and legacy preview jobs', async () => {
   render(<PreviewRenderRefresh projectId="project-1" hasIncompletePreviews />)
+  await act(async () => {})
   const onJobUpdate = deps.channel.on.mock.calls[0]![2]
   onJobUpdate({ new: { type: 'analyze', status: 'done' } })
   onJobUpdate({ new: { type: 'render_candidate_preview', status: 'running' } })
@@ -44,4 +49,17 @@ test('refreshes active previews without Realtime and stops when the active work 
   rerender(<PreviewRenderRefresh projectId="project-1" hasIncompletePreviews={false} />)
   act(() => vi.advanceTimersByTime(6000))
   expect(deps.router.refresh).toHaveBeenCalledOnce()
+})
+
+test('waits for the signed-in owner token before subscribing to job updates', async () => {
+  let finishAuth!: () => void
+  deps.supabase.realtime.setAuth.mockImplementationOnce(() => new Promise<void>(resolve => { finishAuth = resolve }))
+
+  render(<PreviewRenderRefresh projectId="private-project" hasIncompletePreviews />)
+  await act(async () => {})
+
+  expect(deps.channel.subscribe).not.toHaveBeenCalled()
+  expect(deps.supabase.realtime.setAuth).toHaveBeenCalledWith('project-owner')
+  await act(async () => { finishAuth() })
+  expect(deps.channel.subscribe).toHaveBeenCalledOnce()
 })

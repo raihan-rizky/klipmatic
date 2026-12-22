@@ -125,8 +125,12 @@ async function run() {
     editor.search = new URLSearchParams({ project: fixture.projectId, revision: fixture.revisionId })
     await page.goto(editor.href, { waitUntil: 'domcontentloaded', timeout: 35_000 })
     await page.waitForFunction(
-      (selector, ready) => window.klipmaticRealtimeProbe?.subscribed && window.klipmaticRealtimeProbe.pausedPolls > 0 &&
-        document.querySelector(selector) && !document.querySelector(ready),
+      (selector, ready) => {
+        const probe = window.klipmaticRealtimeProbe
+        return probe?.subscribed && probe.pausedPolls > 0 &&
+          (probe.observations.ownerJoins > 0 || probe.observations.ownerRefreshes > 0) &&
+          document.querySelector(selector) && !document.querySelector(ready)
+      },
       wait, layerSelector, readySelector,
     )
     await page.waitForNetworkIdle({ idleTime: 300, timeout: 10_000 })
@@ -157,7 +161,10 @@ async function run() {
     report.status = 'passed'
   } catch (error) {
     if (page && ownerId) {
-      report.socket = await page.evaluate(() => window.klipmaticRealtimeProbe?.observations).catch(() => undefined)
+      report.socket = await page.evaluate(() => ({
+        ...window.klipmaticRealtimeProbe?.observations,
+        hasAuthCookie: /(?:^|;\s*)klipmatic-auth(?:\.\d+)?=/.test(document.cookie),
+      })).catch(() => undefined)
       report.replication = await replicationEvidence(db, ownerId, report.job_id).catch(() => undefined)
       process.stderr.write('Realtime diagnostics ' + JSON.stringify({ socket: report.socket, replication: report.replication }) + '\n')
     }
