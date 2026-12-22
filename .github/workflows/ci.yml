@@ -107,10 +107,15 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: uv sync --locked
         working-directory: apps/downloader
-      - name: TypeScript PostgreSQL tests
+      - name: Prepare the media integration fixtures
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          player="$RUNNER_TEMP/reference-player.js"
+          browser=$(command -v google-chrome || command -v chromium)
+          bun build packages/hyperframes/scripts/style-examples/render-take.ts --target browser --outfile "$player"
+          printf 'KLIPMATIC_REFERENCE_PLAYER=%s\nBROWSER_EXECUTABLE=%s\n' "$player" "$browser" >> "$GITHUB_ENV"
+      - name: TypeScript PostgreSQL and media tests
         run: node .github/ci/vitest-suite.mjs integration run --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/vitest-integration.xml"
-      - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: npm ci --prefix apps/downloader/browser-runtime --ignore-scripts --no-audit --no-fund
       - name: Downloader PostgreSQL and media tests
         run: uv run --locked pytest -v --klipmatic-suite=integration --junitxml="$RUNNER_TEMP/downloader-integration.xml"

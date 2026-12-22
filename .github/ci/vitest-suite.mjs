@@ -32,6 +32,7 @@ const integrationFiles = [
   'packages/db/test/schema.test.ts',
   'packages/db/test/workerJobLimits.test.ts',
   'packages/db/test/workerJobs.test.ts',
+  'packages/hyperframes/test/style-reference-quality.test.mjs',
 ]
 
 const [suite, ...args] = process.argv.slice(2)
