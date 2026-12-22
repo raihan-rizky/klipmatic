@@ -86,22 +86,34 @@ Initial email/password signup confirms accounts immediately; SMTP is not configu
 Configure an SMTP provider and set `GOTRUE_MAILER_AUTOCONFIRM=false` when email
 verification is required. Clipper highlight analysis prefers operator `LLM_*` values when configured. If those are empty, it tries the user's saved API key from Settings. If no usable user key exists, or the selected provider request fails, analysis falls back to the private 9Router GPT-6 Luna configuration described above (`HYPERFRAMES_9ROUTER_*`).
 
-CI runs tests, type checking, the web build, and deployment-command regression
-tests on pushes and pull requests. **Klipmatic Coolify** builds ten images
-from `docker-compose.build.yml` after CI passes for a push to `main` or a
-`release-check/**` branch in this repository. Reserve the release-check branches
-for trusted maintainers. The workflow publishes the images to GHCR under the tested
-commit, then runs a worker probe and a real editor export in an isolated Compose
-project. The version 2 staging receipt records the tested image digests, probe job,
-saved export, MP4 checksum and frame metadata, and the count of server render jobs.
+CI reports Unit, Integration, Database migration, Typecheck and build, and the
+offline worker image smoke on pushes and pull requests. The database check
+resolves the last successful production deployment recorded before CI started.
+It compares a fresh PostgreSQL installation with a seeded upgrade and a second
+run of the production migrator. The job prints the baseline and candidate SHAs.
+
+CI also tests Realtime on affected pull requests with runner-local images and
+an isolated database and browser session. The selection job explains a skip for
+documentation-only PRs. Once the updated workflow has reported on GitHub, set
+the final `test` check from GitHub Actions as required on `main` to enforce
+this policy. Review the repository's bypass settings when applying the rule.
+
+**Klipmatic Coolify** builds ten images from `docker-compose.build.yml` after
+CI passes for a push to `main` or a trusted `release-check/**` branch. The
+workflow publishes the images to GHCR under the tested commit, then verifies
+a worker's live update in the signed-in editor and runs the existing worker probe
+and MP4 export in isolated Compose staging. The version 2 staging receipt
+records the tested image digests, saved export, MP4 checksum and frame metadata.
+The artifact also includes the Realtime result with the release SHA and project.
 
 A push to `candidate-check/**` runs the candidate's release workflow in staging.
 Use it to qualify release workflow changes before merging to `main`. The normal
 CI workflow also runs for the candidate commit, and both checks must pass before
 cutover.
 
-The production job uses the artifact from its own workflow run and requires the
-tested revision on `main`. The server checks the current head and verifies the
+The production job checks both reports from the same staging attempt. It also
+checks that GitHub records the production deployment against the tested revision
+on `main`. The server checks the current head and verifies the
 pulled images against the tested digests. The trigger waits for the application's
 two queue claimers to exit before starting the deployment. In-flight legacy exports
 can finish within their execution deadline during this drain. The trigger sets
@@ -165,11 +177,20 @@ Python 3, the Bun version in `package.json`, installed workspace dependencies,
 and access to the revision-tagged GHCR images. Use a fresh `klipmatic-stage-`
 project name and a staging dotenv file. The check generates disposable credentials
 and uses private networks, volumes and a MinIO bucket. Its browser connects through
-a loopback proxy inside a disposable worker container.
+a loopback proxy inside a disposable worker container. Set
+`KLIPMATIC_WEB_BUNDLE_ORIGIN` to the public `APP_URL` used to build the
+web image so the staging browser can route its Realtime connection to the
+isolated gateway.
 
 ```bash
-bash deploy/run-staging-check.sh "$REVISION" klipmatic-stage-release stage.env
+KLIPMATIC_WEB_BUNDLE_ORIGIN="$APP_URL" KLIPMATIC_REALTIME_REPORT="$PWD/realtime.json" \
+  bash deploy/run-staging-check.sh "$REVISION" klipmatic-stage-release stage.env
 ```
+
+Use `KLIPMATIC_STAGE_MODE=pr` with the checked-out commit SHA to build local
+images and run the Realtime scenario. Both modes require an existing empty
+dotenv file or a staging dotenv file. This output includes the staged revision,
+the job and project IDs, and the phase where validation stopped.
 
 The default `browser-only` profile uses the production image set. The optional
 `KLIPMATIC_RELEASE_PROFILE=browser-compat` profile adds the historical renderer on

@@ -187,6 +187,13 @@ class CoolifyDeploymentTests(unittest.TestCase):
         verify = next(index for index, step in enumerate(steps) if "--verify-staging" in step.get("run", ""))
         production = next(index for index, step in enumerate(steps) if "DEPLOY_KEY" in step.get("env", {}))
         self.assertLess(verify, production)
+        self.assertIn("staging_realtime", steps[verify]["run"])
+        self.assertIn('test "$GITHUB_SHA" = "$DEPLOY_COMMIT"', steps[verify]["run"])
+        self.assertIn('test "$GITHUB_REF" = refs/heads/main', steps[verify]["run"])
+        qualification = next(step for step in jobs["staging-smoke"]["steps"] if step.get("id") == "qualification")
+        self.assertIn("staging_realtime", qualification["run"])
+        upload = next(step for step in jobs["staging-smoke"]["steps"] if "upload-artifact" in step.get("uses", ""))
+        self.assertIn("realtime.json", upload["with"]["path"])
 
     def test_renderer_is_available_only_for_isolated_staging_reference(self):
         runtime = yaml.safe_load((ROOT / "docker-compose.production.yml").read_text(encoding="utf-8"))
@@ -242,11 +249,11 @@ class CoolifyDeploymentTests(unittest.TestCase):
         self.assertIn("source=$CLIPROXY_SESSION_CONFIG_HOST_PATH,target=/source.json", provisioning)
         self.assertIn("source=$HYPERFRAMES_9ROUTER_ENV_FILE,target=/router.env", provisioning)
 
-    def staging_report(self, directory, deployment, storage_exit=0, browser_exit=0):
+    def staging_report(self, directory, deployment, storage_exit=0, browser_exit=0, realtime_exit=0):
         launcher = (ROOT / "deploy/run-staging-check.sh").read_text(encoding="utf-8")
         report_script = launcher.split('> "$work/report.json" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
         return subprocess.run([sys.executable, "-c", report_script, TESTED_COMMIT, deployment,
-                               directory, str(storage_exit), str(browser_exit), 'browser-only'],
+                               directory, str(storage_exit), str(browser_exit), 'browser-only', str(realtime_exit)],
                               text=True, capture_output=True, cwd=ROOT, timeout=15)
 
     def test_staging_storage_timeout_receipt_keeps_the_last_stage_and_probe_job(self):
@@ -280,6 +287,13 @@ class CoolifyDeploymentTests(unittest.TestCase):
                 'fixture_sha256': trigger.BROWSER_FIXTURE_SHA, 'job_ids': {'probe_asset': expected['probe_job_id']}}), encoding='utf-8')
             (root / 'smoke.log').write_text('', encoding='utf-8')
             (root / 'browser.json').write_text(json.dumps(browser), encoding='utf-8')
+            realtime = {
+                'revision': TESTED_COMMIT, 'deployment_id': deployment,
+                'status': 'passed', 'stage': 'editor_ready', 'job_id': expected['probe_job_id'],
+                'project_id': expected['export_id'],
+            }
+            evidence = root / 'realtime.json'
+            evidence.write_text(json.dumps(realtime), encoding='utf-8')
             for assets, jobs, code in (([saved], 0, 0), ([], 0, 1), ([saved], 1, 1), ([{**saved, 'sha256': 'a' * 64}], 0, 1)):
                 with self.subTest(assets=assets, jobs=jobs):
                     (root / 'browser-db.json').write_text(json.dumps({'server_render_jobs': jobs, 'saved_assets': assets}), encoding='utf-8')
@@ -288,6 +302,19 @@ class CoolifyDeploymentTests(unittest.TestCase):
                     if code == 0:
                         self.assertEqual(trigger.verify_staging(json.loads(result.stdout), TESTED_COMMIT, minimum_version=2), fixture['images'])
             (root / 'browser-db.json').write_text(json.dumps({'server_render_jobs': 0, 'saved_assets': [saved]}), encoding='utf-8')
+            failures = (None, {'status': 'failed'}, {'revision': NEWER_COMMIT},
+                        {'deployment_id': 'klipmatic-stage-another'}, {'job_id': None})
+            for change in failures:
+                with self.subTest(realtime=change):
+                    if change is None:
+                        evidence.unlink()
+                    else:
+                        evidence.write_text(json.dumps({**realtime, **change}), encoding='utf-8')
+                    result = self.staging_report(directory, deployment)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(json.loads(result.stdout)['smoke']['stage'], 'realtime.verify')
+            evidence.write_text(json.dumps(realtime), encoding='utf-8')
+            self.assertEqual(self.staging_report(directory, deployment, realtime_exit=124).returncode, 1)
             (root / 'browser.json').write_text(json.dumps({**browser, 'recovery': {**browser['recovery'], 'frame_count': 899}}), encoding='utf-8')
             self.assertEqual(self.staging_report(directory, deployment).returncode, 1)
             (root / 'browser.json').write_text('', encoding='utf-8')
@@ -339,7 +366,7 @@ class CoolifyDeploymentTests(unittest.TestCase):
             credentials_remaining = list(Path(directory).glob("klipmatic-ssh.*"))
             return result, submitted, credentials_remaining
 
-    def test_deploys_the_tested_commit_when_main_has_advanced(self):
+    def test_ssh_command_submits_the_tested_commit(self):
         result, submitted, credentials_remaining = self.run_deployment(0)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(submitted), {"commit": TESTED_COMMIT, "registry_user": "deployment-test",

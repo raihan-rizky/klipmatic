@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Composition } from '../../../../packages/hyperframes/src/layers'
-import { supabaseBrowser } from '@/lib/supabase/client'
+import { subscribeWithSession } from '@/lib/supabase/realtime'
 import type { LayerSceneDto } from '@/lib/hyperframes/layers'
 import { applyLayerDelta, changedLayerFields, hasLayerDelta, isLayerDeltaApplied, layerDelta, layerRequest, LayerRequestError, type LayerDelta } from './layerEditorClient'
 import { rebaseLayerDraft, type LayerDraftRecord, type LayerSaveAttempt } from './layerDraftRecovery'
@@ -234,17 +234,12 @@ export function useLayerEditor(projectId: string, revisionId: string, ownerId?: 
     }
     void refresh()
     const interval = window.setInterval(() => void refresh(), 2000)
-    let unsubscribe: (() => void) | undefined
-    try {
-      const client = supabaseBrowser()
-      const channel = client.channel('layer-jobs:' + revisionId)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'jobs', filter: 'project_id=eq.' + projectId }, () => void refresh())
-        .subscribe()
-      unsubscribe = () => { void client.removeChannel(channel) }
-    } catch { /* The polling path also runs without Supabase Realtime. */ }
+    const unsubscribe = subscribeWithSession(client => client.channel('layer-jobs:' + revisionId)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'jobs', filter: 'project_id=eq.' + projectId }, () => void refresh())
+      .subscribe())
     return () => {
       live.current = false
-      unsubscribe?.()
+      unsubscribe()
       window.clearInterval(interval)
     }
   }, [path, projectId, refresh, revisionId])

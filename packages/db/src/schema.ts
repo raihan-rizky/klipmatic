@@ -559,7 +559,7 @@ export const hyperframeLayerScenes = pgTable('hyperframe_layer_scenes', {
   sequence: bigint('sequence', { mode: 'number' }).notNull().default(0),
   state: text('state').notNull().default('ready'),
   errorMessage: text('error_message'),
-  updatedAt: createdAt(),
+  updatedAt: updatedAt().notNull().defaultNow(),
 }, t => [
   foreignKey({ columns: [t.projectId, t.revisionId], foreignColumns: [hyperframeRevisions.projectId, hyperframeRevisions.id] }).onDelete('cascade'),
   check('hyperframe_layer_scenes_edit_version_check', sql`${t.editVersion} >= 0`),

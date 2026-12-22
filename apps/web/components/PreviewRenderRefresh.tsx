@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { supabaseBrowser } from '@/lib/supabase/client'
+import { subscribeWithSession } from '@/lib/supabase/realtime'
 
 const PREVIEW_JOB_TYPES = new Set(['render_previews', 'render_candidate_preview'])
 
@@ -20,9 +20,8 @@ export function PreviewRenderRefresh({
     const refresh = () => {
       if (!document.hidden) router.refresh()
     }
-    const supabase = supabaseBrowser()
     const interval = window.setInterval(refresh, 3000)
-    const channel = supabase
+    const unsubscribe = subscribeWithSession(supabase => supabase
       .channel(`preview-renders:${projectId}`)
       .on(
         'postgres_changes',
@@ -31,11 +30,11 @@ export function PreviewRenderRefresh({
           if (PREVIEW_JOB_TYPES.has(event.new.type) && ['done', 'failed', 'dead'].includes(event.new.status)) refresh()
         },
       )
-      .subscribe()
+      .subscribe())
 
     return () => {
       window.clearInterval(interval)
-      void supabase.removeChannel(channel)
+      unsubscribe()
     }
   }, [hasIncompletePreviews, projectId, router])
 
