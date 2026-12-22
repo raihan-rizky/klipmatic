@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  deployments: read
   packages: write
 
 concurrency:
@@ -19,16 +20,35 @@ jobs:
     timeout-minutes: 20
     env:
       DEV_ORIGIN: https://klipmatic-dev.abyte.my.id
-      DEV_BASE_WEB_REVISION: ${{ vars.KLIPMATIC_DEV_BASE_WEB_REVISION || '00dc3d72089e9a71c9f9259653f2c664e8adecbf' }}
       DEV_SUPABASE_ANON_KEY: ${{ vars.KLIPMATIC_DEV_SUPABASE_ANON_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check dev build configuration
+      - name: Select the installed production web base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEV_BASE_OVERRIDE: ${{ vars.KLIPMATIC_DEV_BASE_WEB_REVISION }}
         run: |
           test -n "$DEV_SUPABASE_ANON_KEY"
-          [[ "$DEV_BASE_WEB_REVISION" =~ ^[0-9a-f]{40}$ ]]
+          revision="$DEV_BASE_OVERRIDE"
+          if [[ -z "$revision" ]]; then
+            deployments="$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production&ref=main&per_page=15" \
+              --jq '.[] | [.id, .sha] | @tsv')"
+            while IFS=$'\t' read -r id candidate; do
+              [[ -n "$id" ]] || continue
+              status="$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state')"
+              if [[ "$status" == success ]]; then
+                revision="$candidate"
+                break
+              fi
+            done <<< "$deployments"
+          fi
+          if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'Set KLIPMATIC_DEV_BASE_WEB_REVISION to the installed web release SHA.'
+            exit 1
+          fi
+          printf 'DEV_BASE_WEB_REVISION=%s\n' "$revision" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
