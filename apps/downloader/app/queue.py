@@ -65,7 +65,8 @@ def claim_job(conn: psycopg.Connection, worker_id: str, supported_types: tuple[s
     row = conn.execute(
         """
         select id,type,payload,attempts,max_attempts,project_id,user_id,
-          extract(epoch from worker_deadline_at-clock_timestamp()), worker_deadline_seconds(type), worker_wait_ms,
+          extract(epoch from worker_deadline_at-clock_timestamp()),
+          extract(epoch from worker_deadline_at-locked_at)::int, worker_wait_ms,
           worker_deadline_at
         from claim_worker_job(%s,%s::text[])
         """,

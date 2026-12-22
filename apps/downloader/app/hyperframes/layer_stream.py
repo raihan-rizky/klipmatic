@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
-import time
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 
 import httpx
 
@@ -13,6 +14,8 @@ from app.hyperframes.reference_style import attach_images
 from app.providers.llm import GenerationSettings, _request
 
 MAX_RESPONSE_BYTES = 256 * 1024
+PROVIDER_IDLE_SECONDS = 10 * 60
+PROVIDER_RESPONSE_SECONDS = 20 * 60
 EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
 
 
@@ -100,16 +103,49 @@ def usage_total(usage) -> int | None:
     return total if type(total) is int and 0 < total <= 2147483647 else None
 
 
-def output_chunks(response: httpx.Response, on_text: Callable[[], None] | None = None,
-                  on_usage: Callable[[int], None] | None = None, *, lines: Iterable[str] | None = None) -> Iterator[str]:
+@contextmanager
+def stream_response(url, headers, body, *, idle_seconds, response_seconds,
+                    trust_env=True, extensions=None, transport=None):
+    # Drive the async transport from the synchronous worker and cap each wait by the same deadline.
+    with asyncio.Runner() as runner:
+        loop = runner.get_loop()
+
+        async def within_deadline(operation, *args, **kwargs):
+            if loop.time() >= deadline:
+                raise TimeoutError
+            async with asyncio.timeout_at(deadline):
+                return await operation(*args, **kwargs)
+
+        def iterate(chunks):
+            while True:
+                try:
+                    yield runner.run(within_deadline(anext, chunks))
+                except StopAsyncIteration:
+                    return
+
+        client = httpx.AsyncClient(trust_env=trust_env, transport=transport,
+                                   timeout=httpx.Timeout(connect=12, read=idle_seconds, write=90, pool=90))
+        try:
+            request = client.build_request("POST", url, headers=headers, json=body, extensions=extensions)
+            deadline = loop.time() + response_seconds
+            response = runner.run(within_deadline(client.send, request, stream=True))
+            try:
+                yield response, iterate
+            finally:
+                runner.run(response.aclose())
+        finally:
+            runner.run(client.aclose())
+
+
+def output_chunks(response: httpx.Response, lines: Iterable[str], on_text: Callable[[], None] | None = None,
+                  on_usage: Callable[[int], None] | None = None) -> Iterator[str]:
     if "text/event-stream" not in response.headers.get("content-type", ""):
         raise JobError("LAYER_STREAM_UNAVAILABLE", "Layanan generasi tidak mengirim hasil lapisan secara bertahap.", terminal=True)
     data: list[str] = []
     received = 0
-    deadline = time.monotonic() + 240
-    for line in lines if lines is not None else response.iter_lines():
+    for line in lines:
         received += len(line) + 1
-        if received > 8 * 1024 * 1024 or time.monotonic() > deadline:
+        if received > 8 * 1024 * 1024:
             raise JobError("LAYER_STREAM_INCOMPLETE", "Aliran melampaui batas layanan.", terminal=True)
         if line.startswith("data:"):
             data.append(line[5:].removeprefix(" "))
@@ -145,25 +181,23 @@ def output_chunks(response: httpx.Response, on_text: Callable[[], None] | None =
 
 def provider_records(key: ApiKeyRecord, prompt: str, *, effort: str = "max", multiline_objects: bool = False, images=(),
                      output_limit: int = 16384, on_usage: Callable[[int], None] | None = None,
-                     on_text: Callable[[], None] | None = None, http: httpx.Client | None = None) -> Iterator[dict]:
-    if http is None:
-        with httpx.Client(timeout=httpx.Timeout(90, connect=12)) as client:
-            yield from provider_records(key, prompt, effort=effort, multiline_objects=multiline_objects,
-                                        output_limit=output_limit, on_usage=on_usage, on_text=on_text, http=client, images=images)
-        return
+                     on_text: Callable[[], None] | None = None, idle_seconds: float = PROVIDER_IDLE_SECONDS,
+                     response_seconds: float = PROVIDER_RESPONSE_SECONDS,
+                     transport: httpx.AsyncBaseTransport | None = None) -> Iterator[dict]:
     url, headers, body = _request(key, prompt, GenerationSettings(reasoning_effort=effort, max_output_tokens=output_limit))
     body.pop("response_format", None)
     attach_images(body, key.provider, images)
     body["stream"] = True
     body["stream_options"] = {"include_usage": True}
     try:
-        with http.stream("POST", url, headers=headers, json=body) as response:
+        with stream_response(url, headers, body, idle_seconds=idle_seconds, response_seconds=response_seconds,
+                             transport=transport) as (response, iterate):
             if images and response.status_code in (400, 415, 422):
                 raise JobError("LAYER_PROVIDER_FAILED", "The model could not accept the style reference images.", terminal=True)
             if response.status_code != 200:
                 raise JobError("LAYER_PROVIDER_FAILED", "Layanan generasi gagal membuka aliran hasil.", terminal=True)
             decode = storyboard_records if multiline_objects else records
-            chunks = output_chunks(response, on_text, on_usage)
+            chunks = output_chunks(response, iterate(response.aiter_lines()), on_text, on_usage)
             try:
                 yield from decode(chunks)
             except GeneratorExit:
@@ -172,8 +206,10 @@ def provider_records(key: ApiKeyRecord, prompt: str, *, effort: str = "max", mul
                     try:
                         for _ in chunks:
                             pass
-                    except (httpx.HTTPError, ValueError, JobError):
+                    except (httpx.HTTPError, TimeoutError, ValueError, JobError):
                         pass
                 raise
+    except (httpx.TimeoutException, TimeoutError):
+        raise JobError("LAYER_STREAM_INCOMPLETE", "Waktu respons model habis. Lapisan yang sudah siap tetap tersedia.", terminal=True) from None
     except (httpx.HTTPError, ValueError) as error:
         raise JobError("LAYER_STREAM_INCOMPLETE", "Aliran generasi terputus. Lapisan yang sudah siap tetap tersedia.", terminal=True) from error

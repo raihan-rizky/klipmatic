@@ -44,6 +44,7 @@ interface LayerRun {
   targetId?: string
   groupId?: string
   fixedPreset?: boolean
+  refinePrompts?: boolean
   soundEffects?: boolean
   soundGroup?: Pick<Composition['groups'][number], 'id' | 'start' | 'end'>
   moduleCatalog?: ReturnType<typeof compileModuleCatalog>
@@ -280,6 +281,7 @@ export async function startLayerGeneration(tx: TransactionSql, userId: string, p
   const soundGroup = !modular && style && !style.effect ? scene.groups.find(group => group.id === 'preset-style') : undefined
   return enqueueLayerRun(tx, userId, projectId, revisionId, {
     mode: 'scene', prompt: draft.prompt, slots, fixedPreset: !modular && !!style && !style.effect, styleEffect,
+    refinePrompts: draft.refinePrompts !== false,
     soundEffects: draft.soundEffects !== false,
     ...(soundGroup ? { soundGroup: { id: soundGroup.id, start: soundGroup.start, end: soundGroup.end } } : {}),
     ...(modular ? { moduleCatalog: compileModuleCatalog(scene.output, draft.layerPresentation ?? 'grouped', modulePalette(draft)) } : {}),
@@ -377,10 +379,12 @@ export async function promptLayer(sql: Sql, userId: string, projectId: string, r
   const requestKey = input.requestKey
   const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : ''
   if (!prompt || prompt.length > 4000) throw new HyperframeError('INVALID_PROMPT', 'Masukkan instruksi lapisan hingga 4.000 karakter.')
+  if (input.refinePrompts !== undefined && typeof input.refinePrompts !== 'boolean') throw new HyperframeError('INVALID_REQUEST', 'Choose whether to refine prompts.')
   return sql.begin(async tx => {
     const receipt = await reserveRequest(tx, userId, requestKey, 'layers-prompt', { projectId, revisionId, input }, input.fundingId)
-    await lockProject(tx, userId, projectId)
+    const project = await lockProject(tx, userId, projectId)
     if (receipt.result) return receipt.result as { jobId: string; layerId: string }
+    const refinePrompts = (input.refinePrompts ?? project.draft?.refinePrompts) !== false
     const [row] = await tx`select document from hyperframe_layer_scenes where revision_id=${revisionId} and project_id=${projectId} for update`
     if (!row) notFound()
     const doc = row.document as Composition
@@ -391,7 +395,7 @@ export async function promptLayer(sql: Sql, userId: string, projectId: string, r
       if (!slots.length) throw new HyperframeError('EMPTY_STARTER', 'Add a ready layer to this starter before prompting.')
       await authorizeLayerImages(tx as unknown as Sql, userId, projectId, revisionId, { ...doc, layers: slots })
       const jobId = await enqueueLayerRun(tx, userId, projectId, revisionId, {
-        mode: 'change', prompt, groupId: group.id, targetId: group.id, slots,
+        mode: 'change', prompt, refinePrompts, groupId: group.id, targetId: group.id, slots,
       }, [])
       const result = { jobId, layerId: group.id }
       await finishRequest(tx, receipt.id, projectId, result)
@@ -416,7 +420,7 @@ export async function promptLayer(sql: Sql, userId: string, projectId: string, r
     }
     await authorizeLayerImages(tx as unknown as Sql, userId, projectId, revisionId, { ...doc, layers: [slot] })
     const jobId = await enqueueLayerRun(tx, userId, projectId, revisionId, {
-      mode: existing ? 'change' : 'new', prompt, slots: [slot], expected: existing ?? undefined, targetId: existing?.id,
+      mode: existing ? 'change' : 'new', prompt, refinePrompts, slots: [slot], expected: existing ?? undefined, targetId: existing?.id,
     })
     const result = { jobId, layerId: slot.id }
     await finishRequest(tx, receipt.id, projectId, result)

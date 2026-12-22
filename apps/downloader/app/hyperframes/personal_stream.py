@@ -11,7 +11,9 @@ import httpx
 
 from app.crypto import ApiKeyRecord, open_api_key
 from app.errors import JobError
-from app.hyperframes.layer_stream import output_chunks, records, storyboard_records
+from app.hyperframes.layer_stream import (
+    PROVIDER_IDLE_SECONDS, PROVIDER_RESPONSE_SECONDS, output_chunks, records, storyboard_records, stream_response,
+)
 from app.hyperframes.reference_style import attach_images
 
 HANDOFF = Path("/run/klipmatic-video-keys")
@@ -108,15 +110,14 @@ def native_text(events, provider, usage):
                 raise JobError("LAYER_STREAM_INCOMPLETE", "The provider stopped before the scene was complete.", terminal=True)
 
 
-def bounded_lines(response):
+def bounded_lines(response, chunks):
     if response.headers.get("content-encoding", "identity").lower() != "identity":
         raise ValueError("Unexpected stream encoding")
     pending = b""
     size = 0
-    deadline = time.monotonic() + 240
-    for chunk in response.iter_bytes():
+    for chunk in chunks:
         size += len(chunk)
-        if size > 8 * 1024 * 1024 or time.monotonic() > deadline:
+        if size > 8 * 1024 * 1024:
             raise ValueError("Stream limit")
         lines = (pending + chunk).split(b"\n")
         pending = lines.pop()
@@ -128,9 +129,9 @@ def bounded_lines(response):
         yield pending.rstrip(b"\r").decode("utf-8")
 
 
-def events(response):
+def events(lines):
     data = []
-    for line in bounded_lines(response):
+    for line in lines:
         if line.startswith("data:"):
             data.append(line[5:].lstrip())
         elif not line and data:
@@ -138,7 +139,8 @@ def events(response):
             data.clear()
 
 
-def personal_records(key, prompt, *, output_limit, on_usage, on_text=None, multiline_objects=False, effort=None, images=()):
+def personal_records(key, prompt, *, output_limit, on_usage, on_text=None, multiline_objects=False, effort=None, images=(),
+                     idle_seconds=PROVIDER_IDLE_SECONDS, response_seconds=PROVIDER_RESPONSE_SECONDS):
     headers = {"Accept-Encoding": "identity"}
     if key.provider == "gemini":
         if not re.fullmatch(r"[\w.-]+", key.model):
@@ -161,26 +163,34 @@ def personal_records(key, prompt, *, output_limit, on_usage, on_text=None, multi
     try:
         pinned, original = pinned_url(url)
         headers["Host"] = original.netloc.decode()
-        with httpx.Client(trust_env=False, timeout=httpx.Timeout(90, connect=12)) as client:
-            with client.stream("POST", pinned, headers=headers, json=body, extensions={"sni_hostname": original.host}) as response:
-                if images and response.status_code in (400, 415, 422):
-                    raise JobError("LAYER_PROVIDER_FAILED", "Choose a model that accepts the style reference images.", terminal=True)
-                if response.status_code != 200 or "text/event-stream" not in response.headers.get("content-type", ""):
-                    raise JobError("LAYER_PROVIDER_FAILED", "Check the selected model and your provider balance.", terminal=True)
-                chunks = (output_chunks(response, on_usage=on_usage, lines=bounded_lines(response)) if key.provider == "openai_compat"
-                          else native_text(events(response), key.provider, on_usage))
-                def observed():
-                    first = True
-                    for chunk in chunks:
-                        if first and chunk.strip() and on_text:
-                            on_text()
-                            first = False
-                        yield chunk
+        with stream_response(pinned, headers, body, idle_seconds=idle_seconds, response_seconds=response_seconds,
+                             trust_env=False, extensions={"sni_hostname": original.host}) as (response, iterate):
+            if images and response.status_code in (400, 415, 422):
+                raise JobError("LAYER_PROVIDER_FAILED", "Choose a model that accepts the style reference images.", terminal=True)
+            if response.status_code != 200 or "text/event-stream" not in response.headers.get("content-type", ""):
+                raise JobError("LAYER_PROVIDER_FAILED", "Check the selected model and your provider balance.", terminal=True)
+            lines = bounded_lines(response, iterate(response.aiter_bytes()))
+            chunks = (output_chunks(response, lines, on_usage=on_usage) if key.provider == "openai_compat"
+                      else native_text(events(lines), key.provider, on_usage))
+
+            def observed():
+                first = True
+                for chunk in chunks:
+                    if first and chunk.strip() and on_text:
+                        on_text()
+                        first = False
+                    yield chunk
+
+            try:
+                yield from (storyboard_records if multiline_objects else records)(observed())
+            except GeneratorExit:
                 try:
-                    yield from (storyboard_records if multiline_objects else records)(observed())
-                except GeneratorExit:
                     for _ in chunks:
                         pass
-                    raise
+                except (httpx.TimeoutException, TimeoutError):
+                    pass
+                raise
+    except (httpx.TimeoutException, TimeoutError):
+        raise JobError("LAYER_STREAM_INCOMPLETE", "Provider response timed out. Ready layers are saved.", terminal=True) from None
     except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError, AttributeError):
         raise JobError("LAYER_STREAM_INCOMPLETE", "Provider response interrupted. Ready layers are saved.", terminal=True) from None

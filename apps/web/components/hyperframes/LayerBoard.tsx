@@ -391,7 +391,9 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
       uploadedImages.current.set(file, input.assetId)
     }
     await editor.flush()
-    const item = await layerCommand<{ layerId: string }>(editor.path + '/prompt', { ...input, frame, fundingId }).catch(error => {
+    const item = await layerCommand<{ layerId: string }>(editor.path + '/prompt', {
+      ...input, frame, fundingId, refinePrompts: draft.refinePrompts !== false,
+    }).catch(error => {
       if (error instanceof LayerRequestError && ['KEY_REQUIRED','PERSONAL_LIMIT','POOL_PENDING','POOL_FULL'].includes(error.code)) setPersonalEdit(input)
       throw error
     }).finally(() => refreshBalance?.())

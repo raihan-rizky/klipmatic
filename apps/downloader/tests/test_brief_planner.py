@@ -77,6 +77,26 @@ def test_refinement_respects_a_timed_brief_and_output_settings():
     assert "bottom 20%" in portrait
 
 
+def test_refinement_can_be_disabled_without_changing_the_style_or_generation_contract():
+    request = {**REQUEST, "prompt": 'Promote “Klipmatic”.', "referenceArt": 1, "soundEffects": True,
+               "profile": {"id": "doorless-bento-keynote", "version": 1}}
+
+    def prompt(**options):
+        run = {**request, **options}
+        return brief_prompt(run, OUTPUT, None, ["owned-logo"], ["Inter"], "estimate", layer_generation.sound_prompt(run))
+
+    default = prompt()
+    enabled, data = default.rsplit("\nInput: ", 1)
+    disabled, same_data = prompt(refinePrompts=False).rsplit("\nInput: ", 1)
+    assert default == prompt(refinePrompts=True)
+    for creative in ("composed first frame", "carry the motion or visual motif", "Give a camera move a reason",
+                     "Match the selected style's rhythm and sound texture", "Motion Graphics Skill Pack"):
+        assert creative in enabled and creative not in disabled
+    for required in ('"type":"intent"', '"type":"storyboard"', '"type":"sounds"', "real WebGL model", "exact wording"):
+        assert required in disabled
+    assert data == same_data
+
+
 def test_caption_resume_does_not_plan_new_shots():
     request = {**REQUEST, "storyboardPlan": {"scenes": [
         {"id": "close", "name": "Celah merapat", "action": "Penggeser naik", "hasCaption": True, "maxReadingUnits": 5},

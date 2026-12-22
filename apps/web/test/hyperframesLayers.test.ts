@@ -10,11 +10,12 @@ import { MOTION_STYLES } from '../../../packages/hyperframes/src/motion-styles'
 import { renderLayerSnapshot, listSavedVideos, retryLayerExport } from '../lib/hyperframes/exports'
 import { applyPromptResult, createBlankLayerScene, forkLayerScene, getLayerScene, promptLayer, retryLayerRun, saveLayerEdit } from '../lib/hyperframes/layers'
 import { layerDelta } from '../components/hyperframes/layerEditorClient'
-import { createHyperframeProject, getHyperframeProject } from '../lib/hyperframes/projects'
+import { createHyperframeProject, getHyperframeProject, saveHyperframeDraft } from '../lib/hyperframes/projects'
 import { submitHyperframeRevision } from '../lib/hyperframes/revisions'
 import { DEFAULT_DRAFT } from '../lib/hyperframes/types'
 import { validateDraft } from '../lib/hyperframes/validation'
 import { revisionStatus } from '../components/hyperframes/RevisionHistory'
+import { sameDraft } from '../components/hyperframes/useHyperframeProject'
 
 let sql: postgres.Sql
 let owner: string
@@ -41,6 +42,14 @@ test('a motion style is optional and mutually exclusive with starter layouts', (
   ]) expect(() => validateDraft({ ...DEFAULT_DRAFT, ...fields })).toThrow(expect.objectContaining({ code: 'INVALID_STYLE' }))
 })
 
+test('drafts default to prompt refinement and preserve an explicit opt-out', () => {
+  const off = { ...DEFAULT_DRAFT, refinePrompts: false }
+  expect(validateDraft(off)).toEqual(off)
+  expect(sameDraft(DEFAULT_DRAFT, { ...DEFAULT_DRAFT, refinePrompts: true })).toBe(true)
+  expect(sameDraft(DEFAULT_DRAFT, off)).toBe(false)
+  expect(() => validateDraft({ ...DEFAULT_DRAFT, refinePrompts: 'false' })).toThrow(expect.objectContaining({ code: 'INVALID_DRAFT' }))
+})
+
 test.each(Object.entries(exampleFilms))('queues the exact %s film when generating a new version', async (id, film) => {
   const motionStyle = MOTION_STYLES.find(style => style.id === id)
   const selection = motionStyle ? { motionStyleId: motionStyle.id } : { styleProfileId: id }
@@ -51,7 +60,7 @@ test.each(Object.entries(exampleFilms))('queues the exact %s film when generatin
   })
   const [row] = await sql`select request from hyperframe_layer_runs where revision_id=${revisionId}`
   expect(row?.request).toMatchObject({
-    guided: true, actionDirection: true, slots: [], briefPlanner: 1,
+    guided: true, actionDirection: true, refinePrompts: true, slots: [], briefPlanner: 1,
     referenceArt: 1, referenceDigest: film.sourceDigest, profile: { id, version: 1 },
     ...(motionStyle && selection),
   })
@@ -105,15 +114,35 @@ test('a starter prompt captures exactly its current members and leaves the timel
   await saveLayerEdit(sql, owner, projectId, revisionId, { expectedVersion: 0, ...layerDelta(blank.document, {
     ...starter, layers: [...starter.layers, unrelated],
   }) })
+  const off = await saveHyperframeDraft(sql, owner, projectId, { ...DEFAULT_DRAFT, refinePrompts: false }, 0)
+  expect(off.draft.refinePrompts).toBe(false)
   const { layerId: targetId, jobId } = await promptLayer(sql, owner, projectId, revisionId, {
     groupId: 'close-style', prompt: 'Shorten the takeaway', requestKey: randomUUID(),
   })
   expect(targetId).toBe('close-style')
   const [row] = await sql`select r.request from hyperframe_layer_runs r join jobs j on j.payload->>'run_id'=r.id::text where j.id=${jobId}`
+  expect(row?.request.refinePrompts).toBe(false)
   expect(row?.request.slots.map((layer: { id: string }) => layer.id)).toEqual(starter.layers.map(layer => layer.id))
   const working = await getLayerScene(sql, owner, projectId, revisionId)
   expect(working.generation?.byLayer['close-style']?.stage).toBe('queued')
   expect(working.document.layers.map(layer => layer.id)).toContain('other')
+})
+
+test('layer prompts use the current checkbox value and keep it when the run is retried', async () => {
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await createBlankLayerScene(sql, owner, projectId, DEFAULT_DRAFT, randomUUID())
+  const input = { requestKey: randomUUID(), kind: 'text', prompt: 'Add Klipmatic', refinePrompts: false }
+  const { layerId } = await promptLayer(sql, owner, projectId, revisionId, input)
+  const [first] = await sql`select id,request from hyperframe_layer_runs where revision_id=${revisionId}`
+  expect(first?.request).toMatchObject({ refinePrompts: false, prompt: input.prompt })
+  const scene = await getLayerScene(sql, owner, projectId, revisionId)
+  const pending = scene.pending.map(layer => ({ ...layer, status: 'failed' }))
+  await sql`update hyperframe_layer_scenes set pending=${sql.json(JSON.parse(JSON.stringify(pending)))} where revision_id=${revisionId}`
+  await sql`update hyperframe_layer_runs set status='failed' where id=${first!.id}`
+  await saveHyperframeDraft(sql, owner, projectId, { ...DEFAULT_DRAFT, refinePrompts: true }, 0)
+  await retryLayerRun(sql, owner, projectId, revisionId, String(first!.id), randomUUID())
+  const [retry] = await sql`select request from hyperframe_layer_runs where revision_id=${revisionId} order by ordinal desc limit 1`
+  expect(retry?.request).toMatchObject({ refinePrompts: false, slots: [{ id: layerId, kind: 'text' }] })
 })
 
 test('generation with starters freezes the catalog and clones the authored base into a new revision', async () => {
@@ -477,17 +506,18 @@ test('manual snapshots include unsaved edits and remain immutable across saves a
 test('enqueues a catalog profile and a new brief as a blank composition', async () => {
   const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
   const styleProfileId = 'doorless-machine-cutaway-3d'
-  const draft = { ...DEFAULT_DRAFT, prompt: 'A zipper closes from the rear', styleProfileId }
+  const draft = { ...DEFAULT_DRAFT, prompt: 'A zipper closes from the rear', styleProfileId, refinePrompts: false }
   const { revisionId } = await submitHyperframeRevision(sql, owner, projectId, {
     draft, expectedVersion: 0, requestKey: randomUUID(),
   })
   const [row] = await sql`select request from hyperframe_layer_runs where revision_id=${revisionId}`
   expect(row?.request).toMatchObject({
     prompt: draft.prompt, slots: [], guided: true, briefPlanner: 1, profile: { id: styleProfileId, version: 1 },
+    refinePrompts: false, referenceArt: 1,
   })
   const project = await getHyperframeProject(sql, owner, projectId)
-  expect(project.draft).toMatchObject({ styleProfileId })
-  expect(project.revisions[0]?.input).toMatchObject({ styleProfileId })
+  expect(project.draft).toMatchObject({ styleProfileId, refinePrompts: false })
+  expect(project.revisions[0]?.input).toMatchObject({ styleProfileId, refinePrompts: false })
   const scene = await getLayerScene(sql, owner, projectId, revisionId)
   expect(scene.document.layers).toEqual([])
   expect(() => validateDraft({ ...draft, motionStyleId: 'editorial-cutout' })).toThrow(expect.objectContaining({ code: 'INVALID_STYLE' }))
