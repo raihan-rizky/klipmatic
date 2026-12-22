@@ -191,10 +191,22 @@ test('opening a known clip prepares its source again and arrow keys respect boun
   expect(fetchMock).toHaveBeenCalledWith('/api/clips', expect.objectContaining({
     method: 'POST', body: JSON.stringify({ candidateId: candidate3.id, clipId: 'clip-3' }),
   }))
-  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/clips/clip-3'))
+  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/editor?clip=clip-3'))
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowLeft' })
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' })
   expect(onPrevious).toHaveBeenCalledOnce()
+})
+
+test('keeps the source video mounted when the portrait render finishes', () => {
+  const sourcePreviewUrl = '/api/candidates/' + candidate3.id + '/source-file'
+  const portraitUrl = '/api/candidates/' + candidate3.id + '/preview-file'
+  const initial = props({ candidate: { ...candidate3, sourcePreviewUrl } })
+  const { rerender } = render(<CandidatePreviewModal {...initial} />)
+  const video = screen.getByTestId('candidate-preview-video')
+  expect(video).toHaveAttribute('src', sourcePreviewUrl)
+  rerender(<CandidatePreviewModal {...initial} candidate={{ ...initial.candidate, previewUrl: portraitUrl }} />)
+  expect(screen.getByTestId('candidate-preview-video')).toBe(video)
+  expect(video).toHaveAttribute('src', sourcePreviewUrl)
 })
 
 test('pre-rendered candidate plays instantly without creating a clip', () => {
@@ -211,7 +223,7 @@ test('pre-rendered candidate plays instantly without creating a clip', () => {
   )
   expect(screen.getByTestId('candidate-preview-video')).toHaveAttribute('autoplay')
   expect(screen.getByTestId('candidate-preview-video')).toHaveAttribute('playsinline')
-  expect(screen.getByTestId('candidate-preview-media')).toHaveClass('aspect-[9/16]')
+  expect(screen.getByTestId('candidate-preview-media')).toHaveClass('h-[48svh]', 'sm:aspect-[9/16]')
   expect(screen.queryByRole('button', { name: /Putar preview/i })).toBeNull()
   expect(fetchMock).not.toHaveBeenCalled()
 })

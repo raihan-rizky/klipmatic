@@ -8,12 +8,13 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+
 from app import ytdlp
 from app.errors import JobError, StaleAttempt
-from app.handlers.fetch_segments import SEGMENT_TTL_DAYS, handle_fetch_segments
+from app.handlers.fetch_segments import handle_fetch_segments
 from app.providers.transcription import TranscriptResult, Word
 from app.queue import Job
-
+from app.segment_cache import SEGMENT_TTL_DAYS
 from tests.pipeline_fakes import batch_options, claimed_job
 
 
@@ -582,7 +583,7 @@ def test_precision_upload_from_stale_worker_cannot_replace_pointer(conn, deps):
             extract_audio=lambda src, dest, **kwargs: dest.write_bytes(b'audio'))
     conn.rollback()
     assert conn.execute('select precision_transcript_key from clips where id=%s', (clip_id,)).fetchone() == (None,)
-    assert _segments(conn, sid) == []
+    assert [(row[0], row[1]) for row in _segments(conn, sid)] == [(Decimal(10), Decimal(80))]
 
 
 def test_clip_range_mismatch_rejected_before_source_or_precision_work(conn, deps):

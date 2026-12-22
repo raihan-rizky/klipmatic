@@ -462,6 +462,7 @@ function simpleTrackCommand(
     | { type: 'deleteClip' }
     | { type: 'moveClip' }
     | { type: 'updateCrop' }
+    | { type: 'setReframe' }
     | { type: 'updateCaptions' }
     | { type: 'setClipStyle' }
     | AssetTimelineCommand
@@ -566,6 +567,10 @@ export function applyTimelineCommand(
   else if (command.type === 'moveClip') changed = moveClip(spec, command)
   else if (command.type === 'updateCrop') {
     changed = { ...spec, crop: { ...spec.crop, ...command.crop } }
+  } else if (command.type === 'setReframe') {
+    const next = normalizeEditSpecV3({ ...spec, reframe: command.reframe }, context)
+    if (command.reframe && !next.reframe) return spec
+    return JSON.stringify(next.reframe) === JSON.stringify(spec.reframe) ? spec : next
   } else if (command.type === 'updateCaptions') {
     changed = { ...spec, captions: { ...spec.captions, ...command.captions } }
   } else if (command.type === 'setClipStyle') {

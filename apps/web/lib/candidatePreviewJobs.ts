@@ -1,5 +1,5 @@
 import type { Sql, TransactionSql } from 'postgres'
-import { CandidateNotFoundError, candidatePreviewStatus, type CandidatePreviewStatus, type PipelineJobStatus } from './candidates'
+import { CandidateNotFoundError, candidatePreviewStatus, candidateSourceUrl, type CandidatePreviewStatus, type PipelineJobStatus } from './candidates'
 
 export interface CandidatePreviewJobView {
   candidateId: string
@@ -7,6 +7,8 @@ export interface CandidatePreviewJobView {
   status: CandidatePreviewStatus
   url: string | null
   errorCode: string | null
+  sourceReady?: boolean
+  prerendered?: boolean
 }
 
 interface CandidateRow {
@@ -18,17 +20,21 @@ interface CandidateRow {
   job_id: string | null
   job_status: PipelineJobStatus | null
   error_code: string | null
+  source_ready: boolean
 }
 
 type Db = Sql | TransactionSql
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const INTERACTIVE_PRIORITY = 10
 
-async function ownedCandidate(sql: Db, userId: string, candidateId: string) {
+async function ownedCandidate(sql: Db, userId: string, candidateId: string, allowSource: boolean) {
   if (!UUID.test(candidateId)) throw new CandidateNotFoundError()
   const [candidate] = await sql<CandidateRow[]>`
     select c.id, c.project_id, p.source_id, c.preview_status, c.preview_r2_key,
-      preview.id as job_id, preview.status as job_status, preview.error_code
+      preview.id as job_id, preview.status as job_status, preview.error_code,
+      (${allowSource} and exists (select 1 from media_segments ms where ms.source_id = p.source_id
+        and ms.start_sec = c.start_sec and ms.end_sec = c.end_sec and ms.expires_at > now()
+        and not ms.is_fixture and ms.bytes > 0)) as source_ready
     from clip_candidates c join projects p on p.id = c.project_id
     left join lateral (
       select j.id, j.status, j.error_code from jobs j
@@ -43,6 +49,10 @@ async function ownedCandidate(sql: Db, userId: string, candidateId: string) {
 }
 
 function view(candidate: CandidateRow): CandidatePreviewJobView {
+  if (candidate.source_ready && !(candidate.preview_status === 'ready' && candidate.preview_r2_key)) {
+    return { candidateId: candidate.id, jobId: candidate.job_id, status: 'ready',
+      url: candidateSourceUrl(candidate.id), errorCode: null, sourceReady: true, prerendered: false }
+  }
   const status = candidatePreviewStatus(candidate.preview_status, candidate.job_status)
   return {
     candidateId: candidate.id,
@@ -53,13 +63,13 @@ function view(candidate: CandidateRow): CandidatePreviewJobView {
   }
 }
 
-export async function loadCandidatePreviewJob(sql: Sql, userId: string, candidateId: string) {
-  return view(await ownedCandidate(sql, userId, candidateId))
+export async function loadCandidatePreviewJob(sql: Sql, userId: string, candidateId: string, allowSource = false) {
+  return view(await ownedCandidate(sql, userId, candidateId, allowSource))
 }
 
-export async function requestCandidatePreview(sql: Sql, userId: string, candidateId: string) {
+export async function requestCandidatePreview(sql: Sql, userId: string, candidateId: string, allowSource = false) {
   return sql.begin(async tx => {
-    const candidate = await ownedCandidate(tx, userId, candidateId)
+    const candidate = await ownedCandidate(tx, userId, candidateId, allowSource)
     if (candidate.preview_status === 'ready') return view(candidate)
     if (!candidate.job_id && candidate.preview_status !== 'deferred') throw new CandidateNotFoundError()
 
@@ -79,6 +89,6 @@ export async function requestCandidatePreview(sql: Sql, userId: string, candidat
       await tx`update jobs set priority = ${INTERACTIVE_PRIORITY} where id = ${candidate.job_id}
         and status = 'queued' and priority < ${INTERACTIVE_PRIORITY}`
     }
-    return view(await ownedCandidate(tx, userId, candidateId))
+    return view(await ownedCandidate(tx, userId, candidateId, allowSource))
   })
 }

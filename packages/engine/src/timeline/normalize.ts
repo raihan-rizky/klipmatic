@@ -1,6 +1,7 @@
 import { placementAssets, readPlacements } from './placements'
 import { normalizeEditSpec } from '../types'
 import { normalizeClipStyle } from '../clipStyle'
+import { normalizeReframePath } from '../reframe'
 import { createDefaultEditSpecV2, createDefaultEditSpecV3 } from './defaults'
 import { normalizeTransitions } from './transitions'
 import type {
@@ -336,6 +337,12 @@ export function normalizeEditSpecV3(
   const styling = normalizeEditSpec(input)
   const rawCaptions = record(root.captions)
   const clipStyle = context.allowClipStyle === false ? undefined : normalizeClipStyle(root.clipStyle)
+  const rawReframe = record(root.reframe)
+  const reframeAssetId = typeof rawReframe.assetId === 'string' ? rawReframe.assetId : ''
+  const reframePath = !migrateV2 && safeContext.assets[reframeAssetId]?.mediaType === 'video' &&
+    tracks.some(track => track.type === 'video' && track.clips.some(clip => clip.assetId === reframeAssetId))
+    ? normalizeReframePath(rawReframe.path)
+    : undefined
 
   const used = new Set(tracks.flatMap(track => track.clips.map(clip => clip.assetId)))
   const retained = Object.entries(placements).filter(([id]) => used.has(id))
@@ -343,6 +350,7 @@ export function normalizeEditSpecV3(
     version: 3,
     output: styling.output,
     crop: styling.crop,
+    ...(reframePath ? { reframe: { assetId: reframeAssetId, path: reframePath } } : {}),
     ...(clipStyle ? { clipStyle } : {}),
     captions: {
       ...styling.captions,

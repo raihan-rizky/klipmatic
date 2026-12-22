@@ -4,6 +4,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
 from app import ffmpeg
 from app.ffmpeg import extract_audio, sha256_file
 
@@ -204,3 +205,39 @@ def test_crop_vertical_focus_kanan_memilih_sisi_biru(tmp_path: Path):
 
     r, _g, b = _first_pixel_rgb(dest)
     assert b > 150 and r < 80
+
+
+def test_portrait_path_moves_per_frame_and_jumps_without_panning_across_a_cut(tmp_path):
+    source = tmp_path / "source.mp4"
+    dest = tmp_path / "portrait.mp4"
+    subprocess.run([
+        "ffmpeg", "-nostdin", "-loglevel", "error",
+        "-f", "lavfi", "-i", "color=red:s=160x90:r=20:d=2",
+        "-f", "lavfi", "-i", "color=lime:s=160x90:r=20:d=2",
+        "-f", "lavfi", "-i", "color=blue:s=160x90:r=20:d=2",
+        "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+        "-filter_complex", "[0:v][1:v][2:v]hstack=inputs=3",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(source),
+    ], check=True, capture_output=True)
+    path = {
+        "version": 1, "durationSec": 2,
+        "keyframes": [
+            *({"timeSec": index / 238, "x": 0.1 + 0.8 * index / 238} for index in range(239)),
+            {"timeSec": 1.5, "x": 0.1, "cut": True},
+        ],
+    }
+    ffmpeg.crop_vertical_path(source, dest, path)
+    assert _probe_video(dest) == {"codec_name": "h264", "width": 720, "height": 1280}
+    assert _probe(dest)["codec_name"] == "aac"
+
+    def first_pixel(time_sec):
+        raw = subprocess.check_output([
+            "ffmpeg", "-nostdin", "-loglevel", "error", "-ss", str(time_sec), "-i", str(dest),
+            "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+        ])
+        return raw[:3]
+
+    for time_sec, channel in [(0, 0), (0.5, 1), (1.45, 2), (1.5, 0)]:
+        rgb = first_pixel(time_sec)
+        assert rgb[channel] > 150
+        assert all(value < 80 for index, value in enumerate(rgb) if index != channel)

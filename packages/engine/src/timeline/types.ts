@@ -1,6 +1,7 @@
 import type { Composition } from '../../../hyperframes/src/layers'
 import type { EditSpecV1 } from '../types'
 import type { ClipStyle } from '../clipStyle'
+import type { ReframePath } from '../reframe'
 
 export type TrackType = 'video' | 'audio' | 'caption'
 
@@ -117,6 +118,7 @@ export interface EditSpecV3 {
   version: 3
   output: EditSpecV1['output']
   crop: EditSpecV1['crop']
+  reframe?: { assetId: string; path: ReframePath }
   captions: EditSpecV1['captions'] & { positionX: number }
   clipStyle?: ClipStyle
   timeline: {
@@ -191,6 +193,7 @@ export type TimelineCommand =
   | { type: 'deleteTrack'; trackId: string }
   | { type: 'setPrimaryTrack'; trackId: string }
   | { type: 'updateCrop'; crop: Partial<EditSpecV3['crop']> }
+  | { type: 'setReframe'; reframe?: EditSpecV3['reframe'] }
   | { type: 'setClipStyle'; style: ClipStyle | null }
   | {
       type: 'updateCaptions'

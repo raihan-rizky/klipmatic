@@ -1,6 +1,6 @@
 import { DEFAULT_EDIT_SPEC } from '@klipmatic/engine'
 import type { Sql } from 'postgres'
-import { editorHref } from './hyperframes/editorLocation'
+import { editorClipHref, editorHref } from './hyperframes/editorLocation'
 import { UUID } from './hyperframes/errors'
 import { MAX_QUEUE_WAIT_MS, PIPELINE_TYPES } from './projectJobs'
 import { HISTORY_PAGE_SIZE, VIDEO_PLATFORMS, type AnalysisProgress, type HistoryEntry, type HistoryPage, type HistoryView } from './history'
@@ -198,7 +198,8 @@ export async function listHistory(sql: Sql, userId: string, view: HistoryView, a
       case 'clip':
         items.push({
           ...common, kind: 'clip', title: row.title || 'Draf klip', candidateId: row.candidate_id,
-          projectTitle: row.context || (row.candidate_id ? platform : 'HyperFrames'), href: '/clips/' + row.id,
+          projectTitle: row.context || (row.candidate_id ? platform : 'HyperFrames'),
+          href: row.candidate_id ? editorClipHref(row.id) : '/clips/' + row.id,
         })
         break
       case 'editor':

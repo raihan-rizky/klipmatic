@@ -8,20 +8,32 @@ type CropControlsProps = {
   spec: EditSpecV3
   onCommand: (command: TimelineCommand) => void
   onAutoFocus: () => void
+  reframeSuggestion?: NonNullable<EditSpecV3['reframe']>
+  trackingPending?: boolean
 }
 
 const RANGE_CLASS =
-  'h-2 w-full cursor-pointer appearance-none rounded-full bg-surface-soft accent-primary outline-none focus-visible:ring-2 focus-visible:ring-primary'
+  'h-11 w-full cursor-pointer accent-primary outline-none focus-visible:ring-2 focus-visible:ring-primary'
 
-export function CropControls({ spec, onCommand, onAutoFocus }: CropControlsProps) {
+export function CropControls({ spec, onCommand, onAutoFocus, reframeSuggestion, trackingPending }: CropControlsProps) {
+  const track = reframeSuggestion ?? spec.reframe
   return (
     <fieldset className="space-y-5">
       <legend className="text-lg font-black tracking-normal">Crop video</legend>
-      <p className="text-sm leading-6 text-muted">
-        Atur titik fokus agar subjek tetap masuk frame video.
-      </p>
+      {track ? (
+        <div role="group" aria-label="Cara membingkai video" className="grid grid-cols-2 gap-2">
+          <Button type="button" variant={spec.reframe ? 'primary' : 'secondary'} aria-pressed={Boolean(spec.reframe)}
+            className="min-h-11 whitespace-normal" onClick={() => onCommand({ type: 'setReframe', reframe: track })}>
+            Ikuti wajah
+          </Button>
+          <Button type="button" variant={spec.reframe ? 'secondary' : 'primary'} aria-pressed={!spec.reframe}
+            className="min-h-11 whitespace-normal" onClick={() => onCommand({ type: 'setReframe' })}>
+            Atur sendiri
+          </Button>
+        </div>
+      ) : trackingPending ? <p role="status" className="text-sm leading-6 text-muted">Mencari posisi wajah sepanjang klip.</p> : null}
 
-      <div className="space-y-2">
+      {!spec.reframe && <div className="space-y-2">
         <div className="flex items-center justify-between gap-3">
           <label htmlFor="focus-x" className="text-sm font-bold">Fokus horizontal</label>
           <span className="font-mono text-xs text-muted">{Math.round(spec.crop.focusX * 100)}%</span>
@@ -41,7 +53,7 @@ export function CropControls({ spec, onCommand, onAutoFocus }: CropControlsProps
             })
           }
         />
-      </div>
+      </div>}
 
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-3">
@@ -65,10 +77,10 @@ export function CropControls({ spec, onCommand, onAutoFocus }: CropControlsProps
         />
       </div>
 
-      <Button type="button" variant="secondary" className="w-full" onClick={onAutoFocus}>
+      {!track && !trackingPending && <Button type="button" variant="secondary" className="min-h-11 w-full" onClick={onAutoFocus}>
         <ScanFace className="size-4" aria-hidden="true" />
         Deteksi wajah
-      </Button>
+      </Button>}
     </fieldset>
   )
 }

@@ -2,23 +2,15 @@ import { NextResponse } from 'next/server'
 import { ClipNotFoundError, loadClipSegment } from '@/lib/clips'
 import { sql } from '@/lib/db'
 import { errorFields, withRequestLogging } from '@/lib/observability'
-import { signedR2Get } from '@/lib/r2'
 import { currentAppUser } from '@/lib/auth/currentUser'
-import { tierFor } from '@/lib/generation/access'
-
-async function userId(): Promise<string | null> {
-  const user = await currentAppUser()
-  if (!user) return null
-  if (user.operator) return user.id
-  const tier = await tierFor(sql, user.guest)
-  return tier.access && (tier.preview || tier.export) ? user.id : null
-}
+import { canReadClipSource } from '@/lib/clipSourceAccess'
+import { deliverMedia, MediaObjectMissingError } from '@/lib/mediaDelivery'
 
 export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(
   '/api/clips/[id]/segment',
-  async (_request, ctx, log) => {
-  const uid = await userId()
-  if (!uid) {
+  async (request, ctx, log) => {
+  const user = await currentAppUser()
+  if (!user || !await canReadClipSource(sql, user)) {
     return NextResponse.json(
       { error: { code: 'UNAUTHORIZED', message: 'Silakan masuk dulu.' } },
       { status: 401 },
@@ -26,22 +18,20 @@ export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(
   }
 
   try {
-    const segment = await loadClipSegment(sql, uid, (await ctx.params).id)
-    const upstream = await fetch(await signedR2Get(segment.key), {
-      cache: 'no-store',
-    })
-    if (!upstream.ok || !upstream.body) {
-      throw new Error(`R2 mengembalikan status ${upstream.status}`)
+    const { id } = await ctx.params
+    const segment = await loadClipSegment(sql, user.id, id)
+    try {
+      return await deliverMedia(request, { key: segment.key, bytes: segment.bytes, mimeType: 'video/mp4' })
+    } catch (error) {
+      if (!(error instanceof MediaObjectMissingError)) throw error
+      await sql`delete from media_segments ms using clips cl, clip_candidates c, projects p
+        where cl.id = ${id} and cl.candidate_id = c.id and cl.project_id = p.id and p.user_id = ${user.id}
+          and ms.source_id = p.source_id and ms.start_sec = c.start_sec and ms.end_sec = c.end_sec
+          and ms.r2_key = ${segment.key}`
+      throw new ClipNotFoundError()
     }
-    return new NextResponse(upstream.body, {
-      status: 200,
-      headers: {
-        'cache-control': 'private, max-age=3600',
-        'content-length': String(segment.bytes),
-        'content-type': upstream.headers.get('content-type') ?? 'video/mp4',
-      },
-    })
   } catch (error) {
+    if (request.signal.aborted) return new Response(null, { status: 499 })
     if (error instanceof ClipNotFoundError) {
       return NextResponse.json(
         { error: { code: 'NOT_FOUND', message: 'Potongan video tidak ditemukan.' } },
@@ -56,3 +46,5 @@ export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(
   }
   },
 )
+
+export const HEAD = GET

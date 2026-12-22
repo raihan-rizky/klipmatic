@@ -15,6 +15,7 @@ import type { CandidateView } from '@/lib/candidates'
 import { candidatePreviewJob, createPreviewClip, fetchClipPreviewStatus } from '@/lib/candidatePreviewClient'
 import type { CandidatePreviewJobView } from '@/lib/candidatePreviewJobs'
 import { messageFor } from '@/lib/errorMessages'
+import { editorClipHref } from '@/lib/hyperframes/editorLocation'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -67,6 +68,11 @@ function isAbort(error: unknown) {
   return error instanceof DOMException && error.name === 'AbortError'
 }
 
+function availablePreview(candidate: CandidateView): PreviewState {
+  const url = candidate.previewUrl ?? candidate.sourcePreviewUrl
+  return url ? { kind: 'ready', clipId: '', url, prerendered: Boolean(candidate.previewUrl) } : { kind: 'idle' }
+}
+
 export function CandidatePreviewModal({
   candidate,
   open,
@@ -79,11 +85,9 @@ export function CandidatePreviewModal({
   onClipResolved,
 }: CandidatePreviewModalProps) {
   const router = useRouter()
-  const [state, setState] = useState<PreviewState>(() =>
-    candidate.previewUrl
-      ? { kind: 'ready', clipId: '', url: candidate.previewUrl, prerendered: true }
-      : { kind: 'idle' },
-  )
+  const [state, setState] = useState<PreviewState>(() => availablePreview(candidate))
+  const candidateRef = useRef(candidate)
+  candidateRef.current = candidate
   const operationRef = useRef<AbortController | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
 
@@ -102,13 +106,13 @@ export function CandidatePreviewModal({
   }, [stopOperation])
 
   useEffect(() => {
-    if (candidate.previewUrl) {
-      setState({ kind: 'ready', clipId: '', url: candidate.previewUrl, prerendered: true })
-    } else {
-      setState({ kind: 'idle' })
-    }
+    setState(availablePreview(candidateRef.current))
     return stopOperation
-  }, [candidate.id, candidate.previewUrl, open, stopOperation])
+  }, [candidate.id, open, stopOperation])
+
+  useEffect(() => {
+    setState(current => current.kind === 'idle' ? availablePreview(candidateRef.current) : current)
+  }, [candidate.previewUrl, candidate.sourcePreviewUrl])
 
   const poll = useCallback(async (id: string, signal: AbortSignal, firstPreview?: CandidatePreviewJobView) => {
     const scoped = firstPreview !== undefined
@@ -122,7 +126,8 @@ export function CandidatePreviewModal({
         initial = undefined
         if (signal.aborted) return
         if (status.status === 'ready' && status.url) {
-          setState({ kind: 'ready', clipId: clipId ?? '', url: status.url, prerendered: scoped })
+          setState({ kind: 'ready', clipId: clipId ?? '', url: status.url,
+            prerendered: scoped && ('prerendered' in status ? status.prerendered !== false : true) })
           return
         }
         if (status.status === 'failed') {
@@ -199,7 +204,7 @@ export function CandidatePreviewModal({
       const created = await createPreviewClip(candidate.id, operation.signal, clipId ?? undefined)
       if (operation.signal.aborted) return
       onClipResolved(candidate.id, created.clipId)
-      router.push(`/clips/${created.clipId}`)
+      router.push(editorClipHref(created.clipId))
     } catch (error) {
       if (isAbort(error) || operation.signal.aborted) return
       setState({
@@ -253,7 +258,7 @@ export function CandidatePreviewModal({
 
         <div
           data-testid="candidate-preview-media"
-          className="relative mx-auto aspect-[9/16] w-full max-w-sm overflow-hidden bg-black"
+          className="relative mx-auto h-[48svh] max-h-[25rem] w-full overflow-hidden bg-black sm:aspect-[9/16] sm:h-auto sm:max-h-none sm:max-w-sm"
         >
           {state.kind === 'ready' ? (
             <video
@@ -270,7 +275,8 @@ export function CandidatePreviewModal({
               onError={() => setState({
                 kind: 'failed', clipId: state.clipId || initialClipId,
                 message: state.prerendered ? 'Pratinjau tersimpan belum bisa diputar.' : 'Potongan video belum bisa diputar.',
-                recoverPreview: state.prerendered,
+                recoverPreview: state.prerendered || !state.clipId,
+                sourceFallback: !state.prerendered && !state.clipId,
               })}
             />
           ) : (
@@ -294,8 +300,8 @@ export function CandidatePreviewModal({
                 )}
                 {state.kind === 'preparing' && (
                   <div role="status" className="flex items-center gap-3 rounded-lg bg-black/75 px-4 py-3 text-sm font-bold text-white">
-                    <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
-                    Menyiapkan preview...
+                    <LoaderCircle className="size-5 motion-safe:animate-spin" aria-hidden="true" />
+                    Menyiapkan pratinjau…
                   </div>
                 )}
                 {state.kind === 'failed' && (

@@ -48,3 +48,32 @@ test('streams segment bytes through the same-origin route', async () => {
     new Uint8Array([1, 2, 3]),
   )
 })
+
+test('plays a byte range before the whole source segment has loaded', async () => {
+  deps.fetch.mockResolvedValueOnce(new Response(new Uint8Array([2, 3]), {
+    status: 206,
+    headers: { 'content-range': 'bytes 1-2/3' },
+  }))
+  vi.stubGlobal('fetch', deps.fetch)
+  const response = await GET(new Request('http://localhost/api/clips/clip-1/segment', { headers: { range: 'bytes=1-' } }), {
+    params: Promise.resolve({ id: 'clip-1' }),
+  })
+  expect(response.status).toBe(206)
+  expect(response.headers.get('content-range')).toBe('bytes 1-2/3')
+  expect(deps.fetch).toHaveBeenLastCalledWith('https://r2.test/signed', expect.objectContaining({ headers: { Range: 'bytes=1-2' } }))
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([2, 3]))
+})
+
+test('stops an interrupted range request without reporting a storage failure', async () => {
+  const abort = new AbortController()
+  deps.fetch.mockImplementationOnce(() => {
+    abort.abort()
+    return Promise.reject(new DOMException('Canceled', 'AbortError'))
+  })
+  vi.stubGlobal('fetch', deps.fetch)
+  const response = await GET(new Request('http://localhost/api/clips/clip-1/segment', {
+    signal: abort.signal,
+    headers: { range: 'bytes=0-' },
+  }), { params: Promise.resolve({ id: 'clip-1' }) })
+  expect(response.status).toBe(499)
+})

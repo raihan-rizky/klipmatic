@@ -51,13 +51,13 @@ import { useGlobalShortcuts } from '@/components/editor/useGlobalShortcuts'
 import { useEditorAutosave } from '@/components/editor/useEditorAutosave'
 import { useToasts } from '@/components/editor/useToasts'
 import type { ClipEditorPayload } from '@/lib/clipTypes'
+import { createPreviewClip } from '@/lib/candidatePreviewClient'
 import { BUILTIN_MEDIA, getBuiltInAsset } from '@/lib/builtinMedia'
 import { browserExportSupport, exportClipMp4 } from '@/lib/browserExport'
 import { detectFaceFocusX } from '@/lib/faceFocus'
 import { historyHref } from '@/lib/history'
 import { downloadEncodedTimeline, saveEncodedTimeline, type EncodedTimelineExport } from '@/lib/hyperframes/browserSave'
 import { deleteTimelineDraft, readTimelineDrafts, storeTimelineDraft } from '@/lib/hyperframes/browserTimelineDrafts'
-import { loadSegmentObjectUrl } from '@/lib/segmentCache'
 
 type GeneratedMediaRequest = { mediaId: string; savedExport: boolean; requestKey: string; expectedVersion?: number }
 
@@ -76,7 +76,8 @@ export function ClipEditor(props: ClipEditorProps) {
 function ClipEditorSession({ clipId, ownerId, generationEnabled = false, exportMode, promptPanel }: ClipEditorProps) {
   const [payload, setPayload] = useState<ClipEditorPayload | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [mediaUrl, setMediaUrl] = useState<string | null>(null)
+  const [reload, setReload] = useState(0)
+  const [retrying, setRetrying] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -108,9 +109,10 @@ function ClipEditorSession({ clipId, ownerId, generationEnabled = false, exportM
         }
         setError(null)
         setPayload(body)
-        if (body.segment.status === 'pending') pollAgain()
+        if (body.segment.status === 'pending' || (body.segment.status === 'ready' && !body.segment.url)) pollAgain()
       } catch {
         if (!active) return
+        setError('Koneksi ke editor terputus.')
         pollAgain()
       }
     }
@@ -120,36 +122,26 @@ function ClipEditorSession({ clipId, ownerId, generationEnabled = false, exportM
       active = false
       if (pollTimer !== null) window.clearTimeout(pollTimer)
     }
-  }, [clipId])
+  }, [clipId, reload])
 
-  useEffect(() => {
-    if (!payload?.segment.url) return
-    let active = true
-    let objectUrl: string | null = null
-    void loadSegmentObjectUrl(clipId, payload.segment.url)
-      .then((url) => {
-        objectUrl = url
-        if (active) setMediaUrl(url)
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : 'Potongan video gagal dimuat.',
-          )
-        }
-      })
-    return () => {
-      active = false
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
+  async function prepareSegmentAgain() {
+    if (!payload?.clip.candidateId || retrying) return
+    setRetrying(true)
+    try {
+      await createPreviewClip(payload.clip.candidateId, undefined, clipId)
+      setPayload(null)
+      setError(null)
+      setReload(value => value + 1)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Potongan video belum bisa disiapkan.')
+    } finally {
+      setRetrying(false)
     }
-  }, [clipId, payload?.segment.url])
+  }
 
   const view = editorViewState(
     payload,
     payload?.clip.editSpec ?? null,
-    mediaUrl,
     error,
   )
   if (view === 'error') {
@@ -177,7 +169,12 @@ function ClipEditorSession({ clipId, ownerId, generationEnabled = false, exportM
         title={payload?.segment.errorCode === 'SOURCE_FIXTURE' ? 'Media asli tidak tersedia' : 'Segmen video gagal disiapkan'}
         description={payload?.segment.errorCode === 'SOURCE_FIXTURE'
           ? 'Upstream memblokir pengambilan video asli. Fixture lokal tidak dapat diekspor sebagai video asli.'
-          : 'Coba buat ulang klip dari kandidat di halaman project.'}
+          : error ?? 'Siapkan ulang potongan sumber untuk membuka draf ini.'}
+        action={payload?.clip.candidateId && payload.segment.errorCode !== 'SOURCE_FIXTURE' ? (
+          <Button type="button" className="min-h-11" disabled={retrying} onClick={() => void prepareSegmentAgain()}>
+            {retrying ? 'Menyiapkan video…' : 'Siapkan ulang video'}
+          </Button>
+        ) : undefined}
       />
     )
   }
@@ -194,18 +191,9 @@ function ClipEditorSession({ clipId, ownerId, generationEnabled = false, exportM
       />
     )
   }
-  if (view === 'caching') {
-    return (
-      <StatePanel
-        busy
-        title="Mengunduh potongan video"
-        description="Video disimpan sementara di cache browser agar preview dan ekspor lebih cepat."
-      />
-    )
-  }
-
   return (
-    <ReadyClipEditor clipId={clipId} ownerId={ownerId} payload={payload!} mediaUrl={mediaUrl!}
+    <ReadyClipEditor clipId={clipId} ownerId={ownerId} payload={payload!} mediaUrl={payload!.segment.url!}
+      exportPaused={exportMode === 'paused'}
       promptPanel={promptPanel ?? (ownerId && payload?.clip.originRevisionId
         ? <SavedEditorPrompt key={payload.clip.projectId} projectId={payload.clip.projectId} ownerId={ownerId} enabled={generationEnabled} exportMode={exportMode} />
         : undefined)} />
@@ -217,12 +205,14 @@ function ReadyClipEditor({
   ownerId,
   payload,
   mediaUrl,
+  exportPaused,
   promptPanel,
 }: {
   clipId: string
   ownerId?: string
   payload: ClipEditorPayload
   mediaUrl: string
+  exportPaused: boolean
   promptPanel?: ReactNode
 }) {
   const [history, historyDispatch] = useReducer(
@@ -231,6 +221,38 @@ function ReadyClipEditor({
     createEditorHistory,
   )
   const [assets, setAssets] = useState(payload.assets)
+  const [reframeSuggestion, setReframeSuggestion] = useState(payload.reframeSuggestion)
+  const [trackingPending, setTrackingPending] = useState(Boolean(payload.trackingPending))
+  useEffect(() => {
+    if (!payload.trackingPending) return
+    const request = new AbortController()
+    const deadline = Date.now() + 180_000
+    let timer: number | undefined
+
+    async function pollFraming() {
+      try {
+        const response = await fetch(`/api/clips/${clipId}?view=framing`, { signal: request.signal, cache: 'no-store' })
+        if (response.ok) {
+          const result = await response.json() as { pending: boolean; reframeSuggestion?: ClipEditorPayload['reframeSuggestion'] }
+          if (request.signal.aborted) return
+          if (result.reframeSuggestion) setReframeSuggestion(result.reframeSuggestion)
+          if (!result.pending) {
+            setTrackingPending(false)
+            return
+          }
+        } else if (response.status === 401 || response.status === 404) {
+          setTrackingPending(false)
+          return
+        }
+      } catch { /* Retry while the existing preview job settles. */ }
+      if (request.signal.aborted) return
+      if (Date.now() < deadline) timer = window.setTimeout(() => void pollFraming(), 2500)
+      else setTrackingPending(false)
+    }
+
+    void pollFraming()
+    return () => { request.abort(); window.clearTimeout(timer) }
+  }, [clipId, payload.trackingPending])
   const [generatedRevisions, setGeneratedRevisions] = useState(payload.generatedRevisions ?? [])
   const [appendPending, setAppendPending] = useState<GeneratedMediaRequest | null>(null)
   const [appendError, setAppendError] = useState<string | null>(null)
@@ -308,10 +330,7 @@ function ReadyClipEditor({
   const transportRef = useRef<TimelineTransport | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const primaryVideoRef = useRef<HTMLVideoElement | null>(null)
-  const initialAssetId = payload.clip.editSpec.timeline.tracks
-    .find((track) => track.id === payload.clip.editSpec.timeline.primaryTrackId)
-    ?.clips[0]?.assetId ?? payload.assets[0]!.id
-  const candidateAssetId = payload.assets.some(asset=>asset.id===initialAssetId) ? initialAssetId : payload.assets[0]!.id
+  const candidateAssetId = (payload.assets.find((asset) => asset.url === mediaUrl) ?? payload.assets[0]!).id
   const assetsRef = useRef(assets)
   assetsRef.current = assets
 
@@ -764,7 +783,7 @@ function ReadyClipEditor({
   }
 
   async function runExport(): Promise<void> {
-    if (exportInProgress.current || auditionStyle !== undefined || autosave.recovery) return
+    if (exportPaused || exportInProgress.current || auditionStyle !== undefined || autosave.recovery) return
     if (payload.segment.status !== 'ready' || payload.segment.isFixture || !mediaUrl) {
       setError(
         payload.segment.errorCode === 'SOURCE_FIXTURE'
@@ -894,6 +913,8 @@ function ReadyClipEditor({
           spec={history.present}
           onCommand={dispatchCommand}
           onAutoFocus={() => void autoFocus()}
+          reframeSuggestion={reframeSuggestion}
+          trackingPending={trackingPending}
         />
       </div> : null}
       {showGeneralControls && !payload.clip.originRevisionId ? <div className="p-5">
@@ -928,7 +949,8 @@ function ReadyClipEditor({
             exportProgress={progress}
             exportSupported={support.supported}
             exportReason={support.reason}
-            exportBlockedReason={autosave.recovery ? 'Selesaikan pemulihan draf sebelum mengekspor.' : auditioning ? 'Terapkan atau batalkan pratinjau gaya.' : undefined}
+            exportBlockedReason={exportPaused ? 'Ekspor sedang dijeda.' : autosave.recovery
+              ? 'Selesaikan pemulihan draf sebelum mengekspor.' : auditioning ? 'Terapkan atau batalkan pratinjau gaya.' : undefined}
             onExport={() => void runExport()}
             generated={Boolean(payload.clip.originRevisionId)}
             returnAction={{
@@ -974,7 +996,6 @@ function ReadyClipEditor({
               auditionStyle={auditionStyle}
               onPlayheadChange={setPlayhead}
               onPlayingChange={setPlaying}
-              onStall={setError}
               onPrimaryVideoChange={(video) => {
                 primaryVideoRef.current = video
               }}

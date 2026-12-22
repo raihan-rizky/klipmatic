@@ -169,6 +169,9 @@ export const clipCandidates = pgTable(
     startSec: numeric('start_sec', { precision: 10, scale: 3 }).notNull(),
     endSec: numeric('end_sec', { precision: 10, scale: 3 }).notNull(),
     score: numeric('score', { precision: 4, scale: 3 }).notNull(),
+    baseScore: numeric('base_score', { precision: 4, scale: 3 }),
+    analysisEvidence: jsonb('analysis_evidence').notNull().default({}),
+    reframePath: jsonb('reframe_path'),
     title: text('title').notNull(),
     hookText: text('hook_text').notNull(),
     reason: text('reason'),
@@ -181,6 +184,9 @@ export const clipCandidates = pgTable(
   },
   (t) => [
     check('clip_candidates_range_chk', sql`${t.endSec} > ${t.startSec}`),
+    check('clip_candidates_base_score_check', sql`${t.baseScore} between 0 and 1`),
+    check('clip_candidates_analysis_evidence_check', sql`jsonb_typeof(${t.analysisEvidence}) = 'object'`),
+    check('clip_candidates_reframe_path_check', sql`jsonb_typeof(${t.reframePath}) = 'object'`),
     check(
       'clip_candidates_thumbnail_status_chk',
       sql`${t.thumbnailStatus} in ('pending','ready','failed')`,
@@ -222,6 +228,7 @@ export const clips = pgTable(
     originExportId: uuid('origin_export_id'),
     editSpec: jsonb('edit_spec').notNull().default({}),
     editVersion: integer('edit_version').notNull().default(0),
+    initializeReframe: boolean('initialize_reframe').notNull().default(false),
     renderStatus: text('render_status').notNull().default('draft'),
     outputR2Key: text('output_r2_key'),
     precisionTranscriptKey: text('precision_transcript_key'),

@@ -60,7 +60,16 @@ FONTS_COPY = 'COPY packages/hyperframes/assets/fonts.json /work/packages/hyperfr
 WORKER_FILES = {
     f'apps/downloader/{path}': f'/work/apps/downloader/{path}'
     for path in (
+        'app/candidate_batch.py',
+        'app/candidate_ranking.py',
+        'app/candidate_tracking.py',
+        'app/ffmpeg.py',
         'app/handlers/analyze.py',
+        'app/handlers/fetch_segments.py',
+        'app/handlers/render_previews.py',
+        'app/prompts/highlights_v2.py',
+        'app/queue.py',
+        'app/segment_cache.py',
         'app/handlers/ingest.py',
         'app/browser_protocol.py',
         'app/hyperframes/brief_art.py',

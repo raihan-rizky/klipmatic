@@ -154,9 +154,9 @@ def run_media_batch(conn, job, url, items, *, limits, session_factory, resolve_m
                 try:
                     output = process(item, path, session)
                     verify(output.path, kind=output.kind, expected_duration=output.duration, session=session)
-                    pipeline_progress(conn, job, 55+(index+1)*40//max(1, len(staged)))
                     publish(item, output, session)
                     recorded.add(item.key)
+                    pipeline_progress(conn, job, 55+(index+1)*40//max(1, len(staged)))
                 except StaleAttempt:
                     raise
                 except Exception as error:  # noqa: BLE001 - failed local processing must reach the queue

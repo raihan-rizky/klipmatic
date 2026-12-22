@@ -3,6 +3,7 @@ import type { Sql } from 'postgres'
 import {
   DEFAULT_EDIT_SPEC,
   normalizeEditSpecV3,
+  normalizeReframePath,
   recommendClipStyle,
   type TimelineContext,
   type TranscriptWord,
@@ -244,7 +245,8 @@ export async function createClipFromCandidate(
 
   return sql.begin(async (tx) => {
     const [candidate] = await tx`
-      select c.id, c.project_id, c.start_sec, c.end_sec, p.source_id
+      select c.id, c.project_id, c.start_sec, c.end_sec, c.base_score, p.source_id,
+        (select provider from transcripts where source_id = p.source_id order by created_at desc, id desc limit 1) as transcript_provider
         from clip_candidates c
         join projects p on p.id = c.project_id
        where c.id = ${candidateId} and p.user_id = ${userId}
@@ -260,12 +262,25 @@ export async function createClipFromCandidate(
       ? (existing.id as string)
       : ((
           await tx`
-            insert into clips (project_id, candidate_id, edit_spec, duration_sec)
+            insert into clips (project_id, candidate_id, edit_spec, duration_sec, initialize_reframe)
             values (${candidate.project_id}, ${candidateId},
                     ${tx.json(jsonValue(DEFAULT_EDIT_SPEC))},
-                    ${Number(candidate.end_sec) - Number(candidate.start_sec)})
+                    ${Number(candidate.end_sec) - Number(candidate.start_sec)},
+                    ${candidate.base_score != null})
             returning id`
         )[0]!.id as string)
+
+    if (candidate.base_score != null) {
+      const previewPayload = tx.json({ candidate_id: candidateId, source_id: String(candidate.source_id) })
+      await tx`
+        insert into jobs (type, payload, project_id, user_id, priority)
+        select 'render_candidate_preview', ${previewPayload}::jsonb, project_id, ${userId}::uuid, 5
+        from clip_candidates where id = ${candidateId} and preview_status = 'deferred'
+        on conflict ((payload->>'candidate_id')) where type = 'render_candidate_preview' and status in ('queued','running')
+        do nothing`
+      await tx`update jobs set priority = 10 where type = 'render_candidate_preview' and status = 'queued'
+        and project_id = ${candidate.project_id} and payload->>'candidate_id' = ${candidateId} and priority < 10`
+    }
 
     const [segment] = await tx`
       select id from media_segments
@@ -274,7 +289,8 @@ export async function createClipFromCandidate(
          and end_sec = ${candidate.end_sec}
          and expires_at > now()
        limit 1`
-    if (segment) return { clipId, jobId: null }
+    const mayRefineCaption = candidate.transcript_provider === 'youtube_caption' || candidate.transcript_provider === 'youtube_transcript_api'
+    if (segment && !mayRefineCaption) return { clipId, jobId: null }
 
     const [activeJob] = await tx`
       select id from jobs
@@ -284,6 +300,11 @@ export async function createClipFromCandidate(
          and payload->>'clip_id' = ${clipId}
        order by created_at desc limit 1`
     if (activeJob) return { clipId, jobId: activeJob.id as string }
+    if (segment) {
+      const [refined] = await tx`select 1 from jobs where project_id = ${candidate.project_id}
+        and type = 'fetch_segments' and payload->>'clip_id' = ${clipId} and status = 'done' limit 1`
+      if (refined) return { clipId, jobId: null }
+    }
 
     const [job] = await tx`
       insert into jobs (type, payload, user_id, project_id, priority)
@@ -324,7 +345,9 @@ export async function loadClipEditor(
   if (generated) return generated
   const [row] = await sql`
     select cl.id, cl.project_id, cl.candidate_id, cl.edit_spec, cl.edit_version, cl.render_status, cl.precision_transcript_key,
-           c.title, c.hook_text, c.start_sec, c.end_sec, p.source_id,
+           cl.initialize_reframe, c.reframe_path, c.title, c.hook_text, c.start_sec, c.end_sec, p.source_id,
+           exists (select 1 from jobs j where j.project_id = p.id and j.type = 'render_candidate_preview'
+             and j.payload->>'candidate_id' = c.id::text and j.status in ('queued','running')) as tracking_pending,
            (
              select ms.r2_key from media_segments ms
               where ms.source_id = p.source_id
@@ -352,7 +375,7 @@ export async function loadClipEditor(
            (
              select t.r2_key from transcripts t
               where t.source_id = p.source_id
-              order by t.created_at desc limit 1
+              order by t.created_at desc, t.id desc limit 1
            ) as transcript_key,
            (
              select j.id from jobs j
@@ -446,6 +469,23 @@ export async function loadClipEditor(
       }))
   }
 
+  const context = timelineContext(row.id, row.start_sec, row.end_sec, candidateAsset.id, assets)
+  const path = normalizeReframePath(row.reframe_path)
+  let editSpec = normalizeEditSpecV3(row.edit_spec, context)
+  let editVersion = Number(row.edit_version)
+  if (row.initialize_reframe && segmentUrl) {
+    const initial = path ? sql.json(jsonValue({ ...editSpec, reframe: { assetId: candidateAsset.id, path } })) : null
+    const [initialized] = await sql`update clips set initialize_reframe = false,
+      edit_spec = case when edit_version = 0 then coalesce(${initial}::jsonb, edit_spec) else edit_spec end
+      where id = ${clipId} and initialize_reframe and exists
+        (select 1 from projects where projects.id = clips.project_id and user_id = ${userId})
+      returning edit_spec, edit_version`
+    const current = initialized ?? (await sql`select edit_spec,edit_version from clips cl join projects p on p.id = cl.project_id
+      where cl.id = ${clipId} and p.user_id = ${userId}`)[0]
+    if (!current) throw new ClipNotFoundError()
+    editSpec = normalizeEditSpecV3(current.edit_spec, context)
+    editVersion = Number(current.edit_version)
+  }
   return {
     clip: {
       id: row.id as string,
@@ -460,24 +500,17 @@ export async function loadClipEditor(
       renderStatus: RENDER_STATUSES.includes(row.render_status)
         ? row.render_status
         : 'draft',
-      editVersion: row.edit_version,
-      editSpec: normalizeEditSpecV3(
-        row.edit_spec,
-        timelineContext(
-          row.id,
-          row.start_sec,
-          row.end_sec,
-          candidateAsset.id,
-          assets,
-        ),
-      ),
+      editVersion,
+      editSpec,
       timingPrecision,
     },
     words,
+    ...(path ? { reframeSuggestion: { assetId: candidateAsset.id, path } } : {}),
+    ...(row.tracking_pending && !path ? { trackingPending: true } : {}),
     segment: {
       status: segmentKey && !segmentFixture
         ? 'ready'
-        : segmentFixture || row.job_status === 'failed' || row.job_status === 'dead'
+        : segmentFixture || !row.job_id || row.job_status === 'done' || row.job_status === 'failed' || row.job_status === 'dead'
           ? 'failed'
           : 'pending',
       url: segmentUrl,
@@ -487,6 +520,21 @@ export async function loadClipEditor(
     },
     assets,
   }
+}
+
+export async function loadClipFraming(sql: Sql, userId: string, clipId: string) {
+  if (!UUID_RE.test(clipId)) throw new ClipNotFoundError()
+  const [row] = await sql`select c.reframe_path, ma.id as asset_id,
+    exists (select 1 from jobs j where j.project_id = p.id and j.type = 'render_candidate_preview'
+      and j.payload->>'candidate_id' = c.id::text and j.status in ('queued','running')) as pending
+    from clips cl join projects p on p.id = cl.project_id
+    join clip_candidates c on c.id = cl.candidate_id and c.project_id = p.id
+    left join media_assets ma on ma.candidate_clip_id = cl.id and ma.user_id = p.user_id
+    where cl.id = ${clipId} and p.user_id = ${userId}`
+  if (!row) throw new ClipNotFoundError()
+  const path = normalizeReframePath(row.reframe_path)
+  return { pending: Boolean(row.pending && !path),
+    ...(path && row.asset_id ? { reframeSuggestion: { assetId: String(row.asset_id), path } } : {}) }
 }
 
 export async function updateClip(

@@ -32,6 +32,7 @@ import {
   loadClipPreview,
   loadClipSegment,
   loadClipEditor,
+  loadClipFraming,
   updateClip,
 } from '../lib/clips'
 
@@ -556,4 +557,29 @@ describe('update edit spec', () => {
     expect(result.editSpec.timeline.tracks.flatMap((track) => track.clips))
       .not.toContainEqual(expect.objectContaining({ assetId: bobAsset!.id }))
   })
+})
+
+test('pins the ready face path once and keeps later suggestions available', async () => {
+  const path = { version: 1, durationSec: 30, keyframes: [{ timeSec: 0, x: 0.25 }] }
+  const [candidate] = await sql`
+    insert into clip_candidates (project_id, start_sec, end_sec, score, base_score, title, hook_text, transcript_slice,
+      preview_status, reframe_path)
+    values (${projectId}, 120, 150, 0.9, 0.9, 'Framing fixture', 'Hook', 'Transcript', 'ready', ${sql.json(path)})
+    returning id`
+  const candidateId = String(candidate!.id)
+  await sql`insert into media_segments (source_id, start_sec, end_sec, r2_key, bytes, expires_at)
+    values (${sourceId}, 120, 150, 'segments/framing.mp4', 20, now() + interval '1 hour')`
+  const { clipId } = await createClipFromCandidate(sql, alice, candidateId)
+  const initial = await loadClipEditor(sql, alice, clipId)
+  const reframe = initial.clip.editSpec.reframe
+  expect(reframe?.path).toEqual(path)
+  expect(initial.clip.editVersion).toBe(0)
+
+  const later = { ...path, keyframes: [{ timeSec: 0, x: 0.75 }] }
+  await sql`update clip_candidates set reframe_path = ${sql.json(later)} where id = ${candidateId}`
+  expect((await loadClipEditor(sql, alice, clipId)).clip.editSpec.reframe).toEqual(reframe)
+  await expect(loadClipFraming(sql, alice, clipId)).resolves.toEqual({
+    pending: false, reframeSuggestion: { assetId: reframe!.assetId, path: later },
+  })
+  await expect(loadClipFraming(sql, bob, clipId)).rejects.toBeInstanceOf(ClipNotFoundError)
 })

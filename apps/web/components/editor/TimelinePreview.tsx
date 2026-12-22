@@ -23,12 +23,11 @@ import { clipStyleMotionKey } from '@/lib/clipStyle/motion'
 import {
   createTimelinePlaybackController,
   type TimelinePlaybackController,
+  type TimelinePlaybackState,
 } from './timelinePlayback'
 import {
   createFrameThrottle,
-  createRafSink,
   type FrameThrottle,
-  type RafSink,
 } from './frameScheduler'
 import {
   CanvasSelectionOverlay,
@@ -45,7 +44,7 @@ type TimelinePreviewProps = {
   auditionStyle?: ClipStyle | null
   onPlayheadChange: (outputTime: number) => void
   onPlayingChange: (playing: boolean) => void
-  onStall: (message: string) => void
+  onStall?: (message: string) => void
   sceneSelection?: {interaction:CanvasSelectionProps; clip:TimelineClip; primary:boolean}
   sceneOverride?: {assetId: string; document: import('../../../../packages/hyperframes/src/layers').Composition}
   errorBanner?: ReactNode
@@ -63,6 +62,14 @@ function formatTime(value: number): string {
   const minutes = Math.floor(totalSeconds / 60)
   const seconds = totalSeconds % 60
   return `${minutes}:${seconds.toString().padStart(2, '0')}`
+}
+
+function playbackStatusText(state: TimelinePlaybackState, firstFrame: boolean): string | null {
+  if (!firstFrame && state !== 'failed') return 'Memuat frame pertama…'
+  if (state === 'buffering') return 'Memuat lanjutan video…'
+  if (state === 'starting') return 'Memulai pemutaran…'
+  if (state === 'seeking') return 'Memuat frame yang dipilih…'
+  return null
 }
 
 export function TimelinePreview({
@@ -92,7 +99,11 @@ export function TimelinePreview({
   useEffect(() => () => scenes.clear(), [scenes])
   const controllerRef = useRef<TimelinePlaybackController | null>(null)
   const reportedTimeRef = useRef(playhead)
-  const [stalled, setStalled] = useState(false)
+  const publishedTimeRef = useRef(playhead)
+  const [transportState, setTransportState] = useState<TimelinePlaybackState>('paused')
+  const transportStateRef = useRef<TimelinePlaybackState>('paused')
+  const [firstFrame, setFirstFrame] = useState(false)
+  const [stalled, setStalled] = useState<string | null>(null)
   const callbacksRef = useRef({
     onPlayheadChange,
     onPlayingChange,
@@ -110,23 +121,27 @@ export function TimelinePreview({
   playingRef.current = playing
   const assetsRef = useRef(assets)
   assetsRef.current = assets
-  const lastActiveRef = useRef<ActiveTimelineItem[]>([])
+  const lastFrameRef = useRef<{ items: ActiveTimelineItem[]; time: number } | null>(null)
+  const hasPaintedRef = useRef(false)
   const drawFrameRef = useRef<
     ((active: ActiveTimelineItem[], outputTime: number) => void) | null
   >(null)
 
-  const sinkRef = useRef<RafSink | null>(null)
-  if (sinkRef.current === null) {
-    sinkRef.current = createRafSink((time) =>
-      callbacksRef.current.onPlayheadChange(time),
-    )
+  const playheadNotifier = useRef<FrameThrottle | null>(null)
+  if (playheadNotifier.current === null) {
+    playheadNotifier.current = createFrameThrottle(() => {
+      const time = reportedTimeRef.current
+      publishedTimeRef.current = time
+      callbacksRef.current.onPlayheadChange(time)
+    }, { minIntervalMs: 50 })
   }
-  useEffect(() => () => sinkRef.current?.dispose(), [])
+  useEffect(() => () => playheadNotifier.current?.cancel(), [])
 
   const gateRef = useRef<FrameThrottle | null>(null)
   if (gateRef.current === null) {
     gateRef.current = createFrameThrottle(() => {
-      drawFrameRef.current?.(lastActiveRef.current, reportedTimeRef.current)
+      const frame = lastFrameRef.current
+      if (frame) drawFrameRef.current?.(frame.items, frame.time)
     }, { minIntervalMs: 33 })
   }
   useEffect(() => () => gateRef.current?.cancel(), [])
@@ -147,15 +162,16 @@ export function TimelinePreview({
             return [{
               clipId: clip.id,
               trackType: track.type,
-              primary:
-                track.type === 'video' &&
-                track.id === spec.timeline.primaryTrackId,
               asset,
               muted: clip.muted,
             }]
           }),
     )
   }, [assets, spec])
+  const mediaSourceKey = useMemo(
+    () => JSON.stringify(mediaEntries.map(({ clipId, asset }) => [clipId, asset.url])),
+    [mediaEntries],
+  )
   const timelineWords = useMemo(
     () => mapWordsToTimeline(words, spec),
     [spec, words],
@@ -248,36 +264,33 @@ export function TimelinePreview({
   }
 
   useEffect(() => {
-    // Harus terisi sebelum controller dibuat: seek awal bisa memicu onFrame
-    // secara sinkron saat paused sehingga frame pertama tidak hilang.
+    transportStateRef.current = 'paused'
+    setTransportState('paused')
+    lastFrameRef.current = null
     drawFrameRef.current = (active, outputTime) => {
       const canvas = canvasRef.current
       if (!canvas) return
       const activeVideo = active.filter((item) => item.trackType === 'video')
-      const layers = activeVideo
-        .flatMap((item) => {
-          const media = scenes.frames.get(item.assetId) ?? mediaPoolRef.current.get(item.clipId)
-          if (media instanceof HTMLVideoElement) {
-            if (
-              media.seeking ||
-              media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
-              media.videoWidth === 0
-            ) return []
-          } else if (media instanceof HTMLImageElement) {
-            if (!media.complete || media.naturalWidth === 0) return []
-          } else if (!(media instanceof HTMLCanvasElement)) return []
-          return [{
-            clipId: item.clipId,
-            media,
-            order: item.order,
-            transform: item.transform,
-            fit: item.fit,
-            opacity: 1,
-            primary:
-              item.trackType === 'video' &&
-              item.trackId === spec.timeline.primaryTrackId,
-          }]
+      const layers = []
+      for (const item of activeVideo) {
+        const media = scenes.frames.get(item.assetId) ?? mediaPoolRef.current.get(item.clipId)
+        if (media instanceof HTMLVideoElement) {
+          if (media.seeking || media.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !media.videoWidth) return
+        } else if (media instanceof HTMLImageElement) {
+          if (!media.complete || !media.naturalWidth) continue
+        } else if (!(media instanceof HTMLCanvasElement)) continue
+        layers.push({
+          clipId: item.clipId,
+          assetId: item.assetId,
+          sourceTime: item.sourceTime,
+          media,
+          order: item.order,
+          transform: item.transform,
+          fit: item.fit,
+          opacity: 1,
+          primary: item.trackId === spec.timeline.primaryTrackId,
         })
+      }
       if (layers.length === 0 && (activeVideo.length > 0 || outputTime >= spec.timeline.duration)) return
       const context = canvas.getContext('2d')
       if (!context) return
@@ -303,6 +316,10 @@ export function TimelinePreview({
         transitionState,
         frame,
       )
+      if (!hasPaintedRef.current) {
+        hasPaintedRef.current = true
+        setFirstFrame(true)
+      }
     }
 
     const ends = new Map(spec.timeline.tracks.flatMap(track => track.clips.map(clip => [clip.id, clip.sourceOut] as const)))
@@ -319,11 +336,19 @@ export function TimelinePreview({
       },
       onTime: (outputTime) => {
         reportedTimeRef.current = outputTime
-        sinkRef.current?.push(outputTime)
+        if (transportStateRef.current === 'playing' && outputTime < spec.timeline.duration) {
+          playheadNotifier.current?.request()
+        } else {
+          playheadNotifier.current?.force()
+        }
       },
       onFrame: (active) => {
-        lastActiveRef.current = active
         const outputTime = active[0]?.outputTime ?? reportedTimeRef.current
+        lastFrameRef.current = { items: active, time: outputTime }
+        const primary = active.find(item => item.trackType === 'video' &&
+          item.trackId === spec.timeline.primaryTrackId && !item.transitionParticipant)
+        const media = primary ? mediaPoolRef.current.get(primary.clipId) : undefined
+        callbacksRef.current.onPrimaryVideoChange?.(media instanceof HTMLVideoElement ? media : null)
         if (playingRef.current) {
           drawFrameRef.current?.(active, outputTime)
         } else {
@@ -331,16 +356,19 @@ export function TimelinePreview({
         }
       },
       onStall: (message) => {
-        setStalled(true)
+        setStalled(message)
         callbacksRef.current.onPlayingChange(false)
-        callbacksRef.current.onStall(message)
+        callbacksRef.current.onStall?.(message)
       },
+      onStateChange: (state) => {
+        transportStateRef.current = state
+        setTransportState(state)
+      },
+      onEnded: () => callbacksRef.current.onPlayingChange(false),
     })
     controllerRef.current = controller
     void controller.seek(playhead).catch(() => undefined)
-    // Kalau controller dibuat ulang saat prop playing masih true (misalnya
-    // karena dependensi memo berubah identitas), transport harus mengikuti
-    // status yang sedang tampil; tanpa ini playback berhenti diam-diam.
+    // Spec changes rebuild the controller while the current Play intent remains active.
     if (playing) {
       void controller.play().catch(() => undefined)
     }
@@ -348,11 +376,14 @@ export function TimelinePreview({
     return () => {
       controller.dispose()
       controllerRef.current = null
+      callbacksRef.current.onPrimaryVideoChange?.(null)
+      playheadNotifier.current?.cancel()
+      gateRef.current?.cancel()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `playing` sengaja
     // dibaca saat controller dibuat ulang supaya transport tidak berhenti;
     // perubahan playing ditangani efek terpisah di bawah.
-  }, [spec, timelineContext, timelineWords])
+  }, [spec, timelineContext, timelineWords, mediaSourceKey])
 
   useEffect(() => {
     gateRef.current?.request()
@@ -362,9 +393,11 @@ export function TimelinePreview({
     const controller = controllerRef.current
     if (!controller) return
     if (playing) {
-      void controller.play()
-        .then(() => setStalled(false))
-        .catch(() => undefined)
+      setStalled(null)
+      for (const media of mediaPoolRef.current.values()) {
+        if (media instanceof HTMLMediaElement && media.error) media.load()
+      }
+      void controller.play().catch(() => undefined)
     } else {
       controller.pause()
     }
@@ -376,20 +409,9 @@ export function TimelinePreview({
     }
   }, [sceneOverride])
 
-  async function retryPlayback(): Promise<void> {
-    const controller = controllerRef.current
-    if (!controller) return
-    await controller.seek(reportedTimeRef.current).catch(() => undefined)
-    try {
-      await controller.play()
-      setStalled(false)
-    } catch {
-      // Tetap stalled; banner tetap tampil.
-    }
-  }
-
   useEffect(() => {
-    if (Math.abs(playhead - reportedTimeRef.current) <= (playing ? 0.04 : 0.00001)) return
+    if (playhead === reportedTimeRef.current || playhead === publishedTimeRef.current) return
+    playheadNotifier.current?.cancel()
     void controllerRef.current?.seek(playhead).catch(() => undefined)
   }, [playhead])
 
@@ -412,30 +434,21 @@ export function TimelinePreview({
   function registerMedia(
     clipId: string,
     media: HTMLMediaElement | HTMLImageElement | null,
-    primary: boolean,
   ): void {
     if (media) {
       mediaPoolRef.current.set(clipId, media)
     } else {
       mediaPoolRef.current.delete(clipId)
     }
-    if (primary) {
-      callbacksRef.current.onPrimaryVideoChange?.(
-        media instanceof HTMLVideoElement ? media : null,
-      )
-    }
   }
 
-  function redrawLoadedFrame(): void {
-    gateRef.current?.force()
-    void controllerRef.current?.seek(playhead).catch(() => undefined)
-  }
+  const playbackStatus = playbackStatusText(transportState, firstFrame)
 
   return (
-    <section className="flex min-h-0 flex-col bg-black" aria-label="Video preview" data-clip-style={styleStatus}>
+    <section className="flex min-h-0 flex-col bg-black" aria-label="Video preview" data-clip-style={styleStatus} data-playback={transportState}>
       <div className="flex min-h-0 flex-1 items-center justify-center p-3 sm:p-5">
         <div
-          className="relative inline-flex max-h-[56vh] max-w-full"
+          className="relative inline-flex max-h-[44svh] max-w-full sm:max-h-[56vh]"
           onDragOver={(event) => {
             if (event.dataTransfer.types.includes('application/x-klipmatic-asset')) {
               event.preventDefault()
@@ -473,7 +486,7 @@ export function TimelinePreview({
             width={spec.output.width}
             height={spec.output.height}
             aria-label={spec.output.width < spec.output.height ? 'Preview video vertikal' : spec.output.width > spec.output.height ? 'Preview video horizontal' : 'Preview video persegi'}
-            className="max-h-[56vh] w-auto max-w-full rounded-lg bg-black shadow-2xl"
+            className="max-h-[44svh] w-auto max-w-full rounded-lg bg-black sm:max-h-[56vh]"
             style={{ aspectRatio: `${spec.output.width} / ${spec.output.height}` }}
           />
           {sceneSelection && (() => {
@@ -507,19 +520,20 @@ export function TimelinePreview({
           {stalled ? (
             <div
               role="alert"
-              className="flex items-center justify-between gap-3 rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/60 bg-danger/10 p-3 text-sm"
             >
-              <span>Video berhenti merespons.</span>
+              <span>{stalled}</span>
               <span className="flex shrink-0 items-center gap-1">
-                <Button type="button" size="sm" variant="secondary" onClick={() => void retryPlayback()}>
+                <Button type="button" size="sm" variant="secondary" className="min-h-11" onClick={() => onPlayingChange(true)}>
                   Coba putar lagi
                 </Button>
                 <Button
                   type="button"
                   size="icon"
                   variant="ghost"
+                  className="size-11"
                   aria-label="Tutup pesan galat"
-                  onClick={() => setStalled(false)}
+                  onClick={() => setStalled(null)}
                 >
                   ×
                 </Button>
@@ -536,11 +550,18 @@ export function TimelinePreview({
         </div>
       ) : null}
 
+      {playbackStatus ? (
+        <p role="status" className="border-t border-white/10 px-3 py-2 text-xs text-foreground">
+          {playbackStatus}
+        </p>
+      ) : null}
+
       <div className="flex items-center gap-3 border-t border-white/10 bg-surface px-3 py-2">
         <Button
           type="button"
           variant="ghost"
           size="icon"
+          className="size-11 shrink-0 sm:size-10"
           aria-label={playing ? 'Jeda preview' : 'Putar preview'}
           onClick={() => onPlayingChange(!playing)}
         >
@@ -569,11 +590,11 @@ export function TimelinePreview({
               callbacksRef.current.onPlayheadChange(next)
             }
           }}
-          className="min-w-0 flex-1 accent-primary"
+          className="min-h-11 min-w-0 flex-1 cursor-pointer accent-primary sm:min-h-0"
         />
       </div>
 
-      <div hidden aria-hidden="true">
+      <div className="sr-only" aria-hidden="true">
         {mediaEntries.map((entry) => {
           const testId = `asset-media-${entry.asset.id.replace(/^asset-/, '')}`
           if (entry.asset.mediaType === 'image') {
@@ -581,37 +602,35 @@ export function TimelinePreview({
               // eslint-disable-next-line @next/next/no-img-element -- hidden decode source for canvas composition.
               <img
                 key={entry.clipId}
-                ref={(media) => registerMedia(entry.clipId, media, false)}
+                ref={(media) => registerMedia(entry.clipId, media)}
                 src={entry.asset.url!}
                 alt=""
                 data-testid={testId}
-                onLoad={redrawLoadedFrame}
+                onLoad={() => gateRef.current?.request()}
               />
             )
           }
           return entry.trackType === 'video' ? (
             <video
               key={entry.clipId}
-              ref={(media) => registerMedia(entry.clipId, media, entry.primary)}
+              ref={(media) => registerMedia(entry.clipId, media)}
               src={entry.asset.url!}
-              preload="auto"
+              preload="none"
               playsInline
               muted
               tabIndex={-1}
               data-testid={testId}
-              onLoadedData={redrawLoadedFrame}
               onSeeked={() => gateRef.current?.request()}
             />
           ) : (
             <audio
               key={entry.clipId}
-              ref={(media) => registerMedia(entry.clipId, media, false)}
+              ref={(media) => registerMedia(entry.clipId, media)}
               src={entry.asset.url!}
-              preload="auto"
+              preload="none"
               muted={entry.muted}
               tabIndex={-1}
               data-testid={testId}
-              onLoadedData={redrawLoadedFrame}
             />
           )
         })}

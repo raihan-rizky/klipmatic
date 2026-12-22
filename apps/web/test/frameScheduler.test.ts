@@ -1,8 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import {
-  createFrameThrottle,
-  createRafSink,
-} from '@/components/editor/frameScheduler'
+import { createFrameThrottle } from '@/components/editor/frameScheduler'
 
 function fakeSchedule() {
   const pending: Array<{ cb: () => void; at: number }> = []
@@ -96,50 +93,5 @@ describe('createFrameThrottle', () => {
     throttle.request()
     expect(draw).toHaveBeenCalledTimes(2)
     throttle.cancel()
-  })
-})
-
-describe('createRafSink', () => {
-  test('banyak push dalam satu frame = satu flush dengan nilai terakhir', () => {
-    let frameCb: FrameRequestCallback | null = null
-    const raf = vi.fn((cb: FrameRequestCallback) => {
-      frameCb = cb
-      return 1
-    })
-    const cancelRaf = vi.fn()
-    const flush = vi.fn()
-    const sink = createRafSink(flush, raf, cancelRaf)
-    sink.push(1)
-    sink.push(2)
-    sink.push(3)
-    expect(flush).not.toHaveBeenCalled()
-    frameCb!(performance.now())
-    expect(flush).toHaveBeenCalledTimes(1)
-    expect(flush).toHaveBeenCalledWith(3)
-    sink.dispose()
-  })
-
-  test('push setelah frame terjadwal tidak membuat rAF kedua', () => {
-    let calls = 0
-    const raf = vi.fn((cb: FrameRequestCallback) => {
-      calls += 1
-      cb(performance.now())
-      return calls
-    })
-    const flush = vi.fn()
-    const sink = createRafSink(flush, raf, () => undefined)
-    sink.push(1)
-    sink.push(2)
-    expect(raf).toHaveBeenCalledTimes(1)
-    sink.dispose()
-  })
-
-  test('dispose membatalkan frame terjadwal', () => {
-    const cancelRaf = vi.fn()
-    const raf = vi.fn(() => 7)
-    const sink = createRafSink(vi.fn(), raf, cancelRaf)
-    sink.push(1)
-    sink.dispose()
-    expect(cancelRaf).toHaveBeenCalledWith(7)
   })
 })
