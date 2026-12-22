@@ -36,12 +36,17 @@ def unfinished(state):
 
 def repair_context(state, direction):
     errors = state["errors"]
+    ready = []
+    for shot in state["outline"]:
+        approved = state["approved"].get(shot["id"])
+        if approved is not None:
+            beat = approved["beat"]
+            ready.append({**shot, **{key: beat[key] for key in ("before", "action", "payoff") if key in beat}})
     return {
         "direction": direction,
         "intent": state.get("intent"),
         "pending": [{**shot, "issue": errors.get(shot["id"])} for shot in unfinished(state)],
-        "ready": [{**shot, "action": state["approved"][shot["id"]]["beat"]["action"]}
-                  for shot in state["outline"] if shot["id"] in state["approved"]],
+        "ready": ready,
         "issue": state.get("issue"),
     }
 
