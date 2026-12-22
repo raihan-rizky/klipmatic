@@ -1,6 +1,6 @@
 # Browser source sessions
 
-Each uncached video attempt creates a clean Chrome profile and a new CLIProxy sticky lease. The worker closes Chrome and MCP after collecting cookies and the user agent. The extractor uses that context and the same verified relay to resolve the media URLs and headers. The worker closes the relay before transferring media directly from the VPS. FFmpeg receives private loopback range endpoints. Signed URLs, cookies and credentials never enter job payloads, public status, object metadata or command-line arguments.
+Each uncached video attempt creates a clean Chrome profile and a verified sticky proxy lease. The worker closes Chrome and MCP after collecting cookies and the user agent. The extractor uses that context and the same verified relay to resolve the media URLs and headers. The worker closes the relay before transferring media directly from the VPS. FFmpeg receives private loopback range endpoints. Signed URLs, cookies and credentials never enter job payloads, public status, object metadata or command-line arguments.
 
 A direct 403, expired handoff or transient network failure returns to the queue. There are three attempts total, with 60 and 300 second delays and any longer Retry-After. Each attempt has two lease allocations within one 120-second bootstrap, including any allocation that fails during its initial probe. An eligible egress failure uses the spare lease only after the browser and relay close. The worker excludes verified egress from earlier allocations, earlier attempts for the same job, and the last lease on the worker. Proxy authentication and configuration failures and unavailable or private sources stop immediately. Manual retry creates one owned replacement job and preserves history.
 
@@ -16,7 +16,26 @@ Store the account configuration on the worker host in a regular mode-0600 file o
 
 Development Compose defaults to the ignored `output/deployment/cliproxy-session.json` path and accepts the same host-path override. Rebuild the worker image after changes to browser helper code or locked dependencies. The app, scripts, tests and packages mount separately so the pinned Node dependencies stay visible.
 
-The JSON keys are `host`, `port`, `usernameTemplate`, `password`, `fingerprintKey`, `ttlSeconds`, and `egressUrl`. Obtain the account's actual sticky username format through CLIProxy's generator. `usernameTemplate` contains exactly one `{session}` placeholder. The verified account uses eight hexadecimal session characters and a 30 minute TTL. Keep the random fingerprint key stable across worker restarts so exclusion history remains comparable. The egress URL must use HTTPS; HTTP is accepted only for the loopback test fixture. Do not guess account suffixes or replace this file with a global HTTP_PROXY.
+Both proxy methods use `fingerprintKey`, `ttlSeconds`, and `egressUrl`. Keep the random fingerprint key stable across worker restarts so exclusion history remains comparable. Use HTTPS for the production egress probe.
+
+CLIProxy account mode uses `host`, `port`, `usernameTemplate`, and `password`. Obtain the sticky username format through the account generator. Replace its session identifier with one `{session}` placeholder. The runtime generates an eight-character hexadecimal identifier per allocation.
+
+For 711Proxy and LokiProxy, add the worker's public IP to both providers' allowlists. Put their generated `/gen` URLs in `proxyApi.primaryUrl` and `proxyApi.fallbackUrl`. Select one HTTP proxy, JSON output, and a sticky session in both dashboards. Copy the 711Proxy rotation link's `key` and `ts` into the private file as strings.
+
+~~~json
+{
+  "proxyApi": {
+    "primaryUrl": "http://711proxy-api-host:8089/gen?zone=custom&ptype=1&region=ID&count=1&proto=http&stype=json&sessType=sticky&sessTime=180&sessAuto=1",
+    "fallbackUrl": "http://lokiproxy-api-host:8089/gen?zone=custom&ptype=1&count=1&proto=http&stype=json&sessType=sticky&sessTime=180&sessAuto=1",
+    "change": { "key": "<rotation-key>", "ts": "<rotation-timestamp>" }
+  },
+  "fingerprintKey": "<existing-fingerprint-key>",
+  "ttlSeconds": 1800,
+  "egressUrl": "https://api.ipify.org/?format=json"
+}
+~~~
+
+On a proxy retry, the worker closes the prior browser and relay before calling `/change` on the 711Proxy slot. It checks the new exit on that same host and port. A failed rotation or a reused exit causes it to request a LokiProxy slot within the same bootstrap deadline. LokiProxy also serves as a fallback when the primary generator is unavailable.
 
 If `allocate_proxy` reports `PROXY_UNAVAILABLE` after CONNECT 200, check that the tunnel completes TLS and returns JSON with an `ip` field. Compare direct and proxied HTTPS to the configured endpoint. Validate any replacement in a disposable worker with the same sticky proxy, browser verification, and the exact media range. A 403 with `phase=downloading` and `response_from=source` comes from the direct media request and follows the worker's queue retry policy.
 
