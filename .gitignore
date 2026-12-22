@@ -12,3 +12,4 @@ __pycache__/
 output/
 apps/web/public/hyperframes-fonts/
 apps/web/public/hyperframes-clip-runtime/
+.gitnexus/

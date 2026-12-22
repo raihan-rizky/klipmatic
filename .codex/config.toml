@@ -1,0 +1,4 @@
+[mcp_servers.gitnexus]
+command = "npx"
+args = ["--yes", "gitnexus@1.6.12", "mcp"]
+startup_timeout_sec = 90

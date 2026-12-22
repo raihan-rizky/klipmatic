@@ -1,0 +1,38 @@
+services:
+  edge:
+    ports: !override
+      - '127.0.0.1:13080:80'
+
+  web:
+    image: ghcr.io/raihan-rizky/klipmatic/web:dev-${DEV_WEB_REVISION:?Set DEV_WEB_REVISION to the dev image commit}
+    ports: !reset []
+    environment:
+      HYPERFRAMES_ENABLED: ${DEV_HYPERFRAMES_ENABLED:-false}
+
+  supabase-gateway:
+    ports: !reset []
+
+  minio:
+    ports: !reset []
+
+  worker:
+    profiles: [jobs]
+    env_file: !reset []
+    environment:
+      WORKER_ID: dev-worker-1
+      WORKER_CONCURRENCY: '1'
+      CLIPROXY_SESSION_CONFIG_FILE: ''
+      UV_ENV_FILE: ''
+    volumes: !override
+      - video-key-handoff:/run/klipmatic-video-keys
+      - model-cache:/cache
+
+  youtube-adapter:
+    profiles: [jobs]
+
+  bgutil-pot:
+    profiles: [jobs]
+
+networks:
+  default: !override
+    driver: bridge

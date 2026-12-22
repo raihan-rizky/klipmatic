@@ -1,4 +1,5 @@
 .env
+.gitnexus
 .env.*
 **/.env
 **/.env.*

@@ -1,5 +1,42 @@
 # Coolify deployment
 
+## Dev web di Dahono
+
+Branch `dev` membangun `ghcr.io/raihan-rizky/klipmatic/web:dev-SHA`. Deploy
+menggunakan project Compose `klipmatic-dev`, dengan database, penyimpanan,
+jaringan dan kredensial tersendiri. `IMAGE_TAG` memilih rilis backend yang
+kompatibel dengan branch dev. `DEV_WEB_REVISION` memilih commit web di branch
+`dev`. Keduanya harus berupa SHA lengkap.
+
+Buat konfigurasi dev sekali dan simpan di luar checkout.
+
+```bash
+install -d -m 0700 /etc/klipmatic-dev
+python3 deploy/init-dev-web.py /etc/klipmatic-dev/compose.env
+```
+
+Salin nilai publik `SUPABASE_ANON_KEY` dari file tersebut ke Actions variable
+`KLIPMATIC_DEV_SUPABASE_ANON_KEY` sebelum push ke `dev`. Tambahkan
+`IMAGE_TAG` dan `DEV_WEB_REVISION` ke file konfigurasi pada VPS. Setelah build
+lulus, pull dan jalankan stack dev dari root checkout `dev`.
+
+```bash
+docker compose -p klipmatic-dev --env-file /etc/klipmatic-dev/compose.env \
+  -f docker-compose.production.yml -f deploy/docker-compose.dev-web.yml pull
+docker compose -p klipmatic-dev --env-file /etc/klipmatic-dev/compose.env \
+  -f docker-compose.production.yml -f deploy/docker-compose.dev-web.yml \
+  up -d --no-build --pull never --wait
+```
+
+Nginx meneruskan hostname dev dari port 80 ke `127.0.0.1:13080`. Pasang
+`deploy/klipmatic-dev-nginx.conf` pada host Dahono, jalankan `nginx -t`, lalu
+reload Nginx. Periksa `/api/health` melalui URL HTTPS dev dan pastikan respons
+menyertakan `X-Klipmatic-Environment: dev`.
+
+Profil default menjalankan web, auth, Realtime, database, penyimpanan dan
+koordinator HyperFrames. Profil Compose `jobs` menambah worker media saat
+kapasitas VPS dan konfigurasi provider dev tersedia.
+
 ## Personal video keys
 
 Apply migration 0022 and start the compatible generation worker before serving personal-key confirmations from the new web image. Both services use the same 4 MiB Docker tmpfs volume at `/run/klipmatic-video-keys` and the installation's existing `BYOK_MASTER_KEY`. The web service checks the filesystem type before accepting a one-time key. The worker consumes the sealed handoff at dispatch and its reaper removes expired handoffs. A creator can re-enter a key lost during a host restart.

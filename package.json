@@ -8,6 +8,8 @@
     "test:watch": "vitest",
     "build": "turbo build",
     "dev": "bun --cwd=apps/web --env-file=../../.env run dev",
+    "gitnexus:index": "npx --yes gitnexus@1.6.12 analyze --index-only",
+    "gitnexus:status": "npx --yes gitnexus@1.6.12 status",
     "typecheck": "turbo typecheck",
     "db:up": "docker compose -f docker-compose.dev.yml up -d",
     "db:down": "docker compose -f docker-compose.dev.yml down -v"

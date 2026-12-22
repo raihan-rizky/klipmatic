@@ -89,6 +89,23 @@ uv run --env-file ../../.env python -m app.worker
 Web tersedia di `http://localhost:3000`, PostgreSQL di port `55432`, dan
 console MinIO di `http://localhost:9001`.
 
+## Dev web dan GitNexus
+
+Branch `dev` membangun image web untuk [Klipmatic Dev](https://klipmatic-dev.abyte.my.id/).
+Konfigurasi VPS ada di [panduan deployment dev](deploy/README.md#dev-web-di-dahono).
+
+GitNexus membuat indeks kode lokal untuk navigasi simbol dan analisis dampak
+perubahan. Jalankan dengan Node.js 22.18+ pada seri 22 atau Node.js 24.11+.
+
+```powershell
+bun run gitnexus:index
+bun run gitnexus:status
+```
+
+Jalankan ulang indeks setelah pindah commit. Konfigurasi MCP GitNexus ada di
+`.codex/config.toml` dan dimuat saat Codex membuka checkout ini sebagai project
+tepercaya. Indeks tersimpan di `.gitnexus/` pada tiap checkout.
+
 ## Default proxy CLIProxy
 
 Isi `HTTP_PROXY` dan `HTTPS_PROXY` di `.env` dengan URL HTTP dari dashboard
