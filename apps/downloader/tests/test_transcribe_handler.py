@@ -65,6 +65,20 @@ def _job(conn, source_id: str, project_id: str, user_id: str) -> Job:
     return claimed_job(conn, 'transcribe', payload, user_id=user_id, project_id=project_id)
 
 
+@pytest.mark.parametrize(("duration_sec", "expected_budget"), [(30, 1800), (3010, 9330), (14401, 43500)])
+def test_transcription_claim_budget_accounts_for_source_duration(conn, duration_sec, expected_budget):
+    user_id = _user(conn)
+    source_id = _ready_source(conn)
+    project_id = _project(conn, user_id, source_id)
+    conn.execute("update sources set duration_sec=%s where id=%s", (duration_sec, source_id))
+    conn.commit()
+
+    job = _job(conn, source_id, project_id, user_id)
+
+    assert job.timeout_seconds == expected_budget
+    assert 0 < job.remaining_seconds <= expected_budget
+
+
 @pytest.fixture
 def deps(tmp_path, monkeypatch):
     monkeypatch.setenv("TRANSCRIBE_CACHE_MODEL", "whisper-large-v3-turbo")

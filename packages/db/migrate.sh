@@ -33,3 +33,4 @@ apply_if_missing "select 1 where to_regclass('public.clip_scene_sources') is not
 apply_if_missing "select 1 from information_schema.columns where table_schema='public' and table_name='video_key_actions' and column_name='allow_style_review'" 0024_style_review_grant
 apply_if_missing "select 1 from information_schema.columns where table_schema='public' and table_name='clips' and column_name='initialize_reframe'" 0025_candidate_analysis
 apply_if_missing "select 1 from pg_constraint where conname='generation_timeout_limits' and conrelid='public.generation_policy'::regclass" 0026_generation_timeouts
+apply_if_missing "select 1 where to_regprocedure('public.worker_transcribe_deadline_seconds(numeric)') is not null" 0027_transcription_deadline
