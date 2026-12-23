@@ -20,8 +20,8 @@ PATCH_BASES = {
     ),
 }
 LIVE_WORKER_PATCH_BASE = (
-    'eb9ad5c12750f83c9d9bd20498a3990164dcda40',
-    'sha256:87352e7e5fa46062ac52001783775b85a94f3fdc30dbbd40057259852082ac32',
+    'bcdb7ab87724afc38fbdf265c47babfb6ef19b67',
+    'sha256:482a967e6554adbf48c6540e7d5f375e0558cb9aaf18f7f3ca26205cc1e153d8',
 )
 RUNNING_BASE = '560c391fe0998c9d7c6488ace90c8440c25d084b'
 WORKER_BASE = 'ff61b562f4ea602d41d93793740429992c7fee7b'
@@ -68,6 +68,7 @@ WORKER_FILES = {
         'app/handlers/fetch_segments.py',
         'app/handlers/render_previews.py',
         'app/prompts/highlights_v2.py',
+        'app/providers/local_transcription.py',
         'app/queue.py',
         'app/segment_cache.py',
         'app/handlers/ingest.py',

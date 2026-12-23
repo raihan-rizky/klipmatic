@@ -78,6 +78,17 @@ class CoolifyDeploymentTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIsNone(build_release_image.compact_dockerfile('worker', changes | {path}, base=base))
 
+    def test_transcription_fix_reuses_live_worker_with_one_layer(self):
+        source = 'apps/downloader/app/providers/local_transcription.py'
+        patched = build_release_image.patch_live_worker({source})
+        self.assertIsNotNone(patched)
+        recipe, layers = patched
+        self.assertEqual(layers, 1)
+        self.assertEqual(recipe.splitlines()[0],
+                         f'FROM {trigger.IMAGE_PREFIX}worker@{build_release_image.LIVE_WORKER_PATCH_BASE[1]}')
+        self.assertEqual([line for line in recipe.splitlines() if line.startswith('COPY ')],
+                         [f'COPY {source} /work/{source}'])
+
     def test_vector_contract_update_rebuilds_the_painter_on_the_same_worker_layers(self):
         contract = build_release_image.VECTOR_CONTRACT
         planner = 'apps/downloader/app/hyperframes/brief_art.py'
