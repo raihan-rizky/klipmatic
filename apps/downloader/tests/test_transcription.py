@@ -1,6 +1,8 @@
 import json
 import logging
+import wave
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar
 
 import httpx
@@ -304,7 +306,15 @@ def test_transcribe_default_memakai_backend_lokal_tanpa_api_key(monkeypatch, tmp
     assert result.cost_usd == 0.0
 
 
-def test_local_transcribe_mengubah_word_timestamp_model():
+def _write_audio(path: Path, seconds: int) -> None:
+    with wave.open(str(path), "wb") as audio:
+        audio.setparams((1, 2, 16_000, 0, "NONE", "not compressed"))
+        audio.writeframes(bytes(seconds * 32_000))
+
+
+def test_local_transcribe_mengubah_word_timestamp_model(tmp_path):
+    audio = tmp_path / "clip.wav"
+    _write_audio(audio, 2)
     from app.providers.local_transcription import transcribe_local
 
     class WordToken:
@@ -324,7 +334,45 @@ def test_local_transcribe_mengubah_word_timestamp_model():
         def transcribe(self, audio, **kwargs):
             return iter([Segment()]), type("Info", (), {"language": "id"})()
 
-    result = transcribe_local(Path("audio.opus"), 2, model=Model())
+    result = transcribe_local(audio, 2, model=Model())
     assert result.provider == "local_whisper"
     assert result.cost_usd == 0.0
     assert [word.text for word in result.words] == ["halo", "dunia"]
+
+
+def test_local_transcription_bounds_input_and_keeps_source_word_times(tmp_path, monkeypatch):
+    from app.providers import local_transcription
+
+    monkeypatch.setattr(local_transcription, "WINDOW_SECONDS", 4)
+    monkeypatch.setattr(local_transcription, "OVERLAP_SECONDS", 1)
+    audio = tmp_path / "long-clip.wav"
+    _write_audio(audio, 9)
+
+    windows = [
+        [("opening", 0.3, 0.7), ("before", 3.5, 3.9), ("after", 4.3, 4.7)],
+        [("before", 0.5, 0.9), ("after", 1.3, 1.7), ("middle", 4.6, 4.9), ("tail", 5.2, 5.6)],
+        [("middle", 0.6, 0.9), ("tail", 1.2, 1.6)],
+    ]
+    lengths = []
+
+    class Model:
+        def transcribe(self, samples, *, language, word_timestamps, vad_filter):
+            assert not isinstance(samples, str), "The full file was passed to Whisper."
+            assert word_timestamps and vad_filter and language == "id"
+            tokens = windows[len(lengths)]
+            lengths.append(len(samples))
+            segment = SimpleNamespace(
+                start=tokens[0][1],
+                end=tokens[-1][2],
+                text=" ".join(token[0] for token in tokens),
+                words=[SimpleNamespace(word=text, start=start, end=end) for text, start, end in tokens],
+            )
+            return iter([segment]), SimpleNamespace(language=language)
+
+    result = local_transcription.transcribe_local(audio, 2, env={}, model=Model())
+
+    assert lengths == [80_000, 96_000, 32_000]
+    assert result.text == "opening before after middle tail"
+    assert [word.start for word in result.words] == pytest.approx([0.3, 3.5, 4.3, 7.6, 8.2])
+    assert [word.end for word in result.words] == pytest.approx([0.7, 3.9, 4.7, 7.9, 8.6])
+    assert result.timing_precision == "word"
