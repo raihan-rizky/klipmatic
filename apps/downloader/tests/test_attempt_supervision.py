@@ -127,6 +127,28 @@ def test_renewal_requires_the_original_claim_and_only_refreshes_its_lane(conn, m
     assert row == (job.deadline_at, True)
 
 
+@pytest.mark.parametrize(("timeouts", "connections", "renewed"), [(1, 2, True), (3, 3, False)])
+def test_renewal_retries_transient_connection_timeouts_within_budget(conn, monkeypatch, timeouts, connections, renewed):
+    job_id = enqueue(conn, "transcribe", {})
+    job = claim_job(conn, "worker")
+    assert job.id == job_id
+    attempts = []
+
+    def delayed_connect():
+        attempts.append(None)
+        if len(attempts) <= timeouts:
+            raise psycopg.errors.ConnectionTimeout("temporary database connection timeout")
+        return new_conn()
+
+    monkeypatch.setattr(worker, "_connect", delayed_connect)
+    monkeypatch.setattr(worker.time, "sleep", lambda _: None)
+
+    assert worker._renew_claim(job, ("transcribe",), ("transcribe",)) is renewed
+    assert len(attempts) == connections
+    actual = conn.execute("select worker_deadline_at from jobs where id=%s", (job_id,)).fetchone()
+    assert actual == (job.deadline_at,)
+
+
 def test_reaper_schedules_one_retry_after_supervisor_loses_database(conn, monkeypatch):
     first = enqueue(conn, "analyze", {})
     second = enqueue(conn, "analyze", {})

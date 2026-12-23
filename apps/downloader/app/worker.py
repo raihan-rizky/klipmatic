@@ -215,9 +215,19 @@ def _report_capacity(conn, owner, kinds, eligible, *, ready=True):
     conn.commit()
 
 
+def _connect_for_renewal() -> psycopg.Connection:
+    # Two short retries fit inside the supervisor's renewal acknowledgement deadline.
+    for _ in range(2):
+        try:
+            return _connect()
+        except psycopg.errors.ConnectionTimeout:
+            time.sleep(1)
+    return _connect()
+
+
 def _renew_claim(job: Job, kinds: tuple[str, ...], eligible: tuple[str, ...]) -> bool:
     try:
-        with _connect() as conn:
+        with _connect_for_renewal() as conn:
             row = conn.execute("""update jobs set locked_at=clock_timestamp(), updated_at=clock_timestamp()
                 where id=%s and locked_by=%s and attempts=%s and status='running'
                   and worker_deadline_at=%s and worker_deadline_at > clock_timestamp() returning id""",
