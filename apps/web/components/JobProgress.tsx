@@ -160,6 +160,8 @@ export function JobProgress({ projectId, initialJobId }: { projectId: string; in
   }
 
   const failed = Boolean(job.timeout) || job.status === 'failed' || job.status === 'dead'
+  const scheduledRetry = !failed && job.status === 'queued' && job.phase === 'retry_wait' &&
+    job.errorCode !== null && job.errorCode !== 'JOB_EXECUTION_TIMEOUT' && job.errorCode !== 'WORKER_LOST'
   const currentIndex = PIPELINE_LABELS.indexOf(ANALYSIS_STAGE_LABELS[job.type])
 
   return (
@@ -178,6 +180,9 @@ export function JobProgress({ projectId, initialJobId }: { projectId: string; in
             <span className="font-mono text-sm font-bold text-primary">{job.progress}%</span>
           )}
         </div>
+        {scheduledRetry && <p className="mt-2 text-sm text-muted">
+          Jeda coba ulang biasanya 15 detik. Jika penyedia layanan meminta jeda lebih lama, hitung mundur mengikuti waktu tersebut.
+        </p>}
         {(job.status === 'queued' || job.status === 'running') && <WorkerAvailability snapshot={job.availability} className="mt-2" />}
         {!failed && job.status === 'running' && job.progress > 0 &&
           <Progress className="mt-4" value={job.progress} aria-label="Progres tahap saat ini" />}

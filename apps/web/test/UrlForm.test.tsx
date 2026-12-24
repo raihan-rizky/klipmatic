@@ -91,18 +91,55 @@ test('uses a new request key for an intentional second analysis of the same URL'
   expect(next.requestKey).not.toBe(initial.requestKey)
 })
 
-test('offers sign-in for an anonymous submission and restores the source on return', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(
-    { error: { message: 'Masuk dengan akun terdaftar untuk menganalisis URL.' } }, { status: 401 },
-  )))
+test('starts a guest session and resends the same submission', async () => {
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+    .mockResolvedValueOnce(Response.json({ owner: 'guest-1' }))
+    .mockResolvedValueOnce(Response.json({ projectId: 'project-1', jobId: 'job-1' }, { status: 201 }))
+  vi.stubGlobal('fetch', fetchMock)
+  render(<UrlForm />)
+  fireEvent.change(screen.getByLabelText('Link video'), { target: { value: url } })
+  fireEvent.click(screen.getByRole('button', { name: 'Cari klip terbaik' }))
+
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/projects/project-1?job=job-1'))
+  expect(fetchMock.mock.calls.map(([endpoint]) => endpoint)).toEqual([
+    '/api/projects', '/api/generation', '/api/projects',
+  ])
+  expect(fetchMock.mock.calls[1]![1].method).toBe('POST')
+  expect(fetchMock.mock.calls[2]![1].body).toBe(fetchMock.mock.calls[0]![1].body)
+})
+
+test('offers sign-in when guest access is paused and restores the source on return', async () => {
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+    .mockResolvedValueOnce(Response.json({ error: { code: 'SESSION' } }, { status: 403 }))
+  vi.stubGlobal('fetch', fetchMock)
   const view = render(<UrlForm />)
   fireEvent.change(screen.getByLabelText('Link video'), { target: { value: url } })
   fireEvent.click(screen.getByRole('button', { name: 'Cari klip terbaik' }))
   const signIn = await screen.findByRole('link', { name: 'Masuk untuk lanjut' })
+  expect(fetchMock).toHaveBeenCalledTimes(2)
   expect(signIn).toHaveAttribute('href', '/login')
   signIn.addEventListener('click', event => event.preventDefault())
   fireEvent.click(signIn)
   view.unmount()
   render(<UrlForm />)
   expect(screen.getByLabelText('Link video')).toHaveValue(url)
+})
+
+test('keeps the same submission available after a temporary guest session failure', async () => {
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+    .mockResolvedValueOnce(Response.json({ owner: 'guest-1' }))
+    .mockResolvedValueOnce(Response.json({ projectId: 'project-1', jobId: 'job-1' }, { status: 201 }))
+  vi.stubGlobal('fetch', fetchMock)
+  render(<UrlForm />)
+  fireEvent.change(screen.getByLabelText('Link video'), { target: { value: url } })
+  fireEvent.click(screen.getByRole('button', { name: 'Cari klip terbaik' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Coba lagi' }))
+
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/projects/project-1?job=job-1'))
+  expect(fetchMock.mock.calls[4]![1].body).toBe(fetchMock.mock.calls[0]![1].body)
 })
