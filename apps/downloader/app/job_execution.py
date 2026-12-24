@@ -51,6 +51,9 @@ def record_phase(conn: psycopg.Connection, job: Job, phase: str, *,
         raise
 
 
+SOURCE_LEASE_LIMIT = 6
+
+
 def record_egress(conn: psycopg.Connection, job: Job, fingerprint: str) -> None:
     if not re.fullmatch(r'[a-f0-9]{64}', fingerprint):
         raise ValueError('Invalid egress fingerprint')
@@ -59,7 +62,7 @@ def record_egress(conn: psycopg.Connection, job: Job, fingerprint: str) -> None:
         row = conn.execute('select fingerprints from download_session_state where job_id=%s', (job.id,)).fetchone()
         history = list(row[0]) if row else []
         if fingerprint not in history:
-            if len(history) >= 6:
+            if len(history) >= SOURCE_LEASE_LIMIT:
                 raise ValueError('Egress allocation budget exhausted')
             history.append(fingerprint)
         conn.execute('''insert into download_session_state(job_id,worker_id,fingerprints) values (%s,%s,%s::jsonb)
@@ -80,6 +83,12 @@ def excluded_egress(conn: psycopg.Connection, job: Job) -> tuple[str, ...]:
         union all select jsonb_build_array(fingerprint) from download_worker_state where worker_id=%s''',
         (job.id, job.worker_id)).fetchall()
     return tuple(dict.fromkeys(fp for row in rows for fp in row[0]))
+
+
+def remaining_source_leases(conn: psycopg.Connection, job: Job) -> int:
+    row = conn.execute('select jsonb_array_length(fingerprints) from download_session_state where job_id=%s',
+                       (job.id,)).fetchone()
+    return SOURCE_LEASE_LIMIT - (row[0] if row else 0)
 
 
 def lock_project_attempt(conn, job, *, source_id=None, allow_done=False):
@@ -110,9 +119,20 @@ def start_pipeline_job(conn, job, *, source_id=None):
         raise
 
 
-def pipeline_progress(conn, job, progress, *, phase=None):
+def park_pipeline_job(conn, job, *, reason, retry_at):
+    lock_project_attempt(conn, job, source_id=job.payload.get('source_id'))
+    meta = safe_phase('retry_wait', reason)
+    conn.execute('''update jobs set status='queued', attempts=attempts-1, run_after=%s,
+        locked_by=null,locked_at=null,worker_deadline_at=null,worker_resource_key=null,
+        worker_queue_ready_at=null,queue_checkpoint=0,error_code=null,error_msg=null,
+        execution_meta=%s::jsonb || jsonb_build_object('updated_at',clock_timestamp()),
+        updated_at=clock_timestamp() where id=%s''', (retry_at, json.dumps(meta), job.id))
+    conn.commit()
+
+
+def pipeline_progress(conn, job, progress, *, phase=None, reason=None):
     try:
-        meta = safe_phase(phase) if phase else None
+        meta = safe_phase(phase, reason) if phase else None
         row = conn.execute('''update jobs set progress=%s,locked_at=clock_timestamp(),updated_at=now(),
             execution_meta=case when %s::jsonb is null then execution_meta else
                 %s::jsonb || jsonb_build_object('updated_at',clock_timestamp()) end

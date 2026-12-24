@@ -15,7 +15,7 @@ from uuid import uuid4
 import psycopg
 
 from app.attempt_supervision import supervise_attempt
-from app.errors import JobError, StaleAttempt
+from app.errors import JobDeferred, JobError, StaleAttempt
 from app.observability import (
     bind_context,
     configure_logging,
@@ -89,6 +89,8 @@ def run_claimed(conn: psycopg.Connection, job: Job, handlers: dict[str, Handler]
         handler(conn, job)
         completed = complete_job(conn, job.id, worker_id=worker_id, attempt=job.attempts)
         emit(log, 'job.completed' if completed else 'job.lease_lost', duration_ms=elapsed_ms(started))
+    except JobDeferred:
+        emit(log, 'job.deferred', duration_ms=elapsed_ms(started))
     except StaleAttempt:
         conn.rollback()
         emit(log, 'job.lease_lost', duration_ms=elapsed_ms(started))

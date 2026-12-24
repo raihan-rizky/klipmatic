@@ -74,10 +74,12 @@ class SessionRequest:
     worker_id: str
     url: str = field(repr=False)
     excluded_egress: tuple[str, ...] = field(repr=False)
+    max_allocations: int = 2
 
     def __post_init__(self):
         parsed = urlsplit(self.url)
         if (not self.job_id or not self.worker_id or type(self.attempt) is not int or self.attempt < 1
+                or type(self.max_allocations) is not int or self.max_allocations not in (1, 2)
                 or parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password
                 or any(not re.fullmatch('[a-f0-9]{64}', value) for value in self.excluded_egress)):
             raise ValueError('Invalid claimed source request')
@@ -284,7 +286,8 @@ class BrowserRunner:
             handle = self._handle = BrowserHandle(process, profile_dir)
         payload = {'jobId': request.job_id, 'attempt': request.attempt, 'workerId': request.worker_id,
                    'url': request.url, 'excludedEgress': list(request.excluded_egress), 'profileDir': str(profile_dir),
-                   'deadlineEpochMs': (time.time()+timeout_sec)*1000, 'requireLeaseAck': True}
+                   'maxAllocations': request.max_allocations, 'deadlineEpochMs': (time.time()+timeout_sec)*1000,
+                   'requireLeaseAck': True}
         try:
             frame = handle.call('start', payload, timeout_sec, on_event)
             handle.ready = SessionReady.from_frame(frame, profile_dir, request.url)

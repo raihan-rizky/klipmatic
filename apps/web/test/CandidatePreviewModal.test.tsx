@@ -85,6 +85,12 @@ test('opening shows exact context but does not create a clip until Play', () => 
   expect(fetchMock).not.toHaveBeenCalled()
 })
 
+test('transcript suggestions show their origin without a quality score', () => {
+  render(<CandidatePreviewModal {...props({ candidate: { ...candidate3, analysisOrigin: 'transcript_fallback' } })} />)
+  expect(screen.getByText('Saran dari transkrip')).toBeVisible()
+  expect(screen.queryByLabelText('skor 91')).toBeNull()
+})
+
 test('Play creates clip, polls ready, and never autoplays', async () => {
   const onClipResolved = vi.fn()
   fetchMock
@@ -228,26 +234,48 @@ test('pre-rendered candidate plays instantly without creating a clip', () => {
   expect(fetchMock).not.toHaveBeenCalled()
 })
 
-test('a failed pre-rendered file offers playback from the saved clip segment', async () => {
+test('a broken portrait automatically plays the authorized original once and stays on the candidate', () => {
+  const sourcePreviewUrl = `/api/candidates/${candidate3.id}/source-file`
   const candidate: CandidateView = {
     ...candidate3, savedClipId: 'clip-3', previewStatus: 'ready',
-    previewUrl: '/api/candidates/candidate-3/preview-file',
+    previewUrl: '/api/candidates/candidate-3/preview-file', sourcePreviewUrl,
   }
-  fetchMock
-    .mockImplementationOnce(() => jsonResponse({ clipId: 'clip-3', jobId: 'fetch-3' }, 201))
-    .mockImplementationOnce(() => jsonResponse({
-      clipId: 'clip-3', status: 'ready', url: '/api/clips/clip-3/segment',
-      prerendered: false, jobId: 'fetch-3', errorCode: null,
-    }))
   render(<CandidatePreviewModal {...props({ candidate, initialClipId: 'clip-3' })} />)
   fireEvent.error(screen.getByTestId('candidate-preview-video'))
-  fireEvent.click(screen.getByRole('button', { name: 'Siapkan pratinjau' }))
+  const fallback = screen.getByTestId('candidate-preview-video')
+  expect(fallback).toHaveAttribute('src', sourcePreviewUrl)
+  expect(fallback).toHaveAttribute('autoplay')
+  expect(screen.getByRole('dialog', { name: candidate.title })).toBeVisible()
+  fireEvent.error(fallback)
+  expect(screen.queryByTestId('candidate-preview-video')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Siapkan pratinjau' })).toBeEnabled()
+  expect(fetchMock).not.toHaveBeenCalled()
+})
 
-  expect(await screen.findByTestId('candidate-preview-video')).toHaveAttribute('src', '/api/clips/clip-3/segment')
-  expect(fetchMock).toHaveBeenCalledWith('/api/clips', expect.objectContaining({
-    body: JSON.stringify({ candidateId: candidate.id, clipId: 'clip-3' }),
-  }))
-  expect(fetchMock).toHaveBeenCalledWith('/api/clips/clip-3/preview?source=segment', expect.anything())
+test('a failed portrait preparation discovers an authorized original that became available', async () => {
+  const target = `/api/candidates/${candidate3.id}/preview`
+  fetchMock
+    .mockImplementationOnce(() => jsonResponse({ candidateId: candidate3.id, status: 'failed', errorCode: 'INTERNAL' }))
+    .mockImplementationOnce(() => jsonResponse({ candidateId: candidate3.id, status: 'ready', sourceReady: true, prerendered: false }))
+  render(<CandidatePreviewModal {...props({ candidate: { ...candidate3, previewStatus: 'deferred' } })} />)
+  fireEvent.click(screen.getByRole('button', { name: /Putar preview/i }))
+  expect(await screen.findByTestId('candidate-preview-video')).toHaveAttribute('src', `/api/candidates/${candidate3.id}/source-file`)
+  expect(fetchMock.mock.calls.map(([url, options]) => [url, options?.method])).toEqual([[target, 'POST'], [target, 'GET']])
+})
+
+test('a viewer without source entitlement can request candidate preparation again', async () => {
+  const target = `/api/candidates/${candidate3.id}/preview`
+  const candidate: CandidateView = { ...candidate3, previewStatus: 'ready', previewUrl: target + '-file' }
+  fetchMock
+    .mockImplementationOnce(() => jsonResponse({ candidateId: candidate3.id, status: 'deferred', url: null }))
+    .mockImplementationOnce(() => jsonResponse({ candidateId: candidate3.id, status: 'ready', url: target + '-file' }))
+  render(<CandidatePreviewModal {...props({ candidate })} />)
+  fireEvent.error(screen.getByTestId('candidate-preview-video'))
+  const retry = await screen.findByRole('button', { name: 'Siapkan pratinjau' })
+  expect(screen.queryByTestId('candidate-preview-video')).toBeNull()
+  fireEvent.click(retry)
+  expect(await screen.findByTestId('candidate-preview-video')).toHaveAttribute('src', target + '-file')
+  expect(fetchMock.mock.calls.map(([url, options]) => [url, options?.method])).toEqual([[target, 'GET'], [target, 'POST']])
 })
 
 test('an explicit preview tracks the source job after the batch preview failed', async () => {

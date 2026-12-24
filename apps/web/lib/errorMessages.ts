@@ -13,6 +13,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   BYOK_INVALID: 'API key kamu ditolak provider. Periksa kembali di halaman Pengaturan.',
   LLM_BAD_OUTPUT:
     'AI memberi jawaban yang tidak bisa kami baca. Coba pilih model lain di Pengaturan.',
+  NO_HIGHLIGHTS: 'Belum ada bagian transkrip yang cukup panjang untuk dijadikan klip.',
   WORKER_LOST: 'Proses terputus sebelum selesai.',
   QUEUE_WAIT_TIMEOUT: 'Waktu tunggu antrean habis.',
   JOB_EXECUTION_TIMEOUT: 'Waktu pemrosesan habis.',

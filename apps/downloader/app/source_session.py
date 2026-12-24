@@ -16,7 +16,12 @@ import psycopg
 
 from app.browser_protocol import BrowserRunner, SessionRequest, session_error
 from app.errors import JobError, StaleAttempt
-from app.job_execution import excluded_egress, record_egress, record_phase
+from app.job_execution import (
+    excluded_egress,
+    record_egress,
+    record_phase,
+    remaining_source_leases,
+)
 from app.observability import emit
 from app.session_resources import (
     SessionLimits,
@@ -349,7 +354,10 @@ def job_source_session(conn, job, url, *, runner=None, limits=None):
 
     with state_connection() as state:
         exclusions = excluded_egress(state, job)
-    request = SessionRequest(job.id, job.attempts, job.worker_id, url, exclusions)
+        remaining = remaining_source_leases(state, job)
+    if remaining < 1:
+        raise JobError('INTERNAL', 'Source session lease budget exhausted.', True, reason='PROXY_UNAVAILABLE')
+    request = SessionRequest(job.id, job.attempts, job.worker_id, url, exclusions, min(2, remaining))
     if limits is None:
         root = Path(os.environ.get('SOURCE_SESSION_ROOT', '/tmp/klipmatic-source-sessions'))
         limits = SessionLimits(root=root, heartbeat_sec=5)

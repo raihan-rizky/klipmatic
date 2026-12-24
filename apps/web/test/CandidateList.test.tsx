@@ -41,6 +41,13 @@ test('shows an editing style recommendation for a previously analyzed candidate'
   expect(screen.getByText(/Saran gaya.*Word Wipe/i)).toBeVisible()
 })
 
+test('identifies suggestions derived from the transcript', () => {
+  render(<CandidateList candidates={[{ ...candidate1, analysisOrigin: 'transcript_fallback' }, candidate2]} />)
+  expect(screen.getAllByText('Saran dari transkrip')).toHaveLength(1)
+  expect(screen.queryByLabelText('skor 91')).toBeNull()
+  expect(screen.getByLabelText('skor 87')).toBeVisible()
+})
+
 test('renders stable poster with server rank, score, duration, and transcript', () => {
   render(<CandidateList candidates={[candidate1]} />)
   expect(screen.getByRole('img', { name: candidate1.title })).toHaveAttribute(

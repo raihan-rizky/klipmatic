@@ -126,6 +126,19 @@ test('a TikTok share opens the resolved page and hands its URL and host-scoped c
   assert.match(await readFile(session.ready.cookieFile, 'utf8'), /^www\.tiktok\.com\tFALSE\t\/\tTRUE\t/m);
 });
 
+test('browser bootstrap honors one remaining lease allocation', async t => {
+  const { startSession } = await import('../browser.mjs');
+  const fixture = await setup(t, { fixedIp: '203.0.113.9' });
+  const state = { starts: [], media: [], closed: 0 };
+  const options = { config: fixture.config, mcpFactory: browserFactory(state) };
+  const first = await startSession(fixture.request(1), options);
+  await first.close();
+  const recovery = { ...fixture.request(2, [first.ready.egressFingerprint]), maxAllocations: 1 };
+  await assert.rejects(startSession(recovery, options), { category: 'PROXY_UNAVAILABLE' });
+  assert.equal(fixture.usernames.size, 2);
+  assert.equal(state.starts.length, 1);
+});
+
 test('handoff releases Chrome and retains the verified relay and cookies until final close', async t => {
   const { startSession } = await import('../browser.mjs');
   const fixture = await setup(t);

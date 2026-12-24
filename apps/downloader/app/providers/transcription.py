@@ -4,12 +4,14 @@ import logging
 import os
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 
-from app.errors import JobError
+from app.errors import JobError, StaleAttempt
 from app.observability import elapsed_ms, emit
 
 log = logging.getLogger(__name__)
@@ -50,6 +52,23 @@ class TranscriptResult:
     model: str
     cost_usd: float
     timing_precision: str = "word"
+    local_fallback: bool = False
+
+
+def valid_word_timing(words: list[Word], duration_sec: int) -> bool:
+    if not words or duration_sec <= 0:
+        return False
+    previous = 0.0
+    for word in words:
+        if not isinstance(word, Word):
+            return False
+        start, end = word.start, word.end
+        if (not isinstance(word.text, str) or not word.text.strip()
+                or type(start) not in (int, float) or type(end) not in (int, float)
+                or not previous <= start < end <= duration_sec):
+            return False
+        previous = start
+    return True
 
 
 def _env(source: Mapping[str, str] | None) -> Mapping[str, str]:
@@ -152,6 +171,50 @@ def _call(cfg: ProviderConfig, audio: Path, model: str, http: httpx.Client) -> T
     return parse_response(cfg.name, resp.json(), model)
 
 
+class LocalWhisperBusy(Exception):
+    pass
+
+
+@contextmanager
+def local_whisper_slot(conn, job):
+    if conn is None:
+        yield
+        return
+    worker = (job.worker_id or 'local-worker').rsplit(':', 1)[0]
+    acquired = conn.execute('select pg_try_advisory_lock(59204,hashtext(%s))', (worker,)).fetchone()[0]
+    conn.commit()
+    if not acquired:
+        raise LocalWhisperBusy()
+    try:
+        yield
+    finally:
+        conn.execute('select pg_advisory_unlock(59204,hashtext(%s))', (worker,))
+        conn.commit()
+
+
+def _try_local_transcription(local_fn, audio, duration_sec, env, *, fallback=False) -> TranscriptResult | None:
+    try:
+        result = (local_fn(audio, duration_sec, env=env, fallback=True) if fallback
+                  else local_fn(audio, duration_sec, env=env))
+    except StaleAttempt:
+        raise
+    except (RuntimeError, MemoryError, OSError, TypeError, ValueError, httpx.HTTPError):
+        return None
+    if not isinstance(result, TranscriptResult) or not valid_word_timing(result.words, duration_sec + 1):
+        return None
+
+    # Video metadata stores a whole number of seconds.
+    words = []
+    for word in result.words:
+        if word.end >= duration_sec + 1:
+            return None
+        if word.start < duration_sec:
+            words.append(Word(word.text, word.start, min(word.end, duration_sec)))
+    if not words:
+        return None
+    return replace(result, words=words) if words != result.words else result
+
+
 def transcribe(
     audio: Path,
     duration_sec: int,
@@ -160,6 +223,9 @@ def transcribe(
     providers: list[ProviderConfig] | None = None,
     env: Mapping[str, str] | None = None,
     local_fn=None,
+    conn=None,
+    job=None,
+    optional: bool = False,
 ) -> TranscriptResult:
     """Transcribe locally by default; use HTTP providers only when explicit.
 
@@ -169,18 +235,37 @@ def transcribe(
     e = _env(env)
     configured_names = e.get("TRANSCRIBE_PROVIDERS", "").strip()
     if providers is None and not configured_names:
-        if local_fn is None:
-            from app.providers.local_transcription import transcribe_local
+        from app.providers.local_transcription import (
+            has_smaller_local_model,
+            release_local_model,
+            transcribe_local,
+        )
 
-            local_fn = transcribe_local
+        local_fn = local_fn or transcribe_local
         started = time.monotonic()
-        result = local_fn(audio, duration_sec, env=e)
+        attempt = 1
+        with local_whisper_slot(conn, job):
+            if optional:
+                result = local_fn(audio, duration_sec, env=e)
+            else:
+                result = _try_local_transcription(local_fn, audio, duration_sec, e)
+                if result is None:
+                    release_local_model()
+                    deadline = job.deadline_at if job is not None else None
+                    if has_smaller_local_model(e) and (deadline is None or datetime.now(UTC) < deadline):
+                        attempt = 2
+                        try:
+                            result = _try_local_transcription(local_fn, audio, duration_sec, e, fallback=True)
+                        finally:
+                            release_local_model()
+                if result is None:
+                    raise JobError("TRANSCRIBE_FAILED", "Local Whisper produced no usable timed words.", terminal=True)
         emit(
             log,
             "provider.request.completed",
             provider=result.provider,
             operation="transcribe",
-            attempt=1,
+            attempt=attempt,
             result_count=len(result.words),
             duration_ms=elapsed_ms(started),
         )
@@ -195,6 +280,8 @@ def transcribe(
         started = time.monotonic()
         try:
             result = _call(cfg, audio, model, client)
+            if job is not None and not optional and not valid_word_timing(result.words, duration_sec):
+                raise JobError("TRANSCRIBE_FAILED", f"{cfg.name} produced no usable timed words.", terminal=False)
             final = TranscriptResult(
                 language=result.language,
                 text=result.text,

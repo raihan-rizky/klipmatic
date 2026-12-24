@@ -16,6 +16,7 @@ export interface CandidateView {
   previewStatus: CandidatePreviewStatus
   previewUrl: string | null
   sourcePreviewUrl?: string
+  analysisOrigin?: 'transcript_fallback'
   mediaEvidence?: { shotChanges?: number; leadingSilenceSec?: number }
   previewOnDemand?: boolean
   savedClipId?: string
@@ -105,6 +106,7 @@ export async function listCandidates(
         ? `/api/candidates/${r.id as string}/preview-file`
         : null,
     ...(r.source_ready ? { sourcePreviewUrl: candidateSourceUrl(String(r.id)) } : {}),
+    ...(r.analysis_evidence?.origin === 'transcript_fallback' ? { analysisOrigin: 'transcript_fallback' as const } : {}),
     ...candidateMediaEvidence(r.analysis_evidence),
     ...(r.saved_clip_id ? { savedClipId: String(r.saved_clip_id) } : {}),
   }))

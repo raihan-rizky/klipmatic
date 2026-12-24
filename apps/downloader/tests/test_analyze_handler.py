@@ -1,15 +1,17 @@
 import json
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 import psycopg
 import pytest
 
 from app.crypto import ApiKeyRecord
-from app.errors import JobError, StaleAttempt
+from app.errors import JobDeferred, JobError, StaleAttempt
 from app.handlers.analyze import compute_input_hash, handle_analyze
+from app.providers.analysis_recovery import MAX_CALLS, PUBLISH_SECONDS
 from app.providers.llm import nebius_key_from_env, nine_router_key_from_env
-from app.queue import Job
+from app.queue import Job, claim_job
 from tests.pipeline_fakes import claimed_job
 
 LLM_OUTPUT = json.dumps(
@@ -272,9 +274,8 @@ def test_transkrip_belum_ada_ditolak_terminal(conn, deps):
 def test_keluaran_llm_cacat_tidak_menulis_apa_pun(conn, deps):
     uid, sid, pid = _setup(conn)
     deps["call"] = lambda key, prompt: "maaf saya tidak bisa"
-    with pytest.raises(JobError) as e:
+    with pytest.raises(JobDeferred):
         handle_analyze(conn, _job(conn, sid, pid, uid), **deps)
-    assert e.value.code == "LLM_BAD_OUTPUT"
     assert (
         conn.execute(
             "select count(*) from clip_candidates where project_id = %s", (pid,)
@@ -519,3 +520,144 @@ def test_failed_user_byok_is_treated_as_unusable_and_falls_back_to_router(conn, 
         (KEY.id, KEY.model),
         ("env:9router", "cx/gpt-6-luna"),
     ]
+
+
+def _resume_analysis(conn, job, worker):
+    conn.execute("update jobs set run_after=clock_timestamp() where id=%s", (job.id,))
+    conn.commit()
+    resumed = claim_job(conn, worker, ('analyze',))
+    assert resumed is not None and resumed.id == job.id
+    return resumed
+
+
+def test_provider_can_recover_before_the_shared_window_expires(conn, deps):
+    uid, sid, project = _setup(conn)
+    follower = conn.execute(
+        "insert into projects (user_id,source_id,title) values (%s,%s,'follower') returning id",
+        (uid, sid),
+    ).fetchone()[0]
+    conn.commit()
+    job = _job(conn, sid, project, uid)
+    other = _job(conn, sid, str(follower), uid)
+    calls = []
+
+    def provider(*args):
+        calls.append(True)
+        if len(calls) == 1:
+            with pytest.raises(JobDeferred):
+                handle_analyze(conn, other, **deps)
+            raise JobError("LLM_BAD_OUTPUT", "Temporary provider failure")
+        return LLM_OUTPUT
+
+    deps["call"] = provider
+    with pytest.raises(JobDeferred):
+        handle_analyze(conn, job, **deps)
+    assert calls == [True]
+    assert conn.execute("""
+        select count(distinct analysis_provider_run_id) from jobs where id in (%s,%s)
+    """, (job.id, other.id)).fetchone() == (1,)
+
+    conn.execute("update analysis_provider_cooldowns set retry_at=clock_timestamp()")
+    handle_analyze(conn, _resume_analysis(conn, job, 'recovered-provider'), **deps)
+    handle_analyze(conn, _resume_analysis(conn, other, 'restarted-follower'), **deps)
+    assert calls == [True, True]
+    assert conn.execute("select count(*), count(distinct llm_run_id) from clip_candidates").fetchone() == (4, 1)
+    assert conn.execute("select count(*) from clip_candidates where analysis_evidence ? 'origin'").fetchone() == (0,)
+
+
+def test_budget_exhaustion_parks_until_cutoff_then_publishes_fallback(conn, deps):
+    uid, sid, project = _setup(conn)
+    follower = conn.execute(
+        "insert into projects (user_id,source_id,title) values (%s,%s,'waiting follower') returning id",
+        (uid, sid),
+    ).fetchone()[0]
+    conn.commit()
+    job = _job(conn, sid, project, uid)
+    conn.execute("update jobs set max_attempts=1 where id=%s", (job.id,))
+    conn.commit()
+    calls = []
+
+    def provider(*args):
+        calls.append(True)
+        raise JobError("LLM_BAD_OUTPUT", retry_after=datetime.now(timezone.utc) + timedelta(minutes=2))
+
+    deps["call"] = provider
+    with pytest.raises(JobDeferred):
+        handle_analyze(conn, job, **deps)
+    first_failure, cutoff, retry_at, phase = conn.execute("""
+        select r.first_failure_at,r.cutoff_at,j.run_after,j.execution_meta->>'reason'
+        from analysis_provider_runs r join jobs j on j.analysis_provider_run_id=r.id where j.id=%s
+    """, (job.id,)).fetchone()
+    assert cutoff - first_failure == timedelta(minutes=5)
+    assert timedelta(seconds=119) <= retry_at - first_failure <= timedelta(minutes=2)
+    assert phase == 'PROVIDER_WAIT'
+    follower_job = _job(conn, sid, str(follower), uid)
+    with pytest.raises(JobDeferred):
+        handle_analyze(conn, follower_job, **deps)
+
+    conn.execute("update analysis_provider_runs set calls=%s", (MAX_CALLS,))
+    with pytest.raises(JobDeferred):
+        handle_analyze(conn, _resume_analysis(conn, job, 'budget-wait'), **deps)
+    assert calls == [True]
+    assert conn.execute("select run_after from jobs where id=%s", (job.id,)).fetchone() == (cutoff,)
+    assert conn.execute("select count(*) from clip_candidates").fetchone() == (0,)
+
+    conn.execute("update analysis_provider_runs set cutoff_at=clock_timestamp()")
+    resumed = _resume_analysis(conn, job, 'local-fallback')
+    handle_analyze(conn, resumed, **deps)
+    candidates = conn.execute("""
+        select id,start_sec,end_sec,title,hook_text,analysis_evidence->>'origin'
+        from clip_candidates where project_id=%s order by start_sec
+    """, (project,)).fetchall()
+    assert candidates
+    assert all(0 <= start < end <= 300 and 30 <= end - start <= 90 and title and hook
+               and origin == 'transcript_fallback' for _, start, end, title, hook, origin in candidates)
+    assert conn.execute("""
+        select output->>'origin', length(output->>'transcriptRevision') from llm_runs
+    """).fetchone() == ('transcript_fallback', 64)
+    handle_analyze(conn, resumed, **deps)
+    handle_analyze(conn, _resume_analysis(conn, follower_job, 'local-fallback-follower'), **deps)
+    assert conn.execute("select count(*) from jobs where type='prepare_thumbnails'").fetchone() == (2,)
+    assert conn.execute("select count(distinct llm_run_id) from clip_candidates").fetchone() == (1,)
+    assert calls == [True]
+
+    second = conn.execute(
+        "insert into projects (user_id,source_id,title) values (%s,%s,'fresh analysis') returning id",
+        (uid, sid),
+    ).fetchone()[0]
+    conn.execute("update analysis_provider_cooldowns set retry_at=clock_timestamp()")
+    conn.commit()
+    deps["call"] = lambda *_: LLM_OUTPUT
+    handle_analyze(conn, _job(conn, sid, str(second), uid), **deps)
+    assert conn.execute("select count(*) from llm_runs").fetchone() == (2,)
+    assert conn.execute("select count(*) from clip_candidates where project_id=%s and not analysis_evidence ? 'origin'",
+                        (second,)).fetchone() == (2,)
+
+
+def test_expired_wait_with_no_transcript_window_reports_no_highlights(conn, deps):
+    uid, sid, project = _setup(conn)
+    deps["storage"].get_bytes.return_value = json.dumps({**TRANSCRIPT, 'words': TRANSCRIPT['words'][:4]}).encode()
+    deps["call"] = lambda *_: '{"candidates":[]}'
+    job = _job(conn, sid, project, uid)
+    with pytest.raises(JobDeferred):
+        handle_analyze(conn, job, **deps)
+    conn.execute("update analysis_provider_runs set cutoff_at=clock_timestamp()")
+    with pytest.raises(JobError, match="no usable clip window") as error:
+        handle_analyze(conn, _resume_analysis(conn, job, 'no-highlights'), **deps)
+    assert error.value.terminal and error.value.code == 'NO_HIGHLIGHTS'
+    assert conn.execute("select count(*) from clip_candidates").fetchone() == (0,)
+
+
+def test_provider_window_reserves_time_to_publish_before_job_deadline(conn, deps):
+    uid, sid, project = _setup(conn)
+    job = _job(conn, sid, project, uid)
+    deadline = conn.execute("""
+        update jobs set worker_deadline_at=clock_timestamp() + interval '2 minutes'
+        where id=%s returning worker_deadline_at
+    """, (job.id,)).fetchone()[0]
+    conn.commit()
+    deps["call"] = lambda *_: '{"candidates":[]}'
+    with pytest.raises(JobDeferred):
+        handle_analyze(conn, replace(job, deadline_at=deadline), **deps)
+    cutoff = conn.execute("select cutoff_at from analysis_provider_runs").fetchone()[0]
+    assert cutoff == deadline - timedelta(seconds=PUBLISH_SECONDS)

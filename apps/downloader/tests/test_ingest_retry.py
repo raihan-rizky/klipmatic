@@ -1,13 +1,15 @@
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
-from app.errors import JobError, StaleAttempt
+
+from app.errors import JobDeferred, JobError, StaleAttempt
 from app.handlers.ingest import handle_ingest
+from app.job_execution import record_egress
 from app.providers.transcription import TranscriptResult, Word
 from app.queue import claim_job, fail_job
 from app.ytdlp import SourceMeta
-
 from tests.pipeline_fakes import MemoryStorage, SessionFactory, claimed_job
 
 META = SourceMeta('Real metadata', 'Creator', 60, None, 'unlisted')
@@ -68,6 +70,109 @@ def scenario(conn, tmp_path, monkeypatch):
 
 def children(conn, job):
     return conn.execute('select type,payload from jobs where continuation_of=%s', (job.id,)).fetchall()
+
+
+@pytest.mark.parametrize('provider', ['caption_fn', 'transcript_fallback_fn'])
+def test_caption_cooldown_allows_one_audio_claim_after_final_attempt(conn, scenario, provider):
+    job, deps, calls = scenario
+    conn.execute('update jobs set attempts=3 where id=%s', (job.id,))
+    conn.commit()
+    job = replace(job, attempts=3)
+    retry_after = datetime.now(UTC) + timedelta(minutes=10)
+
+    def throttled(*args, **kwargs):
+        raise JobError('SOURCE_BLOCKED', reason='RATE_LIMIT', http_status=429, retry_after=retry_after)
+
+    deps[provider] = throttled
+    with pytest.raises(JobDeferred):
+        handle_ingest(conn, job, **deps)
+    assert all(session.closed for session in deps['session_factory'].sessions)
+    assert conn.execute('''select status, attempts, run_after, locked_by, execution_meta->>'reason'
+        from jobs where id=%s''', (job.id,)).fetchone() == ('queued', 3, retry_after, None, 'CAPTION_RATE_LIMIT')
+    assert claim_job(conn, 'other-worker', ('ingest',)) is None
+    assert children(conn, job) == []
+    conn.execute('update jobs set run_after=now() where id=%s', (job.id,))
+    conn.commit()
+
+    recovery = claim_job(conn, 'other-worker', ('ingest',))
+    assert recovery.id == job.id and recovery.attempts == 4
+    calls.clear()
+    handle_ingest(conn, recovery, **deps)
+    assert calls == ['probe', 'resolve', 'audio']
+    assert children(conn, job) == [('transcribe', job.payload)]
+
+
+def test_caption_cooldown_preserves_exhausted_lease_budget(conn, scenario):
+    job, deps, calls = scenario
+    for fingerprint in range(5):
+        record_egress(conn, job, f'{fingerprint:064x}')
+
+    def throttled(*args, **kwargs):
+        raise JobError('SOURCE_BLOCKED', reason='RATE_LIMIT', http_status=429)
+
+    deps['caption_fn'] = throttled
+    with pytest.raises(JobError) as failed:
+        handle_ingest(conn, job, **deps)
+    assert failed.value.terminal and failed.value.http_status == 429
+    assert calls == ['probe']
+    assert children(conn, job) == []
+
+
+def test_lost_caption_recovery_claim_cannot_start_another_session(conn, scenario):
+    job, deps, calls = scenario
+
+    def throttled(*args, **kwargs):
+        raise JobError('SOURCE_BLOCKED', reason='RATE_LIMIT', http_status=429)
+
+    deps['caption_fn'] = throttled
+    before = datetime.now(UTC)
+    with pytest.raises(JobDeferred):
+        handle_ingest(conn, job, **deps)
+    scheduled = conn.execute('select run_after from jobs where id=%s', (job.id,)).fetchone()[0]
+    assert scheduled >= before + timedelta(minutes=5)
+    conn.execute('update jobs set run_after=now() where id=%s', (job.id,))
+    conn.commit()
+    lost = claim_job(conn, 'lost-worker', ('ingest',))
+    assert lost and lost.attempts == 2
+    conn.execute("update jobs set status='queued',locked_by=null,locked_at=null where id=%s", (job.id,))
+    conn.commit()
+    reclaimed = claim_job(conn, 'reclaimed-worker', ('ingest',))
+    assert reclaimed and reclaimed.attempts == 3
+
+    with pytest.raises(StaleAttempt):
+        handle_ingest(conn, lost, **deps)
+    with pytest.raises(JobError) as failed:
+        handle_ingest(conn, reclaimed, **deps)
+    assert failed.value.terminal
+    assert calls == ['probe']
+    assert len(deps['session_factory'].sessions) == 1
+    assert children(conn, job) == []
+
+
+def test_audio_recovery_source_failure_has_no_automatic_retry(conn, scenario):
+    job, deps, _ = scenario
+
+    def throttled(*args, **kwargs):
+        raise JobError('SOURCE_BLOCKED', reason='RATE_LIMIT', http_status=429)
+
+    deps['caption_fn'] = throttled
+    with pytest.raises(JobDeferred):
+        handle_ingest(conn, job, **deps)
+    conn.execute('update jobs set run_after=now() where id=%s', (job.id,))
+    conn.commit()
+    recovery = claim_job(conn, 'recovery-worker', ('ingest',))
+    assert recovery and recovery.attempts == 2
+
+    deps['resolve_media'] = throttled
+    with pytest.raises(JobError) as failed:
+        handle_ingest(conn, recovery, **deps)
+    assert failed.value.terminal
+    decision = fail_job(conn, recovery.id, failed.value.code, str(failed.value), False,
+                       worker_id=recovery.worker_id, attempt=recovery.attempts,
+                       reason=failed.value.reason, http_status=failed.value.http_status)
+    assert decision.status == 'failed'
+    assert claim_job(conn, 'other-worker', ('ingest',)) is None
+    assert children(conn, job) == []
 
 
 def test_audio_403_then_fresh_session_success_same_project(conn, scenario):

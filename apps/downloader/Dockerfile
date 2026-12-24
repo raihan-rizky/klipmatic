@@ -61,5 +61,7 @@ COPY packages/hyperframes/assets/graphic-accents.json /work/packages/hyperframes
 COPY packages/hyperframes/assets/fonts /work/packages/hyperframes/assets/fonts
 COPY packages/hyperframes/assets/generation-references /work/packages/hyperframes/assets/generation-references
 RUN uv run --no-sync python -c "from app.face_focus import _create_detector; _create_detector().close()"
+ENV LOCAL_WHISPER_FALLBACK_PATH=/opt/klipmatic/whisper-tiny
+RUN uv run --no-sync python -c "import os; from app.providers.local_transcription import provision_fallback_model; provision_fallback_model(os.environ['LOCAL_WHISPER_FALLBACK_PATH'])"
 
 CMD ["uv", "run", "--no-sync", "python", "-m", "app.worker"]
