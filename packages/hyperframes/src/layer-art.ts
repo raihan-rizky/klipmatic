@@ -48,7 +48,7 @@ function command(input: unknown): PathCommand {
 }
 
 export function parseDrawing(input: unknown): VectorPath[] {
-  if (!Array.isArray(input) || input.length < 1 || input.length > 8) throw invalid()
+  if (!Array.isArray(input) || input.length < 1 || input.length > 48) throw invalid()
   return input.map(item => {
     if (!item || typeof item !== 'object' || Array.isArray(item) || !Array.isArray(item.commands) ||
         item.commands.length < 2 || item.commands.length > 48) throw invalid()

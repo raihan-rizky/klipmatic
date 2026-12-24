@@ -99,7 +99,7 @@ def run_claimed(conn: psycopg.Connection, job: Job, handlers: dict[str, Handler]
             "http_status": error.http_status, "response_from": error.response_from,
         }.items() if value is not None}
         if error.waits_for_capacity:
-            deferred = defer_job(conn, job)
+            deferred = defer_job(conn, job, retry_after=error.retry_after)
             emit(log, 'job.capacity_wait' if deferred else 'job.lease_lost',
                  duration_ms=elapsed_ms(started), **failure_fields)
             return True
@@ -210,9 +210,19 @@ def _report_capacity(conn, owner, kinds, eligible, *, ready=True):
     conn.commit()
 
 
+def _connect_for_renewal() -> psycopg.Connection:
+    # Two short retries fit inside the supervisor's renewal acknowledgement deadline.
+    for _ in range(2):
+        try:
+            return _connect()
+        except psycopg.errors.ConnectionTimeout:
+            time.sleep(1)
+    return _connect()
+
+
 def _renew_claim(job: Job, kinds: tuple[str, ...], eligible: tuple[str, ...]) -> bool:
     try:
-        with _connect() as conn:
+        with _connect_for_renewal() as conn:
             row = conn.execute("""update jobs set locked_at=clock_timestamp(), updated_at=clock_timestamp()
                 where id=%s and locked_by=%s and attempts=%s and status='running'
                   and worker_deadline_at=%s and worker_deadline_at > clock_timestamp() returning id""",

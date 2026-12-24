@@ -12,7 +12,14 @@ export interface LayerGenerationSlot {
   settledAt?: string
 }
 
+export interface ShotGenerationProgress {
+  attempt: number
+  limit: number
+  shots: Array<Pick<LayerGenerationSlot, 'id' | 'state'> & { name: string; start: number; end: number }>
+}
+
 export interface LayerGenerationRun {
+  shotRepair?: ShotGenerationProgress
   styleReview?: boolean
   failure?: {code:string | null;message:string | null}
   personal?: {provider:string;model:string}
@@ -57,6 +64,13 @@ interface AttemptRow {
 }
 
 export interface GenerationRunRow {
+  shot_repair?: {
+    attempt: number
+    limit: number
+    outline: Array<{ id: string; name: string; start: number; end: number }>
+    approved: string[]
+    visible: string[]
+  }
   style_review?: boolean
   failure?: {code:string | null;message:string | null}
   personal?: {provider:string;model:string}
@@ -94,12 +108,23 @@ function runProgress(row: GenerationRunRow, unfinishedRuns: ReadonlySet<string>)
   const queuedAt = iso(attempt?.queued_at ?? row.created_at)
   const stageAt = iso(finished ?? attempt?.first_content_at ?? attempt?.first_ready_at ?? attempt?.first_text_at ?? attempt?.dispatched_at ??
     attempt?.media_started_at ?? attempt?.claimed_at ?? queuedAt)
+  const repair = row.shot_repair
   const lastProgressAt = (slots ?? []).reduce((latest, slot) => slot.settledAt && iso(slot.settledAt) > latest
-    ? iso(slot.settledAt) : latest, stageAt)
+    ? iso(slot.settledAt) : latest, repair && attempt ? iso(attempt.updated_at) : stageAt)
+  const shotRepair: ShotGenerationProgress | undefined = repair ? {
+    attempt: repair.attempt, limit: repair.limit,
+    shots: repair.outline.map(shot => {
+      const id = 'scene-' + shot.id
+      const state = repair.approved.includes(shot.id) ? (repair.visible.includes(id) ? 'ready' : 'skipped')
+        : finished ? 'failed' : 'pending'
+      return { ...shot, id, state }
+    }),
+  } : undefined
   return {
     ...(row.failure && {failure:row.failure}),
     ...(row.style_review && {styleReview: true}),
     ...(row.personal && {personal:row.personal}),
+    ...(shotRepair && {shotRepair}),
     runId: row.run_id, attempt: attempt?.attempt ?? Math.max(1, row.job_attempt ?? 0), mode: row.mode,
     stage, queuedAt, stageAt, lastProgressAt, finishedAt: finished ? iso(finished) : null,
     slots, readyCount: attempt?.ready_count ?? 0,

@@ -19,6 +19,7 @@ export function validateDraft(input: unknown, submitting = false): HyperframeDra
   if (draft.layerStyleId != null && (typeof draft.layerStyleId !== 'string' || !findLayerStyle(draft.layerStyleId))) throw new HyperframeError('INVALID_STYLE', 'Gaya lapisan tidak tersedia.')
   if (draft.layerPresentation != null && draft.layerPresentation !== 'separate' && draft.layerPresentation !== 'grouped') throw new HyperframeError('INVALID_STYLE', 'Pilih tata letak lapisan.')
   if (draft.generationMode !== undefined && draft.generationMode !== 'modules') throw new HyperframeError('INVALID_DRAFT', 'Choose a supported generation mode.')
+  if (draft.refinePrompts !== undefined && typeof draft.refinePrompts !== 'boolean') throw new HyperframeError('INVALID_DRAFT', 'Choose whether to refine prompts.')
   if (draft.soundEffects !== undefined && typeof draft.soundEffects !== 'boolean') throw new HyperframeError('INVALID_DRAFT', 'Choose whether to add sound effects.')
   const profile = findLunaProfile(draft.styleProfileId)
   if (draft.styleProfileId !== undefined && (!profile?.sourceId || draft.motionStyleId || draft.starterId || draft.layerStyleId || draft.generationMode)) {
@@ -35,6 +36,7 @@ export function validateDraft(input: unknown, submitting = false): HyperframeDra
     ...(draft.generationMode === 'modules' ? { generationMode: 'modules' as const } : {}),
     ...(motionStyle ? { motionStyleId: motionStyle.id } : {}),
     ...(profile?.sourceId ? { styleProfileId: profile.id } : {}),
+    ...(typeof draft.refinePrompts === 'boolean' ? { refinePrompts: draft.refinePrompts } : {}),
     ...(typeof draft.soundEffects === 'boolean' ? { soundEffects: draft.soundEffects } : {}),
   }
 }

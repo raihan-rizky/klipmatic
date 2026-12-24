@@ -93,6 +93,9 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
           {!durations.includes(draft.output.duration) && <option disabled value={draft.output.duration}>{draft.output.duration}s</option>}
           {durations.map(duration => <option key={duration} value={duration}>{duration}s</option>)}</select></label>
       </div>
+      <label><input type="checkbox" checked={draft.refinePrompts !== false} aria-describedby="refine-prompts-help"
+        onChange={event => onChange({ refinePrompts: event.target.checked })} /> Refine prompts</label>
+      <p id="refine-prompts-help" className={styles.muted}>Adds style-specific detail to video and layer prompts.</p>
       <label><input type="checkbox" checked={draft.soundEffects !== false}
         onChange={event => onChange({ soundEffects: event.target.checked })} /> Sound effects</label>
       </div>

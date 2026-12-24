@@ -2,6 +2,8 @@ import { signedR2Get } from './r2'
 
 export interface MediaObject { key: string; bytes: number; mimeType: string }
 
+export class MediaObjectMissingError extends Error {}
+
 function parseRange(value: string, size: number): { start: number; end: number } | null {
   const match = /^bytes=(\d*)-(\d*)$/.exec(value)
   if (!match || (!match[1] && !match[2]) || size < 1) return null
@@ -37,6 +39,10 @@ export async function deliverMedia(request: Request, object: MediaObject, filena
     cache: 'no-store', signal: request.signal,
     headers: range ? { Range: `bytes=${range.start}-${range.end}` } : {},
   })
+  if (upstream.status === 404) {
+    await upstream.body?.cancel()
+    throw new MediaObjectMissingError('Stored media is missing.')
+  }
   if (!upstream.ok || !upstream.body) throw new Error('Stored media could not be read.')
   if (range && (upstream.status !== 206 || upstream.headers.get('content-range') !== headers.get('content-range'))) {
     await upstream.body.cancel()

@@ -64,6 +64,43 @@ class CoolifyDeploymentTests(unittest.TestCase):
                 self.assertIsNone(build_release_image.compact_dockerfile('worker', {path}))
                 self.assertIsNone(build_release_image.compact_dockerfile('hyperframes-renderer', {path}))
 
+    def test_swiss_and_proxy_followup_layers_only_the_changed_files_on_the_live_worker(self):
+        base = build_release_image.LIVE_WORKER_PATCH_BASE
+        changes = {f'apps/downloader/app/hyperframes/{module}.py'
+                   for module in ('brief_planner', 'reference_review', 'storyboard', 'swiss_grid')}
+        changes.update(f'apps/downloader/browser-runtime/{module}.mjs' for module in ('browser', 'proxy'))
+        worker = build_release_image.compact_dockerfile('worker', changes, base=base)
+        self.assertEqual(worker.splitlines()[0], f'FROM {trigger.IMAGE_PREFIX}worker@{base[1]}')
+        self.assertCountEqual([line for line in worker.splitlines() if line.startswith('COPY ')],
+                              [f'COPY {source} /work/{source}' for source in changes])
+        for path in ('apps/downloader/Dockerfile', 'apps/downloader/browser-runtime/package-lock.json',
+                     'packages/hyperframes/scripts/style-examples/render-take.ts'):
+            with self.subTest(path=path):
+                self.assertIsNone(build_release_image.compact_dockerfile('worker', changes | {path}, base=base))
+
+    def test_transcription_fix_reuses_live_worker_with_one_layer(self):
+        source = 'apps/downloader/app/providers/local_transcription.py'
+        patched = build_release_image.patch_live_worker({source})
+        self.assertIsNotNone(patched)
+        recipe, layers = patched
+        self.assertEqual(layers, 1)
+        self.assertEqual(recipe.splitlines()[0],
+                         f'FROM {trigger.IMAGE_PREFIX}worker@{build_release_image.LIVE_WORKER_PATCH_BASE[1]}')
+        self.assertEqual([line for line in recipe.splitlines() if line.startswith('COPY ')],
+                         [f'COPY {source} /work/{source}'])
+
+    def test_vector_contract_update_rebuilds_the_painter_on_the_same_worker_layers(self):
+        contract = build_release_image.VECTOR_CONTRACT
+        planner = 'apps/downloader/app/hyperframes/brief_art.py'
+        recipe, count = build_release_image.patch_live_worker({contract, planner})
+        checked_in = (ROOT / build_release_image.WORKER_DOCKERFILE).read_text(encoding='utf-8')
+        stage = checked_in.split(' AS reference-player\n', 1)[1].split('\nFROM ', 1)[0]
+        self.assertIn(stage, recipe)
+        self.assertIn(f'COPY {planner} /work/{planner}', recipe)
+        self.assertIn('COPY --from=reference-player /reference-player.js /opt/klipmatic/reference-player.js', recipe)
+        self.assertEqual(count, 2)
+        self.assertIsNone(build_release_image.patch_live_worker({contract, 'apps/downloader/uv.lock'}))
+
     def test_browser_cutover_preserves_worker_layers_and_updates_the_storage_probe(self):
         changes = {'apps/web/lib/browserMp4.ts', 'docker-compose.build.yml', 'packages/db/migrations/0011_client_render_cutover.sql',
                    'apps/downloader/scripts/release_smoke.py', 'apps/downloader/scripts/fixtures/browser-smoke.mp4'}

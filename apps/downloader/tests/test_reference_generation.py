@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from app.hyperframes import reference_review, reference_style, swiss_grid
+from app.hyperframes import reference_repair, reference_review, reference_style, swiss_grid
 from app.hyperframes.action_direction import VisualDirectionError
 from app.hyperframes.brief_planner import brief_intent, compile_brief_storyboard
 from app.hyperframes.fonts import font_manifest
@@ -128,21 +128,122 @@ def test_worker_repairs_a_rejected_render_before_it_publishes(conn, monkeypatch)
     reviewed = []
     def samples(doc, plan, assets):
         reviewed.append(doc)
-        assert conn.execute("select document->'layers' from hyperframe_layer_scenes").fetchone()[0] == []
+        saved = conn.execute("select document->'layers' from hyperframe_layer_scenes").fetchone()[0]
+        assert {layer["groupId"] for layer in saved} == (set() if len(reviewed) == 1 else {"scene-pasar", "scene-sepakat"})
         return ["sample"]*len(plan["scenes"])
     monkeypatch.setattr(reference_review, "render_samples", samples)
     pass_shots = [verdict(i) for i in ("pasar","pasokan","sepakat")]
     rejected = deepcopy(pass_shots)
-    rejected[0].update(motion=False, repair="Show the fruit moving into the buyer's hand.")
-    responses = [sample_records(), [{"shots": rejected}], sample_records(), [{"shots":pass_shots}]]
+    rejected[1].update(motion=False, repair="Show the second crate coming into view.")
+    replacement = sample_records()
+    replacement[1]["scenes"] = replacement[1]["scenes"][1:2]
+    responses = [sample_records(), [{"shots": rejected}], replacement, [{"shots": pass_shots[1:2]}]]
     (doc,state), error, calls = run_brief(conn, monkeypatch, responses, request=REQUEST, output=OUTPUT)
     assert error is None and state == "ready"
-    assert len(calls) == 4 and "buyer's hand" in calls[2]
+    assert len(calls) == 4 and "second crate" in calls[2]
+    instructions, payload = calls[2].rsplit("\nInput: ", 1)
+    repair = json.loads(payload)["repair"]
+    pending, = repair["pending"]
+    first, last = repair["ready"]
+    assert pending["id"] == "pasokan"
+    assert first["id"] == "pasar" and first["before"] == "Satu peti menunggu di meja."
+    assert first["payoff"] == "Peti jeruk berpindah ke pembeli."
+    assert last["id"] == "sepakat" and last["before"] == "Pembeli dan pedagang menunggu."
+    assert first["end"] == pending["start"] and pending["end"] == last["start"]
+    assert "preceding shot's payoff" in instructions and "following shot's opening" in instructions
+    assert "open on a composed first frame" not in instructions
     assert len(reviewed) == 2
-    assert doc["layers"] == reviewed[-1]["layers"]
+    assert {layer["id"]: layer for layer in doc["layers"]} == {layer["id"]: layer for layer in reviewed[-1]["layers"]}
     saved = conn.execute("select request->'storyboardPlan' from hyperframe_layer_runs").fetchone()[0]
     assert saved["referenceDigest"] == reference_style.catalog()[STYLE]["sourceDigest"]
     assert [s["id"] for s in saved["visualReview"]] == ["pasar","pasokan","sepakat"]
+
+
+def test_repair_context_can_resume_a_checkpoint_with_only_the_saved_action():
+    shot = {"id": "opening", "name": "Opening", "start": 0, "end": 90}
+    state = {"errors": {}, "outline": [shot], "approved": {"opening": {"beat": {"action": "Reveal the logo."}}}}
+    assert reference_repair.repair_context(state, "Finish the take.")["ready"] == [
+        {**shot, "action": "Reveal the logo."}
+    ]
+
+
+@pytest.mark.parametrize("last_attempt_succeeds", [True, False])
+def test_worker_keeps_ready_shots_through_three_different_instance_repairs(conn, monkeypatch, last_attempt_succeeds):
+    from tests.test_brief_planner import run_brief
+
+    def pending_records(problem):
+        records = sample_records()
+        beat = records[1]["scenes"][0]
+        if problem == "rotation":
+            beat["elements"].append({"id": "turn", "kind": "shape", "name": "Trading card", "x": .1, "y": .2,
+                                     "width": .22, "height": .20, "color": "#118833",
+                                     "keyframes": [[0, 0, 0, 1, 0, 1, 1], [100, 0, 0, 1, 16, 1, 1]]})
+            beat["instances"] = [{"id": "card", "parts": ["turn"]},
+                                 {"id": "cloth", "parts": [beat["elements"][0]["id"]]}]
+            beat["instances"][0]["parts"].append(beat["elements"][1]["id"])
+        elif problem == "missing":
+            beat["instances"] = [{"id": "wrong-id", "fromScene": "somewhere"}]
+        return records
+
+    monkeypatch.setattr(reference_review, "render_samples", lambda doc, plan, assets: ["sample"] * len(plan["scenes"]))
+    initial = pending_records("rotation")
+    repair = pending_records("missing")
+    good = pending_records(None)
+    for records in (repair, good):
+        records[1]["scenes"] = records[1]["scenes"][:1]
+    responses = [initial, [{"shots": [verdict("pasokan"), verdict("sepakat")]}], repair, repair,
+                 good if last_attempt_succeeds else repair, [{"shots": [verdict("pasar")]}]]
+    (doc, state), error, calls = run_brief(conn, monkeypatch, responses, request=REQUEST, output=OUTPUT)
+    repairs = calls[2:5]
+    assert len(repairs) == len(set(repairs)) == 3
+    assert "translation-only" in repairs[0] and "existing instance ID" in repairs[1]
+    for prompt in repairs:
+        data = json.loads(prompt.split("Input: ")[-1])
+        assert data["brief"] == BRIEF
+        assert [shot["id"] for shot in data["repair"]["pending"]] == ["pasar"]
+        assert [shot["id"] for shot in data["repair"]["ready"]] == ["pasokan", "sepakat"]
+    saved = conn.execute("select request->'shotRepair' from hyperframe_layer_runs").fetchone()[0]
+    assert saved["attempt"] == 3
+    assert {g["id"] for g in doc["groups"]} >= {"scene-pasokan", "scene-sepakat"}
+    if last_attempt_succeeds:
+        assert error is None and state == "ready" and len(calls) == 6
+        assert len(doc["groups"]) == 3
+    else:
+        assert error and state == "failed" and len(calls) == 5
+        assert len(doc["groups"]) == 2
+        resume_failed_shot(conn, doc, good, saved)
+
+
+def resume_failed_shot(conn, doc, replacement, state):
+    from psycopg.types.json import Jsonb
+    from app.hyperframes import layer_generation
+    from app.queue import claim_job
+
+    old, revision, project, user = conn.execute("""select r.request,r.revision_id,r.project_id,p.user_id
+        from hyperframe_layer_runs r join projects p on p.id=r.project_id""").fetchone()
+    layer = next(item for item in doc["layers"] if item["groupId"] == "scene-pasokan")
+    layer["name"] = "User's edit"
+    conn.execute("update hyperframe_layer_scenes set document=%s where revision_id=%s", (Jsonb(doc), revision))
+    new_run, = conn.execute("""insert into hyperframe_layer_runs(id,revision_id,project_id,ordinal,request)
+        values (gen_random_uuid(),%s,%s,2,%s) returning id""",
+        (revision, project, Jsonb({**old, "shotRepair": {**state, "attempt": 0}}))).fetchone()
+    conn.execute("""insert into jobs(type,user_id,project_id,payload,max_attempts) values ('hyperframes_layers',%s,%s,%s,1)""",
+                 (user, project, Jsonb({"revision_id": str(revision), "run_id": str(new_run)})))
+    conn.commit()
+    job = claim_job(conn, "repair-resume", ("hyperframes_layers",))
+    calls = []
+
+    def provider(_key, prompt):
+        calls.append(prompt)
+        return iter([{"shots": [verdict("pasar")]}] if len(calls) > 1 else replacement)
+
+    layer_generation.generate_layers(conn, job, None, call=provider)
+    assert len(calls) == 2 and "Continue the saved generation" in calls[0]
+    assert [shot["id"] for shot in json.loads(calls[0].split("Input: ")[-1])["repair"]["pending"]] == ["pasar"]
+    repaired, status = conn.execute("select document,state from hyperframe_layer_scenes").fetchone()
+    assert status == "ready"
+    assert [item for item in repaired["layers"] if item["groupId"] != "scene-pasar"] == doc["layers"]
+    assert repaired["groups"][1:] == doc["groups"]
 
 
 @pytest.mark.parametrize("consent,styled,allowed", [(False, True, False), (True, False, False), (True, True, True)])
@@ -258,6 +359,73 @@ def test_swiss_wordmark_uses_the_grid_and_moving_ink_instead_of_tiny_accents(con
     assert len({tuple(paths) for paths in plates}) >= 4
 
 
+PHONE_BRIEF = "video promosi hp samsul galaksi a67"
+
+
+def swiss_phone_detail():
+    subject = {"id": "phone", "evidence": "hp samsul galaksi a67"}
+    phone = {
+        "id": "case", "name": "Bodi ponsel", "kind": "shape", "subjectId": "phone",
+        "x": .28, "y": .28, "width": .44, "height": .48,
+        "painting": [
+            {"d": "M12 1H88Q99 1 99 12V88Q99 99 88 99H12Q1 99 1 88V12Q1 1 12 1Z", "color": "#131820"},
+            {"d": "M15 5H85Q94 5 94 14V86Q94 95 85 95H15Q6 95 6 86V14Q6 5 15 5Z", "color": "#515672"},
+            {"d": "M8 15H91V91H8ZM12 19V80H86V19Z", "color": "#9b9dc2"},
+            {"d": "M30 28a13 10 0 1 0 26 0a13 10 0 1 0 -26 0Z", "color": "#161921"},
+            {"d": "M30 57a13 10 0 1 0 26 0a13 10 0 1 0 -26 0Z", "color": "#161921"},
+            {"d": "M35 28a8 6 0 1 0 16 0a8 6 0 1 0 -16 0Z", "color": "#7d96cf"},
+        ],
+        "keyframes": [[0, .19, -.04, .84, 14, 1, 1], [48, 0, 0, 1, 0, 1, 1], [100, 0, 0, 1, 0, 1, 1]],
+    }
+    beat = {"id": "detail", "name": "Ritme kamera", "subjects": ["phone"], "weight": 3,
+            "before": "Lensa di luar grid", "action": "Kamera ponsel bergeser ke tengah",
+            "payoff": "Cincin lensa sejajar", "shot": "detail", "camera": "locked", "elements": [phone]}
+    return [{"type": "intent", "mode": "visual", "subjects": [subject]},
+            {"type": "storyboard", "scenes": [beat]},
+            {"type": "scene", "id": "detail", "headline": "Samsul Galaksi A67"}, {"type": "done"}]
+
+
+@pytest.mark.parametrize("brief", [PHONE_BRIEF, PHONE_BRIEF + ". Tanpa teks."])
+def test_swiss_finishing_keeps_phone_art_and_supports_a_missing_registration_plate(brief):
+    records = swiss_phone_detail()
+    request = {**REQUEST, "prompt": brief, "profile": {"id": swiss_grid.STYLE_ID, "version": 1}}
+    plan, document = reference_review.candidate(records, request, EMPTY, [], FONTS, None)
+    layers = document["layers"]
+    product = next(layer for layer in layers if layer["id"] == "scene-detail-case")
+    assert product["keyframes"] == records[1]["scenes"][0]["elements"][0]["keyframes"]
+    assert len([layer for layer in layers if layer.get("painting")]) == 3
+    if brief == PHONE_BRIEF:
+        text, = [layer for layer in layers if layer["kind"] == "text"]
+        assert text["text"] == "Samsul Galaksi A67" and text["size"] >= .085
+    else:
+        assert not any(layer["kind"] == "text" for layer in layers)
+    if HAS_REVIEW_BROWSER:
+        assert len(reference_review.render_samples(document, plan, [])) == 1
+
+
+def test_swiss_phone_keeps_detailed_vector_paths_and_the_full_subject_motion():
+    records = swiss_phone_detail()
+    phone = records[1]["scenes"][0]["elements"][0]
+    del phone["painting"]
+    phone["drawing"] = [
+        {"commands": [["M", .04, .03], ["L", .96, .03], ["L", .96, .97], ["L", .04, .97], ["Z"]],
+         "stroke": 0, "color": "#22223b"},
+        {"commands": [["M", .09, .07], ["L", .91, .07], ["L", .91, .93], ["L", .09, .93], ["Z"]],
+         "stroke": 0, "color": "#595976"},
+    ] + [
+        {"commands": [["M", .14, .14 + i * .06], ["Q", .46, .14 + i * .06, .86, .17 + i * .06]],
+         "stroke": .025, "color": "#171723" if i % 2 else "#abaac9"}
+        for i in range(12)
+    ]
+    request = {**REQUEST, "prompt": PHONE_BRIEF, "profile": {"id": swiss_grid.STYLE_ID, "version": 1}}
+    plan, scene = reference_review.candidate(records, request, EMPTY, [], FONTS, None)
+    product = next(layer for layer in scene["layers"] if layer["id"] == "scene-detail-case")
+    assert product["drawing"] == phone["drawing"]
+    assert product["keyframes"] == phone["keyframes"]
+    if HAS_REVIEW_BROWSER:
+        assert len(reference_review.render_samples(scene, plan, [])) == 1
+
+
 @pytest.mark.skipif(not HAS_REVIEW_BROWSER, reason="requires the built worker player and Chromium")
 @pytest.mark.parametrize("style", [swiss_grid.STYLE_ID, "editorial-cutout", "doorless-bento-keynote",
                                    "doorless-local-vs-cloud-stack"])
@@ -316,3 +484,8 @@ def test_production_painter_accepts_the_market_and_rejects_motion_hidden_behind_
     doc["layers"].append(dict(cover, id="occluding-set"))
     with pytest.raises(VisualDirectionError, match="stayed still"):
         reference_review.render_samples(doc, {**plan, "scenes": plan["scenes"][:1]}, [])
+    partial = {**plan, "partialReview": True}
+    strips = reference_review.render_samples(doc, partial, [])
+    assert strips[0] is None and all(strips[1:])
+    assert set(partial["renderErrors"]) == {"pasar"}
+    assert set(partial["movingFramePairs"]) == {"pasokan", "sepakat"}

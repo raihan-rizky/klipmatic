@@ -15,6 +15,8 @@ export interface CandidateView {
   thumbnailUrl: string | null
   previewStatus: CandidatePreviewStatus
   previewUrl: string | null
+  sourcePreviewUrl?: string
+  mediaEvidence?: { shotChanges?: number; leadingSilenceSec?: number }
   previewOnDemand?: boolean
   savedClipId?: string
 }
@@ -43,6 +45,7 @@ export async function listCandidates(
   sql: Sql,
   userId: string,
   projectId: string,
+  allowSource = false,
 ): Promise<CandidateView[]> {
   // projectId berasal dari segmen URL yang cocok dengan string apa pun.
   // Postgres menolak bind uuid yang tidak berbentuk (22P02) dan halaman
@@ -54,7 +57,10 @@ export async function listCandidates(
     select c.id, c.start_sec, c.end_sec, c.score, c.title, c.hook_text,
            c.reason, c.transcript_slice, c.thumbnail_status,
            c.thumbnail_r2_key, s.thumbnail_url as source_thumbnail_url,
-           c.preview_status, c.preview_r2_key, preview.status as preview_job_status, saved.id as saved_clip_id
+           c.preview_status, c.preview_r2_key, c.analysis_evidence, preview.status as preview_job_status, saved.id as saved_clip_id,
+           (${allowSource} and exists (select 1 from media_segments ms where ms.source_id = p.source_id
+             and ms.start_sec = c.start_sec and ms.end_sec = c.end_sec and ms.expires_at > now()
+             and not ms.is_fixture and ms.bytes > 0)) as source_ready
       from clip_candidates c
       join projects p on p.id = c.project_id
       join sources s on s.id = p.source_id
@@ -98,8 +104,36 @@ export async function listCandidates(
       r.preview_status === 'ready' && r.preview_r2_key
         ? `/api/candidates/${r.id as string}/preview-file`
         : null,
+    ...(r.source_ready ? { sourcePreviewUrl: candidateSourceUrl(String(r.id)) } : {}),
+    ...candidateMediaEvidence(r.analysis_evidence),
     ...(r.saved_clip_id ? { savedClipId: String(r.saved_clip_id) } : {}),
   }))
+}
+
+function candidateMediaEvidence(input: unknown): Pick<CandidateView, 'mediaEvidence'> {
+  const media = (input as { media?: { video?: { shotChanges?: unknown }; audio?: { leadingSilenceSec?: unknown } } } | null)?.media
+  const shotChanges = media?.video?.shotChanges
+  const leadingSilenceSec = media?.audio?.leadingSilenceSec
+  const evidence: NonNullable<CandidateView['mediaEvidence']> = {}
+  if (typeof shotChanges === 'number' && Number.isSafeInteger(shotChanges) && shotChanges >= 0) evidence.shotChanges = shotChanges
+  if (typeof leadingSilenceSec === 'number' && Number.isFinite(leadingSilenceSec) && leadingSilenceSec > 0) evidence.leadingSilenceSec = leadingSilenceSec
+  return Object.keys(evidence).length ? { mediaEvidence: evidence } : {}
+}
+
+export function candidateSourceUrl(candidateId: string): string {
+  return `/api/candidates/${candidateId}/source-file`
+}
+
+export async function loadCandidateSourceFile(sql: Sql, userId: string, candidateId: string): Promise<{ key: string; bytes: number }> {
+  if (!UUID_RE.test(candidateId)) throw new CandidateNotFoundError()
+  const [row] = await sql`
+    select ms.r2_key, ms.bytes
+      from clip_candidates c join projects p on p.id = c.project_id
+      join media_segments ms on ms.source_id = p.source_id and ms.start_sec = c.start_sec and ms.end_sec = c.end_sec
+     where c.id = ${candidateId} and p.user_id = ${userId} and p.kind = 'clipper'
+       and ms.expires_at > now() and not ms.is_fixture and ms.bytes > 0`
+  if (!row) throw new CandidateNotFoundError()
+  return { key: String(row.r2_key), bytes: Number(row.bytes) }
 }
 
 export async function latestThumbnailJobStatus(

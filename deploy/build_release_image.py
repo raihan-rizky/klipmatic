@@ -19,6 +19,10 @@ PATCH_BASES = {
         'sha256:f275d98d5f14fbd487f94b50323ba873fcef6e3ef524829d567b68a776535949',
     ),
 }
+LIVE_WORKER_PATCH_BASE = (
+    'bcdb7ab87724afc38fbdf265c47babfb6ef19b67',
+    'sha256:482a967e6554adbf48c6540e7d5f375e0558cb9aaf18f7f3ca26205cc1e153d8',
+)
 RUNNING_BASE = '560c391fe0998c9d7c6488ace90c8440c25d084b'
 WORKER_BASE = 'ff61b562f4ea602d41d93793740429992c7fee7b'
 RUNNING_DIGESTS = {
@@ -50,18 +54,33 @@ RUNNING_WORKER_FILES = {
     )
 }
 WORKER_DOCKERFILE = 'apps/downloader/Dockerfile'
+VECTOR_CONTRACT = 'packages/hyperframes/src/layer-art.ts'
 FONTS_COPY = 'COPY packages/hyperframes/assets/fonts.json /work/packages/hyperframes/assets/fonts.json'
 
 WORKER_FILES = {
     f'apps/downloader/{path}': f'/work/apps/downloader/{path}'
     for path in (
+        'app/candidate_batch.py',
+        'app/candidate_ranking.py',
+        'app/candidate_tracking.py',
+        'app/ffmpeg.py',
         'app/handlers/analyze.py',
+        'app/handlers/fetch_segments.py',
+        'app/handlers/render_previews.py',
+        'app/prompts/highlights_v2.py',
+        'app/providers/local_transcription.py',
+        'app/queue.py',
+        'app/segment_cache.py',
         'app/handlers/ingest.py',
         'app/browser_protocol.py',
+        'app/hyperframes/brief_art.py',
         'app/hyperframes/brief_planner.py',
         'app/hyperframes/coupled_motion.py',
         'app/hyperframes/layer_generation.py',
         'app/hyperframes/layer_stream.py',
+        'app/hyperframes/reference_review.py',
+        'app/hyperframes/storyboard.py',
+        'app/hyperframes/swiss_grid.py',
         'app/hyperframes/mechanism_art.py',
         'app/hyperframes/scene_direction.py',
         'app/hyperframes/metering.py',
@@ -126,12 +145,12 @@ def uses_worker_recipe(revision):
     }
 
 
-def compact_dockerfile(service, changes):
+def compact_dockerfile(service, changes, *, base=None):
     if service == 'worker':
         changes = worker_changes(changes)
     if service not in PATCH_BASES or changes - (RELEASE_FILES | WORKER_FILES.keys()):
         return None
-    _, base_digest = PATCH_BASES[service]
+    _, base_digest = base or PATCH_BASES[service]
     lines = [f'FROM {IMAGE_PREFIX}{service}@{base_digest}']
     if service == 'worker':
         for source, target in WORKER_FILES.items():
@@ -142,6 +161,26 @@ def compact_dockerfile(service, changes):
                 lines.append(f'COPY {source} {target}')
         lines.extend(('ARG SOURCE_REVISION', 'ENV SOURCE_REVISION=${SOURCE_REVISION}'))
     return '\n'.join([*lines, ''])
+
+
+def patch_live_worker(changes):
+    if 'docker-compose.build.yml' in changes:
+        return None
+    rebuild_player = VECTOR_CONTRACT in changes
+    sources = changes - {VECTOR_CONTRACT}
+    recipe = compact_dockerfile('worker', sources, base=LIVE_WORKER_PATCH_BASE)
+    if not recipe:
+        return None
+    added = len(sources & WORKER_FILES.keys())
+    if rebuild_player:
+        dockerfile = Path(WORKER_DOCKERFILE).read_text(encoding='utf-8')
+        stage = re.search(r'^FROM [^\n]+ AS reference-player\n.*?(?=^FROM )', dockerfile, re.M | re.S)
+        if not stage:
+            return None
+        # Build the exact painter recipe from the release source and keep the installed runtime layers.
+        recipe = stage[0] + recipe + 'COPY --from=reference-player /reference-player.js /opt/klipmatic/reference-player.js\n'
+        added += 1
+    return recipe, added
 
 
 def catalog_copy_only(previous, current):
@@ -203,7 +242,14 @@ def main():
 
     dockerfile = None
     patched_layers = 0
-    if service in RUNNING_DIGESTS:
+    if service == 'worker':
+        base_revision, base_digest = LIVE_WORKER_PATCH_BASE
+        changes = changes_from(base_revision, revision)
+        if changes is not None and uses_worker_recipe(revision):
+            patched = patch_live_worker(changes)
+            if patched:
+                dockerfile, patched_layers = patched
+    if dockerfile is None and service in RUNNING_DIGESTS:
         base_revision = WORKER_BASE if service == 'worker' else RUNNING_BASE
         changes = changes_from(base_revision, revision)
         if changes is not None and (service != 'worker' or uses_worker_recipe(revision)):

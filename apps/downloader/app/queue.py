@@ -62,7 +62,8 @@ def claim_job(conn: psycopg.Connection, worker_id: str, supported_types: tuple[s
     row = conn.execute(
         """
         select id,type,payload,attempts,max_attempts,project_id,user_id,
-          extract(epoch from worker_deadline_at-clock_timestamp()), worker_deadline_seconds(type), worker_wait_ms,
+          extract(epoch from worker_deadline_at-clock_timestamp()),
+          extract(epoch from worker_deadline_at-locked_at)::int, worker_wait_ms,
           worker_deadline_at
         from claim_worker_job(%s,%s::text[])
         """,
@@ -87,9 +88,11 @@ def claim_job(conn: psycopg.Connection, worker_id: str, supported_types: tuple[s
     )
 
 
-def defer_job(conn: psycopg.Connection, job: Job) -> bool:
+def defer_job(conn: psycopg.Connection, job: Job, *, retry_after: datetime | None = None) -> bool:
     row = conn.execute("select * from defer_worker_job(%s,%s,%s)",
                        (job.id, job.worker_id, job.attempts)).fetchone()
+    if row and retry_after is not None:
+        conn.execute('update jobs set run_after=greatest(run_after,%s) where id=%s', (retry_after, job.id))
     conn.commit()
     return row is not None
 

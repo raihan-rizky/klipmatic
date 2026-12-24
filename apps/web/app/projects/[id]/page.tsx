@@ -7,6 +7,7 @@ import { PreviewRenderRefresh } from '@/components/PreviewRenderRefresh'
 import { StatePanel } from '@/components/StatePanel'
 import { Button } from '@/components/ui/button'
 import { latestThumbnailJobStatus, listCandidates, projectViewState } from '@/lib/candidates'
+import { canReadClipSource } from '@/lib/clipSourceAccess'
 import { sql } from '@/lib/db'
 import { errorFields, writeEvent } from '@/lib/observability'
 import { currentAppUser } from '@/lib/auth/currentUser'
@@ -43,7 +44,9 @@ export default async function ProjectPage({
   }
 
   const [candidates, thumbnailJobStatus, pipelineJob] = await Promise.all([
-    listCandidates(sql, user.id, id),
+    (project?.kind === 'clipper' ? canReadClipSource(sql, user) : Promise.resolve(false)).then(
+      allowSource => listCandidates(sql, user.id, id, allowSource),
+    ),
     latestThumbnailJobStatus(sql, user.id, id),
     project?.kind === 'clipper' ? getProjectJob(sql, user.id, id) : Promise.resolve(null),
   ]).catch((error) => {
@@ -59,8 +62,8 @@ export default async function ProjectPage({
     thumbnailJobStatus,
     pipelineJobStatus: pipelineJob?.status,
   })
-  const readyPreviews = candidates.filter(candidate => candidate.previewUrl).length
-  const failedPreviews = candidates.filter(candidate => candidate.previewStatus === 'failed').length
+  const readyPreviews = candidates.filter(candidate => candidate.previewUrl || candidate.sourcePreviewUrl).length
+  const failedPreviews = candidates.filter(candidate => candidate.previewStatus === 'failed' && !candidate.sourcePreviewUrl).length
   const hasSavedEdits = candidates.some(candidate => candidate.savedClipId)
   const activePreviews = (pipelineJob?.type === 'render_previews' && !pipelineJob.timeout &&
     (pipelineJob.status === 'queued' || pipelineJob.status === 'running')) || candidates.some(

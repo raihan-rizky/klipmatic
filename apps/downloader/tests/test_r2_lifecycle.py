@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from app.handlers.fetch_segments import SEGMENT_TTL_DAYS
+from app.segment_cache import SEGMENT_TTL_DAYS
 from scripts.r2_lifecycle import RULES, apply_cors, apply_lifecycle
 
 APP = Path(__file__).resolve().parents[1] / "app"

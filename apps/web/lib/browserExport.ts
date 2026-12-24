@@ -169,6 +169,8 @@ export function createTimelineExporter(runtime: TimelineExportRuntime) {
             clipId: item.clipId,
             media,
             order: item.order,
+            assetId: item.assetId,
+            sourceTime: item.sourceTime,
             transform: item.transform,
             fit: item.fit,
             opacity: 1,

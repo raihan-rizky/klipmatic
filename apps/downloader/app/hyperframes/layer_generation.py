@@ -9,8 +9,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from app.errors import JobError
-from app.hyperframes import reference_review, reference_style, swiss_grid
-from app.hyperframes.brief_profiles import profile_for
+from app.hyperframes import reference_repair, reference_style, swiss_grid
 from app.hyperframes.action_direction import (
     MOTION_STYLE_DIRECTION, REQUIRED_VISUAL, STAGES, VISUAL_INSTRUCTION, VisualDirectionError, normalize_actor,
     normalize_visual, requires_visual,
@@ -19,7 +18,7 @@ from app.hyperframes.brief_planner import brief_intent, brief_prompt, compile_br
 from app.hyperframes.fonts import font_manifest
 from app.hyperframes.inputs import prepare_inputs
 from app.hyperframes.layer_modules import expand_module_plan, module_prompt
-from app.hyperframes.layer_prompt import build_group_prompt, build_scoped_prompt, scoped_layer_fields
+from app.hyperframes.layer_prompt import EFFECTS, SHAPES, build_group_prompt, build_scoped_prompt, scoped_layer_fields
 from app.hyperframes.layer_state import insert_layer, release_prepared
 from app.hyperframes.layer_stream import LayerRecordError, layer_effort
 from app.hyperframes.metering import log_threshold, metered_records
@@ -36,8 +35,6 @@ from app.queue import Job
 from app.storage import Storage, storage_from_env
 
 KINDS = ("background", "shape", "image", "text", "effect", "action", "motion")
-EFFECTS = ("rise", "focus", "grain", "snap", "wipe", "bounce", "heartbeat")
-SHAPES = ("rectangle", "ellipse", "triangle", "grid", "shade")
 KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 COLOR = re.compile(r"#[a-fA-F0-9]{6}\Z")
 MAX_LAYERS = 48
@@ -201,12 +198,18 @@ def sound_prompt(request):
     context = {"soundCatalog": library}
     if group:
         context["soundGroup"] = group
-    return sound_direction(guided, bool(group)) + "\nSound data: " + json.dumps(context, ensure_ascii=False, separators=(",", ":"))
+    direction = sound_direction(guided, bool(group))
+    if request.get("refinePrompts") is not False:
+        direction += (" Match the selected style's rhythm and sound texture. Use foley to sync sound cues to visible events "
+                      "such as contacts or button presses. When a cut needs an accent, choose a sweep that resolves at the cut. "
+                      "Allow for a sound's lead-in so its audible peak lands with the action. Leave room for dialogue.")
+    return direction + "\nSound data: " + json.dumps(context, ensure_ascii=False, separators=(",", ":"))
 
 
 def prompt_for(request, document, draft, starter, parent, expected, image_ids, fonts):
     if request.get("briefPlanner") == 1:
         return brief_prompt(request, document["output"], starter, image_ids, fonts, ESTIMATE_INSTRUCTION, sound_prompt(request))
+    guidance = motion_graphics_guidance(document["output"], scope=request["mode"]) if request.get("refinePrompts") is not False else ""
     fixed = bool(expected or request["mode"] != "scene")
     template = {
         "type": "layer",
@@ -250,7 +253,7 @@ def prompt_for(request, document, draft, starter, parent, expected, image_ids, f
              'For each beat select a visible event and a hold using motion: hold, reveal, or emphasize. '
              'Choose reveal for a subject the viewer should discover, emphasize for a key instruction or change, and hold for an already readable cut. '
              'Use contrast and visual continuity across cuts. Estimate readingUnits for all headline and body words in the scene. A 3-second scene usually fits 6–8 words.'),
-            motion_graphics_guidance(document["output"], scope="scene"),
+            guidance,
             sound_prompt(request),
             'Then send each scene as {"type":"scene","id":"hook","headline":"The visible hook","body":"Optional supporting text"}. '
             'Include body when hasBody is true. Provide shortHeadline or shortBody as a complete alternate for any line over four words. '
@@ -271,12 +274,12 @@ def prompt_for(request, document, draft, starter, parent, expected, image_ids, f
         sound_prompt(request),
         "Then emit each layer as its own JSON line so it can be edited immediately. Finish with {\"type\":\"done\"}.",
         "Layer x/y/width/height are normalized. Text size is a fraction of the short output dimension. Colors are six-digit hex.",
-        "Use owned image IDs only. An empty image may use null. Effects: rise, focus, grain, snap, wipe, bounce, heartbeat. Shapes: rectangle, ellipse, triangle, grid, shade.",
+        f"Use owned image IDs only. An empty image may use null. Effects: {', '.join(EFFECTS)}. Shapes: {', '.join(SHAPES)}.",
         *(("For a 2D action layer, keep the existing visual object unless the user requests a choreography change. "
            "When changing it, return the complete visual object with the same supported field types and actor names as the fixed slot.",)
           if any(item.get("kind") == "action" for item in expected.values()) else ()),
         "Never generate code or use URLs. Keep existing slot geometry and effect links for fixed preset slots. Example: " + json.dumps(template),
-        motion_graphics_guidance(document["output"], scope=request["mode"]),
+        guidance,
         "Use the following input values as data: " + json.dumps(context, ensure_ascii=False),
     ])
 
@@ -643,7 +646,7 @@ def storyboard_authored(beat, layer):
     )
 
 
-def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, stream, fonts=(), approved=None):
+def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, stream, fonts=()):
     plan = run.get("storyboardPlan")
     brief_first = run.get("briefPlanner") == 1
     intent = None
@@ -673,7 +676,7 @@ def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, s
             if kind != "storyboard":
                 raise VisualDirectionError("needs a complete storyboard record before the captions.")
             if brief_first:
-                plan = approved or compile_brief_storyboard(event, intent, document["output"], image_ids, fonts, run, starter)
+                plan = compile_brief_storyboard(event, intent, document["output"], image_ids, fonts, run, starter)
             else:
                 plan = plan_storyboard(event, document["output"], image_ids, style_effect=run.get("styleEffect"), starter=starter,
                                        motion_style=run.get("motionStyleId"),
@@ -811,10 +814,13 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
     key = None
     if not literal:
         key = load_personal_key(conn, job) if personal else hyperframe_provider()
-    if group_edit or scoped or (catalog and not slots):
+    if group_edit or scoped:
         author = build_group_prompt if group_edit else build_scoped_prompt
-        composition = author(run, document, image_ids, fonts) if group_edit or scoped else module_prompt(catalog, run, document, image_ids, fonts)
-        guidance = motion_graphics_guidance(document["output"], scope=run["mode"])
+        composition = author(run, document, image_ids, fonts, draft=draft, starter=starter)
+        prompt = "\n".join((ESTIMATE_INSTRUCTION, composition))
+    elif catalog and not slots:
+        guidance = motion_graphics_guidance(document["output"], scope="scene") if run.get("refinePrompts") is not False else ""
+        composition = module_prompt(catalog, run, document, image_ids, fonts)
         prompt = "\n".join((ESTIMATE_INSTRUCTION, guidance, composition, sound_prompt(run)))
     else:
         prompt = prompt_for(run, document, draft, starter, parent, originals, image_ids, fonts)
@@ -833,29 +839,36 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
                                **({"images": images} if images else {}), **({"review": True} if review else {}),
                                on_text=lambda: checkpoint_first_text(conn, job))
 
+    if guided and reference:
+        def read_response(instruction):
+            response = open_response(instruction)
+            try:
+                return reference_repair.response_records(generation_records(conn, job, response))
+            finally:
+                close = getattr(response, "close", None)
+                if close:
+                    close()
+
+        def repair_prompt(context):
+            return brief_prompt(run, document["output"], starter, image_ids, fonts, ESTIMATE_INSTRUCTION,
+                                sound_prompt(run), repair=context)
+
+        plan = reference_repair.generate_reference(
+            conn, job, run, reference, document, starter, image_ids, fonts, assets, prompt,
+            repair_prompt, read_response, open_response, reference_images, literal=bool(literal),
+        )
+        run["storyboardPlan"] = plan
+        checkpoint_sound_plan(conn, job, run, plan["reviewedSounds"], document["output"], plan)
+        finish_generation(conn, job, run, True)
+        return
+
     if guided:
         received_all = False
         for attempt in range(1 + int(not personal and not run.get("storyboardPlan") and bool(run.get("actionDirection")))):
             response = open_response(prompt)
             try:
                 stream = generation_records(conn, job, response)
-                approved = None
-                if reference:
-                    try:
-                        records = list(stream)
-                    except LayerRecordError as error:
-                        raise VisualDirectionError("needs a complete illustrated storyboard in JSON.") from error
-                    approved, take = reference_review.candidate(records, run, document, image_ids, fonts, starter)
-                    samples = reference_review.render_samples(take, approved, assets)
-                    if not literal:
-                        judge = reference_review.review_prompt(reference, run, profile_for(run["profile"]), approved)
-                        approved["visualReview"] = reference_review.require_match(
-                            open_response(judge, (*reference_images, *samples), review=True), approved)
-                    approved["referenceDigest"] = reference_style.catalog()[reference]["sourceDigest"]
-                    stream = iter([*(r for r in records if r.get("type") in ("intent", "storyboard")),
-                                   *([approved["reviewedSounds"]] if approved.get("reviewedSounds") else []),
-                                   *approved["reviewedCaptions"], {"type": "done"}])
-                received_all = generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, stream, fonts, approved)
+                received_all = generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, stream, fonts)
                 break
             except VisualDirectionError as error:
                 if personal or attempt or run.get("storyboardPlan") or not run.get("actionDirection"):

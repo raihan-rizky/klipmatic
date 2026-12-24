@@ -1,3 +1,4 @@
+import json
 from copy import deepcopy
 
 import pytest
@@ -5,7 +6,7 @@ from psycopg.types.json import Jsonb
 
 from app.errors import JobError
 from app.hyperframes import layer_generation
-from app.hyperframes.brief_planner import brief_intent, compile_brief_storyboard
+from app.hyperframes.brief_planner import brief_intent, brief_prompt, compile_brief_storyboard
 from app.hyperframes.brief_profiles import profile_for, profiles
 from app.hyperframes.fonts import font_manifest
 from app.queue import claim_job, fail_job
@@ -29,6 +30,94 @@ def test_brief_prompt_does_not_seed_a_previous_timeline_or_sample():
     assert BRIEF in prompt
     assert '"type":"intent"' in prompt
     assert "Give each visual scene a changing subject track" in prompt
+
+
+@pytest.mark.parametrize("style, medium", [
+    ("auto", "Allowed element kinds: shape and text only"),
+    ("doorless-swiss-kinetic", "Swiss print poster"),
+    ("doorless-bento-keynote", "real WebGL model"),
+])
+def test_promo_refinement_uses_the_original_brief_and_selected_medium(style, medium):
+    brief = "Make a video promotion for my YouTube channel Klipmatic."
+    output = {**OUTPUT, "duration": 15}
+    request = {"mode": "scene", "prompt": brief, "profile": {"id": style, "version": 1},
+               "briefPlanner": 1, "guided": True, "soundEffects": True}
+    if style != "auto":
+        request["referenceArt"] = 1
+    prompt = layer_generation.prompt_for(request, {"output": output, "layers": []}, {}, None, None, {}, [], ["Inter"])
+    instructions, payload = prompt.rsplit("\nInput: ", 1)
+    data = json.loads(payload)
+    assert data["brief"] == brief and data["output"] == output
+    assert medium in instructions
+    assert "open on a composed first frame" in instructions
+    assert "carry the motion or visual motif across the cut" in instructions
+    assert "hold the closing invitation long enough to read" in instructions
+    assert "do not invent a channel niche" in instructions.lower()
+    style_source = "from styleRules" if style == "auto" else "from the selected film"
+    assert style_source in instructions
+    assert "sync sound cues to visible events" in instructions and "Sound data:" in instructions
+
+
+def test_refinement_respects_a_timed_brief_and_output_settings():
+    brief = '0–3 detik judul “Klipmatic”. 3–8 detik tampilkan logo. 8–15 detik judul “Subscribe”.'
+    output = {**OUTPUT, "width": 1920, "height": 1080, "duration": 15}
+    request = {**REQUEST, "prompt": brief, "soundEffects": False}
+    prompt = layer_generation.prompt_for(request, {"output": output, "layers": []}, {}, None, None, {},
+                                         ["channel-logo"], ["Inter"])
+    instructions, payload = prompt.rsplit("\nInput: ", 1)
+    data = json.loads(payload)
+    assert data["brief"] == brief and data["output"] == output
+    assert data["availableImageIds"] == ["channel-logo"]
+    assert data["sceneFrameDurations"] == [90, 150, 210]
+    assert "explicit order" in instructions and "exact wording" in instructions
+    assert "Sound data:" not in instructions and "omit sound records" in instructions
+    assert "bottom 20%" not in instructions
+    portrait = layer_generation.prompt_for(request, {"output": {**OUTPUT, "duration": 15}, "layers": []},
+                                            {}, None, None, {}, ["channel-logo"], ["Inter"])
+    assert "bottom 20%" in portrait
+
+
+def test_refinement_can_be_disabled_without_changing_the_style_or_generation_contract():
+    request = {**REQUEST, "prompt": 'Promote “Klipmatic”.', "referenceArt": 1, "soundEffects": True,
+               "profile": {"id": "doorless-bento-keynote", "version": 1}}
+
+    def prompt(**options):
+        run = {**request, **options}
+        return brief_prompt(run, OUTPUT, None, ["owned-logo"], ["Inter"], "estimate", layer_generation.sound_prompt(run))
+
+    default = prompt()
+    enabled, data = default.rsplit("\nInput: ", 1)
+    disabled, same_data = prompt(refinePrompts=False).rsplit("\nInput: ", 1)
+    assert default == prompt(refinePrompts=True)
+    for creative in ("composed first frame", "carry the motion or visual motif", "Give a camera move a reason",
+                     "Match the selected style's rhythm and sound texture", "Motion Graphics Skill Pack"):
+        assert creative in enabled and creative not in disabled
+    for required in ('"type":"intent"', '"type":"storyboard"', '"type":"sounds"', "real WebGL model", "exact wording"):
+        assert required in disabled
+    assert data == same_data
+
+
+def test_caption_resume_does_not_plan_new_shots():
+    request = {**REQUEST, "storyboardPlan": {"scenes": [
+        {"id": "close", "name": "Celah merapat", "action": "Penggeser naik", "hasCaption": True, "maxReadingUnits": 5},
+    ]}, "resumeSceneIds": ["close"]}
+    prompt = layer_generation.prompt_for(request, {"output": OUTPUT, "layers": []}, {}, None, None, {}, [], ["Inter"])
+    instructions, payload = prompt.rsplit("\nInput: ", 1)
+    assert [scene["id"] for scene in json.loads(payload)["remainingScenes"]] == ["close"]
+    assert "Resume caption records" in instructions
+    assert "carry the motion or visual motif across the cut" not in instructions
+
+
+def test_sound_enabled_repair_limits_new_cues_to_pending_shots():
+    request = {**REQUEST, "soundEffects": True}
+    pending = {"id": "close", "start": 90, "end": 300}
+    ready = {"id": "opening", "start": 0, "end": 90}
+    repair = {"direction": "Finish the take.", "pending": [pending], "ready": [ready]}
+    prompt = brief_prompt(request, OUTPUT, None, [], ["Inter"], "", layer_generation.sound_prompt(request), repair=repair)
+    instructions, payload = prompt.rsplit("\nInput: ", 1)
+    assert json.loads(payload)["repair"]["pending"] == [pending]
+    assert "Include sound cues only for the shots listed in repair.pending" in instructions
+    assert "Return only the listed replacement shots and their caption records" not in instructions
 
 
 def zipper_records():
@@ -56,7 +145,6 @@ def zipper_records():
 
 @pytest.mark.parametrize("style", ["animation-diagram", "editorial-cutout", "doorless-before-after-ux-slider"])
 def test_source_style_reaches_prompt_and_editable_scene_defaults(style):
-    import json
     reference = {"id": style, "version": 1}
     profile = profile_for(reference)
     request = {**REQUEST, "profile": reference}

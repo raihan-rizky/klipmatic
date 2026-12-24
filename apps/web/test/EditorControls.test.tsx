@@ -28,6 +28,23 @@ test('crop panel exposes manual and face focus controls', () => {
   expect(screen.getByRole('button', { name: 'Deteksi wajah' })).toBeVisible()
 })
 
+test('following a saved face path keeps the manual focus available after switching back', () => {
+  const spec = makeEditorSpec()
+  const reframe = { assetId: 'asset-candidate', path: { version: 1 as const, durationSec: 30, keyframes: [{ timeSec: 0, x: 0.25 }] } }
+  const onCommand = vi.fn()
+  const onAutoFocus = vi.fn()
+  const { rerender } = render(<CropControls spec={spec} reframeSuggestion={reframe} onCommand={onCommand} onAutoFocus={onAutoFocus} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Ikuti wajah' }))
+  expect(onCommand).toHaveBeenLastCalledWith({ type: 'setReframe', reframe })
+  rerender(<CropControls spec={{ ...spec, reframe }} onCommand={onCommand} onAutoFocus={onAutoFocus} />)
+  expect(screen.getByRole('button', { name: 'Ikuti wajah' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.queryByLabelText('Fokus horizontal')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Atur sendiri' }))
+  expect(onCommand).toHaveBeenLastCalledWith({ type: 'setReframe' })
+  rerender(<CropControls spec={spec} reframeSuggestion={reframe} onCommand={onCommand} onAutoFocus={onAutoFocus} />)
+  expect(screen.getByLabelText('Fokus horizontal')).toHaveValue(String(spec.crop.focusX))
+})
+
 test('caption panel can disable karaoke captions', async () => {
   const user = userEvent.setup()
   const onCommand = vi.fn()

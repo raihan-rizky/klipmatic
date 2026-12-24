@@ -179,6 +179,14 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   const waiting = pending.find(item => item.id === selected && !workingLayers.has(item.id))
   const generation = remote?.generation
   const sceneRun = generation?.scene ?? null
+  const generationShots = sceneRun?.shotRepair?.shots
+  const firstReadyShot = generationShots?.find(shot => shot.state === 'ready')
+  const previewedRun = useRef<string | null>(null)
+  useEffect(() => {
+    if (!sceneRun || !firstReadyShot || previewedRun.current === sceneRun.runId) return
+    previewedRun.current = sceneRun.runId
+    if (firstReadyShot.start > 0 && frameRef.current === 0 && !playing && !selected) setFrame(firstReadyShot.start)
+  }, [sceneRun, firstReadyShot, playing, selected])
   const promptsPending = pending.some(item => item.status === 'pending') || remote?.state === 'generating' || remote?.state === 'pending'
   const lastRunning = useRef(false)
   useEffect(() => {
@@ -248,6 +256,14 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
     if (target && !playing && (frame < target.start || frame >= target.end)) setFrame(target.start)
   }
   const showGenerationSlot = (id: string) => {
+    const shot = generationShots?.find(candidate => candidate.id === id)
+    if (shot) {
+      const group = scene?.groups.find(candidate => candidate.id === id)
+      if (group) selectLayer(id)
+      setPlaying(false)
+      setFrame(group?.start ?? shot.start)
+      return
+    }
     const item = scene?.layers.find(candidate => candidate.id === id) ?? pending.find(candidate => candidate.id === id)
     if (!item) return
     const parent = scene?.groups.find(candidate => candidate.id === item.groupId)
@@ -375,7 +391,9 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
       uploadedImages.current.set(file, input.assetId)
     }
     await editor.flush()
-    const item = await layerCommand<{ layerId: string }>(editor.path + '/prompt', { ...input, frame, fundingId }).catch(error => {
+    const item = await layerCommand<{ layerId: string }>(editor.path + '/prompt', {
+      ...input, frame, fundingId, refinePrompts: draft.refinePrompts !== false,
+    }).catch(error => {
       if (error instanceof LayerRequestError && ['KEY_REQUIRED','PERSONAL_LIMIT','POOL_PENDING','POOL_FULL'].includes(error.code)) setPersonalEdit(input)
       throw error
     }).finally(() => refreshBalance?.())
@@ -458,7 +476,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   const renderProgress = render && 'workerProgress' in render ? render.workerProgress : undefined
   const expiredLayerRun = workerProgress?.timedOut ? workerProgress.runId : null
   const expiredPrompt = expiredLayerRun ? Object.values(generation?.byLayer ?? {}).find(run => run.runId === expiredLayerRun) : undefined
-  const renderLabel = promptsPending ? 'Render ready layers' : 'Render MP4'
+  const renderLabel = promptsPending || generationShots?.some(shot => shot.state === 'failed') ? 'Render ready layers' : 'Render MP4'
   const readyCount = scene?.layers.length ?? 0
   const preview = tier?.preview !== false && scene && readyCount > 0
   const canRender = scene?.layers.some(item => {

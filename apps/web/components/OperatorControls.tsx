@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
 import {
-  costs, durations, permissions, policyError, resources, sharedFields, tierFields,
+  costs, durations, permissions, policyError, resources, sharedFields, tierFields, timeoutFields,
   type OperatorState, type Settings, type Tier,
 } from '@/lib/generation/policy'
 
@@ -71,7 +71,7 @@ function TierControls({ title, tier, change }: { title: string; tier: Tier; chan
 function changes(before: Settings, after: Settings) {
   const labels: Record<string, string> = { ...permissions, alerts: 'Peringatan', zone: 'Zona waktu', duration: 'Durasi awal',
     durations: 'Pilihan durasi', edits: 'Jumlah edit' }
-  for (const [key, [title]] of Object.entries({ ...tierFields, ...resources, ...sharedFields, ...costs })) labels[key] = title
+  for (const [key, [title]] of Object.entries({ ...tierFields, ...resources, ...sharedFields, ...timeoutFields, ...costs })) labels[key] = title
   const format = (value: unknown) => value === null ? 'tanpa batas' : typeof value === 'boolean' ? value ? 'aktif' : 'jeda' : String(value)
   const list: string[] = []
   function compare(a: Record<string, unknown>, b: Record<string, unknown>, prefix: string) {
@@ -190,6 +190,11 @@ export function OperatorControls() {
           <Input className="mt-1 min-h-11" value={draft.zone} required onChange={event => update({ zone: event.target.value })} />
         </label>
         <p className="text-muted">Jadwal baru berlaku setelah reset {date(live.ends)}.</p>
+      </fieldset>
+      <fieldset className={group}>
+        <legend className="font-bold">Batas waktu generasi</legend>
+        <Numbers fields={timeoutFields} values={draft} change={change} />
+        <p className="text-muted">Batas generasi berlaku mulai percobaan berikutnya. Batas respons berlaku mulai permintaan model berikutnya.</p>
       </fieldset>
       <TierControls title="Tamu" tier={draft.guest} change={guest => update({ guest })} />
       <TierControls title="Pengguna terdaftar" tier={draft.registered} change={registered => update({ registered })} />

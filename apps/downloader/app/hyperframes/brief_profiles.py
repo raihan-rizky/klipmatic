@@ -22,3 +22,11 @@ def profile_for(reference):
     if entry is None:
         raise VisualDirectionError("uses an unavailable visual rule profile.")
     return entry
+
+
+def style_rules(profile, fonts):
+    rules = {key: profile[key] for key in ("framing", "rhythm", "direction", "palette", "background", "ink", "accent")
+             if key in profile}
+    if profile.get("display") in fonts:
+        rules["display"] = profile["display"]
+    return rules

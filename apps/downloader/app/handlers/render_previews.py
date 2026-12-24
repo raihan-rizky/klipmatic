@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from app.candidate_batch import handle_candidate_batch
+from app.errors import JobError
 from app.face_focus import compute_focus_x as _default_compute_focus_x
 from app.ffmpeg import crop_vertical as _default_crop_vertical
 from app.media_batch import MediaOutput, verify_local_media
@@ -35,16 +36,37 @@ def _extract_frames(src: Path, dest_dir: Path, fps: float = FRAMES_PER_CANDIDATE
 def handle_render_previews(conn, job, *, storage=None, download=_default_download_section,
         extract_frames=_extract_frames, compute_focus=_default_compute_focus_x,
         crop=_default_crop_vertical, workdir=None, session_factory=job_source_session,
-        resolve_media=_resolve_media, verify=verify_local_media, limits=None):
-    def process(item, path, session):
-        frames = extract_frames(path, path.parent/'frames', FRAMES_PER_CANDIDATE_FPS, session=session)
-        session.check_active()
-        focus = compute_focus(frames)
-        session.check_active()
+        resolve_media=_resolve_media, verify=verify_local_media, limits=None, inspect=None):
+    def inspect_candidate(item, path, session):
+        from app.candidate_ranking import collect_media_evidence
+        from app.candidate_tracking import analyze_candidate_video
+
+        duration = item.end-item.start
+        track, cuts = analyze_candidate_video(path, duration, session=session)
+        return track, collect_media_evidence(path, duration, cuts, session=session)
+
+    def process(item, path, session, *, reframe=None):
         output = path.parent/'preview.mp4'
+        if reframe and crop is _default_crop_vertical:
+            from app.ffmpeg import crop_vertical_path
+
+            try:
+                crop_vertical_path(path, output, reframe, session=session)
+                return MediaOutput(output, 'preview', item.end-item.start)
+            except JobError as error:
+                if error.code != 'INTERNAL' or error.reason is not None:
+                    raise
+                log.warning('Portrait crop path could not be encoded. Using a steady crop.')
+        focus = 0.5
+        if job.type != 'render_candidate_preview' or extract_frames is not _extract_frames:
+            frames = extract_frames(path, path.parent/'frames', FRAMES_PER_CANDIDATE_FPS, session=session)
+            if session:
+                session.check_active()
+            focus = compute_focus(frames)
         crop(path, output, focus, session=session)
         return MediaOutput(output, 'preview', item.end-item.start)
 
     handle_candidate_batch(conn, job, kind='preview', storage=storage, workdir=workdir, limits=limits,
         session_factory=session_factory, resolve_media=resolve_media, download=download,
-        verify=verify, process=process, select_range=lambda start, end: (start, end))
+        verify=verify, process=process, select_range=lambda start, end: (start, end),
+        inspect=inspect or (inspect_candidate if extract_frames is _extract_frames and crop is _default_crop_vertical else None))

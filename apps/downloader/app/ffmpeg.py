@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,7 @@ from app.subprocesses import run_command
 # kecil (~40 MB per jam) dan menghemat kerja di sisi penyedia transkripsi.
 SAMPLE_RATE = 16000
 BITRATE = "24k"
+MAX_REFRAME_KEYFRAMES = 240
 
 
 @dataclass(frozen=True)
@@ -170,30 +172,97 @@ def crop_vertical(
     height: int = 1280,
     session=None,
 ) -> Path:
-    """Crop sumber ke jendela 9:16 berpusat pada focus_x, lalu scale ke resolusi target.
+    """Encode a portrait view centered at a fraction of the source width."""
+    filters = _portrait_filter(str(float(focus_x)), width, height)
+    return _encode_portrait(src, dest, filters, "crop_vertical", session)
 
-    focus_x (0..1) menyatakan posisi horizontal pusat crop relatif terhadap
-    lebar frame asli. Jendela di-clamp supaya tidak keluar dari tepi kiri atau
-    kanan. Encoding memakai preset veryfast dan CRF 28 agar preview siap dalam
-    hitungan detik per kandidat; -movflags +faststart menempatkan moov atom
-    di depan file sehingga playback dapat dimulai sebelum unduhan selesai.
-    """
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    # FFmpeg expression evaluator tidak punya clamp(); gunakan min/max bersarang.
-    # cw = ih*9/16 ; x = clamp(focus_x*iw - cw/2, 0, iw-cw).
-    # Koma dalam ekspresi harus di-escape dengan backslash agar parser filtergraph
-    # tidak menganggapnya sebagai pemisah antar-filter.
-    fx = str(float(focus_x))
-    vf = (
-        "crop=ih*9/16:ih:"
-        f"min(max({fx}*iw-(ih*9/16)/2\\,0)\\,iw-ih*9/16):0,"
-        f"scale={width}:{height}:flags=lanczos"
+
+def crop_vertical_path(
+    src: Path,
+    dest: Path,
+    path: dict,
+    *,
+    width: int = 720,
+    height: int = 1280,
+    session=None,
+) -> Path:
+    keyframes = _reframe_keyframes(path)
+    filters = "settb=AVTB," + _portrait_filter(_reframe_expression(keyframes), width, height)
+    return _encode_portrait(src, dest, filters, "crop_vertical_path", session)
+
+
+def _reframe_keyframes(path: dict) -> list[tuple[float, float, bool]]:
+    duration = path.get("durationSec")
+    frames = path.get("keyframes")
+    if (
+        type(path.get("version")) is not int or path["version"] != 1
+        or not _finite_number(duration) or duration <= 0
+        or not isinstance(frames, list) or not 0 < len(frames) <= MAX_REFRAME_KEYFRAMES
+    ):
+        raise ValueError("Invalid crop path")
+
+    keyframes = []
+    previous_time = -1.0
+    for frame in frames:
+        if not isinstance(frame, dict):
+            raise TypeError("Crop keyframe must be an object")
+        time_sec, center = frame.get("timeSec"), frame.get("x")
+        cut = frame.get("cut", False)
+        if (
+            not _finite_number(time_sec) or not 0 <= time_sec <= duration or time_sec <= previous_time
+            or not _finite_number(center) or not 0 <= center <= 1 or type(cut) is not bool
+        ):
+            raise ValueError("Invalid crop keyframe")
+        keyframes.append((float(time_sec), float(center), cut))
+        previous_time = time_sec
+    return keyframes
+
+
+def _finite_number(value: object) -> bool:
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _reframe_expression(keyframes: list[tuple[float, float, bool]]) -> str:
+    # Bound argument length without rounding the timestamps at shot boundaries.
+    def position(value: float) -> str:
+        return f"{value:.8f}".rstrip("0").rstrip(".")
+
+    def interval(start: int, end: int) -> str:
+        if start == end:
+            time_sec, center, _ = keyframes[start]
+            if end == len(keyframes) - 1:
+                return position(center)
+            next_time, next_center, cut = keyframes[start + 1]
+            if cut or center == next_center:
+                return position(center)
+            return f"lerp({position(center)},{position(next_center)},(t-{time_sec})/{next_time - time_sec})"
+        right = (start + end + 1) // 2
+        return f"if(lt(t,{keyframes[right][0]}),{interval(start, right - 1)},{interval(right, end)})"
+
+    first_time, first_center, _ = keyframes[0]
+    return f"if(lt(t,{first_time}),{position(first_center)},{interval(0, len(keyframes) - 1)})"
+
+
+def _portrait_filter(center: str, width: int, height: int) -> str:
+    aspect = f"{width}/{height}"
+    return (
+        f"crop=w='min(iw,ih*({aspect})/sar)':h='min(ih,iw*sar/({aspect}))':"
+        f"x='clip(({center})*iw-ow/2,0,iw-ow)':y='(ih-oh)/2',"
+        f"scale={width}:{height}:flags=lanczos,setsar=1"
     )
+
+
+def _encode_portrait(src: Path, dest: Path, filters: str, operation: str, session) -> Path:
+    dest.parent.mkdir(parents=True, exist_ok=True)
     proc = run_command(
         [
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(src),
-            "-vf", vf,
+            "-map", "0:v:0", "-map", "0:a:0?",
+            "-vf", filters,
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
             "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "128k",
@@ -201,7 +270,7 @@ def crop_vertical(
             str(dest),
         ],
         tool="ffmpeg",
-        operation="crop_vertical",
+        operation=operation,
         timeout_sec=600,
         session=session,
         env=direct_env(os.environ),

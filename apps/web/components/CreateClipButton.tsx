@@ -5,6 +5,7 @@ import { ArrowRight, LoaderCircle } from 'lucide-react'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { createPreviewClip } from '@/lib/candidatePreviewClient'
+import { editorClipHref } from '@/lib/hyperframes/editorLocation'
 
 export function CreateClipButton({ candidateId, resumeClipId, compact = false }: {
   candidateId: string; resumeClipId?: string; compact?: boolean
@@ -17,7 +18,7 @@ export function CreateClipButton({ candidateId, resumeClipId, compact = false }:
     setError(null)
     try {
       const { clipId } = await createPreviewClip(candidateId, undefined, resumeClipId)
-      window.location.assign('/clips/' + clipId)
+      window.location.assign(editorClipHref(clipId))
     } catch (cause) {
       setBusy(false)
       setError(cause instanceof Error ? cause.message : 'Editor belum bisa dibuka.')

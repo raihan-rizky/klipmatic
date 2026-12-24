@@ -5,14 +5,15 @@ from app.hyperframes.brief_art import animation_keys, fail, identifier
 from app.hyperframes.scene_direction import subject_center
 
 
-def translation_keys(raw):
+def translation_keys(raw, instance, part=None):
     keys = animation_keys(raw)
     if any(key[3:] != [1, 0, 1, 1] for key in keys):
-        fail("needs translation-only keys on a rigid instance. Keep rotating or revealing details separate.")
+        target = f'"{instance}"' + (f', part "{part}"' if part else "")
+        fail(f"needs translation-only keys on a rigid instance ({target}). Keep rotating or revealing details separate.")
     return keys
 
 
-def rigid_parts(parts):
+def rigid_parts(parts, instance):
     ids = {part["id"] for part in parts}
     trajectory = None
     for part in parts:
@@ -26,79 +27,99 @@ def rigid_parts(parts):
             fail("needs an instance detail attached within the same object.")
         keys = part.get("keyframes", part.get("keys"))
         if keys is not None:
-            motion = translation_keys(keys)
+            motion = translation_keys(keys, instance, part["id"])
             if trajectory is not None and trajectory != motion:
                 fail("needs the same translation for all rigid parts. Animate independent objects separately.")
             trajectory = motion
     return trajectory
 
 
+def expand_scene_instances(raw, library, *, repair=False, allow_standalone=False):
+    if not isinstance(raw, dict) or not isinstance(raw.get("elements", []), list):
+        fail("needs a scene with an array of elements.")
+    scene_id = identifier(raw.get("id"))
+    instances = raw.get("instances", [])
+    if not isinstance(instances, list) or len(instances) > 16 or len(raw.get("elements", [])) > 16:
+        fail("needs at most sixteen editable objects and instance records in each scene.")
+    if not instances:
+        return {**raw, "instanceSources": {}, "rigidParts": {}}
+    elements = deepcopy(raw.get("elements", []))
+    by_id = {identifier(part.get("id")): part for part in elements if isinstance(part, dict)}
+    if len(by_id) != len(elements):
+        fail("needs unique local object IDs.")
+    sources, claimed, local, seen = {}, set(), {}, set()
+    for record in instances:
+        if not isinstance(record, dict):
+            fail("needs an instance definition or a reference to a previous scene.")
+        name = identifier(record.get("id"))
+        if name in seen:
+            fail("contains duplicate instance IDs in a scene.")
+        seen.add(name)
+        if "fromScene" in record:
+            source = identifier(record["fromScene"])
+            previous = library.get((source, name))
+            if repair and previous is None:
+                # Recover a layer ID used as an instance ID only in the explicitly named source.
+                matches = [parts for (shot, _), parts in library.items()
+                           if shot == source and any(part["id"] == name for part in parts)]
+                if len(matches) == 1:
+                    previous = matches[0]
+            redundant_parts = (repair and previous and isinstance(record.get("parts"), list)
+                               and sorted(part["id"] for part in previous) == sorted(
+                                   item for item in record["parts"] if isinstance(item, str))
+                               and len(record["parts"]) == len(previous))
+            if previous is None or ("parts" in record and not redundant_parts):
+                fail(f'needs an existing instance ID from an earlier scene. Instance "{name}" refers to "{source}".')
+            if len(elements) + len(previous) > 16:
+                fail("exceeds sixteen scene objects after expanding instance references.")
+            parts = deepcopy(previous)
+            if any(part["id"] in by_id for part in parts):
+                fail("contains a collision between imported and local part IDs.")
+            motion = translation_keys(record["keyframes"], name) if "keyframes" in record else None
+            if motion and motion[0][1:3] != [0, 0]:
+                fail("needs instance offsets to start at zero to preserve the incoming pose.")
+            elements.extend(parts)
+            for part in parts:
+                by_id[part["id"]] = part
+                sources[part["id"]] = source
+        else:
+            names = record.get("parts")
+            if not isinstance(names, list) or not 1 <= len(names) <= 16:
+                fail("needs a nonempty list of local part IDs in each instance.")
+            ids = [identifier(key) for key in names]
+            if len(set(ids)) != len(ids) or any(key not in by_id for key in ids):
+                fail("needs distinct existing local part IDs for each instance.")
+            # Preserve paint order even when the membership list is unordered.
+            parts = [item for item in elements if item["id"] in ids]
+            if allow_standalone and len(parts) == 1:
+                part = parts[0]
+                keys = part.get("keyframes", part.get("keys"))
+                if (part["id"] not in claimed and part.get("kind") in ("shape", "image")
+                        and not {"link", "moveWith", "drivenBy"}.intersection(part) and keys is not None
+                        and any(key[3:] != [1, 0, 1, 1] for key in animation_keys(keys))):
+                    # An unused single-object declaration can keep all of its authored motion.
+                    claimed.add(part["id"])
+                    continue
+            motion = rigid_parts(parts, name)
+        for part in parts:
+            key = part["id"]
+            if key in claimed:
+                fail("cannot assign the same part to two instances.")
+            claimed.add(key)
+            part.pop("moveWith", None)
+            part.pop("keys", None)
+            part.pop("keyframes", None)
+            if motion and "link" not in part:
+                part["keyframes"] = deepcopy(motion)
+        local[name] = parts
+    library.update(((scene_id, name), parts) for name, parts in local.items())
+    return {**raw, "elements": elements, "instanceSources": sources,
+            "rigidParts": {part["id"]: name for name, parts in local.items() for part in parts}}
+
+
 def expand_instances(scenes):
     library = {}
-    expanded = []
-    for raw in scenes:
-        if not isinstance(raw, dict) or not isinstance(raw.get("elements", []), list):
-            fail("needs a scene with an array of elements.")
-        scene_id = identifier(raw.get("id"))
-        instances = raw.get("instances", [])
-        if not isinstance(instances, list) or len(instances) > 16 or len(raw.get("elements", [])) > 16:
-            fail("needs at most sixteen editable objects and instance records in each scene.")
-        if not instances:
-            expanded.append({**raw, "instanceSources": {}, "rigidParts": {}})
-            continue
-        elements = deepcopy(raw.get("elements", []))
-        by_id = {identifier(part.get("id")): part for part in elements if isinstance(part, dict)}
-        if len(by_id) != len(elements):
-            fail("needs unique local object IDs.")
-        sources, claimed, local = {}, set(), {}
-        for record in instances:
-            if not isinstance(record, dict):
-                fail("needs an instance definition or a reference to a previous scene.")
-            name = identifier(record.get("id"))
-            if name in local:
-                fail("contains duplicate instance IDs in a scene.")
-            if "fromScene" in record:
-                source = identifier(record["fromScene"])
-                previous = library.get((source, name))
-                if previous is None or "parts" in record:
-                    fail("needs an existing instance ID from an earlier scene.")
-                if len(elements) + len(previous) > 16:
-                    fail("exceeds sixteen scene objects after expanding instance references.")
-                parts = deepcopy(previous)
-                if any(part["id"] in by_id for part in parts):
-                    fail("contains a collision between imported and local part IDs.")
-                motion = translation_keys(record["keyframes"]) if "keyframes" in record else None
-                if motion and motion[0][1:3] != [0, 0]:
-                    fail("needs instance offsets to start at zero to preserve the incoming pose.")
-                elements.extend(parts)
-                for part in parts:
-                    by_id[part["id"]] = part
-                    sources[part["id"]] = source
-            else:
-                names = record.get("parts")
-                if not isinstance(names, list) or not 1 <= len(names) <= 16:
-                    fail("needs a nonempty list of local part IDs in each instance.")
-                ids = [identifier(key) for key in names]
-                if len(set(ids)) != len(ids) or any(key not in by_id for key in ids):
-                    fail("needs distinct existing local part IDs for each instance.")
-                # Preserve paint order even when the membership list is unordered.
-                parts = [item for item in elements if item["id"] in ids]
-                motion = rigid_parts(parts)
-            for part in parts:
-                key = part["id"]
-                if key in claimed:
-                    fail("cannot assign the same part to two instances.")
-                claimed.add(key)
-                part.pop("moveWith", None)
-                part.pop("keys", None)
-                part.pop("keyframes", None)
-                if motion and "link" not in part:
-                    part["keyframes"] = deepcopy(motion)
-            local[name] = parts
-        library.update(((scene_id, name), parts) for name, parts in local.items())
-        expanded.append({**raw, "elements": elements, "instanceSources": sources,
-                         "rigidParts": {part["id"]: name for name, parts in local.items() for part in parts}})
-    return expanded
+    return [expand_scene_instances(raw, library) for raw in scenes]
 
 
 def camera_transform(camera, travel):

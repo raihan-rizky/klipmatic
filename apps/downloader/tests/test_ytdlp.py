@@ -83,7 +83,7 @@ def test_probe_emits_safe_subprocess_events(media_origin, caplog):
     events = [
         (record.event_name, record.event_fields)
         for record in caplog.records
-        if hasattr(record, "event_name")
+        if record.name == "app.subprocesses" and hasattr(record, "event_name")
     ]
     assert [name for name, _fields in events] == [
         "subprocess.started",

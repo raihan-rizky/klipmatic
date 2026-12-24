@@ -20,15 +20,22 @@ def test_personal_dispatch(provider, events, total, monkeypatch):
         requests.append(request)
         return httpx.Response(200, headers={"content-type": "text/event-stream"},
                               text="".join("data: " + json.dumps(event) + "\n\n" for event in events))
-    client = httpx.Client(transport=httpx.MockTransport(handle))
-    monkeypatch.setattr(stream.httpx, "Client", lambda **kwargs: client)
+    async_client = httpx.AsyncClient
+
+    def client(*, transport, **kwargs):
+        assert kwargs["trust_env"] is False
+        return async_client(transport=httpx.MockTransport(handle), **kwargs)
+
+    monkeypatch.setattr(stream.httpx, "AsyncClient", client)
     monkeypatch.setattr(stream.socket, "getaddrinfo", lambda *args, **kwargs: [(0, 0, 0, "", ("8.8.8.8", 443))])
     key = ApiKeyRecord("id", provider, "https://provider.example/v1", "Chosen", "fixture")
     usage = []
-    assert list(stream.personal_records(key, "video", output_limit=100, on_usage=usage.append)) == [{"type": "done"}]
+    assert list(stream.personal_records(key, "video", output_limit=100, on_usage=usage.append,
+                                        idle_seconds=480, response_seconds=900)) == [{"type": "done"}]
     assert usage == [total]
     assert len(requests) == 1
     request = requests[0]
+    assert request.extensions["timeout"]["read"] == 480
     assert request.url.host == "8.8.8.8" and request.headers["host"] == "provider.example"
     assert request.extensions["sni_hostname"] == "provider.example"
     if provider == "gemini":
@@ -67,7 +74,7 @@ def test_crash_recovery_requires_a_new_personal_confirmation(monkeypatch):
     from app.hyperframes import metering
     conn = Mock()
     reserved = Mock()
-    reserved.fetchone.return_value = ("origin", True, 1000000, False)
+    reserved.fetchone.return_value = ("origin", True, 1000000, False, 600, 1200)
     already_dispatched = Mock()
     already_dispatched.fetchone.return_value = None
     conn.execute.side_effect = [reserved, already_dispatched]

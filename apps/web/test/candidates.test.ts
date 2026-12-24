@@ -159,6 +159,47 @@ test('returns only ranked Top 10 with candidate and source fallbacks', async () 
   expect(rows[1]!.thumbnailUrl).toBe('https://img.test/source.webp')
 })
 
+test('offers the verified source before portrait rendering and keeps it owner-scoped', async () => {
+  const [candidate] = await sql`
+    insert into clip_candidates (project_id, start_sec, end_sec, score, title, hook_text, transcript_slice,
+      preview_status, analysis_evidence)
+    values (${projectId}, 120, 145, 0.8, 'Ready source', 'Hook', 'Transcript', 'deferred',
+      ${sql.json({ media: { video: { shotChanges: 2 }, audio: { leadingSilenceSec: 0.8 } } })})
+    returning id`
+  const candidateId = String(candidate!.id)
+  const [segment] = await sql`
+    insert into media_segments (source_id, start_sec, end_sec, r2_key, bytes, expires_at)
+    select source_id, 120, 145, 'segments/verified.mp4', 12, now() + interval '1 hour'
+    from projects where id = ${projectId}
+    returning id`
+  const sourceUrl = '/api/candidates/' + candidateId + '/source-file'
+  try {
+    const candidates = await listCandidates(sql, alice, projectId, true)
+    expect(candidates.find(item => item.id === candidateId)).toMatchObject({
+      sourcePreviewUrl: sourceUrl, mediaEvidence: { shotChanges: 2, leadingSilenceSec: 0.8 },
+    })
+    expect((await listCandidates(sql, alice, projectId)).find(item => item.id === candidateId)?.sourcePreviewUrl).toBeUndefined()
+    await expect(loadCandidatePreviewJob(sql, alice, candidateId, true)).resolves.toMatchObject({
+      status: 'ready', url: sourceUrl, prerendered: false,
+    })
+    await expect(candidateLib.loadCandidateSourceFile(sql, alice, candidateId)).resolves.toEqual({
+      key: 'segments/verified.mp4', bytes: 12,
+    })
+    await expect(candidateLib.loadCandidateSourceFile(sql, bob, candidateId)).rejects.toBeInstanceOf(CandidateNotFoundError)
+
+    await sql`update clip_candidates set preview_status = 'ready', preview_r2_key = 'previews/portrait.mp4' where id = ${candidateId}`
+    await expect(loadCandidatePreviewJob(sql, alice, candidateId, true)).resolves.toMatchObject({
+      status: 'ready', url: '/api/candidates/' + candidateId + '/preview-file',
+    })
+
+    await sql`update media_segments set expires_at = now() - interval '1 second' where id = ${segment!.id}`
+    await expect(candidateLib.loadCandidateSourceFile(sql, alice, candidateId)).rejects.toBeInstanceOf(CandidateNotFoundError)
+  } finally {
+    await sql`delete from media_segments where id = ${segment!.id}`
+    await sql`delete from clip_candidates where id = ${candidateId}`
+  }
+})
+
 test('latest thumbnail job status is ownership checked', async () => {
   await sql`
     insert into jobs (type, payload, user_id, project_id, status)

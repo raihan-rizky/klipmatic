@@ -5,15 +5,18 @@ import {
   drawClipStyleText, isDeviceFrame, isInsetFrame, roundFramePath, type ClipStyleFrame, type ClipTextBand,
 } from './clipStyleCanvas'
 import { coverCrop } from './geometry'
-import type { TransitionFrameState, VisualTransform } from './timeline'
+import { sampleReframePath } from './reframe'
+import type { EditSpecV3, TransitionFrameState, VisualTransform } from './timeline'
 import type { EditSpecV1, TranscriptWord } from './types'
 
-export interface CompositeSpec extends Pick<EditSpecV1, 'output' | 'crop'> {
+export interface CompositeSpec extends Pick<EditSpecV3, 'output' | 'crop' | 'reframe'> {
   captions: EditSpecV1['captions'] & { positionX?: number }
 }
 
 export interface TimelineVisualLayer {
   clipId: string
+  assetId?: string
+  sourceTime?: number
   media: CanvasImageSource & DrawableMedia
   order: number
   transform?: VisualTransform
@@ -118,7 +121,7 @@ function captionTextBand(
   }
 }
 
-export function visualLayerGeometry(spec: CompositeSpec, layer: Pick<TimelineVisualLayer, 'primary' | 'transform' | 'fit'>,
+export function visualLayerGeometry(spec: CompositeSpec, layer: Pick<TimelineVisualLayer, 'primary' | 'transform' | 'fit' | 'assetId' | 'sourceTime'>,
   width: number, height: number, style?: Pick<ClipStyleFrame,'style' | 'zoom'>) {
   const out = spec.output
   const aperture = clipStyleAperture(style?.style.frameId ?? 'full', out.width, out.height)
@@ -129,8 +132,21 @@ export function visualLayerGeometry(spec: CompositeSpec, layer: Pick<TimelineVis
     destination = containInAperture({ x: aperture.x + radius, y: aperture.y + radius,
       width: aperture.width - radius * 2, height: aperture.height - radius * 2 }, width, height)
   } else if (layer.primary && (layer.fit !== 'contain' || (style && isInsetFrame(style.style.frameId)))) {
+    const { reframe } = spec
+    const { sourceTime } = layer
+    const tracked = reframe && reframe.assetId === layer.assetId &&
+      sourceTime !== undefined && Number.isFinite(sourceTime)
+      ? sampleReframePath(reframe.path, sourceTime)
+      : undefined
     crop = coverCrop(width, height, { output: { ...out, width: aperture.width, height: aperture.height },
-      crop: { ...spec.crop, zoom: spec.crop.zoom * (style?.zoom ?? 1) } })
+      crop: {
+        ...spec.crop,
+        focusY: tracked === undefined ? spec.crop.focusY : 0.5,
+        zoom: (tracked === undefined ? spec.crop.zoom : 1) * (style?.zoom ?? 1),
+      } })
+    if (tracked !== undefined && width > 0 && height > 0) {
+      crop.sx = Math.min(Math.max(tracked * width - crop.sw / 2, 0), Math.max(0, width - crop.sw))
+    }
     destination = aperture
   } else {
     const t = layer.transform ?? { x: .2, y: .2, width: .6, height: .6 }

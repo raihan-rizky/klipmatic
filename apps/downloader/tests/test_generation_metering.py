@@ -18,6 +18,8 @@ def test_each_edit_attempt_is_metered_and_only_public_work_is_capped(conn, monke
         values(gen_random_uuid(),%s,%s,generation_period(),true,'done',1,1000000)""", (revision, user))
     conn.execute("""update generation_policy set settings=jsonb_set(settings,'{registered,tokens}','5000')""")
     if operator:
+        conn.execute("""update generation_policy set settings=settings ||
+            '{"generationTimeoutMinutes":36,"providerIdleTimeoutMinutes":8,"providerResponseTimeoutMinutes":24}'::jsonb""")
         conn.execute("select set_config('klipmatic.operator',%s,true)", (str(user),))
     run, = conn.execute("""insert into hyperframe_layer_runs(id,project_id,revision_id,ordinal,request)
         values(gen_random_uuid(),%s,%s,1,'{"mode":"change","prompt":"change"}') returning id""", (project, revision)).fetchone()
@@ -25,11 +27,13 @@ def test_each_edit_attempt_is_metered_and_only_public_work_is_capped(conn, monke
                  (user, project, Jsonb({"run_id": str(run), "revision_id": str(revision)})))
     conn.commit()
     job = claim_job(conn, "meter", ("hyperframes_layers",))
+    assert job.timeout_seconds == (36 if operator else 30) * 60
     conn.execute("update hyperframe_layer_runs set status='running' where id=%s", (run,))
     conn.commit()
     outputs = []
 
-    def stream(provider, prompt, *, output_limit, on_usage):
+    def stream(provider, prompt, *, output_limit, on_usage, idle_seconds, response_seconds):
+        assert (idle_seconds, response_seconds) == ((480, 1440) if operator else (600, 1200))
         outputs.append(output_limit)
         if len(outputs) == 1 or operator:
             on_usage(250)

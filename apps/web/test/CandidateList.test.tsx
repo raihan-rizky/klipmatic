@@ -71,6 +71,15 @@ test('broken poster falls back without changing media dimensions', () => {
   expect(screen.getByTestId('candidate-thumbnail-placeholder')).toHaveClass('aspect-video')
 })
 
+test('a ranking refresh keeps the active candidate and its browse order', () => {
+  const { rerender } = render(<CandidateList candidates={[candidate1, candidate2]} />)
+  fireEvent.click(screen.getByRole('button', { name: `Preview ${candidate1.title}` }))
+  rerender(<CandidateList candidates={[{ ...candidate2, rank: 1 }, { ...candidate1, rank: 2 }]} />)
+  expect(screen.getByRole('dialog', { name: candidate1.title })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: /Candidate berikutnya/i }))
+  expect(screen.getByRole('dialog', { name: candidate2.title })).toBeVisible()
+})
+
 test('Escape closes modal and restores focus to its preview card', async () => {
   render(<CandidateList candidates={[candidate1, candidate2]} />)
   const opener = screen.getByRole('button', { name: `Preview ${candidate1.title}` })
