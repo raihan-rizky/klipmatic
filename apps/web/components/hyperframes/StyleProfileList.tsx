@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { CATALOG_PROFILES, matchesLunaProfile } from '../../../../packages/hyperframes/src/luna-profiles'
+import { StyleThumbnail } from './StyleThumbnail'
 import styles from './hyperframes.module.css'
 
 const categories = Array.from(new Set(CATALOG_PROFILES.map(profile => profile.category)))
@@ -25,7 +26,8 @@ export function StyleProfileList({ query, value, onChoose, hasOtherMatches }: {
     <div className={styles.galleryGrid}>
       {results.slice(0, limit).map(profile => <button key={profile.id} type="button" className={styles.starterCard}
         aria-label={'Pilih ' + profile.name} aria-pressed={value === profile.id} onClick={() => onChoose(profile.id)}>
-        <span className={styles.starterName}>{profile.name}</span>
+        <StyleThumbnail id={profile.id} />
+        <span className={styles.starterName}>{profile.name}{value === profile.id && <span aria-hidden="true">✓</span>}</span>
       </button>)}
     </div>
     {!results.length && !hasOtherMatches && <p className={styles.muted}>Gaya tidak ditemukan</p>}

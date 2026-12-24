@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { StyleGallery } from '../components/hyperframes/StyleGallery'
 
@@ -55,4 +55,18 @@ test('finds a catalog profile through the picker and applies only its style ID',
   fireEvent.click(screen.getByRole('button', { name: 'Pilih Jejak Algoritme' }))
   fireEvent.click(screen.getByRole('button', { name: 'Apply Jejak Algoritme' }))
   expect(apply).toHaveBeenCalledWith('doorless-algorithm-manim-canvas')
+})
+
+test('shows lazy poster thumbnails in the left catalog and keeps a style selectable if its poster fails', () => {
+  render(<StyleGallery open value={null} onApply={vi.fn()} onClose={() => {}} allowEditableStarters />)
+  const catalog = screen.getByRole('region', { name: 'Gaya animasi 2D' })
+  const card = within(catalog).getByRole('button', { name: 'Pilih Pembanding Geser' })
+  const poster = card.querySelector('img')!
+  expect(poster.getAttribute('src')).toMatch(/^\/style-examples\/doorless-before-after-ux-slider\/.*\.webp$/)
+  expect(poster.getAttribute('loading')).toBe('lazy')
+  fireEvent.error(poster)
+  expect(card.querySelector('img')).toBeNull()
+  expect(card.querySelectorAll('i').length).toBeGreaterThan(1)
+  fireEvent.click(card)
+  expect(card.getAttribute('aria-pressed')).toBe('true')
 })

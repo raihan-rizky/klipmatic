@@ -9,6 +9,9 @@ import { findLunaProfile } from '../../../../packages/hyperframes/src/luna-profi
 import type { HyperframeDraft } from '@/lib/hyperframes/types'
 import { EDITABLE_STARTERS, StyleGallery } from './StyleGallery'
 import { StyleSample } from './StyleSample'
+import { LayerStyleThumbnail } from './LayerStyleThumbnail'
+import { StyleThumbnail } from './StyleThumbnail'
+import { Layers, SlidersHorizontal } from 'lucide-react'
 import styles from './hyperframes.module.css'
 
 export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disabled, canGenerate, busy, hasRevisions, compact = false }: {
@@ -52,11 +55,16 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
       <div className={styles.promptMeta}><p id="prompt-help">{compact ? 'Describe the message, sequence, and motion.' : 'Ceritakan pesan, urutan, dan gerakan yang kamu inginkan.'}</p><span>{draft.prompt.length}/{prompt}</span></div>
       {draft.baseRevisionId && editableStarters && <p className={styles.muted}>Luna menambahkan starter ke timeline yang dipilih.</p>}
       {compact && <div className={styles.composerOptions}>
-        <button ref={opener} type="button" className={styles.secondary} aria-haspopup="dialog" aria-expanded={galleryOpen}
-          onClick={() => setGalleryOpen(true)}>Style · {styleName ?? 'Auto'}</button>
-        <button type="button" className={styles.secondary} aria-expanded={optionsOpen} aria-controls="hyperframe-options"
+        <button ref={opener} type="button" className={`${styles.secondary} ${styles.selectedStyle}`} aria-haspopup="dialog" aria-expanded={galleryOpen}
+          onClick={() => setGalleryOpen(true)}>
+          {!editableStarters && (profile || motionStyle) ? <StyleThumbnail id={(profile ?? motionStyle)!.id} />
+            : layerStyle ? <LayerStyleThumbnail id={layerStyle.id} /> : starter ? <StyleSample starter={starter} ratio={16 / 9} compact />
+              : <Layers size={16} aria-hidden="true" />}
+          <span>Style · {styleName ?? 'Auto'}</span>
+        </button>
+        <button type="button" className={`${styles.secondary} ${styles.projectSettings}`} aria-expanded={optionsOpen} aria-controls="hyperframe-options"
           onClick={() => setOptionsOpen(!optionsOpen)}>
-          Settings · {format} · {draft.output.duration}s{attachments > 0 ? ` · ${attachments} ${attachments === 1 ? 'image' : 'images'}` : ''}
+          <SlidersHorizontal size={15} aria-hidden="true" /> Settings · {format} · {draft.output.duration}s{attachments > 0 ? ` · ${attachments} ${attachments === 1 ? 'image' : 'images'}` : ''}
         </button>
       </div>}
       <div id="hyperframe-options" hidden={compact && !optionsOpen}>

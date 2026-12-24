@@ -1,7 +1,7 @@
 'use client'
 import { useBalance } from './Allowance'
 
-import { Pause, Play, Redo2, Trash2, Undo2 } from 'lucide-react'
+import { Film, LayoutTemplate, Pause, Play, Redo2, Trash2, Undo2 } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { detachLayer, FRAME_ID, makeLayer, makeSoundLayer, mergeComposition, parseComposition, type Composition, type Layer, type LayerGroup, type VisualLayerKind, type Presentation } from '../../../../packages/hyperframes/src/layers'
@@ -9,7 +9,7 @@ import { getLayerSoundSegments, type LayerSoundSegment } from '../../../../packa
 import { makeGraphicAccent, type GraphicAccent } from '../../../../packages/hyperframes/src/graphic-accents'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
 import { insertLayerModule, LAYER_MODULES } from '../../../../packages/hyperframes/src/layer-modules'
-import { findSceneCuts, sceneTransitionKey, type SceneCut, type SceneTransition } from '../../../../packages/hyperframes/src/scene-transitions'
+import { findSceneCuts, MIN_SCENE_TRANSITION_FRAMES, sceneTransitionKey, type SceneCut, type SceneTransition } from '../../../../packages/hyperframes/src/scene-transitions'
 import type { HyperframeDraft } from '@/lib/hyperframes/types'
 import type { SavedVideo } from '@/lib/hyperframes/exports'
 import type { HyperframeExportMode } from '@/lib/hyperframes/exportMode'
@@ -24,9 +24,10 @@ import { openLayerForm } from './EmptyLayerRow'
 import { DraftRecoveryPanel } from './DraftRecoveryPanel'
 import type { StarterChoices } from './LayerStyleBrowser'
 import { LayerTimeline } from './LayerTimeline'
+import { LayerStarterTray } from './LayerStarterTray'
 import { LayerGenerationStrip, LayerRowProgress } from './LayerGenerationStrip'
 import { changedLayerFields, layerCommand, LayerRequestError, layerRequest } from './layerEditorClient'
-import { applyTimelineTiming, reorderSceneItem, makePendingLayerEditable, timelineRows, toggleLayerVisibility, trimLayer,
+import { applyTimelineTiming, nearestStarterCut, reorderSceneItem, makePendingLayerEditable, timelineRows, toggleLayerVisibility, trimLayer,
   type LayerTimingChange, type LayerTrim, type TimelineTimingPreview } from './layerTimelineState'
 import { SceneCutControls } from './SceneCutControls'
 import { SceneStrip } from './SceneStrip'
@@ -75,6 +76,10 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   const [textReview, setTextReview] = useState<string[]>([])
   const [stylesOpen, setStylesOpen] = useState(false)
   const styleOpener = useRef<HTMLButtonElement>(null)
+  const openStyles = (opener: HTMLButtonElement) => {
+    styleOpener.current = opener
+    setStylesOpen(true)
+  }
   const layerDisclosure = useRef<HTMLDetailsElement>(null)
   const [busy, setBusy] = useState(false)
   const acting = useRef(false)
@@ -108,6 +113,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
   const limit = duration * fps
   const soundKey = useMemo(() => JSON.stringify(scene ? getLayerSoundSegments(scene) : []), [scene])
   const cuts = useMemo(() => scene ? findSceneCuts(scene) : [], [scene])
+  const transitionStarterFrames = cuts.filter(cut => cut.maxFrames >= MIN_SCENE_TRANSITION_FRAMES).map(cut => cut.frame)
   const activeCut = selectedCut ? cuts.find(cut => keyForCut(cut) === selectedCut.key) : undefined
   const previewScene = useMemo(() => scene && cutPlayback ? setSceneTransition(scene, cutPlayback.cut, cutPlayback.value) : scene,
     [scene, cutPlayback])
@@ -333,7 +339,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
       layers: current.layers.map(item => item.groupId === group.id ? { ...item, start: item.start + shift, end: item.end + shift } : item),
     }))
   }
-  const add = (kind: VisualLayerKind, graphic?: GraphicAccent) => {
+  const add = (kind: VisualLayerKind, graphic?: GraphicAccent, at = frame) => {
     const id = crypto.randomUUID()
     const added = change(current => {
       if (graphic) {
@@ -347,19 +353,19 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
         layers.splice(caption ? layers.indexOf(caption) : layers.length, 0, fresh)
         return { ...current, layers }
       }
-      const fresh = makeLayer(kind, id, frame, limit)
+      const fresh = makeLayer(kind, id, at, limit)
       return { ...current, layers: kind === 'background' ? [fresh, ...current.layers] : [...current.layers, fresh] }
     })
     if (added) setSelected(id)
     return added
   }
-  const addSound = (soundId: string) => {
-    const cue = makeSoundLayer(crypto.randomUUID(), soundId, frame, limit, fps)
+  const addSound = (soundId: string, at = frame) => {
+    const cue = makeSoundLayer(crypto.randomUUID(), soundId, at, limit, fps)
     const added = change(current => ({ ...current, layers: [...current.layers, cue] }))
     if (added) setSelected(cue.id)
     return added
   }
-  const insert = (id: string, presentation: Presentation, options?: StarterChoices) => {
+  const insert = (id: string, presentation: Presentation, options?: StarterChoices, at = frame) => {
     const instance = crypto.randomUUID()
     const chosen = findLayerStyle(id)
     if (LAYER_MODULES.some(module => module.id === id)) {
@@ -371,18 +377,41 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
       }
       return
     }
-    if (!chosen) return
+    if (!chosen) return false
     const inserted = change(current => {
-      if (!chosen.effect || chosen.effect === 'grain') return insertLayerStyle(current, id, instance, frame, presentation)
+      if (!chosen.effect || chosen.effect === 'grain') return insertLayerStyle(current, id, instance, at, presentation)
       if (!options?.targetId || ![...current.layers.filter(layer => layer.kind !== 'sound'), ...current.groups].some(item => item.id === options.targetId)) {
         throw new Error('Choose a layer or group for this effect.')
       }
       return insertLayerStyle(current, id, instance, frame, presentation, options.targetId)
     })
-    if (!inserted) return
+    if (!inserted) return false
     const groupId = instance + '-style'
     const separate = presentation === 'separate' && editor.current()?.layers.find(item => item.groupId === groupId && item.kind === 'text')
     setSelected(chosen.effect ? instance + '-effect' : separate ? separate.id : groupId)
+    return true
+  }
+  const placeStarter = (id: string, at = frame) => {
+    if (id === 'transition') {
+      const cutFrame = nearestStarterCut(transitionStarterFrames, at)
+      const cut = cuts.find(item => item.frame === cutFrame)
+      if (!cut) return false
+      const transition: SceneTransition = {
+        fromGroupId: cut.from.id, toGroupId: cut.to.id, style: 'fade-through-color',
+        durationFrames: Math.min(9, cut.maxFrames),
+      }
+      if (!change(current => setSceneTransition(current, cut, transition))) return false
+      at = cut.frame
+    } else {
+      const added = id === 'background' ? add('background', undefined, at)
+        : id === 'sound-effect' ? addSound('builtin:sfx:whoosh', at) : insert(id, 'separate', undefined, at)
+      if (!added) return false
+    }
+    setPlaying(false)
+    setCutPlayback(null)
+    setSelectedCut(null)
+    setFrame(at)
+    return true
   }
   const [personalEdit,setPersonalEdit] = useState<LayerPrompt | null>(null)
   const prompt = ({ file, ...input }: LayerPrompt, fundingId?:string) => perform(async () => {
@@ -502,9 +531,17 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
     applyPrompt(result, [{ id: layer.id, fields, current: Object.fromEntries(Object.entries(layer).filter(([field]) => fields.includes(field))) }])
   }
   const generating = pending.filter(item => item.status === 'pending').length
+  const showStarters = scene && !layer && !group && !waiting && !activeCut && tier?.manual !== false
+  const waitingForRetry = (runId: string) => runId === expiredLayerRun ||
+    [sceneRun, ...Object.values(layerRuns)].some(run => run?.runId === runId && !!run.finishedAt)
+  const animatingRows = new Set(pending.filter(item => item.status === 'pending' && !waitingForRetry(item.runId)).map(item => item.id))
+  const sceneGenerating = (remote?.state === 'pending' || remote?.state === 'generating') &&
+    (sceneRun ? !waitingForRetry(sceneRun.runId) : !workerProgress?.timedOut)
+  const generationAnimating = sceneGenerating || animatingRows.size > 0
 
   return <div className={styles.board} onKeyDown={event => {
     if ((event.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
+    if (event.key === 'Escape' && !event.defaultPrevented && !stylesOpen && !activeCut && !trim && !timingPreview) setSelected(null)
     if (event.key === 'Delete' && (layer || group)) { event.preventDefault(); removeSelection() }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
       event.preventDefault()
@@ -518,12 +555,13 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
     <div className={styles.panelTop}>
       <h2>Composition</h2>
       <div className={styles.actions}>
-        <button ref={styleOpener} type="button" className={styles.button} disabled={!scene || tier?.manual === false} onClick={() => setStylesOpen(true)}>Add starter</button>
+        <button type="button" className={styles.button} disabled={!scene || tier?.manual === false} aria-haspopup="dialog"
+          onClick={event => openStyles(event.currentTarget)}><LayoutTemplate size={16} aria-hidden="true" /> Add starter</button>
         <button type="button" className={styles.primary} onClick={() => {
           if (exportMode === 'browser') { const snapshot = editor.current(); if (snapshot) void local.render(snapshot) }
           else void renderNow()
         }} disabled={!canRender || !!trim || !!timingPreview || rendering || localBusy || exportMode === 'paused'}>
-          {rendering ? 'Queuing render' : renderLabel}
+          <Film size={16} aria-hidden="true" /> {rendering ? 'Queuing render' : renderLabel}
         </button>
       </div>
     </div>
@@ -637,7 +675,8 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
                 selected, expanded, onSelect: selectLayer, onExpand: id => setExpanded(old => new Set(old).add(id)),
                 onPause: () => { setPlaying(false); setCutPlayback(null) }, onCommit: change,
               }} />
-              : (!scene && !editor.error) || promptsPending ? <div className={styles.canvasSkeleton} role="status" aria-label="Preparing preview" />
+              : (!scene && !editor.error) || promptsPending ? <div className={styles.canvasSkeleton} data-generating={promptsPending ? generationAnimating : undefined}
+                role="status" aria-label={promptsPending && !generationAnimating ? "Preview waiting for generation to resume" : "Preparing preview"} />
                 : <p className={styles.previewEmpty}>{scene ? 'Add a layer to start the preview.' : 'Preview unavailable.'}</p>}
           </div>
         </div>
@@ -673,12 +712,14 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
               targets={scene ? [...scene.layers.filter(item => item.kind !== 'effect' && item.kind !== 'sound'), ...scene.groups] : []} />
           </div>
         </div>
-        {scene ? <LayerTimeline scene={scene} pending={pending} loading={Boolean(promptsPending)} frame={previewFrame} selected={selected} expanded={expanded} trim={trim}
+        {scene ? <LayerTimeline scene={scene} pending={pending} loading={Boolean(promptsPending)} generationAnimating={generationAnimating} animatingRows={animatingRows} frame={previewFrame} selected={selected} expanded={expanded} trim={trim}
           timingPreview={timingPreview} onTimingPreview={next => { if (next) setPlaying(false); setTimingPreview(next) }}
           onTimingCommit={finishTiming} rowStatuses={rowStatuses} readOnly={tier?.manual === false}
           sceneStrip={<SceneStrip scene={scene} cuts={cuts} frame={previewFrame} selectedCut={activeCut ? keyForCut(activeCut) : null}
             reviewIds={textReview} onSelectScene={selectScene} onSelectCut={selectSceneCut} />}
           onSeek={next => { setCutPlayback(null); setPlaying(false); setFrame(next) }} onSelect={selectLayer}
+          onClearSelection={activeCut ? undefined : () => setSelected(null)}
+          onDropStarter={tier?.manual === false ? undefined : placeStarter} transitionStarterFrames={transitionStarterFrames}
           onExpand={id => setExpanded(old => {
             const next = new Set(old)
             if (next.has(id)) next.delete(id)
@@ -688,7 +729,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
           onVisibility={id => change(current => toggleLayerVisibility(current, id))}
           onTrimPreview={next => { if (next) setPlaying(false); setTrim(next) }} onTrim={finishTrim}
           onRetry={retryPrompt} onActivateEmpty={() => openLayerForm(layerDisclosure)} /> : <div className={styles.shelfSkeleton} role="status" aria-label="Loading timeline" />}
-        {(layer || group || waiting) && <a className={styles.mobileProperties} href="#layer-properties">Layer properties <span aria-hidden="true">↓</span></a>}
+        {(layer || group || waiting || showStarters) && <a className={styles.mobileProperties} href="#layer-properties">{showStarters ? "Layer starters" : "Layer properties"} <span aria-hidden="true">↓</span></a>}
         {orphans.map(result => <div key={result.id} className={styles.status}>
           The prompt result for {result.layer.name} is available.
           <button type="button" className={styles.button} onClick={() => copySuggestion(result)}>Add as a new layer</button>
@@ -698,7 +739,13 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
       {activeCut && selectedCut && <SceneCutControls key={selectedCut.key} cut={activeCut} anchor={selectedCut.anchor} fps={fps}
         onPreview={value => playSceneCut(activeCut, value)} onClose={closeSceneCut}
         onApply={value => { if (change(current => setSceneTransition(current, activeCut, value))) closeSceneCut() }} />}
-      {scene && <Inspector key={selected ?? 'empty'} scene={scene} layer={layer} group={group} waiting={waiting} images={images}
+      {showStarters ? <LayerStarterTray canAddTransition={transitionStarterFrames.length > 0} onBrowse={openStyles} onAdd={id => {
+        if (placeStarter(id) && id !== 'transition') requestAnimationFrame(() => {
+          const target = timeline.current?.querySelector<HTMLElement>('[data-select-layer][aria-pressed="true"]') ??
+            timeline.current?.querySelector<HTMLElement>('input[type="range"]')
+          target?.focus({ preventScroll: true })
+        })
+      }} /> : scene && <Inspector key={selected ?? 'empty'} scene={scene} layer={layer} group={group} waiting={waiting} images={images}
         pending={pending} prompt={selected ? promptDrafts[selected] ?? '' : ''} suggestion={suggestion}
         starterSuggestion={group ? remote?.groupSuggestions?.find(item => item.targetId === group.id) : undefined}
         onApplyStarterPrompt={applyPrompt}
