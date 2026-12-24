@@ -5,12 +5,13 @@ from pathlib import Path
 
 import psycopg
 
-from app.errors import JobError
+from app.errors import JobDeferred, JobError
 from app.ffmpeg import extract_audio as _extract_audio
 from app.ffmpeg import sha256_file
 from app.job_execution import (
     lock_project_attempt,
     pipeline_progress,
+    remaining_source_leases,
     start_pipeline_job,
 )
 from app.pipeline_queue import finish_pipeline_job
@@ -26,21 +27,26 @@ from app.queue import Job
 from app.source_session import job_source_session
 from app.source_urls import source_access_url
 from app.storage import Storage, storage_from_env
-from app.transcripts import store_transcript, upload_transcript, valid_transcript
+from app.transcripts import (
+    store_transcript,
+    upload_transcript,
+    valid_saved_transcript,
+    valid_transcript,
+)
 from app.ytdlp import download_audio as _download_audio
 from app.ytdlp import probe_with_fallback as _probe
 from app.ytdlp import resolve_media as _resolve_media
 
 
 def _find_reusable_source(conn, kind, external_id, user_id, storage):
-    rows = conn.execute('''select s.id,s.audio_r2_key,t.r2_key from sources s
+    rows = conn.execute('''select s.id,s.audio_r2_key,t.r2_key,s.duration_sec from sources s
         left join transcripts t on t.source_id=s.id and t.model=%s
         where s.kind=%s and s.external_id=%s and s.status='ready' and not s.is_fixture and s.duration_sec>0
           and (s.is_public or s.owner_user_id=%s) order by s.is_public desc,s.id''',
         (cache_model(), kind, external_id, user_id)).fetchall()
     conn.commit()
-    for sid, audio, transcript in rows:
-        if (transcript and storage.exists(transcript)) or (audio and storage.exists(audio)):
+    for sid, audio, transcript, duration in rows:
+        if (audio and storage.exists(audio)) or (transcript and valid_saved_transcript(storage, transcript, duration)):
             return str(sid)
     return None
 
@@ -75,6 +81,26 @@ def _fallback(call, *args, **kwargs):
         return None
 
 
+def _schedule_caption_recovery(conn, job: Job, source_id: str, error: JobError) -> bool:
+    lock_project_attempt(conn, job, source_id=source_id)
+    if remaining_source_leases(conn, job) < 1:
+        return False
+    row = conn.execute('''insert into download_session_state(job_id,worker_id,caption_recovery_attempt)
+        values (%s,%s,%s) on conflict(job_id) do update
+        set caption_recovery_attempt=excluded.caption_recovery_attempt,updated_at=clock_timestamp()
+        where download_session_state.caption_recovery_attempt is null returning job_id''',
+        (job.id, job.worker_id, job.attempts + 1)).fetchone()
+    if row is None:
+        return False
+    conn.execute('''update jobs set status='queued',locked_at=null,locked_by=null,worker_deadline_at=null,
+        worker_resource_key=null,worker_queue_ready_at=null,queue_checkpoint=0,error_code=null,error_msg=null,
+        run_after=greatest(clock_timestamp()+interval '5 minutes',%s::timestamptz), updated_at=clock_timestamp(),
+        execution_meta=jsonb_build_object('phase','retry_wait','reason','CAPTION_RATE_LIMIT',
+            'http_status',429,'updated_at',clock_timestamp()) where id=%s''', (error.retry_after, job.id))
+    conn.commit()
+    return True
+
+
 def handle_ingest(
     conn: psycopg.Connection, job: Job, *, storage: Storage | None = None,
     probe: Callable = _probe, download_audio: Callable = _download_audio,
@@ -89,15 +115,20 @@ def handle_ingest(
     if not start_pipeline_job(conn, job, source_id=source_id):
         return
     storage = storage or storage_from_env()
-    kind, external_id, url = conn.execute(
-        'select kind,external_id,url_original from sources where id=%s', (source_id,)).fetchone()
+    kind, external_id, url, recovery_attempt = conn.execute('''select s.kind,s.external_id,s.url_original,
+        d.caption_recovery_attempt from sources s left join download_session_state d on d.job_id=%s where s.id=%s''',
+        (job.id, source_id)).fetchone()
     conn.commit()
     reusable = _find_reusable_source(conn, kind, external_id, job.user_id, storage)
     if reusable:
         _finish_cached(conn, job, source_id, reusable)
         return
 
+    caption_error = None
     try:
+        if recovery_attempt is not None and recovery_attempt != job.attempts:
+            raise JobError('SOURCE_BLOCKED', 'Caption audio recovery was exhausted.', True, reason='RATE_LIMIT')
+        recovery_reason = 'CAPTION_AUDIO_RECOVERY' if recovery_attempt is not None else None
         transcript = transcript_key = audio_key = digest = None
         url = source_access_url(url)
         with session_factory(conn, job, url) as session:
@@ -105,16 +136,21 @@ def handle_ingest(
             resolved_url = getattr(session, 'resolved_url', None)
             if resolved_url:
                 url = resolved_url
-            pipeline_progress(conn, job, 5, phase='resolving')
+            pipeline_progress(conn, job, 5, phase='resolving', reason=recovery_reason)
             meta = probe(url, session=session)
             if meta.is_fixture or meta.duration_sec <= 0:
                 raise JobError('INTERNAL', 'Source metadata is invalid.', True, reason='EXTRACTOR')
-            if kind == 'youtube':
+            if kind == 'youtube' and recovery_attempt is None:
                 pipeline_progress(conn, job, 15, phase='captions')
-                if caption_first_enabled():
-                    transcript = _fallback(caption_fn, url, meta.duration_sec, session.staging_dir, session=session)
-                if not valid_transcript(transcript, meta.duration_sec):
-                    transcript = _fallback(transcript_fallback_fn, url, meta.duration_sec, session=session)
+                try:
+                    if caption_first_enabled():
+                        transcript = _fallback(caption_fn, url, meta.duration_sec, session.staging_dir, session=session)
+                    if not valid_transcript(transcript, meta.duration_sec):
+                        transcript = _fallback(transcript_fallback_fn, url, meta.duration_sec, session=session)
+                except JobError as error:
+                    if error.http_status == 429 and not error.terminal:
+                        caption_error = error
+                    raise
                 if not valid_transcript(transcript, meta.duration_sec):
                     transcript = None
 
@@ -125,7 +161,7 @@ def handle_ingest(
             else:
                 media = resolve_media(url, kind='audio', session=session)
                 session.close_source()
-                pipeline_progress(conn, job, 20, phase='downloading')
+                pipeline_progress(conn, job, 20, phase='downloading', reason=recovery_reason)
                 previous = -1
 
                 def progress(percent):
@@ -172,12 +208,18 @@ def handle_ingest(
         if error.waits_for_capacity:
             raise
         try:
-            lock_project_attempt(conn, job, source_id=source_id)
-            conn.execute("update sources set status='failed',error_code=%s,updated_at=now() where id=%s", (error.code, source_id))
-            conn.commit()
+            deferred = error is caption_error and _schedule_caption_recovery(conn, job, source_id, error)
+            if not deferred:
+                if error is caption_error or recovery_attempt is not None:
+                    error.terminal = True
+                lock_project_attempt(conn, job, source_id=source_id)
+                conn.execute("update sources set status='failed',error_code=%s,updated_at=now() where id=%s", (error.code, source_id))
+                conn.commit()
         except BaseException:
             conn.rollback()
             raise
+        if deferred:
+            raise JobDeferred() from None
         raise
     except BaseException:
         conn.rollback()

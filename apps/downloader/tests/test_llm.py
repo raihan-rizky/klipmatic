@@ -1,5 +1,6 @@
 import json
 import logging
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -262,3 +263,15 @@ def test_nine_router_env_missing_or_invalid_returns_none():
             "HYPERFRAMES_9ROUTER_BASE_URL": "http://router.test/v1?key=do-not-accept",
         }
     ) is None
+
+
+def test_analysis_rate_limit_honors_retry_after_without_exposing_provider_text():
+    def handler(_request):
+        return httpx.Response(429, headers={"Retry-After": "120"}, text=SECRET)
+
+    before = datetime.now(timezone.utc)
+    with pytest.raises(JobError) as error:
+        call_llm(_key("gemini"), "p", http=_client(handler), analysis_timeout=1)
+    assert error.value.http_status == 429 and not error.value.terminal
+    assert error.value.retry_after >= before + timedelta(seconds=120)
+    assert SECRET not in str(error.value)

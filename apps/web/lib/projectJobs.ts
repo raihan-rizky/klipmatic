@@ -25,11 +25,12 @@ const TRANSIENT_REASONS = new Set(['SOURCE_HTTP','RATE_LIMIT','SOURCE_NETWORK','
   'BROWSER_UNAVAILABLE','BROWSER_TIMEOUT','BROWSER_CLEANUP','SESSION_EXPIRED','SESSION_CANCELLED',
   'STATE_UNAVAILABLE','MEDIA_INVALID','MEDIA_PROCESSING'])
 const CONFIG_REASONS = new Set(['PROXY_AUTH','PROXY_CONFIG','BROWSER_CONFIG','UNSUPPORTED_PLATFORM','PROTOCOL'])
+const DEFERRED_REASONS = ['CAPTION_RATE_LIMIT','PROVIDER_WAIT','LOCAL_CAPACITY']
 const PERMANENT_REASONS = new Set(['SOURCE_UNSUPPORTED','SOURCE_UNAVAILABLE','SOURCE_RESTRICTED',
   'INVALID_RANGE','PROJECT_MISMATCH','CLIP_MISMATCH','STATE_CHANGED'])
 const REASONS = new Set([...TRANSIENT_REASONS,...CONFIG_REASONS,'SOURCE_UNSUPPORTED','SOURCE_UNAVAILABLE',
   'SOURCE_RESTRICTED','INVALID_RANGE','PROJECT_MISMATCH','CLIP_MISMATCH','STATE_CHANGED',
-  'CAPACITY','STAGING_LIMIT','MEMORY_LIMIT','DISK_LIMIT','PROFILE_LIMIT'])
+  'CAPACITY','STAGING_LIMIT','MEMORY_LIMIT','DISK_LIMIT','PROFILE_LIMIT','CAPTION_AUDIO_RECOVERY',...DEFERRED_REASONS])
 const CODES = new Set<string>([...ERROR_CODES,'RESOURCE_LIMIT'])
 export const MAX_QUEUE_WAIT_MS = 5 * 60_000
 
@@ -67,12 +68,16 @@ export async function getProjectJob(sql:Sql,userId:string,projectId:string):Prom
       worker_ready_at(j) as ready_at,worker_deadline_at,clock_timestamp() as database_now,
       queue_timeout_logged_for is not distinct from worker_ready_at(j) as wait_logged,
       execution_meta->>'phase' as phase,execution_meta->>'reason' as reason,
+      coalesce(j.status='queued' and j.execution_meta->>'reason'=any(${sql.array(DEFERRED_REASONS)}::text[])
+        and j.run_after > statement_timestamp(), false) as deferred,
       payload->>'source_id' as source_id,payload->>'project_id' as payload_project
     from jobs j where project_id=${projectId} and user_id=${userId}
       and type=any(${sql.array([...PIPELINE_TYPES])}::text[]) order by created_at desc,id desc limit 1`
   if (!row) return null
-  const queueDeadline = row.status === 'queued' ? new Date(new Date(row.ready_at).getTime() + MAX_QUEUE_WAIT_MS) : null
+  const queueDeadline = row.status === 'queued' && !row.deferred
+    ? new Date(new Date(row.ready_at).getTime() + MAX_QUEUE_WAIT_MS) : null
   const now = new Date(row.database_now).getTime()
+  const staleWaitReason = row.status === 'queued' && !row.deferred && DEFERRED_REASONS.includes(row.reason)
   const timeout: WorkerRetryReason | null = queueDeadline && queueDeadline.getTime() <= now ? 'queue_wait'
     : row.status === 'running' && row.worker_deadline_at && new Date(row.worker_deadline_at).getTime() <= now ? 'execution' : null
   const eligible = row.source_id === sourceId && row.payload_project === projectId.toLowerCase()
@@ -95,9 +100,11 @@ export async function getProjectJob(sql:Sql,userId:string,projectId:string):Prom
     error_code:row.error_code == null ? null : CODES.has(row.error_code) ? row.error_code : 'INTERNAL',
     attempts:Number(row.attempts),max_attempts:Math.min(3,Number(row.max_attempts)),
     run_after:row.status === 'queued' && row.run_after ? new Date(row.run_after).toISOString() : null,
-    phase:PHASES.has(row.phase) ? row.phase : null,reason:REASONS.has(row.reason) ? row.reason : null,
+    phase:PHASES.has(row.phase) ? row.phase : null,
+    reason:!staleWaitReason && REASONS.has(row.reason) ? row.reason : null,
     can_retry:eligible, timeout, queue_deadline_at:queueDeadlineAt,
-    availability: row.status === 'queued' || row.status === 'running' ? await readWorkerAvailability(sql, row.type) : null,
+    availability: !row.deferred && (row.status === 'queued' || row.status === 'running')
+      ? await readWorkerAvailability(sql, row.type) : null,
   }
 }
 

@@ -17,6 +17,31 @@ beforeEach(()=>{
 })
 afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals()})
 async function mount(){await act(async()=>{render(<JobProgress projectId="project-1" />)})}
+test.each([
+  ['ingest', 'CAPTION_RATE_LIMIT', 'Menunggu jeda dari YouTube sebelum mengambil audio (60 detik lagi).'],
+  ['analyze', 'PROVIDER_WAIT', 'Menunggu layanan pemrosesan tersedia.'],
+  ['transcribe', 'LOCAL_CAPACITY', 'Menunggu giliran transkripsi.'],
+])('shows the %s wait reason %s', async (type, reason, label) => {
+  fetcher.mockImplementation(async () => Response.json({
+    job: { ...base, type, status: 'queued', phase: 'retry_wait', reason, can_retry: false,
+      run_after: '2026-12-12T12:01:00Z', availability: null },
+    server_time: '2026-12-12T12:00:00Z',
+  }))
+  await mount()
+  expect(screen.getByRole('status')).toHaveTextContent(label)
+  expect(screen.queryByRole('button', { name: 'Coba lagi' })).toBeNull()
+  expect(screen.queryByText(/slot worker tersedia/)).toBeNull()
+  expect(screen.queryByText(/Jeda coba ulang/)).toBeNull()
+})
+
+test('caption recovery shows the current audio step', async () => {
+  fetcher.mockResolvedValue(Response.json({ job: {
+    ...base, status: 'running', phase: 'downloading', reason: 'CAPTION_AUDIO_RECOVERY', can_retry: false,
+  }, server_time: '2026-12-12T12:00:00Z' }))
+  await mount()
+  expect(screen.getByRole('status')).toHaveTextContent('Mengambil audio untuk transkripsi.')
+})
+
 test.each(['ingest','prepare_thumbnails','render_previews'])('terminal %s stops polling and offers explicit retry',async type=>{
   fetcher.mockResolvedValue(Response.json({job:{...base,type},server_time:'2026-12-12T12:00:00Z'}))
   await mount()

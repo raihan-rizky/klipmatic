@@ -320,6 +320,26 @@ export const mediaAssets = pgTable(
   ],
 )
 
+export const analysisProviderRuns = pgTable('analysis_provider_runs', {
+  id: id(),
+  sourceId: uuid('source_id').notNull().references(() => sources.id, { onDelete: 'cascade' }),
+  scopeKey: text('scope_key').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+  firstFailureAt: timestamp('first_failure_at', { withTimezone: true }),
+  cutoffAt: timestamp('cutoff_at', { withTimezone: true }),
+  calls: integer('calls').notNull().default(0),
+  ineligibleRoutes: text('ineligible_routes').array().notNull().default(sql`'{}'::text[]`),
+  leaseJobId: uuid('lease_job_id'),
+  leaseAttempt: integer('lease_attempt'),
+  leaseWorkerId: text('lease_worker_id'),
+  leaseUntil: timestamp('lease_until', { withTimezone: true }),
+}, t => [index('analysis_provider_runs_scope_idx').on(t.scopeKey, t.createdAt.desc())]).enableRLS()
+
+export const analysisProviderCooldowns = pgTable('analysis_provider_cooldowns', {
+  routeKey: text('route_key').primaryKey(),
+  retryAt: timestamp('retry_at', { withTimezone: true }).notNull(),
+}).enableRLS()
+
 export const jobs = pgTable(
   'jobs',
   {
@@ -346,6 +366,7 @@ export const jobs = pgTable(
     executionMeta: jsonb('execution_meta').notNull().default({}),
     continuationOf: uuid('continuation_of'),
     retryOf: uuid('retry_of'),
+    analysisProviderRunId: uuid('analysis_provider_run_id').references(() => analysisProviderRuns.id, { onDelete: 'set null' }),
     userId: uuid('user_id').references(() => profiles.userId, { onDelete: 'cascade' }),
     projectId: uuid('project_id').references(() => projects.id, { onDelete: 'cascade' }),
     createdAt: createdAt(),
@@ -391,9 +412,11 @@ export const downloadSessionState = pgTable('download_session_state', {
   jobId: uuid('job_id').primaryKey().references(() => jobs.id, { onDelete: 'cascade' }),
   workerId: text('worker_id').notNull(),
   fingerprints: jsonb('fingerprints').notNull().default([]),
+  captionRecoveryAttempt: integer('caption_recovery_attempt'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   index('download_session_worker_idx').on(t.workerId, t.updatedAt.desc()),
+  check('download_session_caption_recovery_attempt_chk', sql`${t.captionRecoveryAttempt} > 1`),
   check('download_session_fingerprints_chk', sql`jsonb_typeof(${t.fingerprints}) = 'array'
     and jsonb_array_length(${t.fingerprints}) <= 6
     and not jsonb_path_exists(${t.fingerprints}, '$[*] ? (@.type() != "string" || !(@ like_regex "^[a-f0-9]{64}$"))')`),

@@ -24,6 +24,7 @@ from app.media_batch import (
     verify_local_media,
 )
 from app.pipeline_queue import finish_pipeline_job
+from app.providers.transcription import LocalWhisperBusy
 from app.providers.transcription import transcribe as _transcribe
 from app.segment_cache import (
     claim_segment_ranges,
@@ -93,7 +94,9 @@ def _refine_caption(conn, job, storage, target, segment, duration, *, transcribe
         if session:
             session.check_active()
         extract_audio(segment, audio, session=session)
-        result = transcribe(audio, max(1, round(duration)))
+        seconds = max(1, round(duration))
+        result = (transcribe(audio, seconds, conn=conn, job=job, optional=True) if transcribe is _transcribe
+                  else transcribe(audio, seconds))
         if session:
             session.check_active()
         pipeline_progress(conn, job, 70)
@@ -103,6 +106,8 @@ def _refine_caption(conn, job, storage, target, segment, duration, *, transcribe
         return key
     except StaleAttempt:
         raise
+    except LocalWhisperBusy:
+        return None
     except Exception as error:
         if isinstance(error, JobError) and (error.code == 'RESOURCE_LIMIT' or error.reason in {
                 'SESSION_EXPIRED', 'SESSION_CANCELLED', 'STATE_UNAVAILABLE'}):

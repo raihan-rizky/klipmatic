@@ -1,13 +1,17 @@
 import json
+from dataclasses import replace
+from hashlib import sha256
 from unittest.mock import MagicMock
 
 import psycopg
 import pytest
-from app.errors import JobError, StaleAttempt
+
+from app.errors import JobDeferred, JobError, StaleAttempt
 from app.handlers.transcribe import handle_transcribe
 from app.providers.transcription import TranscriptResult, Word
-from app.queue import Job
-
+from app.queue import Job, claim_job
+from app.transcripts import serialize_transcript
+from tests.conftest import new_conn
 from tests.pipeline_fakes import claimed_job
 
 RESULT = TranscriptResult(
@@ -23,6 +27,7 @@ RESULT = TranscriptResult(
     model="whisper-large-v3-turbo",
     cost_usd=0.012,
 )
+AUDIO = b"saved audio fixture"
 
 
 def _user(conn, email: str = "t@test.id") -> str:
@@ -40,10 +45,10 @@ def _ready_source(conn, external_id: str = "dQw4w9WgXcQ") -> str:
         insert into sources (kind, external_id, is_public, url_original, status,
                              duration_sec, audio_r2_key, audio_sha256)
         values ('youtube', %s, true, 'https://youtu.be/x', 'ready', 3600,
-                'audio/abc.opus', 'abc')
+                'audio/abc.opus', %s)
         returning id
         """,
-        (external_id,),
+        (external_id, sha256(AUDIO).hexdigest()),
     ).fetchone()[0]
     conn.commit()
     return str(sid)
@@ -83,7 +88,16 @@ def test_transcription_claim_budget_accounts_for_source_duration(conn, duration_
 def deps(tmp_path, monkeypatch):
     monkeypatch.setenv("TRANSCRIBE_CACHE_MODEL", "whisper-large-v3-turbo")
     storage = MagicMock()
-    storage.download_to.side_effect = lambda key, dest: dest.write_bytes(b"opus palsu")
+    objects = {"transcripts/c.json": serialize_transcript(RESULT)}
+
+    def get_bytes(key):
+        if key not in objects:
+            raise FileNotFoundError(key)
+        return objects[key]
+
+    storage.get_bytes.side_effect = get_bytes
+    storage.put_bytes.side_effect = lambda key, data, content_type: objects.update({key: data})
+    storage.download_to.side_effect = lambda key, dest: dest.write_bytes(AUDIO)
     return {
         "storage": storage,
         "transcribe_fn": lambda audio, dur: RESULT,
@@ -144,6 +158,136 @@ def test_transkrip_yang_sudah_ada_tidak_dipanggil_ulang(conn, deps):
     )
 
 
+@pytest.mark.parametrize("cached", [
+    b"invalid JSON",
+    b'{"words":[{"text":"halo","start":0,"end":3602}]}',
+    b'{"local_fallback":true,"words":[{"text":"halo","start":3599.9,"end":3600.4}]}',
+])
+def test_invalid_saved_transcript_reuses_audio(conn, deps, cached):
+    u, s = _user(conn), _ready_source(conn)
+    deps['storage'].put_bytes('transcripts/c.json', cached, 'application/json')
+    conn.execute("""insert into transcripts (source_id, provider, model, language, r2_key, word_count)
+        values (%s, 'local_whisper', 'whisper-large-v3-turbo', 'id', 'transcripts/c.json', 1)""", (s,))
+    conn.commit()
+    job = _job(conn, s, _project(conn, u, s), u)
+
+    handle_transcribe(conn, job, **deps)
+
+    deps['storage'].download_to.assert_called_once()
+    key = conn.execute('select r2_key from transcripts where source_id=%s', (s,)).fetchone()[0]
+    assert key != 'transcripts/c.json'
+    assert conn.execute('select count(*) from jobs where continuation_of=%s', (job.id,)).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('legacy_audio', [False, True])
+def test_fallback_publishes_actual_model_and_reuses_saved_transcript(conn, deps, monkeypatch, legacy_audio):
+    calls = []
+
+    def local(audio, duration, *, env, fallback=False):
+        calls.append((audio, audio.read_bytes(), fallback))
+        if not fallback:
+            raise RuntimeError('primary model allocation failed')
+        return replace(RESULT, provider='local_whisper', model='tiny', local_fallback=True, cost_usd=0)
+
+    monkeypatch.delenv('TRANSCRIBE_PROVIDERS', raising=False)
+    monkeypatch.setenv('LOCAL_WHISPER_MODEL', 'small')
+    monkeypatch.setattr('app.providers.local_transcription.transcribe_local', local)
+    deps.pop('transcribe_fn')
+    u, s = _user(conn), _ready_source(conn)
+    if legacy_audio:
+        conn.execute('update sources set audio_sha256=null where id=%s', (s,))
+        conn.commit()
+    initial = _job(conn, s, _project(conn, u, s), u)
+    retry = _job(conn, s, _project(conn, u, s), u)
+
+    handle_transcribe(conn, initial, **deps)
+    handle_transcribe(conn, retry, **deps)
+
+    assert calls == [(deps['workdir'] / 'audio.opus', AUDIO, fallback) for fallback in (False, True)]
+    deps['storage'].download_to.assert_called_once()
+    deps['storage'].put_bytes.assert_called_once()
+    key, contents, _ = deps['storage'].put_bytes.call_args.args
+    body = json.loads(contents)
+    assert (body['model'], body['local_fallback']) == ('tiny', True)
+    assert conn.execute('select model,r2_key from transcripts where source_id=%s', (s,)).fetchone() == (
+        'whisper-large-v3-turbo', key,
+    )
+    for job in (initial, retry):
+        assert conn.execute('select count(*) from jobs where continuation_of=%s', (job.id,)).fetchone()[0] == 1
+
+
+def test_corrupt_audio_never_reaches_transcription(conn, deps):
+    u, s = _user(conn), _ready_source(conn)
+    deps['storage'].download_to.side_effect = lambda key, dest: dest.write_bytes(b'truncated audio')
+    deps['transcribe_fn'] = lambda *_: pytest.fail('corrupt audio reached the transcriber')
+    job = _job(conn, s, _project(conn, u, s), u)
+
+    with pytest.raises(JobError, match='Stored audio failed validation') as error:
+        handle_transcribe(conn, job, **deps)
+
+    assert error.value.code == 'TRANSCRIBE_FAILED'
+    deps['storage'].put_bytes.assert_not_called()
+    assert conn.execute('select audio_r2_key from sources where id=%s', (s,)).fetchone()[0] == 'audio/abc.opus'
+
+
+def test_exhausted_local_fallback_preserves_audio_without_continuation(conn, deps, monkeypatch):
+    calls = []
+
+    def silence(audio, duration, *, env, fallback=False):
+        calls.append(fallback)
+        return TranscriptResult('id', '', [], 'local_whisper', 'tiny' if fallback else 'small', 0)
+
+    monkeypatch.delenv('TRANSCRIBE_PROVIDERS', raising=False)
+    monkeypatch.setenv('LOCAL_WHISPER_MODEL', 'small')
+    monkeypatch.setattr('app.providers.local_transcription.transcribe_local', silence)
+    deps.pop('transcribe_fn')
+    u, s = _user(conn), _ready_source(conn)
+    job = _job(conn, s, _project(conn, u, s), u)
+
+    with pytest.raises(JobError) as error:
+        handle_transcribe(conn, job, **deps)
+
+    assert (error.value.code, error.value.terminal) == ('TRANSCRIBE_FAILED', True)
+    assert calls == [False, True]
+    deps['storage'].put_bytes.assert_not_called()
+    assert conn.execute('select audio_r2_key from sources where id=%s', (s,)).fetchone()[0] == 'audio/abc.opus'
+    assert conn.execute('select count(*) from jobs where continuation_of=%s', (job.id,)).fetchone()[0] == 0
+
+
+def test_local_capacity_wait_leaves_the_model_attempt_available(conn, deps, monkeypatch):
+    calls = []
+
+    def local(audio, duration, *, env, fallback=False):
+        calls.append(fallback)
+        if not fallback:
+            raise RuntimeError('primary model allocation failed')
+        return replace(RESULT, provider='local_whisper', model='tiny', local_fallback=True, cost_usd=0)
+
+    monkeypatch.delenv('TRANSCRIBE_PROVIDERS', raising=False)
+    monkeypatch.setattr('app.providers.local_transcription.transcribe_local', local)
+    deps.pop('transcribe_fn')
+    u, s = _user(conn), _ready_source(conn)
+    first_claim = _job(conn, s, _project(conn, u, s), u)
+    worker = first_claim.worker_id.rsplit(':', 1)[0]
+    with new_conn() as blocker:
+        blocker.execute('select pg_advisory_lock(59204,hashtext(%s))', (worker,))
+        with pytest.raises(JobDeferred):
+            handle_transcribe(conn, first_claim, **deps)
+
+    assert calls == []
+    assert conn.execute("select status,attempts,execution_meta->>'reason' from jobs where id=%s",
+                        (first_claim.id,)).fetchone() == ('queued', first_claim.attempts - 1, 'LOCAL_CAPACITY')
+    conn.execute("update jobs set run_after=clock_timestamp() where id=%s", (first_claim.id,))
+    conn.commit()
+    resumed = claim_job(conn, first_claim.worker_id, ('transcribe',))
+    assert (resumed.id, resumed.attempts) == (first_claim.id, first_claim.attempts)
+
+    handle_transcribe(conn, resumed, **deps)
+
+    assert calls == [False, True]
+    assert conn.execute('select count(*) from jobs where continuation_of=%s', (resumed.id,)).fetchone()[0] == 1
+
+
 def test_caption_cache_tanpa_audio_tetap_merantai_ke_analyze(conn, deps):
     u = _user(conn, "caption-cache@test.id")
     sid = conn.execute(
@@ -162,6 +306,9 @@ def test_caption_cache_tanpa_audio_tetap_merantai_ke_analyze(conn, deps):
         (sid,),
     )
     conn.commit()
+    deps['storage'].put_bytes('transcripts/c.json',
+                              b'{"provider":"youtube_caption","words":[{"text":"halo","start":3599.9,"end":3600.4}]}',
+                              'application/json')
     deps["transcribe_fn"] = lambda *args: pytest.fail("provider tidak boleh dipanggil")
 
     handle_transcribe(conn, _job(conn, str(sid), p, u), **deps)

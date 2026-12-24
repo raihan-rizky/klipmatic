@@ -34,3 +34,5 @@ apply_if_missing "select 1 from information_schema.columns where table_schema='p
 apply_if_missing "select 1 from information_schema.columns where table_schema='public' and table_name='clips' and column_name='initialize_reframe'" 0025_candidate_analysis
 apply_if_missing "select 1 from pg_constraint where conname='generation_timeout_limits' and conrelid='public.generation_policy'::regclass" 0026_generation_timeouts
 apply_if_missing "select 1 where to_regprocedure('public.worker_transcribe_deadline_seconds(numeric)') is not null" 0027_transcription_deadline
+apply_if_missing "select 1 from information_schema.columns where table_schema='public' and table_name='download_session_state' and column_name='caption_recovery_attempt'" 0028_caption_audio_recovery
+apply_if_missing "select 1 where to_regclass('public.analysis_provider_runs') is not null" 0029_analysis_provider_recovery

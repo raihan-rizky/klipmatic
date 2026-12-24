@@ -11,7 +11,7 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import type { ErrorCode } from '@klipmatic/shared'
-import type { CandidateView } from '@/lib/candidates'
+import { candidateSourceUrl, type CandidateView } from '@/lib/candidates'
 import { candidatePreviewJob, createPreviewClip, fetchClipPreviewStatus } from '@/lib/candidatePreviewClient'
 import type { CandidatePreviewJobView } from '@/lib/candidatePreviewJobs'
 import { messageFor } from '@/lib/errorMessages'
@@ -25,11 +25,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 
+type Playback = 'portrait' | 'source'
+
 type PreviewState =
   | { kind: 'idle' }
   | { kind: 'preparing'; clipId: string | null }
-  | { kind: 'ready'; clipId: string; url: string; prerendered: boolean }
-  | { kind: 'failed'; clipId: string | null; message: string; recoverPreview?: boolean; sourceFallback?: boolean }
+  | { kind: 'ready'; clipId: string; url: string; playback: Playback; autoplay: boolean }
+  | { kind: 'failed'; clipId: string | null; message: string; recoverPreview?: boolean }
 
 export interface CandidatePreviewModalProps {
   candidate: CandidateView
@@ -70,7 +72,10 @@ function isAbort(error: unknown) {
 
 function availablePreview(candidate: CandidateView): PreviewState {
   const url = candidate.previewUrl ?? candidate.sourcePreviewUrl
-  return url ? { kind: 'ready', clipId: '', url, prerendered: Boolean(candidate.previewUrl) } : { kind: 'idle' }
+  return url ? {
+    kind: 'ready', clipId: '', url, playback: candidate.previewUrl ? 'portrait' : 'source',
+    autoplay: Boolean(candidate.previewUrl) || candidate.previewStatus === 'failed',
+  } : { kind: 'idle' }
 }
 
 export function CandidatePreviewModal({
@@ -90,6 +95,7 @@ export function CandidatePreviewModal({
   candidateRef.current = candidate
   const operationRef = useRef<AbortController | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const failedPlayback = useRef(new Set<Playback>())
 
   const stopOperation = useCallback(() => {
     operationRef.current?.abort()
@@ -106,6 +112,7 @@ export function CandidatePreviewModal({
   }, [stopOperation])
 
   useEffect(() => {
+    failedPlayback.current.clear()
     setState(availablePreview(candidateRef.current))
     return stopOperation
   }, [candidate.id, open, stopOperation])
@@ -113,6 +120,32 @@ export function CandidatePreviewModal({
   useEffect(() => {
     setState(current => current.kind === 'idle' ? availablePreview(candidateRef.current) : current)
   }, [candidate.previewUrl, candidate.sourcePreviewUrl])
+
+  const recoverPlayback = useCallback(async (
+    failed: Playback, clipId: string | null, message: string, signal: AbortSignal,
+  ) => {
+    failedPlayback.current.add(failed)
+    const alternate = failed === 'portrait' ? 'source' : 'portrait'
+    if (!failedPlayback.current.has(alternate)) {
+      const current = candidateRef.current
+      let url = alternate === 'source' ? current.sourcePreviewUrl : current.previewUrl
+      if (!url) {
+        try {
+          const status = await candidatePreviewJob(current.id, signal)
+          if (alternate === 'source' && status.sourceReady) url = candidateSourceUrl(current.id)
+          if (alternate === 'portrait' && status.status === 'ready' && status.prerendered !== false) url = status.url
+        } catch (error) {
+          if (isAbort(error) || signal.aborted) return
+        }
+      }
+      if (signal.aborted) return
+      if (url) {
+        setState({ kind: 'ready', clipId: clipId ?? '', url, playback: alternate, autoplay: true })
+        return
+      }
+    }
+    if (!signal.aborted) setState({ kind: 'failed', clipId, message, recoverPreview: true })
+  }, [])
 
   const poll = useCallback(async (id: string, signal: AbortSignal, firstPreview?: CandidatePreviewJobView) => {
     const scoped = firstPreview !== undefined
@@ -126,17 +159,14 @@ export function CandidatePreviewModal({
         initial = undefined
         if (signal.aborted) return
         if (status.status === 'ready' && status.url) {
-          setState({ kind: 'ready', clipId: clipId ?? '', url: status.url,
-            prerendered: scoped && ('prerendered' in status ? status.prerendered !== false : true) })
+          setState({ kind: 'ready', clipId: clipId ?? '', url: status.url, autoplay: scoped,
+            playback: scoped && status.prerendered !== false ? 'portrait' : 'source' })
           return
         }
         if (status.status === 'failed') {
-          setState({
-            kind: 'failed',
-            clipId,
-            message: messageFor((status.errorCode ?? 'INTERNAL') as ErrorCode),
-            sourceFallback: scoped,
-          })
+          const message = messageFor((status.errorCode ?? 'INTERNAL') as ErrorCode)
+          if (scoped) await recoverPlayback('portrait', clipId, message, signal)
+          else setState({ kind: 'failed', clipId, message })
           return
         }
       } catch (error) {
@@ -152,18 +182,22 @@ export function CandidatePreviewModal({
         throw error
       }
     }
-    if (!signal.aborted) setState({ kind: 'failed', clipId, message: 'Pratinjau belum siap. Coba cek lagi.', sourceFallback: scoped })
-  }, [])
+    if (!signal.aborted) {
+      const message = 'Pratinjau belum siap. Coba cek lagi.'
+      if (scoped) await recoverPlayback('portrait', clipId, message, signal)
+      else setState({ kind: 'failed', clipId, message })
+    }
+  }, [recoverPlayback])
 
   const onDemand = candidate.previewOnDemand ?? (candidate.previewStatus === 'deferred')
-  const startPreview = useCallback(async (sourceFallback = false) => {
+  const startPreview = useCallback(async (repair = false) => {
     stopMedia()
     const operation = new AbortController()
     operationRef.current = operation
     setState({ kind: 'preparing', clipId: initialClipId })
 
     try {
-      if (onDemand && !sourceFallback) {
+      if (onDemand || repair) {
         const preview = await candidatePreviewJob(candidate.id, operation.signal, true)
         if (operation.signal.aborted) return
         router.refresh()
@@ -177,14 +211,11 @@ export function CandidatePreviewModal({
       await poll(clipId, operation.signal)
     } catch (error) {
       if (isAbort(error) || operation.signal.aborted) return
-      setState({
-        kind: 'failed',
-        clipId: initialClipId,
-        message: error instanceof Error ? error.message : 'Gagal menyiapkan preview.',
-        sourceFallback: onDemand && !sourceFallback,
-      })
+      const message = error instanceof Error ? error.message : 'Gagal menyiapkan preview.'
+      if (onDemand || repair) await recoverPlayback('portrait', initialClipId, message, operation.signal)
+      else setState({ kind: 'failed', clipId: initialClipId, message })
     }
-  }, [candidate.id, initialClipId, onClipResolved, onDemand, poll, router, stopMedia])
+  }, [candidate.id, initialClipId, onClipResolved, onDemand, poll, recoverPlayback, router, stopMedia])
 
   const navigate = useCallback((direction: 'previous' | 'next') => {
     stopMedia()
@@ -241,9 +272,13 @@ export function CandidatePreviewModal({
         <header className="pr-16 p-4 pb-3 sm:p-6 sm:pb-4">
           <div className="flex flex-wrap items-center gap-2">
             <Badge>#{candidate.rank}</Badge>
-            <Badge variant="score" aria-label={`skor ${Math.round(candidate.score * 100)}`}>
-              {Math.round(candidate.score * 100)}
-            </Badge>
+            {candidate.analysisOrigin === 'transcript_fallback' ? (
+              <span className="text-sm text-muted">Saran dari transkrip</span>
+            ) : (
+              <Badge variant="score" aria-label={`skor ${Math.round(candidate.score * 100)}`}>
+                {Math.round(candidate.score * 100)}
+              </Badge>
+            )}
             <span className="text-sm font-bold text-muted">
               {durationLabel(candidate.startSec, candidate.endSec)}
             </span>
@@ -262,22 +297,28 @@ export function CandidatePreviewModal({
         >
           {state.kind === 'ready' ? (
             <video
+              key={state.url}
               ref={videoRef}
               data-testid="candidate-preview-video"
               className="size-full object-contain"
               src={state.url}
               poster={poster}
               controls
-              autoPlay={state.prerendered}
-              muted={state.prerendered}
+              autoPlay={state.autoplay}
+              muted={state.autoplay}
               playsInline
               preload="auto"
-              onError={() => setState({
-                kind: 'failed', clipId: state.clipId || initialClipId,
-                message: state.prerendered ? 'Pratinjau tersimpan belum bisa diputar.' : 'Potongan video belum bisa diputar.',
-                recoverPreview: state.prerendered || !state.clipId,
-                sourceFallback: !state.prerendered && !state.clipId,
-              })}
+              onError={(event) => {
+                if (event.currentTarget !== videoRef.current) return
+                stopOperation()
+                const operation = new AbortController()
+                operationRef.current = operation
+                const clipId = state.clipId || initialClipId
+                const message = state.playback === 'portrait'
+                  ? 'Pratinjau tersimpan belum bisa diputar.' : 'Potongan video belum bisa diputar.'
+                setState({ kind: 'preparing', clipId })
+                void recoverPlayback(state.playback, clipId, message, operation.signal)
+              }}
             />
           ) : (
             <>
@@ -316,11 +357,6 @@ export function CandidatePreviewModal({
                       <RotateCcw className="size-4" aria-hidden="true" />
                       {state.recoverPreview ? 'Siapkan pratinjau' : 'Coba lagi'}
                     </Button>
-                    {state.sourceFallback && (
-                      <Button type="button" variant="secondary" className="ml-2 mt-3" onClick={() => void startPreview(true)}>
-                        Putar potongan sumber
-                      </Button>
-                    )}
                   </div>
                 )}
               </div>
