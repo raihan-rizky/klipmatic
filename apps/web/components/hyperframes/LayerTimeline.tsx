@@ -1,10 +1,10 @@
 'use client'
 
 import { ChevronDown, ChevronRight, Eye, EyeOff, Volume2, VolumeX } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from 'react'
 import type { Composition, LayerKind } from '../../../../packages/hyperframes/src/layers'
 import {
-  beginTimelineGesture, clampTrim, previewTimelineGesture, timelineRows, trimLimits,
+  beginTimelineGesture, clampTrim, layerStarterDragType, nearestStarterCut, previewTimelineGesture, timelineRows, transitionStarterDragType, trimLimits,
   type LayerTimingChange, type TimelineTimingPreview, type LayerTrim, type TimelineGesture, type TimelineGestureKind,
   type TrimEdge, type WaitingLayer,
 } from './layerTimelineState'
@@ -37,7 +37,7 @@ type ActiveDrag = {
   parentRange: { id: string; start: number; end: number } | null
 }
 
-export function LayerTimeline({ scene, pending, loading, frame, selected, expanded, trim, timingPreview, rowStatuses, sceneStrip, startFrame = 0, endFrame, hostCuts = [], readOnly = false, onSeek, onSelect, onExpand, onVisibility, onTimingPreview, onTimingCommit, onTrimPreview, onTrim, onRetry, onActivateEmpty }: {
+export function LayerTimeline({ scene, pending, loading, generationAnimating = loading, animatingRows, frame, selected, expanded, trim, timingPreview, rowStatuses, sceneStrip, startFrame = 0, endFrame, hostCuts = [], transitionStarterFrames = [], readOnly = false, onSeek, onSelect, onClearSelection, onDropStarter, onExpand, onVisibility, onTimingPreview, onTimingCommit, onTrimPreview, onTrim, onRetry, onActivateEmpty }: {
   scene: Composition; pending: WaitingLayer[]; loading: boolean; frame: number; selected: string | null; expanded: ReadonlySet<string>; trim: LayerTrim | null
   startFrame?: number; endFrame?: number; hostCuts?: readonly number[]; readOnly?: boolean
   timingPreview?: LayerTimingPreview | null
@@ -48,9 +48,16 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
   onTimingPreview?: (preview: LayerTimingPreview | null) => void
   onTimingCommit?: (ranges: LayerTimingChange[]) => void
   onActivateEmpty?: () => void
+  onClearSelection?: () => void
+  onDropStarter?: (id: string, frame: number) => void
+  transitionStarterFrames?: readonly number[]
+  generationAnimating?: boolean
+  animatingRows?: ReadonlySet<string>
 }) {
   const seekId = useId()
   const viewport = useRef<HTMLDivElement>(null)
+  const rulerWell = useRef<HTMLDivElement>(null)
+  const [dropFrame, setDropFrame] = useState<number | null>(null)
   const canvas = useRef<HTMLDivElement>(null)
   const drag = useRef<ActiveDrag | null>(null)
   const suppressClick = useRef(false)
@@ -78,6 +85,20 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
     snappedFrame: null,
   } : null)
   const previewById = new Map(renderedPreview?.ranges.map(range => [range.id, range]) ?? [])
+
+  function starterFrame(event: DragEvent<HTMLElement>) {
+    const isTransition = event.dataTransfer.types.includes(transitionStarterDragType)
+    if (readOnly || !onDropStarter || (!isTransition && !event.dataTransfer.types.includes(layerStarterDragType))) return null
+    const rect = rulerWell.current?.getBoundingClientRect()
+    const visible = viewport.current?.getBoundingClientRect()
+    const labelRight = (visible?.left ?? 0) + labelWidth
+    if (!rect || !rect.width || event.clientX < rect.left || event.clientX > rect.right ||
+      (visible?.width && event.clientX < labelRight)) return null
+    const offset = Math.round((event.clientX - rect.left) / rect.width * span)
+    const at = startFrame + Math.min(span - 1, Math.max(0, offset))
+    if (!isTransition) return at
+    return nearestStarterCut(transitionStarterFrames.filter(cut => cut >= startFrame && cut < startFrame + span), at) ?? null
+  }
 
   useLayoutEffect(() => {
     const host = viewport.current
@@ -329,7 +350,7 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
   } as CSSProperties
   const snappedFrame = localPreview ? localPreview.snappedFrame : timingPreview?.snappedFrame ?? null
 
-  return <section aria-label="Layer timeline" className={styles.timeline}>
+  return <section aria-label="Layer timeline" className={styles.timeline} data-starter-drop={!readOnly && dropFrame !== null || undefined}>
     <div className={timelineStyles.tools} role="toolbar" aria-label="Timeline controls">
       <span className={timelineStyles.snapStatus} role="status" aria-live="polite">{snappedFrame === null ? '' : `Snapped to frame ${snappedFrame}`}</span>
       <button type="button" className={timelineStyles.toolButton} aria-pressed={snap} onClick={() => setSnap(value => !value)}>Snap {snap ? 'on' : 'off'}</button>
@@ -338,21 +359,46 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
       <button type="button" className={timelineStyles.toolButton} aria-label="Fit timeline" onClick={fitTimeline}>Fit</button>
       <button type="button" className={timelineStyles.toolButton} aria-label="Zoom in" disabled={zoom >= 8} onClick={() => zoomTo(zoom + 1)}>+</button>
     </div>
-    <div ref={viewport} className={timelineStyles.viewport} role="region" aria-label="Timeline scroll area" tabIndex={0}>
+    <div ref={viewport} className={timelineStyles.viewport} role="region" aria-label="Timeline scroll area" tabIndex={0}
+    onDragOver={onDropStarter && !readOnly ? event => {
+      const at = starterFrame(event)
+      setDropFrame(at)
+      if (at === null) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+    } : undefined}
+    onDragLeave={onDropStarter ? event => {
+      const next = event.relatedTarget
+      if (!(next instanceof Node) || !event.currentTarget.contains(next)) setDropFrame(null)
+    } : undefined}
+    onDrop={onDropStarter && !readOnly ? event => {
+      const at = starterFrame(event)
+      setDropFrame(null)
+      if (at === null) return
+      event.preventDefault()
+      const type = event.dataTransfer.types.includes(transitionStarterDragType) ? transitionStarterDragType : layerStarterDragType
+      const id = event.dataTransfer.getData(type)
+      if (id) onDropStarter(id, at)
+    } : undefined}
+      onClick={onClearSelection ? event => {
+        if (!(event.target as Element).closest('button, a, input, label')) onClearSelection()
+      } : undefined}>
       <div ref={canvas} className={timelineStyles.scrollCanvas} style={canvasStyle}>
         <div className={`${styles.ruler} ${timelineStyles.row}`} style={rowStyle}>
           <label data-pinned-label="true" className={timelineStyles.pinnedLabel} htmlFor={seekId}>Playhead</label>
-          <div className={`${styles.rulerWell} ${timelineStyles.well}`} style={{ width: trackWidth, minWidth: trackWidth }}>
+          <div ref={rulerWell} className={`${styles.rulerWell} ${timelineStyles.well}`} style={{ width: trackWidth, minWidth: trackWidth }}>
             <div className={styles.ticks} aria-hidden="true">{[0, 1, 2, 3, 4].map(mark => <span key={mark}>{Number(((startFrame + span * mark / 4) / scene.output.fps).toFixed(1))}s</span>)}</div>
             {cuts.map(cut => <i key={cut} className={styles.cutTick} style={{left: pct(cut)}} title={'Cut at frame ' + cut} aria-hidden="true" />)}
             <div className={styles.rulerMark} style={{ left: pct(frame) }} aria-hidden="true" />
+            {!readOnly && dropFrame !== null && <div className={styles.starterDropGuide} style={{ left: pct(dropFrame) }} aria-hidden="true" />}
             <input id={seekId} className={styles.seek} type="range" min={startFrame} max={startFrame + span - 1} step={1} value={Math.min(frame, total - 1)}
               aria-valuetext={seconds(frame)} onChange={event => onSeek(Number(event.target.value))} />
           </div>
         </div>
         {sceneStrip}
         {!rows.length && (loading
-          ? <div className={styles.shelfSkeleton} role="status" aria-label="Preparing layers" />
+          ? <div className={styles.shelfSkeleton} data-generating={generationAnimating} role="status"
+            aria-label={generationAnimating ? "Preparing layers" : "Layers waiting for generation to resume"} />
           : <EmptyLayerRow onOpen={onActivateEmpty} style={rowStyle} />)}
         {rows.map(({ type, item, nested }) => {
           const pendingUpdates = pending.filter(value => value.id === item.id || type === 'group' && value.groupId === item.id)
@@ -393,9 +439,12 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
             <div className={`${styles.trackWell} ${timelineStyles.well}`} style={{ ...style, width: trackWidth, minWidth: trackWidth }}>
               <button type="button" className={`${styles.trackHit} ${movable ? timelineStyles.clipMove : type === 'group' && hasPendingChildren ? timelineStyles.groupMoveBlocked : ''}`}
                 aria-label={`Select ${item.name} on timeline`} aria-pressed={active}
-                onClick={() => {
+                onClick={event => {
                   if (suppressClick.current) { suppressClick.current = false; return }
-                  onSelect(item.id)
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  const at = startFrame + (event.clientX - rect.left) / rect.width * span
+                  if (onClearSelection && event.detail > 0 && rect.width && (at < timing.start || at >= timing.end)) onClearSelection()
+                  else onSelect(item.id)
                 }}
                 onPointerDown={event => type === 'pending' ? undefined : beginBody(event, item, type, hasPendingChildren)}
                 onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={event => cancelGesture(event.pointerId)}
@@ -407,12 +456,13 @@ export function LayerTimeline({ scene, pending, loading, frame, selected, expand
                   applyKeyboardMove(item, type, event.key === 'ArrowLeft' ? -1 : 1, hasPendingChildren)
                 }}>
                 <span className={type === 'pending' ? item.status === 'failed' ? styles.failedBlock : styles.pendingBlock : styles.layerBlock}
-                  data-kind={kind} aria-hidden="true">
+                  data-kind={kind} data-generating={type === 'pending' && item.status === 'pending' && (animatingRows?.has(item.id) ?? loading) || undefined} aria-hidden="true">
                   <span>{type === 'pending' ? (typeof rowStatus === 'string' ? rowStatus : item.status === 'failed' ? 'Failed' : 'Generating') : hidden ? kind === 'sound' ? 'Muted' : 'Hidden' : 'text' in item ? item.text : kind === 'motion' ? item.name : label}</span>
                 </span>
               </button>
               {snappedFrame !== null && <div className={timelineStyles.snapMarker} style={{ left: pct(snappedFrame) }} aria-hidden="true" />}
               <div className={styles.playhead} style={{ left: pct(frame) }} aria-hidden="true" />
+              {!readOnly && dropFrame !== null && <div className={styles.starterDropGuide} style={{ left: pct(dropFrame) }} aria-hidden="true" />}
               {active && !readOnly && !hasPendingChildren && type !== 'pending' && (['start', 'end'] as const).map(edge => {
                 if (timing[edge] < startFrame || timing[edge] > startFrame + span) return null
                 const limits = trimLimits(timing, edge, total)

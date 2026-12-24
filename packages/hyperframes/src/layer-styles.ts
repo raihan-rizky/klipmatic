@@ -40,9 +40,9 @@ export function insertLayerStyle(
   const end = style.id === 'clean-bar' ? Math.min(frames, start + 144) : frames
   const groupId = instance + '-style'
   const portrait = scene.output.height > scene.output.width
-  const text = (slot: string, name: string, copy: string, x: number, y: number, width: number, size: number, color: string, font = 'Inter'): Layer => ({
+  const text = (slot: string, name: string, copy: string, x: number, y: number, width: number, size: number, color: string, font = 'Inter', weight: 400 | 700 = 700): Layer => ({
     ...makeLayer('text', instance + '-' + slot, start, end), kind: 'text', name, text: copy, groupId,
-    x, y, width, height: Math.min(.85, Math.max(.08, size * 3)), size, color, font, weight: 700, align: 'left',
+    x, y, width, height: Math.min(.85, Math.max(.08, size * 3)), size, color, font, weight, align: 'left',
   })
   const image = (slot: string, x: number, y: number, width: number, height: number): Layer => ({
     ...makeLayer('image', instance + '-' + slot, start, end), kind: 'image', name: 'Gambar', groupId,
@@ -80,7 +80,7 @@ export function insertLayerStyle(
         backing('#f1dec1'), shape('disk', 'Lingkaran merah', 'ellipse', '#cc3427', .13, .15, .38, portrait ? .22 : .51),
         shape('square', 'Bidang biru', 'rectangle', '#224d89', .48, .34, .35, portrait ? .22 : .41),
         shape('triangle', 'Segitiga kuning', 'triangle', '#efb52b', .59, .115, .27, portrait ? .18 : .28),
-        text('title', 'Judul', 'Irama bentuk', .12, .72, .78, .09, '#171917', 'Archivo Black'),
+        text('title', 'Judul', 'Irama bentuk', .12, .72, .78, .09, '#171917', 'Archivo Black', 400),
         effect('motion', 'Gerak bentuk', 'bounce', instance + '-disk', .8),
       ]
       break
