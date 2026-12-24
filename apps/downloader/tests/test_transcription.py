@@ -1,6 +1,9 @@
 import json
 import logging
 import wave
+import weakref
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
@@ -12,6 +15,7 @@ from app.errors import JobError
 from app.providers.transcription import (
     ProviderConfig,
     TranscriptResult,
+    Word,
     cache_model,
     estimate_cost,
     load_providers,
@@ -295,7 +299,7 @@ def test_transcribe_default_memakai_backend_lokal_tanpa_api_key(monkeypatch, tmp
         return TranscriptResult(
             language="id",
             text="halo lokal",
-            words=[],
+            words=[Word("halo", 0, 1)],
             provider="local_whisper",
             model="small",
             cost_usd=0.0,
@@ -376,3 +380,125 @@ def test_local_transcription_bounds_input_and_keeps_source_word_times(tmp_path, 
     assert [word.start for word in result.words] == pytest.approx([0.3, 3.5, 4.3, 7.6, 8.2])
     assert [word.end for word in result.words] == pytest.approx([0.7, 3.9, 4.7, 7.9, 8.6])
     assert result.timing_precision == "word"
+
+
+def test_saved_local_timing_respects_integer_duration(tmp_path):
+    def local(*args, **kwargs):
+        return TranscriptResult('id', 'halo dunia', [Word('halo', 0, 2.4), Word('dunia', 2.4, 2.8)],
+                                'local_whisper', 'small', 0)
+
+    result = transcribe(tmp_path / 'saved.opus', 2, env={}, local_fn=local)
+
+    assert result.words == [Word('halo', 0, 2)]
+    assert result.local_fallback is False
+
+
+@pytest.mark.parametrize('bad_words', [None, [], [Word('halo', 0, float('inf'))], [Word('halo', -1, 1)],
+                                      [Word('halo', 0, 61)], [Word(' ', 0, 1)]])
+def test_smaller_local_model_recovers_inside_single_slot(monkeypatch, tmp_path, bad_words):
+    from app.providers import local_transcription
+
+    audio = tmp_path / 'saved.opus'
+    audio.write_bytes(b'saved audio')
+    events = []
+
+    @contextmanager
+    def slot(conn, job):
+        events.append('slot entered')
+        yield
+        events.append('slot released')
+
+    def local(path, duration, *, env, fallback=False):
+        assert path == audio
+        assert duration == 60
+        assert path.read_bytes() == b'saved audio'
+        events.append('tiny' if fallback else 'small')
+        if not fallback and bad_words is None:
+            raise MemoryError('model memory allocation failed')
+        words = [Word('halo', 0, 1)] if fallback else bad_words
+        return TranscriptResult('id', 'halo', words, 'local_whisper', events[-1], 0, local_fallback=fallback)
+
+    monkeypatch.setattr('app.providers.transcription.local_whisper_slot', slot)
+    monkeypatch.setattr(local_transcription, 'release_local_model', lambda: events.append('model released'))
+
+    result = transcribe(audio, 60, env={}, local_fn=local)
+
+    assert (result.model, result.local_fallback) == ('tiny', True)
+    assert events == ['slot entered', 'small', 'model released', 'tiny', 'model released', 'slot released']
+
+
+def test_failed_primary_model_is_destroyed_before_local_fallback(monkeypatch, tmp_path):
+    from app.providers import local_transcription
+
+    primary = None
+    models = []
+
+    class Model:
+        def __init__(self, name, *, device, compute_type, local_files_only):
+            nonlocal primary
+            self.name = name
+            models.append((name, local_files_only))
+            if name == 'small':
+                primary = weakref.ref(self)
+            else:
+                assert primary() is None
+
+        def transcribe(self, _audio, **kwargs):
+            def segments():
+                if self.name == 'small':
+                    raise RuntimeError('lazy model execution failed')
+                yield SimpleNamespace(text='halo', start=0.0, end=1.0, words=None)
+            return segments(), SimpleNamespace(language='id')
+
+    audio = tmp_path / 'clip.wav'
+    _write_audio(audio, 2)
+    monkeypatch.setattr('faster_whisper.WhisperModel', Model)
+    local_transcription.release_local_model()
+    result = transcribe(audio, 2, env={'LOCAL_WHISPER_FALLBACK_PATH': 'provisioned/tiny'})
+
+    assert models == [('small', False), ('provisioned/tiny', True)]
+    assert (result.model, result.local_fallback) == ('tiny', True)
+
+
+@pytest.mark.parametrize(('env', 'expired', 'expected'), [
+    ({}, False, [False, True]),
+    ({'LOCAL_WHISPER_MODEL': 'tiny.en'}, False, [False]),
+    ({}, True, [False]),
+])
+def test_no_usable_speech_fails_with_bounded_local_attempts(tmp_path, env, expired, expected):
+    calls = []
+
+    def local(audio, duration, *, env, fallback=False):
+        calls.append(fallback)
+        return TranscriptResult('id', '', [], 'local_whisper', 'tiny' if fallback else 'small', 0)
+
+    job = SimpleNamespace(deadline_at=datetime.now(UTC) - timedelta(seconds=1) if expired else None)
+    with pytest.raises(JobError, match='no usable timed words') as error:
+        transcribe(tmp_path / 'saved.opus', 60, env=env, local_fn=local, job=job)
+
+    assert (error.value.code, error.value.terminal) == ('TRANSCRIBE_FAILED', True)
+    assert calls == expected
+
+
+def test_optional_clip_caption_uses_the_local_slot_without_fallback(monkeypatch, tmp_path):
+    calls = []
+
+    @contextmanager
+    def slot(conn, job):
+        calls.append('entered')
+        try:
+            yield
+        finally:
+            calls.append('released')
+
+    def local(audio, duration, *, env, fallback=False):
+        calls.append('tiny' if fallback else 'small')
+        raise RuntimeError('model unavailable')
+
+    monkeypatch.setattr('app.providers.transcription.local_whisper_slot', slot)
+
+    with pytest.raises(RuntimeError, match='model unavailable'):
+        transcribe(tmp_path / 'saved.opus', 60, env={}, local_fn=local,
+                   job=SimpleNamespace(deadline_at=None), optional=True)
+
+    assert calls == ['entered', 'small', 'released']

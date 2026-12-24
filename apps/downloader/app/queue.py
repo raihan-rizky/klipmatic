@@ -134,6 +134,10 @@ def fail_job(
         if row is None:
             conn.commit()
             return None
+        if row[2] == 'ingest' and not terminal:
+            recovery = conn.execute('select caption_recovery_attempt from download_session_state where job_id=%s',
+                                    (job_id,)).fetchone()
+            terminal = recovery is not None and recovery[0] is not None and row[0] >= recovery[0]
         decision = retry_decision(row[0], row[1], terminal=terminal, now=row[4], retry_after=retry_after)
         meta = safe_phase('retry_wait' if decision.status == 'queued' else 'failed', reason, http_status)
         conn.execute('''update jobs set status=%s,run_after=coalesce(%s,run_after),error_code=%s,error_msg=%s,

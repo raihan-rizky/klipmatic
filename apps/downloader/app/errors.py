@@ -1,6 +1,10 @@
 from datetime import datetime
 
 
+class JobDeferred(Exception):
+    pass
+
+
 class StaleAttempt(RuntimeError):
     """The job was reclaimed; its former owner must stop without settlement."""
 

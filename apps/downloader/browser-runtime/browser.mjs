@@ -13,6 +13,7 @@ function jsonOf(result) {
 function validate(input) {
   if (!input || typeof input.jobId !== 'string' || !input.jobId || !input.workerId
     || !Number.isInteger(input.attempt) || input.attempt < 1 || !Array.isArray(input.excludedEgress)
+    || (input.maxAllocations !== undefined && ![1, 2].includes(input.maxAllocations))
     || typeof input.profileDir !== 'string' || !isAbsolute(input.profileDir)
     || !Number.isFinite(input.deadlineEpochMs) || input.deadlineEpochMs <= Date.now()) throw new SessionError('BROWSER_CONFIG');
   let url;
@@ -42,7 +43,8 @@ export async function startSession(input, options = {}) {
   } catch (error) {
     const proxyPhase = error.responseFrom === 'proxy'
       || ['allocate_proxy', 'browser_egress', 'verify_egress'].includes(error.phase);
-    if (!proxyPhase || !proxyCanRetry(error) || options.signal?.aborted || Date.now() + 4000 >= deadlineEpochMs) throw error;
+    if (input.maxAllocations === 1 || !proxyPhase || !proxyCanRetry(error)
+      || options.signal?.aborted || Date.now() + 4000 >= deadlineEpochMs) throw error;
     await options.onEvent?.('bootstrap_retry', sessionDiagnostic(error));
     return startLeaseSession(input, options, context);
   }

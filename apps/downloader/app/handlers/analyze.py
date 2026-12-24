@@ -5,16 +5,19 @@ import json
 import logging
 from collections.abc import Callable
 from dataclasses import asdict
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Any, NoReturn
 
+import httpx
 import psycopg
 from psycopg.types.json import Jsonb
 
 from app.candidate_ranking import MAX_COMPARISON_SIZE, MEDIA_RANKING_VERSION
 from app.crypto import ApiKeyRecord, load_api_key
-from app.errors import JobError
+from app.errors import JobDeferred, JobError
 from app.job_execution import (
     lock_project_attempt,
+    park_pipeline_job,
     pipeline_progress,
     start_pipeline_job,
 )
@@ -26,7 +29,9 @@ from app.prompts.highlights_v2 import (
     Candidate,
     build_prompt,
     parse_candidates,
+    transcript_suggestions,
 )
+from app.providers import analysis_recovery as recovery
 from app.providers.llm import (
     MAX_OUTPUT_TOKENS,
     TEMPERATURE,
@@ -40,6 +45,7 @@ from app.storage import Storage, storage_from_env
 
 log = logging.getLogger(__name__)
 FIRST_WARM_PRIORITY = 5
+TRANSCRIPT_FALLBACK_ORIGIN = "transcript_fallback"
 
 
 def compute_input_hash(transcript_id: str, transcript_key: str, duration_sec: int, prompt_version: str,
@@ -60,8 +66,15 @@ def _write_candidates(
     timing: str,
     job: Job,
     storage: Storage,
+    *,
+    origin: str | None = None,
 ) -> None:
     lock_project_attempt(conn, job, source_id=source_id)
+    if origin == TRANSCRIPT_FALLBACK_ORIGIN and conn.execute(
+        "select 1 from clip_candidates where project_id=%s limit 1", (project_id,)
+    ).fetchone():
+        finish_pipeline_job(conn, job)
+        return
     # Job dapat dicoba ulang setelah kegagalan sementara. Tanpa pembersihan
     # ini, percobaan kedua menambahkan satu set kandidat lagi ke proyek yang
     # sama alih-alih menggantikannya.
@@ -89,6 +102,8 @@ def _write_candidates(
         if c.rubric is not None:
             transcript['rubric'] = c.rubric
         evidence = {'version': MEDIA_RANKING_VERSION, 'transcript': transcript}
+        if origin is not None:
+            evidence['origin'] = origin
         in_comparison = index < comparison_size
         if in_comparison:
             evidence['warmComparison'] = {'version': MEDIA_RANKING_VERSION, 'size': comparison_size}
@@ -137,7 +152,7 @@ def handle_analyze(
     job: Job,
     *,
     storage: Storage | None = None,
-    call: Callable[..., str] = _call_llm,
+    call: Callable[[ApiKeyRecord, str], str] | None = None,
 ) -> None:
     source_id: str = job.payload["source_id"]
     project_id: str = job.payload["project_id"]
@@ -177,81 +192,137 @@ def handle_analyze(
             key = router_key
     fallback = router_key if router_key is not None and router_key.id != key.id else None
     routes = (key, fallback) if fallback else (key,)
-    input_hash = compute_input_hash(transcript_id, transcript_key, duration_sec, PROMPT_VERSION, routes, 0)
+    hashes = tuple(
+        compute_input_hash(transcript_id, transcript_key, duration_sec, PROMPT_VERSION, routes, index)
+        for index in range(len(routes))
+    )
 
-    # Cache lapis LLM (spec §8). Cakupannya mengikuti sumber, sehingga hasil
-    # pada sumber publik dapat dipakai bersama tanpa membocorkan sumber privat.
-    cached = conn.execute(
-        "select id, output from llm_runs where input_hash = %s", (input_hash,)
-    ).fetchone()
-    if cached:
+    def cached(index: int):
+        return conn.execute(
+            "select id, output from llm_runs where input_hash=%s", (hashes[index],)
+        ).fetchone()
+
+    def publish(run):
+        output = run[1]
+        _write_candidates(conn, project_id, source_id, str(run[0]), _candidates_from_output(output),
+                          words, timing, job, storage, origin=output.get("origin"))
+
+    primary = cached(0)
+    if primary:
         pipeline_progress(conn, job, 90)
-        _write_candidates(
-            conn,
-            project_id,
-            source_id,
-            str(cached[0]),
-            _candidates_from_output(cached[1]),
-            words,
-            timing,
-            job,
-            storage,
-        )
+        publish(primary)
         return
 
     pipeline_progress(conn, job, 30)
     prompt = build_prompt(words, duration_sec)
-    try:
-        raw = call(key, prompt.text)
-    except Exception as error:
-        if fallback is None:
-            raise
-        log.warning(
-            "clip analysis provider failed; falling back to 9Router GPT-6 Luna (%s)",
-            type(error).__name__,
-        )
-        key = fallback
-        input_hash = compute_input_hash(transcript_id, transcript_key, duration_sec, PROMPT_VERSION, routes, 1)
-        cached = conn.execute(
-            "select id, output from llm_runs where input_hash = %s", (input_hash,)
-        ).fetchone()
-        if cached:
-            pipeline_progress(conn, job, 90)
-            _write_candidates(
-                conn,
-                project_id,
-                source_id,
-                str(cached[0]),
-                _candidates_from_output(cached[1]),
-                words,
-                timing,
-                job,
-                storage,
-            )
+    route_keys = tuple(_route_key(key) for key in routes)
+    scope = _digest((hashes[0], route_keys))
+    window = recovery.open_window(conn, job, source_id, scope)
+    waits: list[datetime] = []
+    setup_error = None
+    for index, (key, route_key) in enumerate(zip(routes, route_keys, strict=True)):
+        existing = cached(index)
+        if existing:
+            publish(existing)
             return
-        raw = call(key, prompt.text)
+        if window.expired or window.calls >= recovery.MAX_CALLS:
+            continue
+        if route_key in window.ineligible:
+            continue
+        if window.lease_until is not None:
+            waits.append(min(window.lease_until, window.now + timedelta(seconds=recovery.FOLLOWER_POLL_SECONDS)))
+            break
+        local_key = _digest((window.id, route_key))
+        retry_at = recovery.cooldown(conn, route_key, local_key)
+        if retry_at is not None:
+            window = recovery.begin_wait(conn, job, window)
+            waits.append(retry_at)
+            continue
 
-    pipeline_progress(conn, job, 70)
-    candidates = parse_candidates(raw, duration_sec, prompt)
-    output = {'candidates': [asdict(candidate) for candidate in candidates]}
-    lock_project_attempt(conn, job, source_id=source_id)
-    run = conn.execute(
+        timeout = recovery.reserve_dispatch(conn, job, window)
+        if timeout <= 0:
+            window = recovery.begin_wait(conn, job, window)
+            continue
+        try:
+            raw = call(key, prompt.text) if call else _call_llm(key, prompt.text, analysis_timeout=timeout)
+            candidates = parse_candidates(raw, duration_sec, prompt)
+            if not candidates:
+                raise JobError("LLM_BAD_OUTPUT", "The provider returned no usable clip suggestions.")
+        except (JobError, httpx.TransportError, httpx.InvalidURL, TimeoutError) as error:
+            ineligible = isinstance(error, (httpx.InvalidURL, httpx.UnsupportedProtocol)) or (
+                isinstance(error, JobError) and error.code == "BYOK_INVALID"
+            )
+            if ineligible:
+                setup_error = error if isinstance(error, JobError) else None
+            upstream = not isinstance(error, JobError) or bool(error.http_status or error.retry_after)
+            failed_route = route_key if upstream else local_key
+            window = recovery.finish_dispatch(
+                conn, job, source_id, window.id,
+                ineligible_route=route_key if ineligible else None,
+                failed_route=None if ineligible else failed_route,
+                retry_after=error.retry_after if isinstance(error, JobError) else None,
+            ) or recovery.open_window(conn, job, source_id, scope)
+            retry_at = recovery.cooldown(conn, route_key, local_key)
+            if not ineligible and retry_at is not None:
+                waits.append(retry_at)
+            continue
+
+        reserved = recovery.finish_dispatch(conn, job, source_id, window.id)
+        if reserved is None:
+            window = recovery.open_window(conn, job, source_id, scope)
+            retry_at = min(window.lease_until or window.now, window.now + timedelta(seconds=recovery.FOLLOWER_POLL_SECONDS))
+            _park(conn, job, min(retry_at, window.cutoff) if window.cutoff else retry_at)
+        window = reserved
+        if window.expired:
+            break
+        publish(_store_result(conn, source_id, key.provider, key.model, hashes[index], candidates))
+        return
+
+    if all(route_key in window.ineligible for route_key in route_keys):
+        conn.commit()
+        raise setup_error or JobError("BYOK_INVALID", "A provider rejected the configured credentials.", terminal=True)
+    if not window.expired:
+        if window.calls >= recovery.MAX_CALLS:
+            window = recovery.begin_wait(conn, job, window)
+            waits = []
+        if window.cutoff is not None:
+            waits.append(window.cutoff)
+        if waits:
+            _park(conn, job, min(waits))
+        raise JobError("LLM_BAD_OUTPUT", "The provider returned no usable clip suggestions.")
+
+    candidates = transcript_suggestions(prompt.blocks)
+    if not candidates:
+        raise JobError("NO_HIGHLIGHTS", "The transcript has no usable clip window.", terminal=True)
+    revision = _digest((transcript_id, transcript_key, duration_sec))
+    fallback_hash = _digest((TRANSCRIPT_FALLBACK_ORIGIN, revision, PROMPT_VERSION, SCORING_VERSION))
+    publish(_store_result(
+        conn, source_id, "local", TRANSCRIPT_FALLBACK_ORIGIN, fallback_hash, candidates,
+        origin=TRANSCRIPT_FALLBACK_ORIGIN, transcriptRevision=revision,
+    ))
+
+
+def _digest(fields) -> str:
+    return hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest()
+
+
+def _route_key(key: ApiKeyRecord) -> str:
+    return _digest((key.id, key.provider, (key.base_url or "").rstrip("/")))
+
+
+def _park(conn: psycopg.Connection, job: Job, retry_at: datetime) -> NoReturn:
+    park_pipeline_job(conn, job, reason="PROVIDER_WAIT", retry_at=retry_at)
+    raise JobDeferred()
+
+
+def _store_result(conn, source_id, provider, model, input_hash, candidates, **evidence):
+    output = {"candidates": [asdict(candidate) for candidate in candidates], **evidence}
+    return conn.execute(
         """
         insert into llm_runs (source_id, provider, model, prompt_version, input_hash, output)
-        values (%s, %s, %s, %s, %s, %s::jsonb)
+        values (%s, %s, %s, %s, %s, %s)
         on conflict (input_hash) do update set updated_at = now()
         returning id, output
         """,
-        (source_id, key.provider, key.model, PROMPT_VERSION, input_hash, json.dumps(output)),
+        (source_id, provider, model, PROMPT_VERSION, input_hash, Jsonb(output)),
     ).fetchone()
-    _write_candidates(
-        conn,
-        project_id,
-        source_id,
-        str(run[0]),
-        _candidates_from_output(run[1]),
-        words,
-        timing,
-        job,
-        storage,
-    )

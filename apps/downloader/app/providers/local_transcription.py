@@ -4,13 +4,21 @@ import os
 from collections.abc import Iterator, Mapping
 from functools import lru_cache
 from itertools import chain
+from math import isfinite
 from pathlib import Path
 
 import numpy as np
 
-from app.providers.transcription import TranscriptResult, Word, cache_model
+from app.providers.transcription import TranscriptResult, Word
 
 DEFAULT_MODEL = "small"
+FALLBACK_MODEL = "tiny"
+FALLBACK_MODEL_REVISION = "d90ca5fe260221311c53c58e660288d3deb8d356"
+LARGER_MODELS = frozenset({
+    "base", "base.en", "small", "small.en", "medium", "medium.en",
+    "large", "large-v1", "large-v2", "large-v3", "large-v3-turbo", "turbo",
+    "distil-small.en", "distil-medium.en", "distil-large-v2", "distil-large-v3", "distil-large-v3.5",
+})
 SAMPLE_RATE = 16_000
 WINDOW_SECONDS = 180
 OVERLAP_SECONDS = 2
@@ -20,11 +28,27 @@ def _env(source: Mapping[str, str] | None) -> Mapping[str, str]:
     return source if source is not None else os.environ
 
 
-@lru_cache(maxsize=2)
-def _load_model(model_name: str, device: str, compute_type: str):
+@lru_cache(maxsize=1)
+def _load_model(model_name: str, device: str, compute_type: str, local_files_only: bool):
     from faster_whisper import WhisperModel
 
-    return WhisperModel(model_name, device=device, compute_type=compute_type)
+    return WhisperModel(model_name, device=device, compute_type=compute_type, local_files_only=local_files_only)
+
+
+def has_smaller_local_model(env: Mapping[str, str]) -> bool:
+    return env.get("LOCAL_WHISPER_MODEL", DEFAULT_MODEL) in LARGER_MODELS
+
+
+def release_local_model() -> None:
+    _load_model.cache_clear()
+
+
+def provision_fallback_model(path: str) -> None:
+    from faster_whisper import download_model
+
+    download_model(FALLBACK_MODEL, output_dir=path, revision=FALLBACK_MODEL_REVISION)
+    _load_model(path, "cpu", "int8", True)
+    release_local_model()
 
 
 def _pcm_blocks(audio: Path) -> Iterator[np.ndarray]:
@@ -78,13 +102,13 @@ def _distribute(text: str, start: float, end: float) -> list[Word]:
 
 
 def _segment_words(segment, text: str) -> list[Word]:
-    start = max(float(getattr(segment, "start", 0.0)), 0.0)
-    end = max(float(getattr(segment, "end", start)), start)
+    start = float(getattr(segment, "start", 0.0))
+    end = float(getattr(segment, "end", start))
     words = [
         Word(
             str(getattr(word, "word", "") or "").strip(),
-            max(float(getattr(word, "start", start)), 0.0),
-            max(float(getattr(word, "end", end)), start),
+            float(getattr(word, "start", start)),
+            float(getattr(word, "end", end)),
         )
         for word in (getattr(segment, "words", None) or [])
         if str(getattr(word, "word", "") or "").strip()
@@ -98,14 +122,16 @@ def transcribe_local(
     *,
     env: Mapping[str, str] | None = None,
     model=None,
+    fallback: bool = False,
 ) -> TranscriptResult:
     """Transcribe the recording in bounded windows with source-relative word times."""
     e = _env(env)
-    model_name = e.get("LOCAL_WHISPER_MODEL", DEFAULT_MODEL)
+    model_name = FALLBACK_MODEL if fallback else e.get("LOCAL_WHISPER_MODEL", DEFAULT_MODEL)
+    model_source = (e.get("LOCAL_WHISPER_FALLBACK_PATH") or model_name) if fallback else model_name
     device = e.get("LOCAL_WHISPER_DEVICE", "cpu")
     compute_type = e.get("LOCAL_WHISPER_COMPUTE_TYPE", "int8")
     language = e.get("LOCAL_WHISPER_LANGUAGE", "id")
-    whisper = model or _load_model(model_name, device, compute_type)
+    whisper = model if model is not None else _load_model(model_source, device, compute_type, fallback)
 
     words: list[Word] = []
     text_parts: list[str] = []
@@ -119,6 +145,8 @@ def transcribe_local(
             parsed = _segment_words(segment, text)
             owned = []
             for word in parsed:
+                if not (isfinite(word.start) and isfinite(word.end) and 0 <= word.start <= word.end):
+                    raise ValueError("Local Whisper produced invalid word timestamps.")
                 word_start = window_start + word.start
                 word_end = min(window_start + word.end, window_end)
                 if word_start < word_end and start <= (word_start + word_end) / 2 < end:
@@ -135,7 +163,8 @@ def transcribe_local(
         text=" ".join(text_parts) or " ".join(word.text for word in words),
         words=words,
         provider="local_whisper",
-        model=cache_model(e),
+        model=Path(model_name).name if Path(model_name).is_absolute() else model_name,
         cost_usd=0.0,
         timing_precision="word",
+        local_fallback=fallback,
     )

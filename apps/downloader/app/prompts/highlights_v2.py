@@ -268,3 +268,43 @@ def _duplicates(left: Candidate, right: Candidate) -> bool:
     overlap = min(left.end_sec, right.end_sec) - max(left.start_sec, right.start_sec)
     shorter = min(left.end_sec - left.start_sec, right.end_sec - right.start_sec)
     return overlap + 1e-6 >= shorter * 0.70
+
+
+def transcript_suggestions(blocks: tuple[SpeechBlock, ...]) -> list[Candidate]:
+    options = []
+    has_words = [any(char.isalnum() for word in block.words for char in word.text) for block in blocks]
+    for index, first in enumerate(blocks):
+        start_ms = math.floor(first.start * 1_000 + 1e-7)
+        end = first.start
+        contains_words = False
+        best = None
+        for last_index in range(index, len(blocks)):
+            last = blocks[last_index]
+            if last_index > index and last.start - end > 8:
+                break
+            end = max(end, last.end)
+            end_ms = math.ceil(end * 1_000 - 1e-7)
+            length_ms = end_ms - start_ms
+            if length_ms > MAX_CLIP_SEC * 1_000:
+                break
+            contains_words = contains_words or has_words[last_index]
+            if length_ms < MIN_CLIP_SEC * 1_000 or not contains_words:
+                continue
+            rank = (-int(first.natural_start) - int(last.natural_end), abs(length_ms - 45_000), start_ms)
+            option = (rank, index, last_index, start_ms, end_ms)
+            if best is None or option < best:
+                best = option
+        if best is not None:
+            options.append(best)
+
+    suggestions = []
+    for _, first, last, start_ms, end_ms in sorted(options):
+        start, end = start_ms / 1_000, end_ms / 1_000
+        if any(start < c.end_sec and end > c.start_sec for c in suggestions):
+            continue
+        opening = ' '.join(word.text for index in range(first, last + 1) for word in blocks[index].words).split()
+        suggestions.append(Candidate(start, end, 0.5, ' '.join(opening[:7])[:120], ' '.join(opening[:18])[:240],
+                                     start_block=blocks[first].id, end_block=blocks[last].id))
+        if len(suggestions) == MAX_CANDIDATES:
+            break
+    return suggestions

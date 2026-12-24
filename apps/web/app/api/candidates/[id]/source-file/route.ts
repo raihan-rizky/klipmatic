@@ -28,7 +28,10 @@ export const GET = withRequestLogging<{ params: Promise<{ id: string }> }>(
     } catch (error) {
       if (request.signal.aborted) return new Response(null, { status: 499 })
       if (error instanceof CandidateNotFoundError) {
-        return Response.json({ error: { code: 'NOT_FOUND' } }, { status: 404 })
+        return Response.json({ error: { code: 'NOT_FOUND' } }, {
+          status: 404,
+          headers: { 'cache-control': 'private, no-store' },
+        })
       }
       log.error('candidate.source_file.failed', errorFields(error))
       return Response.json({ error: { code: 'STORAGE_ERROR' } }, { status: 502 })
