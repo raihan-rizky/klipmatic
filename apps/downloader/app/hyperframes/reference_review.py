@@ -1,10 +1,12 @@
 """Render the candidate with the editor painter, then compare that take with the selected film."""
 import base64
 import json
+import logging
 import os
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from app.errors import JobError
@@ -14,6 +16,27 @@ from app.hyperframes.brief_planner import brief_intent, compile_brief_storyboard
 from app.hyperframes.fonts import font_manifest
 from app.hyperframes.reference_style import DIRECTORY, catalog, film_image
 from app.hyperframes.storyboard import compile_storyboard_scene
+from app.observability import elapsed_ms, emit
+
+
+log = logging.getLogger(__name__)
+
+
+class ReviewRenderError(JobError):
+    def __init__(self, reason, phase):
+        message = {
+            "runtime_missing": "The worker is missing the visual review renderer.",
+            "painter_failed": "This shot could not be drawn for visual review. Simplify the artwork.",
+        }.get(reason, "Visual review is temporarily unavailable. Retry generation to finish the remaining shots.")
+        super().__init__("STYLE_REVIEW_UNAVAILABLE", message, terminal=True, reason=reason, phase=phase)
+
+    @property
+    def transient(self):
+        return self.reason in {"browser_timeout", "browser_unavailable", "driver_exit"}
+
+    @property
+    def can_isolate(self):
+        return self.transient or self.reason in {"painter_failed", "output_invalid"}
 
 
 def candidate(records, run, document, image_ids, fonts, starter):
@@ -63,12 +86,34 @@ def render_failure(reason, shot, layers=()):
     raise ValueError("unknown render failure")
 
 
-def render_samples(scene, plan, assets):
+def valid_frame_pair(pair):
+    return (isinstance(pair, list) and len(pair) == 2 and all(type(frame) is int for frame in pair)
+            and 1 <= pair[0] < pair[1] <= 5)
+
+
+def render_samples(scene, plan, assets, *, timeout=180):
+    started = time.monotonic()
+    try:
+        try:
+            return _render_samples(scene, plan, assets, started + timeout)
+        except OSError as error:
+            raise ReviewRenderError("runtime_unavailable", "setup") from error
+    except ReviewRenderError as error:
+        duration = elapsed_ms(started)
+        for beat in plan["scenes"]:
+            emit(log, "style_review.render_failed", level=logging.WARNING, phase=error.phase,
+                 reason=error.reason, duration_ms=duration, candidate_id=beat["id"])
+        raise
+
+
+def _render_samples(scene, plan, assets, deadline):
     directory = DIRECTORY.parent
     player = Path(os.getenv("KLIPMATIC_REFERENCE_PLAYER", str(Path(__file__).with_name("reference-player.js"))))
-    chrome = os.getenv("BROWSER_EXECUTABLE") or shutil.which("chromium")
-    if not chrome or not player.is_file():
-        raise JobError("STYLE_REVIEW_UNAVAILABLE", "The worker is missing the reference review renderer.", terminal=True)
+    chrome = shutil.which(os.getenv("BROWSER_EXECUTABLE") or "chromium")
+    driver = Path(__file__).resolve().parents[2] / "browser-runtime/reference-take.mjs"
+    node = shutil.which("node")
+    if not chrome or not node or not player.is_file() or not driver.is_file():
+        raise ReviewRenderError("runtime_missing", "setup")
     used = {(l["font"], l["weight"]) for l in scene["layers"] if l["kind"] == "text"}
     fonts = [{"family": f["family"], "weight": f["weight"], "data": base64.b64encode((directory / f["path"]).read_bytes()).decode("ascii")}
              for f in font_manifest() if (f["family"], f["weight"]) in used]
@@ -86,38 +131,54 @@ def render_samples(scene, plan, assets):
         html.write_text('<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" '
                         'content="default-src \'none\'; script-src file:; img-src data:; font-src data:;"><body>'
                         '<script src="data.js"></script><script src="player.js"></script>', encoding="utf-8")
-        driver = Path(__file__).resolve().parents[2] / "browser-runtime/reference-take.mjs"
-        command = ["node", str(driver), chrome, str(folder)]
+        command = [node, str(driver), chrome, str(folder)]
         if any(layer.get("model") for layer in scene["layers"]):
             command.append("--webgl")
         try:
-            env = {**os.environ, "XDG_CONFIG_HOME": str(folder / "config"), "XDG_CACHE_HOME": str(folder / "cache")}
-            result = subprocess.run(command, capture_output=True, timeout=180, check=True, env=env)
+            remaining = deadline - time.monotonic()
+            if remaining < 1:
+                raise ReviewRenderError("budget_exhausted", "setup")
+            env = {**os.environ, "XDG_CONFIG_HOME": str(folder / "config"), "XDG_CACHE_HOME": str(folder / "cache"),
+                   "KLIPMATIC_REFERENCE_BUDGET_MS": str(int(remaining * 1000))}
+            result = subprocess.run(command, capture_output=True, timeout=remaining, check=True, env=env)
             answer = json.loads(result.stdout)
             if answer["id"] == "invalid-scene":
                 fail("needs a renderable composition within the editor and export limits. Simplify or correct the affected artwork.")
+            if answer["id"] == "render-error":
+                raise ReviewRenderError("painter_failed", "paint")
+            if answer["id"] == "driver-error":
+                phase, reason = answer["phase"], answer["reason"]
+                if phase in ("launch", "page", "navigate", "frames") and reason in ("browser_timeout", "browser_unavailable"):
+                    raise ReviewRenderError(reason, phase)
             if answer["id"] != "frames":
                 raise ValueError("missing review frames")
             review = json.loads(answer["value"])
-            strips = review["strips"]
-            if len(strips) != len(plan["scenes"]):
-                raise ValueError("missing review frames")
+            strips, pairs = review["strips"], review["movingPairs"]
+            failures = review.get("failures", {})
+            if (not isinstance(strips, list) or len(strips) != len(plan["scenes"])
+                    or not isinstance(failures, dict) or not isinstance(pairs, dict)):
+                raise ValueError("invalid review frames")
             render_errors, moving_pairs = {}, {}
             for beat, strip in zip(plan["scenes"], strips):
                 key, group = beat["id"], beat["group"]["id"]
-                rejected = review.get("failures", {}).get(group)
-                if strip is None and rejected:
+                rejected, motion = failures.get(group), pairs.get(group)
+                if strip is None and isinstance(rejected, dict):
                     render_errors[key] = render_failure(rejected["reason"], key, rejected.get("layers", []))
-                elif isinstance(strip, str) and 100 < len(strip) < 1_000_000 and review["movingPairs"].get(group):
-                    moving_pairs[key] = review["movingPairs"][group]
+                elif (isinstance(strip, str) and 100 < len(strip) < 1_000_000
+                      and isinstance(motion, list) and motion and all(valid_frame_pair(pair) for pair in motion)):
+                    moving_pairs[key] = motion
                 else:
                     raise ValueError("missing review frames or motion evidence")
             if render_errors and not plan.get("partialReview"):
                 fail(next(iter(render_errors.values())))
             plan.update(movingFramePairs=moving_pairs, renderErrors=render_errors)
             return strips
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
-            raise JobError("STYLE_REVIEW_UNAVAILABLE", "Could not render the selected style for visual review.", terminal=True) from error
+        except subprocess.TimeoutExpired as error:
+            raise ReviewRenderError("browser_timeout", "driver") from error
+        except subprocess.CalledProcessError as error:
+            raise ReviewRenderError("driver_exit", "driver") from error
+        except (ValueError, KeyError, TypeError) as error:
+            raise ReviewRenderError("output_invalid", "response") from error
 
 
 def review_prompt(key, run, style, plan):
@@ -183,8 +244,7 @@ def match_shots(shots, plan):
             errors[key] = f'failed the selected film comparison in shot "{key}". {reason}'
             continue
         pair = shot.get("takeFrames")
-        if (not isinstance(pair, list) or len(pair) != 2 or any(type(i) is not int for i in pair)
-                or not 1 <= pair[0] < pair[1] <= 5
+        if (not valid_frame_pair(pair)
                 or not all(isinstance(shot.get(k), str) and shot[k].strip() for k in ("referenceCue", "takeCue"))):
             errors[key] = f'needs visual evidence from the reference and two rendered frames for shot "{key}".'
             continue

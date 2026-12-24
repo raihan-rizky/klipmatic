@@ -1,6 +1,7 @@
 """Review and publish editable reference shots independently of unfinished shots."""
 
 from copy import deepcopy
+from time import monotonic
 
 from psycopg.types.json import Jsonb
 
@@ -18,6 +19,8 @@ from app.hyperframes.lease import assert_lease
 from app.hyperframes.storyboard import compile_storyboard_scene
 
 MAX_REPAIRS = 3
+REVIEW_BUDGET_SECONDS = 240
+REVIEW_ATTEMPT_SECONDS = 75
 INCOMPLETE_RESPONSE = ("COMPOSITION_INVALID", "LAYER_STREAM_INCOMPLETE")
 REPAIR_STRATEGIES = (
     "Correct each listed defect in place. Retain the beat and build any reused subject as local editable objects. "
@@ -208,6 +211,22 @@ def checkpoint(conn, job, state, run, candidates=None, *, dispatch=False):
     conn.commit()
 
 
+def render_before_deadline(take, plan, assets, deadline):
+    timeout = min(REVIEW_ATTEMPT_SECONDS, deadline - monotonic())
+    if timeout < 1:
+        raise reference_review.ReviewRenderError("budget_exhausted", "setup")
+    return reference_review.render_samples(take, plan, assets, timeout=timeout)
+
+
+def render_with_retry(take, plan, assets, deadline):
+    try:
+        return render_before_deadline(take, plan, assets, deadline)
+    except reference_review.ReviewRenderError as error:
+        if not error.transient or deadline - monotonic() < 1:
+            raise
+    return render_before_deadline(take, plan, assets, deadline)
+
+
 def review_shots(document, state, candidates, errors, run, style, assets, reference_images, open_response, literal):
     if not candidates:
         return {}
@@ -218,14 +237,18 @@ def review_shots(document, state, candidates, errors, run, style, assets, refere
         return {}
     plan = {"scenes": [entry["beat"] for entry in eligible.values()], "intentMode": state["intent"]["mode"],
             "partialReview": True}
+    deadline = monotonic() + REVIEW_BUDGET_SECONDS
     try:
-        samples = reference_review.render_samples(take, plan, assets)
-    except VisualDirectionError as error:
-        # A malformed layer can invalidate composition parsing before the painter reaches any shot.
+        samples = render_with_retry(take, plan, assets, deadline)
+    except (VisualDirectionError, reference_review.ReviewRenderError) as error:
+        if isinstance(error, reference_review.ReviewRenderError):
+            if not error.can_isolate or (len(eligible) == 1 and error.transient):
+                raise
         if len(eligible) == 1:
             errors[next(iter(eligible))] = str(error)
             return {}
-        return review_isolated(document, state, eligible, errors, run, style, assets, reference_images, open_response, literal)
+        return review_isolated(document, state, eligible, errors, run, style, assets, reference_images, open_response,
+                               literal, deadline)
     errors.update(plan.get("renderErrors", {}))
     rendered = {key: entry for (key, entry), sample in zip(eligible.items(), samples) if sample}
     strips = [sample for sample in samples if sample]
@@ -233,24 +256,38 @@ def review_shots(document, state, candidates, errors, run, style, assets, refere
                          reference_images, open_response, literal)
 
 
-def review_isolated(document, state, eligible, errors, run, style, assets, reference_images, open_response, literal):
-    # Batch the visual verdict even when a schema error forced the painter to isolate candidate shots.
+def review_isolated(document, state, eligible, errors, run, style, assets, reference_images, open_response,
+                    literal, deadline):
     rendered, strips, moving_pairs = {}, [], {}
+    outage = None
+    received_result = False
     for key, candidate in eligible.items():
+        if outage is not None and not outage.can_isolate:
+            errors[key] = str(outage)
+            continue
         take = deepcopy(document)
         add_shots(take, state, {key: candidate}, run["prompt"])
         plan = {"scenes": [candidate["beat"]], "intentMode": state["intent"]["mode"], "partialReview": True}
         try:
-            sample, = reference_review.render_samples(take, plan, assets)
+            sample, = render_before_deadline(take, plan, assets, deadline)
         except VisualDirectionError as error:
             errors[key] = str(error)
             continue
+        except reference_review.ReviewRenderError as error:
+            if error.transient or not error.can_isolate:
+                outage = error
+            errors[key] = str(error)
+            continue
+        received_result = True
         if sample is None:
             errors.update(plan["renderErrors"])
             continue
         rendered[key] = candidate
         strips.append(sample)
         moving_pairs.update(plan.get("movingFramePairs", {}))
+    if outage is not None and not rendered:
+        if not received_result or outage.reason in {"runtime_missing", "runtime_unavailable"}:
+            raise outage
     return finish_review(rendered, strips, moving_pairs, state, errors, run, style, reference_images, open_response, literal)
 
 
