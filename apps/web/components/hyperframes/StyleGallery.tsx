@@ -8,6 +8,7 @@ import { findLunaProfile, matchesLunaProfile } from '../../../../packages/hyperf
 import { StyleProfileList } from './StyleProfileList'
 import { MotionStyleSample } from './MotionStyleSample'
 import { Palette, StarterFonts, StyleSample } from './StyleSample'
+import { StyleThumbnail } from './StyleThumbnail'
 import styles from './hyperframes.module.css'
 
 export const EDITABLE_STARTERS = 'editable-starters'
@@ -52,12 +53,15 @@ export function StyleGallery({ open, value, onApply, onClose, returnFocus, allow
               <button type="button" className={styles.secondary} aria-pressed={editable}
                 onClick={() => setChoice(EDITABLE_STARTERS)}>Editable starters</button>
             </div>}
-            <div className={styles.filters} role="group" aria-label="Gaya gerak 2D">
-              {featured.map(style => <button key={style.id} type="button" aria-label={`Pilih ${style.name}`}
-                aria-pressed={choice === style.id} onClick={() => choose(style.id)}>{style.name}</button>)}
-            </div>
             <label htmlFor="starter-search">Cari gaya</label>
             <input id="starter-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nama, kategori, atau font" />
+            {featured.length > 0 && <div className={styles.galleryGrid} role="group" aria-label="Contoh gaya pilihan">
+              {featured.map(style => <button key={style.id} type="button" className={styles.starterCard} aria-label={`Pilih ${style.name}`}
+                aria-pressed={choice === style.id} onClick={() => choose(style.id)}>
+                <StyleThumbnail id={style.id} />
+                <span className={styles.starterName}>{style.name}{choice === style.id && <span aria-hidden="true">✓</span>}</span>
+              </button>)}
+            </div>}
             {open && <StyleProfileList query={search} value={choice} onChoose={choose} hasOtherMatches={matches.length > 0 || featured.length > 0} />}
             <div className={styles.filters} role="group" aria-label="Kategori gaya">
               {['Semua', 'Editorial', 'Bold', 'Minimal', 'Playful'].map(item => <button key={item} type="button" aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</button>)}

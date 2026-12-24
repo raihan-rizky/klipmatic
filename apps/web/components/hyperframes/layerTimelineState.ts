@@ -2,6 +2,14 @@ import { findSceneCuts } from '../../../../packages/hyperframes/src/scene-transi
 import type { LayerSceneDto, LayerSuggestion } from '@/lib/hyperframes/layers'
 import { makeLayer, type Composition, type Layer, type LayerGroup, type SoundLayer } from '../../../../packages/hyperframes/src/layers'
 
+export const layerStarterDragType = 'application/x-klipmatic-layer-starter'
+export const transitionStarterDragType = 'application/x-klipmatic-transition-starter'
+
+export function nearestStarterCut(frames: readonly number[], frame: number) {
+  return frames.reduce<number | undefined>((nearest, cut) =>
+    nearest === undefined || Math.abs(cut - frame) < Math.abs(nearest - frame) ? cut : nearest, undefined)
+}
+
 export type WaitingLayer = LayerSceneDto['pending'][number]
 export type TrimEdge = 'start' | 'end'
 export type LayerTrim = { id: string; edge: TrimEdge; frame: number }

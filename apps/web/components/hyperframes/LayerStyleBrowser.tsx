@@ -7,6 +7,7 @@ import { createComposition, makeLayer, type LayerKind, type Presentation } from 
 import { findLayerStyle, insertLayerStyle, LAYER_STYLES } from '../../../../packages/hyperframes/src/layer-styles'
 import { insertLayerModule, LAYER_MODULES } from '../../../../packages/hyperframes/src/layer-modules'
 import LayerCanvas from './LayerCanvas'
+import { LayerStyleThumbnail } from './LayerStyleThumbnail'
 import styles from './layerEditor.module.css'
 
 const sampleImage = '81ad0770-c185-4bbd-8ea5-90a808a1423e'
@@ -83,7 +84,8 @@ export default function LayerStyleBrowser({ output, onClose, onChoose, onInsert,
             <div className={styles.styleList} aria-label="Style choices">
               {matches.length ? matches.map(item => <button type="button" key={item.id} className={styles.styleRow}
                 aria-pressed={item.id === selected} onClick={() => { setSelected(item.id); setAssetId(''); setTargetId(''); setPlaying(false); setFrame(42); hasPlayed.current = false }}>
-                <strong>{item.name}</strong>{item.repository && <span>{item.repository}</span>}
+                <LayerStyleThumbnail id={item.id} />
+                <span className={styles.styleRowLabel}><strong>{item.name}</strong>{item.repository && <span>{item.repository}</span>}</span>
               </button>) : <p>No styles match your search.</p>}
             </div>
           </div>
