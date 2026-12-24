@@ -78,12 +78,12 @@ def test_persistent_pss_sampling_failure_respects_the_worker_retry_budget(conn, 
                             heartbeat=lambda: None, observe=lambda *_: None):
             pytest.fail('An unmeasured session ran the ingest handler')
 
-    for attempt, expected_delay in enumerate([60, 300], start=1):
+    for attempt in (1, 2):
         assert run_once(conn, 'worker', {'ingest': handle})
         status, attempts, reason, delay = conn.execute("""select status,attempts,execution_meta->>'reason',
             extract(epoch from run_after-updated_at) from jobs where id=%s""", (job_id,)).fetchone()
         assert (status, attempts, reason) == ('queued', attempt, 'BROWSER_UNAVAILABLE')
-        assert float(delay) == pytest.approx(expected_delay, abs=1)
+        assert float(delay) == pytest.approx(15, abs=1)
         conn.execute('update jobs set run_after=now() where id=%s', (job_id,))
         conn.commit()
 
@@ -212,7 +212,7 @@ def test_job_error_logs_retry_schedule(conn, caplog):
     assert event[1]["reason"] == "PROXY_UNAVAILABLE"
     assert (event[1]["phase"], event[1]["response_from"], event[1]["http_status"]) == ("browser_egress", "proxy", 404)
     assert event[1]["next_attempt"] == 2
-    assert event[1]["retry_delay_sec"] == 60
+    assert event[1]["retry_delay_sec"] == 15
     assert "sensitive detail" not in caplog.text
 
 

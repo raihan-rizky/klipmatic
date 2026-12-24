@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 const deps = vi.hoisted(() => ({
   create: vi.fn(),
   sql: vi.fn().mockResolvedValue([]),
-  user: { id: 'user-1' } as { id: string } | null,
+  user: { id: 'user-1' } as { id: string; is_anonymous?: boolean } | null,
 }))
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -22,7 +22,7 @@ import { ClipSubmissionConflictError } from '@/lib/createProject'
 
 beforeEach(() => {
   deps.user = { id: 'user-1' }
-  deps.sql.mockClear()
+  deps.sql.mockReset().mockResolvedValue([])
   deps.create.mockReset().mockResolvedValue({
     projectId: '00000000-0000-4000-8000-000000000001',
     jobId: '00000000-0000-4000-8000-000000000002',
@@ -63,6 +63,18 @@ test('rejects a malformed request key before writing to the database', async () 
   expect(await response.json()).toMatchObject({ error: { code: 'INVALID_REQUEST' } })
   expect(deps.sql).not.toHaveBeenCalled()
   expect(deps.create).not.toHaveBeenCalled()
+})
+
+test.each([true, false])('checks guest access before creating a project (%s)', async access => {
+  deps.user = { id: 'guest-1', is_anonymous: true }
+  deps.sql.mockResolvedValueOnce([{ tier: { access } }])
+  const url = 'https://youtu.be/dQw4w9WgXcQ'
+  const response = await POST(new Request('http://localhost/api/projects', {
+    method: 'POST', body: JSON.stringify({ url }),
+  }))
+  expect(response.status).toBe(access ? 201 : 403)
+  if (access) expect(deps.create).toHaveBeenCalledWith(deps.sql, 'guest-1', url, undefined)
+  else expect(deps.create).not.toHaveBeenCalled()
 })
 
 test('reports a key reused for a different URL as a conflict', async () => {

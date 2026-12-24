@@ -44,15 +44,32 @@ export function UrlForm() {
         : { url: submittedUrl, requestKey: crypto.randomUUID() }
       setSubmission(attempt)
 
-      const res = await fetch('/api/projects', {
+      const submitProject = () => fetch('/api/projects', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(attempt),
       })
+      let res = await submitProject()
+      if (res.status === 401) {
+        const begin = () => fetch('/api/generation', { method: 'POST' })
+        const session = navigator.locks ? await navigator.locks.request('klipmatic-guest', begin) : await begin()
+        if (!session.ok) {
+          if (session.status === 403 || session.status === 401) {
+            setSubmission(null)
+            setNeedsLogin(true)
+            setError(session.status === 403 ? 'Akses klip untuk tamu sedang dijeda.' : 'Silakan masuk dulu.')
+          } else {
+            setError(session.status === 429 ? 'Tunggu sebentar lalu coba lagi.' : 'Sesi tamu belum bisa dimulai. Coba lagi.')
+          }
+          return
+        }
+        res = await submitProject()
+      }
       const body = await res.json()
       if (!res.ok) {
-        if (res.status === 400 || res.status === 401) setSubmission(null)
-        setNeedsLogin(res.status === 401)
+        const signInRequired = res.status === 401 || (res.status === 403 && body?.error?.code === 'ACTION_PAUSED')
+        if (res.status === 400 || signInRequired) setSubmission(null)
+        setNeedsLogin(signInRequired)
         const message = body?.error?.message
         setError(typeof message === 'string' ? message : 'Terjadi kesalahan.')
         return
