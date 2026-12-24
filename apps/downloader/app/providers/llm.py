@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import time
@@ -13,6 +14,7 @@ import httpx
 from app.crypto import ApiKeyRecord
 from app.errors import JobError
 from app.observability import elapsed_ms, emit
+from app.source_errors import retry_after
 
 log = logging.getLogger(__name__)
 
@@ -183,17 +185,30 @@ class LlmResponse(str):
         return result
 
 
-def call_llm(key: ApiKeyRecord, prompt: str, *, http: httpx.Client | None = None, settings: GenerationSettings | None = None) -> str:
+async def _post_analysis(url: str, headers: dict[str, str], payload: dict[str, Any], timeout: float) -> httpx.Response:
+    async with asyncio.timeout(timeout):
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            return await client.post(url, headers=headers, json=payload)
+
+
+def call_llm(key: ApiKeyRecord, prompt: str, *, http: httpx.Client | None = None,
+             settings: GenerationSettings | None = None, analysis_timeout: float | None = None) -> str:
     """Memanggil provider LLM milik user dan mengembalikan teks mentahnya.
 
     Badan respons error sengaja tidak pernah disertakan ke pesan exception:
     sebagian gateway memantulkan kembali kredensial di dalamnya.
     """
     url, headers, payload = _request(key, prompt, settings)
-    client = http or httpx.Client(timeout=180)
     started = time.monotonic()
     try:
-        resp = client.post(url, headers=headers, json=payload, timeout=180)
+        if http is not None:
+            timeout = 180 if analysis_timeout is None else analysis_timeout
+            resp = http.post(url, headers=headers, json=payload, timeout=timeout)
+        elif analysis_timeout is not None:
+            resp = asyncio.run(_post_analysis(url, headers, payload, analysis_timeout))
+        else:
+            with httpx.Client(timeout=180) as client:
+                resp = client.post(url, headers=headers, json=payload, timeout=180)
     except Exception as error:
         emit(
             log,
@@ -207,10 +222,7 @@ def call_llm(key: ApiKeyRecord, prompt: str, *, http: httpx.Client | None = None
         )
         raise
 
-    if resp.status_code in (401, 403, 429):
-        # 429 di sini berarti kuota milik user habis, bukan sistem kita
-        # kelebihan beban. Mencoba ulang hanya membuang percobaan dan menunda
-        # pesan yang seharusnya user lihat.
+    if resp.status_code in (401, 403) or (resp.status_code == 429 and analysis_timeout is None):
         error = JobError(
             "BYOK_INVALID",
             f"provider {key.provider} menolak kredensial (HTTP {resp.status_code})",
@@ -232,6 +244,8 @@ def call_llm(key: ApiKeyRecord, prompt: str, *, http: httpx.Client | None = None
             "LLM_BAD_OUTPUT",
             f"provider {key.provider} membalas HTTP {resp.status_code}",
             terminal=False,
+            http_status=resp.status_code,
+            retry_after=retry_after(resp.headers.get("Retry-After")) if analysis_timeout is not None else None,
         )
         emit(
             log,
@@ -264,7 +278,9 @@ def call_llm(key: ApiKeyRecord, prompt: str, *, http: httpx.Client | None = None
             duration_ms=elapsed_ms(started),
         )
         raise
-    if not text or not text.strip():
+    except (ValueError, TypeError, AttributeError) as error:
+        raise JobError("LLM_BAD_OUTPUT", "The provider returned an invalid response.", terminal=False) from error
+    if not isinstance(text, str) or not text.strip():
         error = JobError(
             "LLM_BAD_OUTPUT", f"respons {key.provider} kosong", terminal=False
         )

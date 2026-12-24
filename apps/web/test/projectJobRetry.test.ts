@@ -126,6 +126,33 @@ test('an expired executing job can be recovered by its owner while the worker is
   })
 })
 
+test.each([
+  ['ingest', 'CAPTION_RATE_LIMIT'],
+  ['transcribe', 'LOCAL_CAPACITY'],
+  ['analyze', 'PROVIDER_WAIT'],
+])('%s reports a scheduled %s wait before the queue clock starts', async (type, reason) => {
+  const f = await fixture(type, 'queued', 'INTERNAL')
+  await sql`update jobs set created_at=now()-interval '10 minutes', updated_at=now()-interval '6 minutes',
+    run_after=now()+interval '1 minute', execution_meta=${sql.json({ phase: 'retry_wait', reason })}
+    where id=${f.jid}`
+  expect(await getProjectJob(sql, alice, f.pid)).toMatchObject({
+    status: 'queued', reason, can_retry: false, timeout: null, queue_deadline_at: null, availability: null,
+  })
+  await expect(retryProjectJob(sql, alice, f.pid, f.jid, 'queue_wait')).rejects.toMatchObject({ status: 409 })
+
+  await sql`update jobs set run_after=now()-interval '1 second' where id=${f.jid}`
+  expect(await getProjectJob(sql, alice, f.pid)).toMatchObject({
+    status: 'queued', reason: null, can_retry: false, timeout: null, queue_deadline_at: expect.any(String),
+  })
+})
+
+test('analysis without a valid transcript window exposes a terminal no-results code', async () => {
+  const f = await fixture('analyze', 'failed', 'NO_HIGHLIGHTS')
+  expect(await getProjectJob(sql, alice, f.pid)).toMatchObject({
+    status: 'failed', error_code: 'NO_HIGHLIGHTS', can_retry: false,
+  })
+})
+
 test('session expiry is retryable but unrelated job types and mismatched sources are rejected', async () => {
   const f = await fixture('render_previews','dead','INTERNAL','SESSION_EXPIRED')
   expect((await getProjectJob(sql,alice,f.pid))!.can_retry).toBe(true)

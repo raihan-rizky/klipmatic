@@ -5,8 +5,14 @@ import json
 import math
 
 import psycopg
+from botocore.exceptions import ClientError
 
-from app.providers.transcription import TranscriptResult, cache_model
+from app.providers.transcription import (
+    TranscriptResult,
+    Word,
+    cache_model,
+    valid_word_timing,
+)
 from app.providers.youtube_captions import _merged_coverage, _thresholds
 from app.storage import Storage
 
@@ -32,18 +38,39 @@ def valid_transcript(result, duration_sec: int) -> bool:
         return False
 
 
+def valid_saved_transcript(storage: Storage, key: str, duration_sec: int) -> bool:
+    if duration_sec <= 0:
+        return False
+    try:
+        data = storage.get_bytes(key)
+    except FileNotFoundError:
+        return False
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
+            return False
+        raise
+    try:
+        body = json.loads(data)
+        words = [Word(word["text"], word["start"], word["end"]) for word in body["words"]]
+    except (ValueError, TypeError, KeyError):
+        return False
+    # Older transcribers used audio timings with an integer video duration.
+    timing_limit = duration_sec if "local_fallback" in body else duration_sec + 1
+    return valid_word_timing(words, timing_limit) and words[0].start < duration_sec
+
+
 def serialize_transcript(result: TranscriptResult) -> bytes:
-    return json.dumps(
-        {
-            "language": result.language,
-            "text": result.text,
-            "provider": result.provider,
-            "model": result.model,
-            "timing_precision": result.timing_precision,
-            "words": [{"text": w.text, "start": w.start, "end": w.end} for w in result.words],
-        },
-        ensure_ascii=False,
-    ).encode("utf-8")
+    body = {
+        "language": result.language,
+        "text": result.text,
+        "provider": result.provider,
+        "model": result.model,
+        "timing_precision": result.timing_precision,
+        "words": [{"text": w.text, "start": w.start, "end": w.end} for w in result.words],
+    }
+    if result.provider == "local_whisper":
+        body["local_fallback"] = result.local_fallback
+    return json.dumps(body, ensure_ascii=False).encode("utf-8")
 
 
 def upload_transcript(storage: Storage, source_id: str, result: TranscriptResult) -> str:

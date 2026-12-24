@@ -16,6 +16,10 @@ vi.mock('@/lib/db', () => ({
     return infra.sql
   },
 }))
+vi.mock('@/lib/r2', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/r2')>(),
+  signedR2Get: async (key: string) => `https://r2.test/${key}`,
+}))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }))
 vi.mock('@/lib/supabase/server', () => ({
   supabaseServer: async () => ({
@@ -31,6 +35,9 @@ vi.mock('@/components/PreviewRenderRefresh', () => ({
 
 import ProjectError from '../app/projects/[id]/error'
 import ProjectPage from '../app/projects/[id]/page'
+import { GET as getPortrait } from '../app/api/candidates/[id]/preview-file/route'
+import { GET as getThumbnail } from '../app/api/candidates/[id]/thumbnail/route'
+import { GET as getSource } from '../app/api/candidates/[id]/source-file/route'
 import { CandidateList } from '../components/CandidateList'
 import * as candidateLib from '../lib/candidates'
 import { loadCandidatePreviewJob, requestCandidatePreview } from '../lib/candidatePreviewJobs'
@@ -74,6 +81,83 @@ test('pressing Play concurrently shares one candidate render and preserves the p
   } finally {
     await sql`delete from jobs where payload->>'candidate_id' = ${candidateId}`
     await sql`delete from clip_candidates where id = ${candidateId}`
+  }
+})
+
+test('a candidate covered by an active preview batch joins that job', async () => {
+  const [candidate] = await sql`select id from clip_candidates where project_id=${projectId} order by score desc limit 1`
+  const id = String(candidate!.id)
+  const [batch] = await sql`insert into jobs(type, project_id, user_id, payload, status)
+    values ('render_previews', ${projectId}, ${alice}, '{}', 'queued') returning id`
+  try {
+    const before = await loadCandidatePreviewJob(sql, alice, id)
+    expect(before).toMatchObject({ status: 'pending', jobId: batch!.id })
+    expect(await requestCandidatePreview(sql, alice, id)).toEqual(before)
+    expect(await sql`select id from jobs where type='render_candidate_preview' and payload->>'candidate_id'=${id}`)
+      .toHaveLength(0)
+  } finally {
+    await sql`delete from jobs where id=${batch!.id}`
+  }
+})
+
+test('missing candidate media clears the exact stale references and permits a scoped retry', async () => {
+  const [candidate, other] = await sql`insert into clip_candidates
+    (project_id, start_sec, end_sec, score, title, hook_text, transcript_slice,
+      preview_status, preview_r2_key, thumbnail_status, thumbnail_r2_key, analysis_evidence)
+    values
+      (${projectId}, 100, 120, 0.3, 'Fallback', 'Hook', 'Transcript', 'ready', 'preview.mp4', 'ready', 'thumb.webp',
+        '{"origin":"transcript_fallback"}'),
+      (${projectId}, 130, 150, 0.4, 'Other', 'Hook', 'Transcript', 'ready', 'preview.mp4', 'ready', 'thumb.webp', '{}')
+    returning id`
+  const id = String(candidate!.id)
+  const otherId = String(other!.id)
+  const [project] = await sql`select source_id from projects where id=${projectId}`
+  const [policy] = await sql`select settings from generation_policy`
+  const [segment] = await sql`insert into media_segments(source_id, start_sec, end_sec, r2_key, bytes, expires_at)
+    values (${project!.source_id}, 100, 120, 'segment.mp4', 10, now()+interval '1 hour') returning id`
+  const context = { params: Promise.resolve({ id }) }
+  const request = new Request(`http://localhost/api/candidates/${id}`)
+  const upstream = vi.fn(async () => new Response(null, { status: 404 }))
+  vi.stubGlobal('fetch', upstream)
+  try {
+    expect(await loadCandidatePreviewJob(sql, alice, id, true)).toMatchObject({ status: 'ready', sourceReady: true })
+    expect(await loadCandidatePreviewJob(sql, alice, id, false)).not.toHaveProperty('sourceReady')
+    expect((await listCandidates(sql, alice, projectId)).find(candidate => candidate.id === id)?.analysisOrigin)
+      .toBe('transcript_fallback')
+    infra.user = { id: bob }
+    expect((await getPortrait(request, context)).status).toBe(404)
+    expect((await getSource(request, context)).status).toBe(404)
+    expect(upstream).not.toHaveBeenCalled()
+    infra.user = { id: alice }
+    await sql`update generation_policy set settings=jsonb_set(jsonb_set(settings,'{registered,preview}','false'),
+      '{registered,export}','false')`
+    expect((await getSource(request, context)).status).toBe(401)
+    expect(upstream).not.toHaveBeenCalled()
+    await sql`update generation_policy set settings=${sql.json(policy!.settings)}`
+    upstream.mockImplementationOnce(async () => {
+      await sql`update clip_candidates set preview_r2_key='replacement.mp4' where id=${id}`
+      return new Response(null, { status: 404 })
+    })
+    expect((await getPortrait(request, context)).status).toBe(404)
+    expect((await sql`select preview_r2_key from clip_candidates where id=${id}`)[0]?.preview_r2_key).toBe('replacement.mp4')
+    expect((await getPortrait(request, context)).status).toBe(404)
+    expect((await getThumbnail(request, context)).status).toBe(404)
+    expect((await getSource(request, context)).status).toBe(404)
+    expect(await sql`select id from media_segments where id=${segment!.id}`).toHaveLength(0)
+    expect((await sql`select preview_r2_key, thumbnail_r2_key from clip_candidates where id=${id}`)[0])
+      .toEqual({ preview_r2_key: null, thumbnail_r2_key: null })
+    expect((await sql`select preview_r2_key, thumbnail_r2_key from clip_candidates where id=${otherId}`)[0])
+      .toEqual({ preview_r2_key: 'preview.mp4', thumbnail_r2_key: 'thumb.webp' })
+    const [first, joined] = await Promise.all([requestCandidatePreview(sql, alice, id), requestCandidatePreview(sql, alice, id)])
+    expect(first).toMatchObject({ status: 'pending', jobId: expect.any(String) })
+    expect(joined.jobId).toBe(first.jobId)
+  } finally {
+    infra.user = null
+    vi.unstubAllGlobals()
+    await sql`update generation_policy set settings=${sql.json(policy!.settings)}`
+    await sql`delete from media_segments where id=${segment!.id}`
+    await sql`delete from jobs where payload->>'candidate_id'=${id}`
+    await sql`delete from clip_candidates where id in (${id},${otherId})`
   }
 })
 

@@ -33,7 +33,7 @@ function mediaNotes(evidence: CandidateView['mediaEvidence']): string[] {
 
 export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
   const [browse, setBrowse] = useState<{ id: string; order: Pick<CandidateView, 'id' | 'rank' | 'score'>[] } | null>(null)
-  const [broken, setBroken] = useState<Record<string, boolean>>({})
+  const [broken, setBroken] = useState<Record<string, string>>({})
   const [clipIds, setClipIds] = useState<Record<string, string>>({})
   const previewButtons = useRef(new Map<string, HTMLButtonElement>())
 
@@ -69,7 +69,8 @@ export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
     <>
       <ol className="grid gap-4 xl:grid-cols-2">
         {listed.map((candidate, index) => {
-          const hasPoster = Boolean(candidate.thumbnailUrl) && !broken[candidate.id]
+          const poster = candidate.thumbnailUrl
+          const hasPoster = poster && broken[candidate.id] !== poster
           const notes = mediaNotes(candidate.mediaEvidence)
           return (
             <li key={candidate.id}>
@@ -86,12 +87,12 @@ export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
                 >
                   {hasPoster ? (
                     <img
-                      src={candidate.thumbnailUrl!}
+                      src={poster}
                       alt={candidate.title}
                       className="size-full object-cover motion-safe:transition motion-safe:duration-300 motion-safe:group-hover:scale-[1.02]"
                       onError={() => setBroken((current) => ({
                         ...current,
-                        [candidate.id]: true,
+                        [candidate.id]: poster,
                       }))}
                     />
                   ) : (
@@ -131,12 +132,16 @@ export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
 
                 <CardContent className="flex flex-1 flex-col pt-5 sm:pt-6">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge
-                      variant="score"
-                      aria-label={`skor ${Math.round(candidate.score * 100)}`}
-                    >
-                      {Math.round(candidate.score * 100)}
-                    </Badge>
+                    {candidate.analysisOrigin === 'transcript_fallback' ? (
+                      <span className="text-xs font-semibold text-muted">Saran dari transkrip</span>
+                    ) : (
+                      <Badge
+                        variant="score"
+                        aria-label={`skor ${Math.round(candidate.score * 100)}`}
+                      >
+                        {Math.round(candidate.score * 100)}
+                      </Badge>
+                    )}
                     <span className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold text-muted">
                       <Clock3 className="size-3.5" aria-hidden="true" />
                       {formatRange(candidate.startSec, candidate.endSec)}
@@ -189,7 +194,9 @@ export function CandidateList({ candidates }: { candidates: CandidateView[] }) {
 
       {activeCandidate && (
         <CandidatePreviewModal
-          candidate={activeCandidate}
+          candidate={broken[activeCandidate.id] === activeCandidate.thumbnailUrl
+            ? { ...activeCandidate, thumbnailUrl: null }
+            : activeCandidate}
           open
           hasPrevious={activeIndex > 0}
           hasNext={activeIndex < listed.length - 1}
