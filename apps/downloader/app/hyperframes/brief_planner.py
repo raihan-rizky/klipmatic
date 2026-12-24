@@ -1041,6 +1041,10 @@ def compile_brief_storyboard(event, intent, output, asset_ids, fonts, request, s
     return {"scenes": scenes, "transitions": transitions}
 
 
+def outline_weight(weight):
+    return weight if type(weight) is int and 1 <= weight <= 12 else 3
+
+
 def brief_outline(scenes, output, request, fonts):
     """Lock framing intervals from the usable outline even when its art fails."""
     total = output["duration"] * output["fps"]
@@ -1056,8 +1060,7 @@ def brief_outline(scenes, output, request, fonts):
         fail(f"needs exactly {len(durations)} scenes, one for each requested time range.")
     profile, _ = storyboard_profile(request, fonts)
     if not durations:
-        weights = [{"weight": weight if type(weight) is int and 1 <= weight <= 12 else 3}
-                   for weight in (shot.get("weight") for shot in scenes)]
+        weights = [{"weight": outline_weight(shot.get("weight"))} for shot in scenes]
         durations = frame_durations(weights, output, profile["rhythm"])
     start = 0
     outline = []
@@ -1099,7 +1102,7 @@ def compile_reference_shots(outline, originals, intent, document, asset_ids, fon
         key = shot["id"]
         if key not in expanded:
             continue
-        raw = expanded[key]
+        raw = {**expanded[key], "weight": outline_weight(expanded[key].get("weight"))}
         start, end = shot["start"], shot["end"]
         try:
             if not set(raw["instanceSources"].values()) <= compiled.keys():

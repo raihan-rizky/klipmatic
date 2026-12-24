@@ -2,15 +2,17 @@ import base64
 import io
 import json
 import os
+import subprocess
 from copy import deepcopy
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
+from app.errors import JobError
 from app.hyperframes import reference_repair, reference_review, reference_style, swiss_grid
 from app.hyperframes.action_direction import VisualDirectionError
-from app.hyperframes.brief_planner import brief_intent, compile_brief_storyboard
+from app.hyperframes.brief_planner import brief_intent, brief_outline, compile_brief_storyboard, compile_reference_shots
 from app.hyperframes.fonts import font_manifest
 from tests.reference_market import BRIEF, OUTPUT, REQUEST, STYLE, sample_records
 
@@ -24,6 +26,215 @@ def verdict(shot):
     return {"id": shot, "art": True, "motion": True, "brief": True, "takeFrames": [1, 4],
             "referenceCue": "A suited figure gestures in front of a paneled set.",
             "takeCue": "The trader extends an arm over a crate as it changes hands."}
+
+
+
+@pytest.fixture
+def reference_browser(tmp_path, monkeypatch):
+    for variable, name in (("KLIPMATIC_REFERENCE_PLAYER", "player.js"), ("BROWSER_EXECUTABLE", "chrome.exe")):
+        executable = tmp_path / name
+        executable.touch()
+        executable.chmod(0o700)
+        monkeypatch.setenv(variable, str(executable))
+
+
+def render_answer(command, groups):
+    frames = {"strips": ["x" * 120 for _ in groups], "movingPairs": {group: [[1, 4]] for group in groups}}
+    return subprocess.CompletedProcess(command, 0, json.dumps({"id": "frames", "value": json.dumps(frames)}).encode())
+
+
+def run_review():
+    plan, scene = reference_review.candidate(sample_records(), REQUEST, EMPTY, [], FONTS, None)
+    candidates = {
+        beat["id"]: {"beat": beat, "layers": [layer for layer in scene["layers"] if layer.get("groupId") == beat["group"]["id"]]}
+        for beat in plan["scenes"]
+    }
+    state = {"outline": plan["scenes"], "approved": {}, "intent": {"mode": plan["intentMode"]}}
+    return candidates, state
+
+
+def test_reference_review_retry_reuses_the_candidate_and_reviews_once(reference_browser, monkeypatch):
+    candidates, state = run_review()
+    attempts, reviews = [], []
+
+    def render(command, *, timeout, **options):
+        folder = Path(command[3])
+        groups = json.loads((folder / "data.js").read_text().split("=", 1)[1])["groups"]
+        attempts.append((folder, groups))
+        assert timeout <= 75
+        if len(attempts) == 1:
+            raise subprocess.TimeoutExpired(command, timeout)
+        return render_answer(command, groups)
+
+    def judge(_prompt, images, *, review):
+        assert review
+        reviews.append(images)
+        return iter([{"shots": [verdict(shot) for shot in candidates]}])
+
+    monkeypatch.setattr(reference_review.subprocess, "run", render)
+    errors = {}
+    result = reference_repair.review_shots(EMPTY, state, candidates, errors, REQUEST, STYLE, [], ("ref",), judge, False)
+    assert result.keys() == candidates.keys() and not errors
+    assert len(attempts) == 2 and attempts[0][0] != attempts[1][0]
+    assert attempts[0][1] == attempts[1][1]
+    assert len(reviews) == 1 and len(reviews[0]) == 4
+
+
+def test_reference_review_isolates_a_painter_failure(reference_browser, monkeypatch, caplog):
+    candidates, state = run_review()
+    attempts, reviews = [], []
+
+    def render(command, **options):
+        groups = json.loads((Path(command[3]) / "data.js").read_text().split("=", 1)[1])["groups"]
+        attempts.append(groups)
+        if len(groups) > 1 or groups == ["scene-pasokan"]:
+            return subprocess.CompletedProcess(command, 0, b'{"id":"render-error","value":"omit this detail"}')
+        return render_answer(command, groups)
+
+    def judge(_prompt, images, *, review):
+        assert review
+        reviews.append(images)
+        return iter([{"shots": [verdict("pasar"), verdict("sepakat")]}])
+
+    monkeypatch.setattr(reference_review.subprocess, "run", render)
+    errors = {}
+    result = reference_repair.review_shots(EMPTY, state, candidates, errors, REQUEST, STYLE, [], ("ref",), judge, False)
+    assert list(result) == ["pasar", "sepakat"]
+    assert set(errors) == {"pasokan"}
+    assert len(attempts) == 4 and len(reviews[0]) == 3 and len(reviews) == 1
+    events = [record.event_fields for record in caplog.records if record.getMessage() == "style_review.render_failed"]
+    assert any(event["phase"] == "paint" and event["candidate_id"] == "pasokan" for event in events)
+    assert "omit this detail" not in caplog.text
+
+
+def test_reference_review_reports_the_browser_stage(reference_browser, monkeypatch):
+    plan, scene = reference_review.candidate(sample_records(), REQUEST, EMPTY, [], FONTS, None)
+
+    def fail_to_navigate(command, **_):
+        data = b'{"id":"driver-error","phase":"navigate","reason":"browser_timeout"}'
+        return subprocess.CompletedProcess(command, 0, data)
+
+    monkeypatch.setattr(reference_review.subprocess, "run", fail_to_navigate)
+    with pytest.raises(reference_review.ReviewRenderError) as failed:
+        reference_review.render_samples(scene, plan, [])
+    assert failed.value.phase == "navigate"
+    assert failed.value.reason == "browser_timeout" and failed.value.transient
+
+
+def test_reference_review_budget_preserves_the_usable_shot(monkeypatch):
+    candidates, state = run_review()
+    now = [10]
+    attempts = []
+
+    def render(_take, plan, _assets, *, timeout):
+        keys = [beat["id"] for beat in plan["scenes"]]
+        attempts.append((keys, timeout))
+        if len(keys) > 1:
+            now[0] += timeout
+            if len(attempts) == 1:
+                raise reference_review.ReviewRenderError("browser_timeout", "driver")
+            raise reference_review.ReviewRenderError("painter_failed", "paint")
+        if keys == ["pasar"]:
+            now[0] += timeout
+            plan["movingFramePairs"] = {"pasar": [[1, 4]]}
+            return ["sample"]
+        now[0] += timeout
+        raise reference_review.ReviewRenderError("browser_timeout", "driver")
+
+    def judge(_prompt, images, *, review):
+        assert images == ("ref", "sample") and review
+        return iter([{"shots": [verdict("pasar")]}])
+
+    monkeypatch.setattr(reference_repair, "monotonic", lambda: now[0])
+    monkeypatch.setattr(reference_review, "render_samples", render)
+    errors = {}
+    result = reference_repair.review_shots(EMPTY, state, candidates, errors, REQUEST, STYLE, [], ("ref",), judge, False)
+    assert list(result) == ["pasar"] and set(errors) == {"pasokan", "sepakat"}
+    assert [timeout for _, timeout in attempts] == [75, 75, 75, 15]
+    assert attempts[-1][0] == ["pasokan"] and now[0] == 250
+
+
+def test_isolation_keeps_artwork_feedback_when_another_shot_times_out(monkeypatch):
+    candidates, state = run_review()
+
+    def render(_take, plan, _assets, *, timeout):
+        keys = [beat["id"] for beat in plan["scenes"]]
+        if len(keys) > 1:
+            raise reference_review.ReviewRenderError("painter_failed", "paint")
+        if keys == ["pasar"]:
+            raise reference_review.ReviewRenderError("browser_timeout", "frames")
+        plan["renderErrors"] = {"pasokan": "Show the subject moving."}
+        return [None]
+
+    def judge(*args, **kwargs):
+        pytest.fail("Rejected shots have no frames for the reviewer.")
+
+    monkeypatch.setattr(reference_review, "render_samples", render)
+    errors = {}
+    eligible = {key: candidates[key] for key in ("pasar", "pasokan")}
+    result = reference_repair.review_shots(EMPTY, state, eligible, errors, REQUEST, STYLE, [], (), judge, False)
+    assert result == {}
+    assert "Retry generation" in errors["pasar"]
+    assert errors["pasokan"] == "Show the subject moving."
+
+
+def test_persistent_single_shot_browser_failure_stops_before_provider_review(monkeypatch):
+    candidates, state = run_review()
+    attempts = []
+
+    def render(_take, _plan, _assets, *, timeout):
+        attempts.append(timeout)
+        raise reference_review.ReviewRenderError("browser_unavailable", "launch")
+
+    def judge(*args, **kwargs):
+        pytest.fail("An unavailable browser cannot produce frames for the reviewer.")
+
+    monkeypatch.setattr(reference_review, "render_samples", render)
+    with pytest.raises(reference_review.ReviewRenderError, match="Retry generation") as failed:
+        reference_repair.review_shots(EMPTY, state, {"pasar": candidates["pasar"]}, {}, REQUEST, STYLE, [], (), judge, False)
+    assert len(attempts) == 2 and failed.value.phase == "launch"
+
+
+def test_reference_review_missing_runtime_is_terminal(reference_browser, monkeypatch):
+    plan, scene = reference_review.candidate(sample_records(), REQUEST, EMPTY, [], FONTS, None)
+    monkeypatch.setenv("KLIPMATIC_REFERENCE_PLAYER", str(Path(os.environ["KLIPMATIC_REFERENCE_PLAYER"]).with_name("missing")))
+    with pytest.raises(JobError) as failed:
+        reference_review.render_samples(scene, plan, [])
+    assert failed.value.code == "STYLE_REVIEW_UNAVAILABLE"
+    assert failed.value.reason == "runtime_missing" and failed.value.terminal
+
+
+@pytest.mark.parametrize("malformed", [
+    [],
+    {"strips": [None, None, None], "failures": [], "movingPairs": {}},
+    {"strips": ["x" * 120] * 3, "movingPairs": None},
+    {"strips": ["x" * 120] * 3, "movingPairs": {
+        "scene-pasar": [True, 2], "scene-pasokan": [[1, 4]], "scene-sepakat": [[1, 4]],
+    }},
+])
+def test_reference_review_rejects_a_malformed_frame_response(reference_browser, monkeypatch, malformed):
+    plan, scene = reference_review.candidate(sample_records(), REQUEST, EMPTY, [], FONTS, None)
+    response = malformed if isinstance(malformed, list) else {"id": "frames", "value": json.dumps(malformed)}
+    monkeypatch.setattr(reference_review.subprocess, "run",
+                        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, json.dumps(response).encode()))
+    with pytest.raises(JobError) as failed:
+        reference_review.render_samples(scene, plan, [])
+    assert failed.value.reason == "output_invalid"
+    assert "movingFramePairs" not in plan
+
+
+@pytest.mark.parametrize("weight", [None, 0, 13, 2.5, "3"])
+def test_reference_shot_with_locked_timing_uses_default_weight(weight):
+    records = sample_records()
+    intent = brief_intent(records[0], BRIEF)
+    raw = records[1]["scenes"]
+    outline = brief_outline(raw, OUTPUT, REQUEST, FONTS)
+    raw[0]["weight"] = weight
+    errors = {}
+    compiled = compile_reference_shots(outline, {shot["id"]: shot for shot in raw}, intent, EMPTY, [], FONTS, REQUEST, None, errors)
+    group = compiled[raw[0]["id"]]["group"]
+    assert not errors
+    assert (group["start"], group["end"]) == (outline[0]["start"], outline[0]["end"])
 
 
 def chart_only():
@@ -126,7 +337,7 @@ def test_dimensional_references_require_geometry_even_for_a_title_brief():
 def test_worker_repairs_a_rejected_render_before_it_publishes(conn, monkeypatch):
     from tests.test_brief_planner import run_brief
     reviewed = []
-    def samples(doc, plan, assets):
+    def samples(doc, plan, assets, *, timeout):
         reviewed.append(doc)
         saved = conn.execute("select document->'layers' from hyperframe_layer_scenes").fetchone()[0]
         assert {layer["groupId"] for layer in saved} == (set() if len(reviewed) == 1 else {"scene-pasar", "scene-sepakat"})
@@ -185,7 +396,7 @@ def test_worker_keeps_ready_shots_through_three_different_instance_repairs(conn,
             beat["instances"] = [{"id": "wrong-id", "fromScene": "somewhere"}]
         return records
 
-    monkeypatch.setattr(reference_review, "render_samples", lambda doc, plan, assets: ["sample"] * len(plan["scenes"]))
+    monkeypatch.setattr(reference_review, "render_samples", lambda doc, plan, assets, **options: ["sample"] * len(plan["scenes"]))
     initial = pending_records("rotation")
     repair = pending_records("missing")
     good = pending_records(None)
@@ -341,7 +552,7 @@ def test_swiss_wordmark_uses_the_grid_and_moving_ink_instead_of_tiny_accents(con
     request = {**REQUEST, "prompt": "Klipmatic", "profile": {"id": swiss_grid.STYLE_ID, "version": 1}}
     samples = []
 
-    def render(document, plan, assets):
+    def render(document, plan, assets, *, timeout):
         samples.append(document)
         return ["frame strip"] * len(plan["scenes"])
 

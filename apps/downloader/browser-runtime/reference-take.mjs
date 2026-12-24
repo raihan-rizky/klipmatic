@@ -7,22 +7,47 @@ const [chrome, folder, mode] = process.argv.slice(2)
 const local = name => pathToFileURL(join(folder, name)).href
 const allowed = new Set(['index.html', 'player.js', 'data.js'].map(local))
 const graphicsArgs = mode === '--webgl' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []
-const browser = await puppeteer.launch({
-  executablePath: chrome, headless: true, pipe: true, userDataDir: join(folder, 'profile'),
-  args: ['--disable-background-networking', '--disable-dev-shm-usage', ...graphicsArgs,
-    ...(process.env.BROWSER_ALLOW_NO_SANDBOX === '1' ? ['--no-sandbox'] : [])],
-})
+const budgetMs = Number(process.env.KLIPMATIC_REFERENCE_BUDGET_MS || 180000)
+const deadline = performance.now() + budgetMs - Math.min(5000, budgetMs / 4)
+const timeout = maximum => {
+  const remaining = Math.floor(deadline - performance.now())
+  if (remaining <= 0) {
+    const error = new Error('The browser review budget expired.')
+    error.name = 'TimeoutError'
+    throw error
+  }
+  return Math.min(maximum, remaining)
+}
+
+let browser
+let phase = 'launch'
+let output
 try {
+  browser = await puppeteer.launch({
+    executablePath: chrome, headless: true, pipe: true, userDataDir: join(folder, 'profile'),
+    timeout: timeout(30000), protocolTimeout: timeout(90000),
+    args: ['--disable-background-networking', '--disable-dev-shm-usage', ...graphicsArgs,
+      ...(process.env.BROWSER_ALLOW_NO_SANDBOX === '1' ? ['--no-sandbox'] : [])],
+  })
+  phase = 'page'
   const page = await browser.newPage()
   await page.setRequestInterception(true)
   page.on('request', request => {
     const url = request.url()
     return allowed.has(url) || url.startsWith('data:') ? request.continue() : request.abort()
   })
-  await page.goto(local('index.html'), { waitUntil: 'domcontentloaded', timeout: 45000 })
-  const result = await page.waitForSelector('pre[id]', { timeout: 90000 })
-  const output = await result.evaluate(node => ({ id: node.id, value: node.textContent }))
-  process.stdout.write(JSON.stringify(output))
+  phase = 'navigate'
+  await page.goto(local('index.html'), { waitUntil: 'domcontentloaded', timeout: timeout(45000) })
+  phase = 'frames'
+  const result = await page.waitForSelector('pre[id]', { timeout: timeout(90000) })
+  output = await result.evaluate(node => ({ id: node.id, value: node.textContent }))
+} catch (error) {
+  output = {
+    id: 'driver-error',
+    phase,
+    reason: error?.name === 'TimeoutError' ? 'browser_timeout' : 'browser_unavailable',
+  }
 } finally {
-  await browser.close()
+  await browser?.close().catch(() => browser.process()?.kill())
 }
+process.stdout.write(JSON.stringify(output))
