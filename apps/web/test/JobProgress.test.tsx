@@ -34,6 +34,9 @@ test('server time corrects a client clock that is years ahead',async()=>{
   await mount()
   expect(screen.getByRole('status')).toHaveTextContent('Mencoba ulang (2/3)')
   expect(screen.getByRole('status')).toHaveTextContent('60 detik')
+  expect(screen.getByText(/Jeda coba ulang biasanya 15 detik/)).toHaveTextContent(
+    'Jika penyedia layanan meminta jeda lebih lama, hitung mundur mengikuti waktu tersebut.',
+  )
 })
 test('retry is disabled while POST is pending and starts watching the replacement',async()=>{
   let finish!: (r:Response)=>void

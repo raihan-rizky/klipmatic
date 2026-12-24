@@ -212,7 +212,7 @@ def test_job_error_logs_retry_schedule(conn, caplog):
     assert event[1]["reason"] == "PROXY_UNAVAILABLE"
     assert (event[1]["phase"], event[1]["response_from"], event[1]["http_status"]) == ("browser_egress", "proxy", 404)
     assert event[1]["next_attempt"] == 2
-    assert event[1]["retry_delay_sec"] == 60
+    assert event[1]["retry_delay_sec"] == 15
     assert "sensitive detail" not in caplog.text
 
 

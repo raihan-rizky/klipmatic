@@ -5,12 +5,13 @@ import { sql } from '@/lib/db'
 import { messageFor } from '@/lib/errorMessages'
 import { errorFields, withRequestLogging } from '@/lib/observability'
 import { currentAppUser } from '@/lib/auth/currentUser'
+import { tierFor } from '@/lib/generation/access'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export const POST = withRequestLogging('/api/projects', async (req, _ctx, log) => {
   const user = await currentAppUser()
-  if (!user || user.guest) return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Masuk dengan akun terdaftar untuk menganalisis URL.' } }, { status: 401 })
+  if (!user) return NextResponse.json({ error: { code: 'UNAUTHORIZED', message: 'Silakan masuk dulu.' } }, { status: 401 })
 
   let url: unknown
   let requestKey: unknown
@@ -33,6 +34,9 @@ export const POST = withRequestLogging('/api/projects', async (req, _ctx, log) =
   }
 
   try {
+    if (user.guest && !(await tierFor(sql, true)).access) {
+      return NextResponse.json({ error: { code: 'ACTION_PAUSED', message: 'Akses klip untuk tamu sedang dijeda.' } }, { status: 403 })
+    }
     // Auth tetap berasal dari Supabase, sedangkan data aplikasi berada di
     // PostgreSQL lokal. Pastikan user Auth memiliki profil lokal sebelum
     // membuat source/project yang memiliki foreign key ke profiles.user_id.

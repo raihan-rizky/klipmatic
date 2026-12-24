@@ -1,7 +1,10 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-const deps = vi.hoisted(() => ({ user: {id:'user-1'} as {id:string}|null, get:vi.fn(), retry:vi.fn() }))
+const deps = vi.hoisted(() => ({
+  user: {id:'user-1'} as {id:string; guest?:boolean}|null, get:vi.fn(), retry:vi.fn(), tier:vi.fn(),
+}))
 vi.mock('@/lib/auth/currentUser', () => ({currentAppUser:async()=>deps.user}))
 vi.mock('@/lib/db', () => ({sql:{}}))
+vi.mock('@/lib/generation/access', () => ({tierFor:deps.tier}))
 vi.mock('@/lib/projectJobs', async importOriginal => ({
   ...await importOriginal<typeof import('../lib/projectJobs')>(),
   getProjectJob:deps.get, retryProjectJob:deps.retry,
@@ -18,6 +21,7 @@ beforeEach(()=>{
   deps.user={id:'user-1'}
   deps.get.mockReset().mockResolvedValue(null)
   deps.retry.mockReset().mockResolvedValue({jobId:jid,created:true})
+  deps.tier.mockReset()
 })
 test('both routes require authentication before accessing jobs',async()=>{
   deps.user=null
@@ -36,6 +40,15 @@ test('retry returns 201 for a new job and 200 for an existing replacement',async
   deps.retry.mockResolvedValue({jobId:jid,created:false})
   expect((await POST(request({jobId:jid}),params)).status).toBe(200)
   expect(deps.retry).toHaveBeenCalledWith({},'user-1',id,jid)
+})
+test.each([true,false])('checks guest access before retrying a project (%s)',async access=>{
+  deps.user={id:'guest-1',guest:true}
+  deps.tier.mockResolvedValue({access})
+  const response=await POST(request({jobId:jid}),params)
+  expect(response.status).toBe(access?201:403)
+  expect(deps.tier).toHaveBeenCalledWith({},true)
+  if (access) expect(deps.retry).toHaveBeenCalledWith({},'guest-1',id,jid)
+  else expect(deps.retry).not.toHaveBeenCalled()
 })
 test.each([{}, {jobId:'invalid'}, {jobId:jid,payload:{type:'analyze'}}, {jobId:jid,userId:'other'}])(
   'rejects malformed or client-supplied job fields %j',async body=>{

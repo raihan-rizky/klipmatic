@@ -25,8 +25,6 @@ from app.observability import (
     reset_progress_milestones,
 )
 from app.queue import (
-    BACKOFF_BASE_SEC,
-    BACKOFF_FACTOR,
     Job,
     PYTHON_JOB_TYPES,
     claim_job,
@@ -35,6 +33,7 @@ from app.queue import (
     fail_job,
 )
 from app.reaper import reap_expired_media_assets, reap_stale_jobs, recover_queue_waits
+from app.retry_policy import RETRY_DELAY_SECONDS
 from app.session_resources import available_memory, ensure_capacity
 from app.source_runtime import source_limits, validate_source_runtime
 
@@ -42,10 +41,6 @@ log = logging.getLogger(__name__)
 
 Handler = Callable[[psycopg.Connection, Job], None]
 SOURCE_JOBS = {"ingest", "prepare_thumbnails", "fetch_segments", "render_previews", "render_candidate_preview"}
-
-
-def _retry_delay(attempt: int) -> int:
-    return BACKOFF_BASE_SEC * BACKOFF_FACTOR ** max(attempt - 1, 0)
 
 
 def run_once(
@@ -138,7 +133,7 @@ def run_claimed(conn: psycopg.Connection, job: Job, handlers: dict[str, Handler]
                 "job.retry_scheduled",
                 level=logging.WARNING,
                 next_attempt=job.attempts + 1,
-                retry_delay_sec=max(_retry_delay(job.attempts), round((decision.run_after - datetime.now(timezone.utc)).total_seconds())),
+                retry_delay_sec=max(RETRY_DELAY_SECONDS, round((decision.run_after - datetime.now(timezone.utc)).total_seconds())),
                 retry_at=decision.run_after.isoformat(),
                 duration_ms=elapsed_ms(started),
                 **failure_fields,
@@ -157,7 +152,7 @@ def run_claimed(conn: psycopg.Connection, job: Job, handlers: dict[str, Handler]
         }
         if not terminal:
             fields["next_attempt"] = job.attempts + 1
-            fields["retry_delay_sec"] = _retry_delay(job.attempts)
+            fields["retry_delay_sec"] = RETRY_DELAY_SECONDS
             fields["retry_at"] = decision.run_after.isoformat()
         emit(
             log,

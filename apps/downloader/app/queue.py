@@ -14,9 +14,6 @@ from app.retry_policy import RetryDecision, retry_decision
 
 log = logging.getLogger(__name__)
 
-# Backoff eksponensial: percobaan ke-1 → 1 menit, ke-2 → 5 menit, ke-3 → 25 menit.
-BACKOFF_BASE_SEC = 60
-BACKOFF_FACTOR = 5
 LEGACY_JOB_TYPES = ("ingest", "transcribe", "analyze", "prepare_thumbnails", "fetch_segments", "probe_asset", "render_previews")
 PYTHON_JOB_TYPES = LEGACY_JOB_TYPES + ("render_candidate_preview", "hyperframes_generate", "hyperframes_layers")
 RENDER_JOB_TYPES = ("hyperframes_validate", "hyperframes_render", "hyperframes_export")
