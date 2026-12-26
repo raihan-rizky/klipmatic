@@ -36,3 +36,10 @@ test('a same-named unique index on the wrong columns fails the app contract', ()
   expect(() => assertColumnsAndKeys(expected, structuredClone(expected), 'fresh')).not.toThrow()
   expect(drizzleContract().get('unique-index:sources.sources_public_uniq')).toEqual({ columns: ['kind', 'external_id'] })
 })
+
+test('imported candidate revisions remain an optional unique link to clips', () => {
+  const contract = drizzleContract()
+  expect(contract.get('column:hyperframe_revisions.imported_clip_id')).toEqual({ type: 'uuid', notNull: false })
+  expect(contract.get('unique-index:hyperframe_revisions.hyperframe_revisions_imported_clip_uniq')).toEqual({ columns: ['imported_clip_id'] })
+  expect(contract.get('key:hyperframe_revisions:foreign:imported_clip_id->clips(id)')).toEqual({})
+})

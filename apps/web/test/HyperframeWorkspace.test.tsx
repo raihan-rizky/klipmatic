@@ -29,8 +29,8 @@ test('validates the prompt before creating a project', async () => {
 })
 
 test('restores earlier ready revisions while a newer generation has failed', async () => {
-  const first = { id: 'v1', number: 1, input: { ...DEFAULT_DRAFT, prompt: 'Kopi Pagi', starterId: 'blockframe' }, starterVersion: '0.10.35', sourceStatus: 'ready' as const, renderStatus: 'ready' as const, posterUrl: '/poster', videoUrl: '/video', downloadUrl: '/download', clipId: 'saved-clip', error: null, createdAt: '2026-12-12T00:00:00Z' }
-  const project: HyperframeProjectDto = { id: 'project', title: 'Kopi Pagi', draft: first.input, draftVersion: 1, activeRevisionId: null, selectedRevisionId: 'v2', revisions: [{ ...first, id: 'v2', number: 2, sourceStatus: 'failed', renderStatus: 'pending', videoUrl: null, downloadUrl: null, posterUrl: null, clipId: null, error: { code: 'GENERATION_UNCERTAIN', message: 'Respons belum pulih.' } }, first] }
+  const first = { id: 'v1', number: 1, input: { ...DEFAULT_DRAFT, prompt: 'Kopi Pagi', starterId: 'blockframe' }, starterVersion: '0.10.35', sourceStatus: 'ready' as const, renderStatus: 'ready' as const, posterUrl: '/poster', videoUrl: '/video', downloadUrl: '/download', clipId: 'saved-clip', clipKind: 'generated' as const, error: null, createdAt: '2026-12-12T00:00:00Z' }
+  const project: HyperframeProjectDto = { id: 'project', title: 'Kopi Pagi', draft: first.input, draftVersion: 1, activeRevisionId: null, selectedRevisionId: 'v2', revisions: [{ ...first, id: 'v2', number: 2, sourceStatus: 'failed', renderStatus: 'pending', videoUrl: null, downloadUrl: null, posterUrl: null, clipId: null, clipKind: null, error: { code: 'GENERATION_UNCERTAIN', message: 'Respons belum pulih.' } }, first] }
   vi.stubGlobal('fetch', vi.fn(async () => Response.json(project)))
   render(<HyperframeWorkspace initialProject={project} generationEnabled />)
   fireEvent.click(screen.getByRole('button', { name: /View v1/ }))

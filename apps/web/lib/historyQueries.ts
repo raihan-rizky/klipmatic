@@ -131,12 +131,13 @@ export async function listHistory(sql: Sql, userId: string, view: HistoryView, a
       join clips cl on cl.project_id = p.id
       left join clip_candidates c on c.id = cl.candidate_id and c.project_id = p.id
       where ${edits} and (
-        (p.kind = 'clipper' and c.id is not null and cl.edit_spec not in ('{}'::jsonb, ${seed}::jsonb))
+        (p.kind = 'clipper' and c.id is not null and cl.edit_spec not in ('{}'::jsonb, ${seed}::jsonb)
+          and not exists (select 1 from hyperframe_revisions imported where imported.imported_clip_id = cl.id))
         or (p.kind = 'hyperframes' and (cl.origin_revision_id is not null or cl.origin_export_id is not null)
           and cl.updated_at > cl.created_at)
       )
       union all
-      select p.id, p.id, 'editor', greatest(h.updated_at, saved.updated_at),
+      select p.id, p.id, 'editor', greatest(h.updated_at, saved.updated_at, imported_revision_activity.updated_at, imported_activity.updated_at),
         coalesce(nullif(p.title, 'Untitled motion'), left(h.draft->>'prompt', 150)), null, null, null,
         r.id, r.number,
         case when state.value = 'failed' then 'failed'
@@ -158,6 +159,17 @@ export async function listHistory(sql: Sql, userId: string, view: HistoryView, a
           h.selected_revision_id)) desc nulls last, r.number desc
         limit 1
       ) r on true
+      left join lateral (
+        select max(revision.updated_at) as updated_at
+        from hyperframe_revisions revision
+        where revision.project_id = p.id and revision.imported_clip_id is not null
+      ) imported_revision_activity on true
+      left join lateral (
+        select max(cl.updated_at) as updated_at
+        from hyperframe_revisions imported
+        join clips cl on cl.id = imported.imported_clip_id
+        where imported.project_id = p.id
+      ) imported_activity on true
       left join hyperframe_layer_scenes scene on scene.revision_id = r.id and scene.project_id = p.id
       cross join lateral (select coalesce(scene.state, r.source_status) as value) state
       where ${edits} and p.kind = 'hyperframes'

@@ -42,6 +42,28 @@ export async function createPreviewClip(candidateId: string, signal?: AbortSigna
   }
 }
 
+export async function promoteCandidateClip(clipId: string, signal?: AbortSignal) {
+  const response = await fetch('/api/hyperframes/projects/promote-candidate', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ clipId, requestKey: crypto.randomUUID() }),
+    signal,
+  })
+  const body = (await response.json().catch(() => ({}))) as ErrorBody & {
+    projectId?: unknown
+    revisionId?: unknown
+    clipId?: unknown
+  }
+  if (!response.ok || typeof body.projectId !== 'string' || typeof body.revisionId !== 'string' || body.clipId !== clipId) {
+    throw new Error(
+      typeof body.error?.message === 'string'
+        ? body.error.message
+        : 'Gagal membuka editor.',
+    )
+  }
+  return { projectId: body.projectId, revisionId: body.revisionId, clipId }
+}
+
 export async function fetchClipPreviewStatus(
   clipId: string,
   signal?: AbortSignal,

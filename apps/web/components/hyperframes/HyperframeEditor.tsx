@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
-import { ClipEditor } from '../ClipEditor'
+import { ClipEditor } from '@/components/ClipEditor'
 import { EditorPromptPanel } from './EditorPromptPanel'
 import { BalanceContext, useAvailability } from './Allowance'
 import type { Allowance } from '@/lib/generation/allowance'
@@ -18,7 +18,7 @@ import type { InitialLayerAction } from './LayerBoard'
 import styles from './hyperframes.module.css'
 import layerStyles from './layerEditor.module.css'
 
-const LayerBoard = dynamic(() => import('./LayerBoard').then(module => module.LayerBoard), {
+const LayerBoard = dynamic(() => import('@/components/hyperframes/LayerBoard').then(module => module.LayerBoard), {
   ssr: false, loading: () => <div className={layerStyles.shelfSkeleton} role="status" aria-label="Loading layer editor" />,
 })
 const SavedVideos = dynamic(() => import('./SavedVideos'), { ssr: false })
@@ -63,11 +63,17 @@ export function HyperframeEditor({ ownerId: initialOwner, initialBalance, initia
     onRevisionSubmitted: onSubmitted,
   })
   const target = state.project?.revisions.find(item => item.id === targetId)
+  const candidateTarget = target?.clipKind === 'candidate' && target.clipId ? target : null
   const availability = useAvailability(initialBalance, ownerId, state.project?.id, targetId ?? undefined,
     state.project?.activeRevisionId, state.project?.revisions.length, state.error?.code)
   const tier = availability.balance?.tier
   if (tier && !tier.export) exportMode = 'paused'
   const openTimeline = state.openTimeline
+  useEffect(() => {
+    if (!candidateTarget?.clipId) return
+    setOpenError(false)
+    setClipId(current => current === candidateTarget.clipId ? current : candidateTarget.clipId)
+  }, [candidateTarget])
   useEffect(() => {
     if (clipId || target?.layered || !state.canOpenTarget || target?.renderStatus !== 'ready') return
     let live = true
@@ -107,7 +113,8 @@ export function HyperframeEditor({ ownerId: initialOwner, initialBalance, initia
   const chooseStyle = (id: string, presentation: Presentation) => state.edit({
     layerStyleId: id, layerPresentation: presentation, starterId: null, generationMode: undefined, motionStyleId: undefined, styleProfileId: undefined,
   })
-  const panel = <EditorPromptPanel state={state} enabled={generationEnabled} exportMode={exportMode} target={clipId ? undefined : target} collapsible={!!clipId} initiallyOpen
+  const candidateMode = Boolean(clipId && target?.clipKind === 'candidate')
+  const panel = <EditorPromptPanel state={state} enabled={generationEnabled} exportMode={exportMode} target={candidateMode ? target : clipId ? undefined : target} candidateMode={candidateMode} collapsible={!!clipId} initiallyOpen
     onGenerate={fundingId => void (async () => {
       if (!await saveWorkingLayers()) return
       const base = target?.layered && (target.sourceStatus === 'ready' || state.draft.generationMode === 'modules')
@@ -116,7 +123,7 @@ export function HyperframeEditor({ ownerId: initialOwner, initialBalance, initia
     })()}
     onSelectRevision={revision => void (async () => {
       if (!await saveWorkingLayers()) return
-      if (state.project && (!clipId || revision.layered)) openRevision(state.project.id, revision.id)
+      if (state.project && (!clipId || revision.layered || revision.clipKind === 'candidate')) openRevision(state.project.id, revision.id)
       state.restore(revision)
     })()} />
   if (clipId) return <BalanceContext.Provider value={availability}>

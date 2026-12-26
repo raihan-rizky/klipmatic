@@ -9,6 +9,7 @@ import { allowance } from '@/lib/generation/allowance'
 import { tierFor } from '@/lib/generation/access'
 import { editorClipHref, editorHref } from '@/lib/hyperframes/editorLocation'
 import { HyperframeError, UUID } from '@/lib/hyperframes/errors'
+import { findCandidatePromotion } from '@/lib/hyperframes/promotion'
 import { getHyperframeProject } from '@/lib/hyperframes/projects'
 import { hyperframeExportMode } from '@/lib/hyperframes/exportMode'
 
@@ -29,6 +30,8 @@ export default async function EditorPage({ searchParams }: {
     if (!owned) notFound()
     const tier = user.operator ? { access: true, manual: true, export: true, generate: true } : await tierFor(sql, user.guest)
     if (!tier.access || !tier.manual) return <StatePanel title="Editor belum tersedia" description="Draf klip tetap tersimpan." />
+    const promotion = await findCandidatePromotion(sql, user.id, clip)
+    if (promotion) redirect(editorHref(promotion.projectId, promotion.revisionId))
     return <ClipEditor key={clip} clipId={clip} ownerId={user.id} exportMode={tier.export ? hyperframeExportMode() : 'paused'}
       generationEnabled={tier.generate && process.env.HYPERFRAMES_ENABLED === 'true'} />
   }

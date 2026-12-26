@@ -8,6 +8,8 @@ import { DEFAULT_DRAFT } from '../lib/hyperframes/types'
 import { createSourcePreview } from '../lib/hyperframes/preview'
 import { deliverHyperframeArtifact } from '../lib/hyperframes/artifacts'
 import { submissionReceipt } from '../lib/hyperframes/requests'
+import { createClipFromCandidate } from '../lib/clips'
+import { promoteCandidateClip } from '../lib/hyperframes/promotion'
 
 let sql: postgres.Sql
 let user: string
@@ -20,6 +22,18 @@ async function draftProject() {
   const draft = { ...DEFAULT_DRAFT, prompt: 'A coffee launch with bold animated type.' }
   await saveHyperframeDraft(sql, user, projectId, draft, 0)
   return { projectId, draft }
+}
+
+async function promotedCandidate() {
+  const [source] = await sql`insert into sources (kind, external_id, is_public, url_original, status, duration_sec)
+    values ('youtube', ${'candidate-source-' + randomUUID()}, true, 'https://youtu.be/candidate', 'ready', 60) returning id`
+  const [clipper] = await sql`insert into projects (user_id, source_id, title)
+    values (${user}, ${source!.id}, 'Candidate source') returning id`
+  const [candidate] = await sql`insert into clip_candidates
+    (project_id, start_sec, end_sec, score, title, hook_text, transcript_slice)
+    values (${clipper!.id}, 5, 25, 0.9, 'Candidate title', 'Hook', 'Transcript') returning id`
+  const clipId = (await createClipFromCandidate(sql, user, String(candidate!.id))).clipId
+  return promoteCandidateClip(sql, user, clipId, randomUUID())
 }
 
 test('draft creation is deduplicated and never queues a paid request', async () => {
@@ -41,6 +55,33 @@ test('preview and artifact access require the project owner', async () => {
   const { revisionId } = await submitHyperframeRevision(sql, user, projectId, { draft, expectedVersion: 1, requestKey: randomUUID() })
   await expect(createSourcePreview(sql, outsider, projectId, revisionId)).rejects.toMatchObject({ code: 'NOT_FOUND' })
   await expect(deliverHyperframeArtifact(sql, outsider, projectId, revisionId, 'download', new Request('https://app.test/download'))).rejects.toMatchObject({ code: 'NOT_FOUND' })
+})
+
+test('imported candidate revisions expose the linked clip without generated artifacts', async () => {
+  const promoted = await promotedCandidate()
+  const project = await getHyperframeProject(sql, user, promoted.projectId)
+  const revision = project.revisions.find(item => item.id === promoted.revisionId)
+  expect(revision).toMatchObject({
+    clipId: promoted.clipId,
+    clipKind: 'candidate',
+    sourceStatus: 'pending',
+    renderStatus: 'pending',
+    posterUrl: null,
+    videoUrl: null,
+    downloadUrl: null,
+  })
+  expect(revision?.workerProgress).toBeUndefined()
+})
+
+test('generated origin clips keep the generated clip discriminator', async () => {
+  const { projectId, draft } = await draftProject()
+  const [revision] = await sql`insert into hyperframe_revisions
+    (project_id, number, input, source_status, source_key, source_hash, poster_key, render_status, video_key, probe)
+    values (${projectId}, 1, ${sql.json(JSON.parse(JSON.stringify(draft)))}, 'ready', 'source.json', ${'a'.repeat(64)}, 'poster.png', 'ready', 'video.mp4', '{"width":1080,"height":1920}') returning id`
+  const [clip] = await sql`insert into clips (project_id, origin_revision_id, edit_spec, duration_sec)
+    values (${projectId}, ${revision!.id}, '{}', 10) returning id`
+  const project = await getHyperframeProject(sql, user, projectId)
+  expect(project.revisions.find(item => item.id === revision!.id)).toMatchObject({ clipId: String(clip!.id), clipKind: 'generated' })
 })
 
 test('follow-up revisions retain their base revision starter snapshot', async () => {
