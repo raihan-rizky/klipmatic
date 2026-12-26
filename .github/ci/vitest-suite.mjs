@@ -16,6 +16,7 @@ const integrationFiles = [
   'apps/web/test/generationPolicy.test.ts',
   'apps/web/test/history.test.ts',
   'apps/web/test/hyperframesLayers.test.ts',
+  'apps/web/test/hyperframesPromotion.test.ts',
   'apps/web/test/hyperframesProjects.test.ts',
   'apps/web/test/hyperframesTimeline.test.ts',
   'apps/web/test/mediaAssets.test.ts',
