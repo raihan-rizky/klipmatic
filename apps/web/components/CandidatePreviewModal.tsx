@@ -12,10 +12,10 @@ import {
 } from 'lucide-react'
 import type { ErrorCode } from '@klipmatic/shared'
 import { candidateSourceUrl, type CandidateView } from '@/lib/candidates'
-import { candidatePreviewJob, createPreviewClip, fetchClipPreviewStatus } from '@/lib/candidatePreviewClient'
+import { candidatePreviewJob, createPreviewClip, fetchClipPreviewStatus, promoteCandidateClip } from '@/lib/candidatePreviewClient'
 import type { CandidatePreviewJobView } from '@/lib/candidatePreviewJobs'
 import { messageFor } from '@/lib/errorMessages'
-import { editorClipHref } from '@/lib/hyperframes/editorLocation'
+import { editorHref } from '@/lib/hyperframes/editorLocation'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -235,7 +235,9 @@ export function CandidatePreviewModal({
       const created = await createPreviewClip(candidate.id, operation.signal, clipId ?? undefined)
       if (operation.signal.aborted) return
       onClipResolved(candidate.id, created.clipId)
-      router.push(editorClipHref(created.clipId))
+      const promoted = await promoteCandidateClip(created.clipId, operation.signal)
+      if (operation.signal.aborted) return
+      router.push(editorHref(promoted.projectId, promoted.revisionId))
     } catch (error) {
       if (isAbort(error) || operation.signal.aborted) return
       setState({

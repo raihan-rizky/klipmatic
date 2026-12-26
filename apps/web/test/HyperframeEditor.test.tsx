@@ -5,11 +5,11 @@ import type { ReactNode } from 'react'
 import { HyperframeEditor } from '../components/hyperframes/HyperframeEditor'
 import { DEFAULT_DRAFT, type HyperframeProjectDto, type HyperframeRevisionDto } from '../lib/hyperframes/types'
 
-vi.mock('../components/ClipEditor', () => ({
+vi.mock('@/components/ClipEditor', () => ({
   ClipEditor: ({ clipId, promptPanel }: { clipId: string; promptPanel?: ReactNode }) => <section aria-label={clipId}>{promptPanel}</section>,
 }))
 const { saveWorking } = vi.hoisted(() => ({ saveWorking: vi.fn(async () => {}) }))
-vi.mock('../components/hyperframes/LayerBoard', async () => {
+vi.mock('@/components/hyperframes/LayerBoard', async () => {
   const { useEffect } = await import('react')
   return { LayerBoard: ({ revisionId, saveGuard }: {
     revisionId: string; saveGuard: { current: (() => Promise<void>) | null }
@@ -23,7 +23,7 @@ vi.mock('../components/hyperframes/LayerBoard', async () => {
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); sessionStorage.clear(); history.replaceState(null, '', '/') })
 const draft = { ...DEFAULT_DRAFT, prompt: 'Kopi pagi' }
-const revision: HyperframeRevisionDto = { id: 'v1', number: 1, input: draft, sourceStatus: 'ready', renderStatus: 'rendering', starterVersion: null, posterUrl: null, videoUrl: null, downloadUrl: null, clipId: null, error: null, createdAt: '' }
+const revision: HyperframeRevisionDto = { id: 'v1', number: 1, input: draft, sourceStatus: 'ready', renderStatus: 'rendering', starterVersion: null, posterUrl: null, videoUrl: null, downloadUrl: null, clipId: null, clipKind: null, error: null, createdAt: '' }
 const project: HyperframeProjectDto = { id: 'project', title: 'Kopi', draft, draftVersion: 1, activeRevisionId: 'v1', selectedRevisionId: 'v1', revisions: [revision] }
 
 test('direct entry displays the prompt and an empty timeline without creating a project', () => {
@@ -104,6 +104,34 @@ test('opens the first ready clip once and carries the next prompt and file into 
   expect(location.pathname).toBe('/clips/first-clip')
   expect(replace).toHaveBeenCalledWith(null, '', '/clips/first-clip')
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/timeline'))).toHaveLength(1)
+})
+
+test('candidate-linked revisions mount ClipEditor without opening a generated timeline', async () => {
+  const candidate = { ...revision, id: 'candidate-revision', sourceStatus: 'pending' as const, renderStatus: 'pending' as const,
+    clipId: 'candidate-clip', clipKind: 'candidate' as const }
+  const candidateProject: HyperframeProjectDto = { ...project, activeRevisionId: null, selectedRevisionId: candidate.id, revisions: [candidate] }
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json(candidateProject))
+  vi.stubGlobal('fetch', fetcher)
+  history.replaceState(null, '', '/editor?project=project&revision=candidate-revision')
+
+  render(<HyperframeEditor ownerId="owner" initialProject={candidateProject} targetRevisionId={candidate.id} generationEnabled={false} />)
+  await screen.findByRole('region', { name: 'candidate-clip' })
+
+  expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/timeline'))).toBe(false)
+  expect(location.pathname + location.search).toBe('/editor?project=project&revision=candidate-revision')
+  expect((screen.getByRole('button', { name: 'Generate new version' }) as HTMLButtonElement).disabled).toBe(true)
+})
+
+test('candidate-linked failures do not expose generated retry or render actions', async () => {
+  const candidate = { ...revision, id: 'candidate-revision', sourceStatus: 'failed' as const, renderStatus: 'pending' as const,
+    clipId: 'candidate-clip', clipKind: 'candidate' as const, error: { code: 'SEGMENT_FETCH_FAILED', message: 'Segment gagal.' } }
+  const candidateProject: HyperframeProjectDto = { ...project, activeRevisionId: null, selectedRevisionId: candidate.id, revisions: [candidate] }
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(candidateProject)))
+  render(<HyperframeEditor ownerId="owner" initialProject={candidateProject} targetRevisionId={candidate.id} generationEnabled />)
+  await screen.findByRole('region', { name: 'candidate-clip' })
+
+  expect(screen.queryByRole('button', { name: 'Retry with Luna' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Render MP4' })).toBeNull()
 })
 
 test('retries a failed render in place and keeps a later ready revision off the open timeline', async () => {

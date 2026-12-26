@@ -1,13 +1,15 @@
 import Link from 'next/link'
 import { LogIn } from 'lucide-react'
+import { redirect } from 'next/navigation'
 import { ClipEditor } from '@/components/ClipEditor'
 import { StatePanel } from '@/components/StatePanel'
 import { Button } from '@/components/ui/button'
 import { currentAppUser } from '@/lib/auth/currentUser'
 import { sql } from '@/lib/db'
 import { tierFor } from '@/lib/generation/access'
-import { editorReturnPath } from '@/lib/hyperframes/editorLocation'
+import { editorHref, editorReturnPath } from '@/lib/hyperframes/editorLocation'
 import { hyperframeExportMode } from '@/lib/hyperframes/exportMode'
+import { findCandidatePromotion } from '@/lib/hyperframes/promotion'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,6 +22,8 @@ export default async function ClipPage({ params }: { params: Promise<{ id: strin
   }
   const tier = user.operator ? { access: true, manual: true, export: true, generate: true } : await tierFor(sql, user.guest)
   if (!tier.access || !tier.manual) return <p>Editor klip sedang dinonaktifkan.</p>
+  const promotion = await findCandidatePromotion(sql, user.id, id)
+  if (promotion) redirect(editorHref(promotion.projectId, promotion.revisionId))
   return <ClipEditor clipId={id} ownerId={user.id} exportMode={tier.export ? hyperframeExportMode() : 'paused'}
     generationEnabled={tier.generate && process.env.HYPERFRAMES_ENABLED === 'true'} />
 }

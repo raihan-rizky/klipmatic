@@ -36,6 +36,7 @@ export interface HyperframeRevisionDto {
   videoUrl: string | null
   downloadUrl: string | null
   clipId: string | null
+  clipKind: 'candidate' | 'generated' | null
   error: { code: string; message: string } | null
   createdAt: string
   layered?: boolean

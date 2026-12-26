@@ -459,6 +459,7 @@ export const hyperframeProjects = pgTable('hyperframe_projects', {
 export const hyperframeRevisions = pgTable('hyperframe_revisions', {
   id: id(),
   videoOrigin: uuid('video_origin'),
+  importedClipId: uuid('imported_clip_id').references((): AnyPgColumn => clips.id, { onDelete: 'cascade' }),
   projectId: uuid('project_id').notNull().references(() => hyperframeProjects.projectId, { onDelete: 'cascade' }),
   number: integer('number').notNull(),
   parentRevisionId: uuid('parent_revision_id'),
@@ -487,6 +488,7 @@ export const hyperframeRevisions = pgTable('hyperframe_revisions', {
 }, t => [
   unique('hyperframe_revisions_project_id_uniq').on(t.projectId, t.id),
   unique('hyperframe_revisions_number_uniq').on(t.projectId, t.number),
+  uniqueIndex('hyperframe_revisions_imported_clip_uniq').on(t.importedClipId).where(sql`imported_clip_id is not null`),
   foreignKey({ columns: [t.projectId, t.parentRevisionId], foreignColumns: [t.projectId, t.id] }),
   foreignKey({ columns: [t.projectId, t.retryOfRevisionId], foreignColumns: [t.projectId, t.id] }),
   check('hyperframe_revisions_number_chk', sql`${t.number} > 0`),
@@ -495,6 +497,12 @@ export const hyperframeRevisions = pgTable('hyperframe_revisions', {
   check('hyperframe_revisions_render_status_chk', sql`${t.renderStatus} in ('pending','rendering','ready','failed')`),
   check('hyperframe_revisions_source_ready_chk', sql`${t.sourceStatus} <> 'ready' or (${t.sourceKey} is not null and ${t.sourceHash} is not null and ${t.posterKey} is not null)`),
   check('hyperframe_revisions_render_ready_chk', sql`${t.renderStatus} <> 'ready' or (${t.sourceStatus} = 'ready' and ${t.videoKey} is not null and ${t.probe} is not null)`),
+  check('hyperframe_revisions_imported_clip_chk', sql`${t.importedClipId} is null or (
+    ${t.sourceStatus} = 'pending' and ${t.renderStatus} = 'pending'
+    and ${t.candidateKey} is null and ${t.candidateHash} is null
+    and ${t.sourceKey} is null and ${t.sourceHash} is null
+    and ${t.posterKey} is null and ${t.videoKey} is null and ${t.probe} is null
+  )`),
 ])
 
 export const hyperframeGenerationRuns = pgTable('hyperframe_generation_runs', {

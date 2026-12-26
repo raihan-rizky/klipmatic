@@ -17,8 +17,8 @@ import styles from './hyperframes.module.css'
 
 type Controller = ReturnType<typeof useHyperframeProject>
 
-export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', target, collapsible, initiallyOpen = false, onSelectRevision, onGenerate }: {
-  state: Controller; enabled: boolean; target?: HyperframeRevisionDto | null; collapsible?: boolean; initiallyOpen?: boolean
+export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', target, candidateMode = false, collapsible, initiallyOpen = false, onSelectRevision, onGenerate }: {
+  state: Controller; enabled: boolean; target?: HyperframeRevisionDto | null; candidateMode?: boolean; collapsible?: boolean; initiallyOpen?: boolean
   onSelectRevision?: (revision: HyperframeRevisionDto) => void
   onGenerate?: (fundingId?: string) => void
   exportMode?: HyperframeExportMode
@@ -53,7 +53,7 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
     {state.busy && <p className={styles.notice} role="status">{state.busy}</p>}
     {!state.busy && active && !(target?.layered && target.id === active.id) && <p className={styles.notice} role="status">v{active.number} · {revisionStatus(active)}</p>}
     {active?.workerProgress && !(target?.layered && target.id === active.id) && <WorkerAvailability snapshot={active.workerProgress.availability} />}
-    {revision?.error && !revision.layered && (revision.sourceStatus === 'failed' || exportMode === 'legacy') && <div className={styles.error} role="alert">
+    {revision?.error && !candidateMode && !revision.layered && (revision.sourceStatus === 'failed' || exportMode === 'legacy') && <div className={styles.error} role="alert">
       <p>{revision.error.message}</p>
       <button type="button" className={styles.secondary} disabled={(!enabled && revision.sourceStatus !== 'ready') ||
         Boolean(active && (active.id !== revision.id || !active.workerProgress?.timedOut)) || !!state.busy}
@@ -62,8 +62,8 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
       </button>
       {revision.sourceStatus === 'failed' && <PersonalVideoButton styleReview={!!referenceStyleId(revision.input)} label="Retry with my key" disabled={!enabled || !!active || !!state.busy} onConfirm={id => void state.retry(revision,'generation',id)} />}
     </div>}
-    {revision?.sourceStatus === 'ready' && !revision.layered && revision.renderStatus === 'pending' && exportMode === 'legacy' && <button type="button" className={styles.primary} disabled={!!active || !!state.busy} onClick={() => void state.retry(revision, 'render')}>Render MP4</button>}
-    {revision && !revision.layered && exportMode !== 'legacy' && <div className={styles.notice}>
+    {revision?.sourceStatus === 'ready' && !candidateMode && !revision.layered && revision.renderStatus === 'pending' && exportMode === 'legacy' && <button type="button" className={styles.primary} disabled={!!active || !!state.busy} onClick={() => void state.retry(revision, 'render')}>Render MP4</button>}
+    {revision && !candidateMode && !revision.layered && exportMode !== 'legacy' && <div className={styles.notice}>
       <p>An editable copy uses the saved prompt and assets. Its appearance can differ from this version.</p>
       <button type="button" className={styles.primary} disabled={!canGenerate || !enabled || copying || !!active || !!state.busy} onClick={() => void copyLegacy()}>
         {copying ? 'Creating editable copy…' : 'Create editable copy'}

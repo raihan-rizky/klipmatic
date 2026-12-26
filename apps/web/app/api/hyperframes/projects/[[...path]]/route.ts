@@ -14,6 +14,7 @@ import { completeTimelineUpload, deliverSavedVideo, listSavedVideos, renderLayer
 import { beginBrowserLayerExport, browserLayerExportStatus, resumeBrowserLayerSave, retryBrowserLayerExport, updateBrowserLayerLease } from '@/lib/hyperframes/browserLayerExports'
 import { completeBrowserLayerUpload, reserveBrowserLayerUpload, signBrowserLayerPart } from '@/lib/hyperframes/browserLayerUpload'
 import { hyperframeExportMode } from '@/lib/hyperframes/exportMode'
+import { promoteCandidateClip } from '@/lib/hyperframes/promotion'
 
 function requireExportMode(expected: 'browser' | 'legacy') {
   const mode = hyperframeExportMode()
@@ -60,6 +61,10 @@ export const PATCH = hyperframeRoute(async (request, path, userId) => {
 export const POST = hyperframeRoute(async (request, path, userId) => {
   const body = await requestBody(request, path[3] === 'layers' || path[1] === 'exports' ? 256 * 1024 : undefined)
   if (path.length === 0) return NextResponse.json(await createHyperframeProject(sql, userId, body.requestKey), { status: 201 })
+  if (path.length === 1 && path[0] === 'promote-candidate') {
+    const result = await promoteCandidateClip(sql, userId, body.clipId, body.requestKey)
+    return NextResponse.json({ projectId: result.projectId, revisionId: result.revisionId, clipId: result.clipId }, { status: result.created ? 201 : 200 })
+  }
   if (path[1] === 'exports') {
     if (path.length === 5 && path[3] === 'browser') {
       requireExportMode('browser')

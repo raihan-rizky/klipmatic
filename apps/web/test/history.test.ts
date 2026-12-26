@@ -6,6 +6,7 @@ import { freshDb, makeUser } from '../../../packages/db/test/helpers'
 import { listCandidates } from '../lib/candidates'
 import { ClipNotFoundError, createClipFromCandidate, loadClipPreview } from '../lib/clips'
 import { listHistory, readAnalysisProgress } from '../lib/historyQueries'
+import { promoteCandidateClip } from '../lib/hyperframes/promotion'
 
 let db: Sql
 let owner: string
@@ -97,6 +98,40 @@ test('shows saved clip work and existing HyperFrames projects in the editor view
     expect.objectContaining({ kind: 'clip', id: savedClip, href: `/editor?clip=${savedClip}`, activityAt: '2025-04-17T08:00:00.000Z' }),
   ])
   expect(page.items.map(item => item.id)).not.toContain(previewClip)
+})
+
+test('promoted candidates appear once as the canonical Hyperframes editor', async () => {
+  const viewer = await makeUser(db, 'history-promoted@example.test')
+  const [source] = await db`insert into sources (kind, external_id, is_public, url_original, title)
+    values ('youtube', ${'promoted-history-' + randomUUID()}, true, 'https://youtu.be/promoted', 'Promoted source') returning id`
+  const [clipper] = await db`insert into projects (user_id, source_id, title)
+    values (${viewer}, ${source!.id}, 'Promoted analysis') returning id`
+  const [promotedCandidate, plainCandidate] = await db`insert into clip_candidates
+    (project_id, start_sec, end_sec, score, title, hook_text, transcript_slice)
+    values (${clipper!.id}, 0, 10, 0.9, 'Promoted candidate', 'Hook', 'Transcript'),
+      (${clipper!.id}, 12, 22, 0.8, 'Unpromoted candidate', 'Hook', 'Transcript') returning id`
+  const [promotedClip] = await db`insert into clips (project_id, candidate_id, edit_spec, updated_at)
+    values (${clipper!.id}, ${promotedCandidate!.id}, ${db.json(JSON.parse(JSON.stringify(DEFAULT_EDIT_SPEC)))}, '2025-05-01 09:00:00+00') returning id`
+  const [unpromotedClip] = await db`insert into clips (project_id, candidate_id, edit_spec, updated_at)
+    values (${clipper!.id}, ${plainCandidate!.id}, ${db.json(JSON.parse(JSON.stringify({
+      ...DEFAULT_EDIT_SPEC, crop: { ...DEFAULT_EDIT_SPEC.crop, focusX: 0.3 },
+    })))}, '2025-05-01 08:00:00+00') returning id`
+  const promoted = await promoteCandidateClip(db, viewer, String(promotedClip!.id), randomUUID())
+  await db`update hyperframe_projects set updated_at = '2025-05-01 07:00:00+00' where project_id = ${promoted.projectId}`
+  await db`update hyperframe_revisions set updated_at = '2025-05-01 07:30:00+00' where id = ${promoted.revisionId}`
+
+  const page = await listHistory(db, viewer, 'editor')
+  expect(page.items.filter(item => item.kind === 'editor')).toEqual([
+    expect.objectContaining({
+      projectId: promoted.projectId,
+      href: `/editor?project=${promoted.projectId}&revision=${promoted.revisionId}`,
+      activityAt: '2025-05-01T09:00:00.000Z',
+    }),
+  ])
+  expect(page.items.filter(item => item.kind === 'clip')).toEqual([
+    expect.objectContaining({ id: String(unpromotedClip!.id), kind: 'clip' }),
+  ])
+  expect(page.items.map(item => item.id)).not.toContain(String(promotedClip!.id))
 })
 
 test('resumes the last saved scene while giving active generation priority', async () => {

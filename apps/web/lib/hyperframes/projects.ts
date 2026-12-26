@@ -32,9 +32,16 @@ export async function getHyperframeProject(sql: Sql, userId: string, projectId: 
   requireId(projectId)
   const [row] = await sql`select h.*, p.title from hyperframe_projects h join projects p on p.id = h.project_id where p.id = ${projectId} and p.user_id = ${userId}`
   if (!row) notFound()
-  const revisions = await sql`select r.*, cl.id as clip_id, s.state as layer_state, s.error_message as layer_error,
+  const revisions = await sql`select r.*,
+    case when imported_owner.id is not null then imported_clip.id else cl.id end as clip_id,
+    case when imported_owner.id is not null then 'candidate' when cl.id is not null then 'generated' end as clip_kind,
+    s.state as layer_state, s.error_message as layer_error,
     (select request->'personalVideo' from hyperframe_layer_runs latest where latest.revision_id=r.id and request->>'mode'='scene' order by ordinal desc limit 1) as personal_video
-    from hyperframe_revisions r left join clips cl on cl.origin_revision_id = r.id
+    from hyperframe_revisions r left join clips cl on cl.origin_revision_id = r.id and cl.project_id = r.project_id
+    left join clips imported_clip on imported_clip.id = nullif(to_jsonb(r)->>'imported_clip_id', '')::uuid
+    left join projects imported_owner on imported_owner.id = imported_clip.project_id
+      and imported_owner.user_id = ${userId} and imported_owner.kind = 'clipper'
+      and imported_clip.candidate_id is not null
     left join hyperframe_layer_scenes s on s.revision_id=r.id where r.project_id = ${projectId} order by r.number desc`
   const workerProgress = row.active_revision_id ? await ownedWorkerProgress(sql, userId, projectId, 'revision_id',
     String(row.active_revision_id), ['hyperframes_generate', 'hyperframes_layers', 'hyperframes_validate', 'hyperframes_render']) : null
@@ -56,6 +63,7 @@ export async function getHyperframeProject(sql: Sql, userId: string, projectId: 
         videoUrl: revision.render_status === 'ready' ? `${base}/video` : null,
         downloadUrl: revision.render_status === 'ready' ? `${base}/download` : null,
         clipId: revision.clip_id ?? null,
+        clipKind: revision.clip_kind ?? null,
         error: progress?.timedOut ? { code: 'JOB_EXECUTION_TIMEOUT', message: 'Waktu pemrosesan habis.' }
           : revision.layer_error ? { code: 'LAYER_GENERATION', message: String(revision.layer_error) }
             : revision.error_code ? { code: String(revision.error_code), message: String(errorMessage) } : null,

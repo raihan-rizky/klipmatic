@@ -51,7 +51,7 @@ export async function editorAccess(sql: Sql, request: Request, path: string[], g
     if (action === 'video' || action === 'poster' || action === 'preview') allowed = tier.preview
     if (path[1] === 'exports' && action === 'browser') allowed = tier.export
     if (path.length === 3 && path[1] === 'requests') allowed = true
-  } else if (action === 'timeline' || action === 'fork' || action === 'assets' || action === 'apply-prompt-result' ||
+  } else if (action === 'timeline' || action === 'fork' || action === 'assets' || action === 'apply-prompt-result' || action === 'promote-candidate' ||
       (request.method === 'PATCH' && action === 'layers')) {
     allowed &&= tier.manual
   } else if (path[1] === 'exports' || ['render','retry-render','browser-export'].includes(action ?? '')) {

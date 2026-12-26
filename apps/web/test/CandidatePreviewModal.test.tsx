@@ -186,7 +186,9 @@ test('Next pauses video and does not fetch the destination candidate', async () 
 })
 
 test('opening a known clip prepares its source again and arrow keys respect boundaries', async () => {
-  fetchMock.mockImplementationOnce(() => jsonResponse({ clipId: 'clip-3', jobId: 'job-3' }, 201))
+  fetchMock
+    .mockImplementationOnce(() => jsonResponse({ clipId: 'clip-3', jobId: 'job-3' }, 201))
+    .mockImplementationOnce(() => jsonResponse({ projectId: 'project-3', revisionId: 'revision-3', clipId: 'clip-3' }, 201))
   const onPrevious = vi.fn()
   render(
     <CandidatePreviewModal
@@ -197,10 +199,28 @@ test('opening a known clip prepares its source again and arrow keys respect boun
   expect(fetchMock).toHaveBeenCalledWith('/api/clips', expect.objectContaining({
     method: 'POST', body: JSON.stringify({ candidateId: candidate3.id, clipId: 'clip-3' }),
   }))
-  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/editor?clip=clip-3'))
+  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/editor?project=project-3&revision=revision-3'))
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowLeft' })
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' })
   expect(onPrevious).toHaveBeenCalledOnce()
+})
+
+test('promotion failure keeps the candidate edit action recoverable', async () => {
+  fetchMock
+    .mockImplementationOnce(() => jsonResponse({ clipId: 'clip-3', jobId: 'job-3' }, 201))
+    .mockImplementationOnce(() => jsonResponse({ error: { message: 'Promotion failed.' } }, 500))
+    .mockImplementationOnce(() => jsonResponse({ clipId: 'clip-3', jobId: 'job-4' }, 201))
+    .mockImplementationOnce(() => jsonResponse({ projectId: 'project-3', revisionId: 'revision-3', clipId: 'clip-3' }, 201))
+  const onClipResolved = vi.fn()
+  render(<CandidatePreviewModal {...props({ initialClipId: 'clip-3', onClipResolved })} />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit klip' }))
+  await screen.findByText('Promotion failed.')
+  expect(screen.getByRole('button', { name: 'Edit klip' })).toBeEnabled()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit klip' }))
+  await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/editor?project=project-3&revision=revision-3'))
+  expect(onClipResolved).toHaveBeenCalledWith(candidate3.id, 'clip-3')
 })
 
 test('keeps the source video mounted when the portrait render finishes', () => {

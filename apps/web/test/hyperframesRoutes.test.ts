@@ -1,19 +1,21 @@
 import { randomUUID } from 'node:crypto'
 import { afterEach, expect, test, vi } from 'vitest'
 
-vi.mock('../lib/db', () => ({ sql: {} }))
-vi.mock('../lib/generation/access', async importOriginal => ({
-  ...await importOriginal<typeof import('../lib/generation/access')>(), editorAccess: vi.fn(),
+vi.mock('@/lib/db', () => ({ sql: {} }))
+vi.mock('@/lib/generation/access', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/generation/access')>(), editorAccess: vi.fn(),
 }))
-vi.mock('../lib/auth/currentUser', () => ({ currentAppUser: vi.fn(async () => ({ id: 'owner' })) }))
-vi.mock('../lib/hyperframes/projects', () => ({ createHyperframeProject: vi.fn(async () => ({ projectId: 'created' })), getHyperframeProject: vi.fn(), saveHyperframeDraft: vi.fn() }))
-vi.mock('../lib/hyperframes/revisions', () => ({ submitHyperframeRevision: vi.fn(), retryHyperframeGeneration: vi.fn(), retryHyperframeRender: vi.fn() }))
+vi.mock('@/lib/auth/currentUser', () => ({ currentAppUser: vi.fn(async () => ({ id: 'owner' })) }))
+vi.mock('@/lib/hyperframes/projects', () => ({ createHyperframeProject: vi.fn(async () => ({ projectId: 'created' })), getHyperframeProject: vi.fn(), saveHyperframeDraft: vi.fn() }))
+vi.mock('@/lib/hyperframes/promotion', () => ({ promoteCandidateClip: vi.fn() }))
+vi.mock('@/lib/hyperframes/revisions', () => ({ submitHyperframeRevision: vi.fn(), retryHyperframeGeneration: vi.fn(), retryHyperframeRender: vi.fn() }))
 
 import { POST, PATCH } from '../app/api/hyperframes/projects/[[...path]]/route'
-import { createHyperframeProject, saveHyperframeDraft } from '../lib/hyperframes/projects'
-import { HyperframeError } from '../lib/hyperframes/errors'
-import { currentAppUser } from '../lib/auth/currentUser'
-import { retryHyperframeRender } from '../lib/hyperframes/revisions'
+import { createHyperframeProject, saveHyperframeDraft } from '@/lib/hyperframes/projects'
+import { HyperframeError } from '@/lib/hyperframes/errors'
+import { currentAppUser } from '@/lib/auth/currentUser'
+import { retryHyperframeRender } from '@/lib/hyperframes/revisions'
+import { promoteCandidateClip } from '@/lib/hyperframes/promotion'
 
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllEnvs() })
 
@@ -39,6 +41,31 @@ test('creation uses the current app identity and keeps a request id', async () =
   expect(response.status).toBe(201)
   expect(createHyperframeProject).toHaveBeenCalledWith({}, 'owner', key)
   expect(response.headers.get('x-request-id')).toBe('hf-route')
+})
+
+test('promotion creates a wrapper through the authenticated route', async () => {
+  const key = randomUUID()
+  vi.mocked(promoteCandidateClip).mockResolvedValueOnce({
+    projectId: 'project', revisionId: 'revision', clipId: 'clip', created: true,
+  })
+  const response = await POST(new Request('http://localhost/api/hyperframes/projects/promote-candidate', {
+    method: 'POST', body: JSON.stringify({ clipId: 'clip', requestKey: key }),
+  }), { params: Promise.resolve({ path: ['promote-candidate'] }) })
+
+  expect(response.status).toBe(201)
+  expect(await response.json()).toEqual({ projectId: 'project', revisionId: 'revision', clipId: 'clip' })
+  expect(promoteCandidateClip).toHaveBeenCalledWith({}, 'owner', 'clip', key)
+})
+
+test('promotion returns an existing wrapper as an idempotent response', async () => {
+  vi.mocked(promoteCandidateClip).mockResolvedValueOnce({
+    projectId: 'project', revisionId: 'revision', clipId: 'clip', created: false,
+  })
+  const response = await POST(new Request('http://localhost/api/hyperframes/projects/promote-candidate', {
+    method: 'POST', body: JSON.stringify({ clipId: 'clip', requestKey: randomUUID() }),
+  }), { params: Promise.resolve({ path: ['promote-candidate'] }) })
+
+  expect(response.status).toBe(200)
 })
 
 test('cross-origin mutations and oversized bodies never call the service', async () => {
