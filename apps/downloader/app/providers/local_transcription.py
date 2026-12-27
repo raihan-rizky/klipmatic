@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from app.providers.transcription import TranscriptResult, Word
+from app.providers.transcription import LocalWhisperConfigError, TranscriptResult, Word
 
 DEFAULT_MODEL = "small"
 FALLBACK_MODEL = "tiny"
@@ -26,6 +26,19 @@ OVERLAP_SECONDS = 2
 
 def _env(source: Mapping[str, str] | None) -> Mapping[str, str]:
     return source if source is not None else os.environ
+
+
+def _int_env(env: Mapping[str, str], key: str, default: int, minimum: int) -> int:
+    raw = env.get(key)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as error:
+        raise LocalWhisperConfigError(f"{key} must be an integer") from error
+    if value < minimum:
+        raise LocalWhisperConfigError(f"{key} must be at least {minimum}")
+    return value
 
 
 @lru_cache(maxsize=1)
@@ -131,13 +144,22 @@ def transcribe_local(
     device = e.get("LOCAL_WHISPER_DEVICE", "cpu")
     compute_type = e.get("LOCAL_WHISPER_COMPUTE_TYPE", "int8")
     language = e.get("LOCAL_WHISPER_LANGUAGE", "id")
+    beam_size = _int_env(e, "LOCAL_WHISPER_BEAM_SIZE", 5, 1)
+    vad_min_silence_ms = _int_env(e, "LOCAL_WHISPER_VAD_MIN_SILENCE_MS", 2000, 0)
     whisper = model if model is not None else _load_model(model_source, device, compute_type, fallback)
 
     words: list[Word] = []
     text_parts: list[str] = []
     detected_language = None
     for samples, window_start, start, end in _audio_windows(audio):
-        segments, info = whisper.transcribe(samples, language=language, word_timestamps=True, vad_filter=True)
+        segments, info = whisper.transcribe(
+            samples,
+            language=language,
+            beam_size=beam_size,
+            word_timestamps=True,
+            vad_filter=True,
+            vad_parameters={"min_silence_duration_ms": vad_min_silence_ms},
+        )
         detected_language = detected_language or getattr(info, "language", None)
         window_end = window_start + len(samples) / SAMPLE_RATE
         for segment in segments:

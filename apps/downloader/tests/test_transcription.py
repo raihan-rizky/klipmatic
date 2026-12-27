@@ -338,10 +338,47 @@ def test_local_transcribe_mengubah_word_timestamp_model(tmp_path):
         def transcribe(self, audio, **kwargs):
             return iter([Segment()]), type("Info", (), {"language": "id"})()
 
-    result = transcribe_local(audio, 2, model=Model())
+    result = transcribe_local(audio, 2, env={}, model=Model())
     assert result.provider == "local_whisper"
     assert result.cost_usd == 0.0
     assert [word.text for word in result.words] == ["halo", "dunia"]
+
+
+@pytest.mark.parametrize(("key", "value"), [
+    ("LOCAL_WHISPER_BEAM_SIZE", "0"),
+    ("LOCAL_WHISPER_BEAM_SIZE", "fast"),
+    ("LOCAL_WHISPER_VAD_MIN_SILENCE_MS", "-1"),
+    ("LOCAL_WHISPER_VAD_MIN_SILENCE_MS", "fast"),
+])
+def test_invalid_local_speed_settings_fail_before_model_load(monkeypatch, tmp_path, key, value):
+    from app.providers import local_transcription
+
+    def unexpected_model_load(*args):
+        pytest.fail("Loaded a model with invalid Whisper settings")
+
+    monkeypatch.setattr(local_transcription, "_load_model", unexpected_model_load)
+    audio = tmp_path / "unused.wav"
+    env = {key: value}
+
+    with pytest.raises(ValueError, match=key):
+        local_transcription.transcribe_local(audio, 2, env=env)
+    with pytest.raises(JobError, match=key) as error:
+        transcribe(audio, 2, env=env)
+    assert error.value.terminal
+
+
+def test_local_whisper_accepts_zero_vad_silence(tmp_path):
+    from app.providers.local_transcription import transcribe_local
+
+    audio = tmp_path / "clip.wav"
+    _write_audio(audio, 2)
+
+    def run_model(samples, **settings):
+        assert settings.get("vad_parameters") == {"min_silence_duration_ms": 0}
+        return iter([SimpleNamespace(text="halo", start=0.0, end=1.0)]), SimpleNamespace(language="id")
+
+    transcribe_local(audio, 2, env={"LOCAL_WHISPER_VAD_MIN_SILENCE_MS": "0"},
+                     model=SimpleNamespace(transcribe=run_model))
 
 
 def test_local_transcription_bounds_input_and_keeps_source_word_times(tmp_path, monkeypatch):
@@ -360,9 +397,11 @@ def test_local_transcription_bounds_input_and_keeps_source_word_times(tmp_path, 
     lengths = []
 
     class Model:
-        def transcribe(self, samples, *, language, word_timestamps, vad_filter):
+        def transcribe(self, samples, *, language, word_timestamps, vad_filter, **settings):
             assert not isinstance(samples, str), "The full file was passed to Whisper."
             assert word_timestamps and vad_filter and language == "id"
+            assert settings.get("beam_size") == 5
+            assert settings.get("vad_parameters") == {"min_silence_duration_ms": 2000}
             tokens = windows[len(lengths)]
             lengths.append(len(samples))
             segment = SimpleNamespace(
@@ -438,14 +477,16 @@ def test_failed_primary_model_is_destroyed_before_local_fallback(monkeypatch, tm
             nonlocal primary
             self.name = name
             models.append((name, local_files_only))
-            if name == 'small':
+            if name == 'base':
                 primary = weakref.ref(self)
             else:
                 assert primary() is None
 
         def transcribe(self, _audio, **kwargs):
+            assert kwargs.get("beam_size") == 1
+            assert kwargs.get("vad_parameters") == {"min_silence_duration_ms": 1500}
             def segments():
-                if self.name == 'small':
+                if self.name == 'base':
                     raise RuntimeError('lazy model execution failed')
                 yield SimpleNamespace(text='halo', start=0.0, end=1.0, words=None)
             return segments(), SimpleNamespace(language='id')
@@ -454,9 +495,14 @@ def test_failed_primary_model_is_destroyed_before_local_fallback(monkeypatch, tm
     _write_audio(audio, 2)
     monkeypatch.setattr('faster_whisper.WhisperModel', Model)
     local_transcription.release_local_model()
-    result = transcribe(audio, 2, env={'LOCAL_WHISPER_FALLBACK_PATH': 'provisioned/tiny'})
+    result = transcribe(audio, 2, env={
+        'LOCAL_WHISPER_MODEL': 'base',
+        'LOCAL_WHISPER_BEAM_SIZE': '1',
+        'LOCAL_WHISPER_VAD_MIN_SILENCE_MS': '1500',
+        'LOCAL_WHISPER_FALLBACK_PATH': 'provisioned/tiny',
+    })
 
-    assert models == [('small', False), ('provisioned/tiny', True)]
+    assert models == [('base', False), ('provisioned/tiny', True)]
     assert (result.model, result.local_fallback) == ('tiny', True)
 
 

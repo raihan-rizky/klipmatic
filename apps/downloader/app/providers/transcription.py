@@ -175,6 +175,10 @@ class LocalWhisperBusy(Exception):
     pass
 
 
+class LocalWhisperConfigError(ValueError):
+    pass
+
+
 @contextmanager
 def local_whisper_slot(conn, job):
     if conn is None:
@@ -198,6 +202,8 @@ def _try_local_transcription(local_fn, audio, duration_sec, env, *, fallback=Fal
                   else local_fn(audio, duration_sec, env=env))
     except StaleAttempt:
         raise
+    except LocalWhisperConfigError as error:
+        raise JobError("TRANSCRIBE_FAILED", str(error), terminal=True) from error
     except (RuntimeError, MemoryError, OSError, TypeError, ValueError, httpx.HTTPError):
         return None
     if not isinstance(result, TranscriptResult) or not valid_word_timing(result.words, duration_sec + 1):
