@@ -80,14 +80,21 @@ export function TimelineEditor(props: TimelineEditorProps) {
   const selectedClipId = selectedTrack?.clips.find(clip => clip.id === requestedClipId)?.id
   const canEdit = Boolean(selectedClipId && !selectedTrack?.locked && !props.readOnly)
   const joints = useMemo(() => findTransitionJoints(props.spec), [props.spec])
-  const duration = props.spec.timeline.duration
-  const fitScale = fitWidth > 0 && duration > 0 ? fitWidth / duration : 36
+  const { duration, tracks } = props.spec.timeline
+  const timelineEnd = useMemo(() => tracks.reduce(
+    (end, track) => track.clips.reduce(
+      (last, clip) => Math.max(last, clip.timelineStart + clip.sourceOut - clip.sourceIn),
+      end,
+    ),
+    duration,
+  ), [duration, tracks])
+  const fitScale = fitWidth > 0 && timelineEnd > 0 ? fitWidth / timelineEnd : 36
   const fitted = manualScale === null
   const pixelsPerSecond = manualScale ?? fitScale
-  const axisWidth = duration * pixelsPerSecond
+  const axisWidth = timelineEnd * pixelsPerSecond
   const position = Math.min(duration, Math.max(0, props.playhead))
-  const tickInterval = RULER_INTERVALS.find(interval => interval * pixelsPerSecond >= 60 && duration / interval <= 180)
-    ?? Math.max(duration / Math.max(1, Math.floor(axisWidth / 60)), .5)
+  const tickInterval = RULER_INTERVALS.find(interval => interval * pixelsPerSecond >= 60 && timelineEnd / interval <= 180)
+    ?? Math.max(timelineEnd / Math.max(1, Math.floor(axisWidth / 60)), .5)
 
   const measureFitWidth = useCallback(() => {
     const scroll = scrollRef.current
@@ -223,17 +230,17 @@ export function TimelineEditor(props: TimelineEditorProps) {
         <div className={styles.clipTimelineGrid} style={{
           '--clip-axis-width': `${axisWidth}px`, '--clip-mark-spacing': `${tickInterval * pixelsPerSecond}px`,
         } as CSSProperties}>
-          <TimelineRuler end={duration} value={position} step={1 / props.spec.output.frameRate}
+          <TimelineRuler end={timelineEnd} value={position} step={1 / props.spec.output.frameRate}
             width={axisWidth} wellRef={rulerWellRef} tickInterval={tickInterval} showEnd={fitted}
             formatTick={time => Number.isInteger(time) ? timelineTime(time) : `${Number(time.toFixed(1))}s`}
-            formatValue={time => `${time.toFixed(2)} detik`} onSeek={props.onPlayheadChange} />
+            formatValue={time => `${time.toFixed(2)} detik`} onSeek={time => props.onPlayheadChange(Math.min(time, duration))} />
           <div
             ref={playheadRef}
             aria-label={`Playhead ${position.toFixed(1)} detik`}
             className={styles.playhead}
             style={{ left: `calc(var(--track-label) + ${position * pixelsPerSecond}px)` }}
           />
-          {props.spec.timeline.tracks.map((track) => (
+          {tracks.map((track) => (
             <Fragment key={track.id}><TimelineTrack
               onEditScene={props.onEditScene && (clipId=>props.onEditScene!(track.id,clipId))}
               track={track}
@@ -241,7 +248,7 @@ export function TimelineEditor(props: TimelineEditorProps) {
               assetNames={props.assetNames}
               readOnly={props.readOnly}
               candidateDuration={props.candidateDuration}
-              timelineDuration={props.spec.timeline.duration}
+              timelineDuration={duration}
               pixelsPerSecond={pixelsPerSecond}
               playhead={props.playhead}
               selected={props.selected}
