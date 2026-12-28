@@ -415,7 +415,7 @@ def test_requested_soft_pop_keeps_the_mechanical_contacts_and_stop(conn, monkeyp
     assert sounds[-1]["soundId"] == "builtin:sfx:axle-stop" and sounds[-1]["start"] == 270
 
 
-def test_brief_worker_checkpoints_individual_layers(conn, monkeypatch):
+def test_brief_worker_saves_the_editable_draft(conn, monkeypatch):
     monkeypatch.delenv("HYPERFRAMES_LAYER_SCENE_EFFORT", raising=False)
     (document, state), error, calls = run_brief(conn, monkeypatch, [zipper_records()])
     assert error is None
@@ -433,22 +433,24 @@ def test_brief_worker_checkpoints_individual_layers(conn, monkeypatch):
     assert document["layers"][-1]["text"] == "Tarik penggeser"
 
 
-def test_brief_worker_rejects_an_unrelated_subject_before_publishing(conn, monkeypatch):
+def test_brief_worker_keeps_renderable_art_when_intent_metadata_is_invalid(conn, monkeypatch):
     wrong = zipper_records()
     wrong[0]["subjects"][0]["evidence"] = "teko"
-    (document, state), error, calls = run_brief(conn, monkeypatch, [wrong, wrong])
-    assert error is not None and error.code == "COMPOSITION_INVALID"
-    assert "teko" in str(error)
-    assert state == "failed" and document["layers"] == []
-    assert len(calls) == 2 and "teko" in calls[1]
+    (document, state), error, calls = run_brief(conn, monkeypatch, [wrong])
+    assert error is None and state == "ready"
+    assert len(calls) == 1
+    assert len([layer for layer in document["layers"] if layer["kind"] == "shape"]) == 3
 
 
-def test_brief_worker_repair_names_the_invalid_keyframe_field(conn, monkeypatch):
+def test_brief_worker_keeps_good_motion_when_one_part_needs_fallback(conn, monkeypatch):
     wrong = zipper_records()
     wrong[1]["scenes"][0]["elements"][0]["keyframes"][1][1] = .95
-    (_, state), error, calls = run_brief(conn, monkeypatch, [wrong, zipper_records()])
+    (document, state), error, calls = run_brief(conn, monkeypatch, [wrong])
     assert error is None and state == "ready"
-    assert len(calls) == 2 and "horizontal offset to be between -0.8 and 0.8" in calls[1]
+    assert len(calls) == 1
+    parts = {layer["name"]: layer for layer in document["layers"] if layer["kind"] == "shape"}
+    assert "keyframes" not in parts["Gigi kiri"]
+    assert parts["Penggeser"]["keyframes"][-1][1:3] == [0, -.45]
 
 
 def test_brief_worker_keeps_the_caption_once_and_preserves_object_labels(conn, monkeypatch):
@@ -582,15 +584,14 @@ def test_motion_already_underway_keeps_its_full_trajectory():
     assert motion["keyframes"] == pull["keyframes"]
 
 
-def test_brief_without_attachments_excludes_image_tools_from_plan_and_repair(conn, monkeypatch):
+def test_brief_without_attachments_saves_only_valid_artwork(conn, monkeypatch):
     invalid = zipper_records()
     invalid[1]["scenes"][0]["elements"][0].update(kind="image", assetId="made-up")
-    (_, state), error, prompts = run_brief(conn, monkeypatch, [invalid, zipper_records()])
+    (doc, state), error, prompts = run_brief(conn, monkeypatch, [invalid])
     assert error is None and state == "ready"
-    assert len(prompts) == 2
-    assert all("Allowed element kinds: shape and text only" in prompt for prompt in prompts)
-    assert all("Use shape, image, or text" not in prompt for prompt in prompts)
-    assert "draw the missing object" in prompts[1]
+    prompt, = prompts
+    assert "Allowed element kinds: shape and text only" in prompt
+    assert all(layer["kind"] != "image" for layer in doc["layers"])
     with_image = layer_generation.prompt_for(REQUEST, {"output": OUTPUT}, {}, None, None, {}, ["owned"], ["Inter"])
     assert "availableImageIds" in with_image and "owned" in with_image and "assetId" in with_image
 
@@ -669,19 +670,18 @@ def test_missing_subject_drawing_cannot_be_disguised_with_valid_intent_and_unrel
         compile_brief_storyboard(storyboard, brief_intent(opening, BRIEF), OUTPUT, [], ["Inter"], REQUEST, None)
 
 
-def test_a_shared_pan_of_the_entire_mechanism_requires_a_new_action(conn, monkeypatch):
+def test_renderable_pan_does_not_trigger_another_model_request(conn, monkeypatch):
     pan = zipper_records()
     scene = pan[1]["scenes"][0]
     for part in scene["elements"]:
         part["keyframes"] = [[0, 0, 0, 1, 0, 1, 1], [100, 0, -.16, 1, 0, 1, 1]]
     scene["elements"].append({"id": "canvas", "name": "Paper", "kind": "shape", "color": "#f9f9f9",
                               "x": 0, "y": 0, "width": 1, "height": 1})
-    (document, state), error, prompts = run_brief(conn, monkeypatch, [pan, zipper_records()])
+    (document, state), error, prompts = run_brief(conn, monkeypatch, [pan])
     assert error is None and state == "ready"
-    assert len(prompts) == 2 and "same translation" in prompts[1]
-    assert not any(item["name"] == "Paper" for item in document["layers"])
-    assert {tuple(item["keyframes"][-1][1:3]) for item in document["layers"] if item.get("keyframes")} == {
-        (.14, 0), (-.12, 0), (0, -.45)}
+    assert len(prompts) == 1
+    assert any(item["name"] == "Paper" for item in document["layers"])
+    assert {tuple(item["keyframes"][-1][1:3]) for item in document["layers"] if item.get("keyframes")} == {(0, -.16)}
 
 
 def test_a_grid_cannot_stand_in_for_a_physical_subject():

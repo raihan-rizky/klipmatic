@@ -126,7 +126,7 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
     from hyperframe_layer_scenes s join projects p on p.id=s.project_id
     left join lateral (
       select coalesce(jsonb_agg(jsonb_build_object(
-        'run_id',r.id,'target_id',r.target_id,'mode',r.mode,'personal',r.personal,'style_review',r.style_review,'status',r.status,'created_at',r.created_at,
+        'run_id',r.id,'target_id',r.target_id,'mode',r.mode,'personal',r.personal,'style_reference',r.style_reference,'status',r.status,'created_at',r.created_at,
         'failure',case when r.status='failed' then jsonb_build_object('code',j.error_code,'message',r.error_message) end,
         'shot_repair',case when r.shot_repair is not null then jsonb_build_object(
           'attempt',r.shot_repair->'attempt','limit',r.shot_repair->'limit','outline',r.shot_repair->'outline',
@@ -138,7 +138,7 @@ export async function getLayerScene(sql: Sql, userId: string, projectId: string,
       ) order by r.target_id),'[]') as runs
       from (
         select distinct on (scope.target_id) r.id,scope.target_id,scope.mode,r.request->'personalVideo' as personal,
-          (r.request->>'referenceArt'='1' and not (r.request ? 'storyboardPlan')) as style_review,
+          (r.request->>'referenceArt'='1' and not (r.request ? 'storyboardPlan')) as style_reference,
           r.request->'shotRepair' as shot_repair,r.status,r.created_at,r.error_message
         from hyperframe_layer_runs r
         cross join lateral (select r.request->>'mode' as mode,

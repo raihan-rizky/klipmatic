@@ -121,7 +121,9 @@ class CoolifyDeploymentTests(unittest.TestCase):
             'apps/downloader/app/handlers/analyze.py',
             'apps/downloader/app/handlers/ingest.py',
             'apps/downloader/app/hyperframes/layer_generation.py',
-            'apps/downloader/app/hyperframes/layer_stream.py',
+            'apps/downloader/app/hyperframes/layer_response.py',
+            'apps/downloader/app/hyperframes/draft_shots.py',
+            'apps/downloader/app/hyperframes/personal_keys.py',
             'apps/downloader/app/hyperframes/metering.py',
             'apps/downloader/app/reaper.py',
             'apps/downloader/app/hyperframes/layer_modules.py',
@@ -202,7 +204,7 @@ class CoolifyDeploymentTests(unittest.TestCase):
         self.assertFalse(build_release_image.catalog_copy_only(old, new + "RUN uv sync\n"))
         changes = {catalog, build_release_image.WORKER_DOCKERFILE}
         changes.update(f"apps/downloader/app/hyperframes/{name}.py" for name in
-                       ("brief_art", "brief_planner", "brief_profiles", "layer_stream", "sound_cues"))
+                       ("brief_art", "brief_planner", "brief_profiles", "layer_response", "draft_shots", "personal_keys", "sound_cues"))
         recipe, _ = build_release_image.reuse_running_layers("worker", changes, catalog_recipe=True)
         for source in changes - {build_release_image.WORKER_DOCKERFILE}:
             self.assertIn(f"COPY {source} /work/{source}\n", recipe)

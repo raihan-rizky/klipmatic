@@ -222,3 +222,34 @@ def apply_sound_cues(document: dict, pending: list, touched: list, plan: list, p
         count += 1
         settled.append(layer_id)
     return settled
+
+
+def build_sound_plan(run, run_id, event, output, storyboard=None):
+    if run["mode"] != "scene" or not run.get("soundEffects") or run.get("soundPlan") or run.get("publishedSoundIds"):
+        return
+    requested = sync_mechanical_cues(event.get("cues"), storyboard, output["fps"])
+    prompt = run.get("prompt", "").casefold()
+    soft_pop = storyboard and ("pop lembut" in prompt or "soft pop" in prompt)
+    cues = plan_sound_cues(requested, output, storyboard, preset_group=run.get("soundGroup"),
+                           run_id=run_id)
+    if not cues and not soft_pop:
+        cues = plan_sound_cues(automatic_cues(storyboard, output["fps"]), output, storyboard, preset_group=run.get("soundGroup"),
+                               run_id=run_id)
+    if soft_pop:
+        if not any(cue["layer"]["soundId"] == "builtin:sfx:pop" for cue in cues):
+            accents = []
+            for beat in storyboard["scenes"]:
+                if beat.get("mechanism"):
+                    # Substitute a contact accent so the final stop still has a sound slot.
+                    first = min((cue for cue in requested if cue["sceneId"] == beat["id"]),
+                                key=lambda cue: cue["at"], default=None)
+                    if first is not None:
+                        first["soundId"] = "builtin:sfx:pop"
+                        continue
+                accents.append({"sceneId": beat["id"], "soundId": "builtin:sfx:pop", "at": 0})
+            cues = plan_sound_cues(accents + (requested if isinstance(requested, list) else []),
+                                   output, storyboard, run_id=run_id)
+        for cue in cues:
+            if cue["layer"]["soundId"] == "builtin:sfx:pop":
+                cue["layer"]["volume"] = .30
+    return cues

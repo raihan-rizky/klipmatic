@@ -1,10 +1,8 @@
-"""Publish the deterministic layer stream in the isolated editor smoke test."""
+"""Publish a deterministic layer draft in the isolated editor smoke test."""
 from __future__ import annotations
 
 import argparse
-import json
 import os
-import sys
 from uuid import UUID, uuid4
 
 import psycopg
@@ -12,7 +10,6 @@ from psycopg.types.json import Jsonb
 
 from app.errors import JobError
 from app.hyperframes import layer_generation
-from app.hyperframes.layer_stream import records
 from app.queue import Job, complete_job, fail_job
 
 WORKER = "staged-editor-recovery"
@@ -56,32 +53,20 @@ def fixture_records(retry):
         kind = "text" if index in titles else "shape"
         slots.append({"id": f"beat-{index:02}", "name": name, "kind": kind, "start": start, "end": start + 225})
 
-    def line(item):
-        return json.dumps(item, ensure_ascii=True) + "\n"
-
-    def chunks():
-        if not retry:
-            yield line({"type": "plan", "slots": slots})
-        for index, slot in enumerate(slots):
-            if retry and slot["id"] != MISSING:
-                continue
-            body = {"id": slot["id"], "kind": slot["kind"]}
-            if index in titles:
-                body.update(text=titles[index], x=.10, y=.17, width=.80, height=.23, size=.07, color="#eff8ff")
-            else:
-                body.update(shape="ellipse", width=.065, height=.037, opacity=.75, x=.13 + (index % 6) * .125,
-                            y=.45 + (index % 3) * .12, color=("#76d3ff", "#d2ecf5", "#e4a967")[index % 3])
-            if not retry and index == 24:
-                yield "invalid JSON\n"
-                body["x"] = 216
-            yield line({"type": "layer", "layer": body})
-            if not retry and index == 0:
-                print("first-ready", flush=True)
-                if sys.stdin.readline().strip() != "continue":
-                    raise RuntimeError("The browser did not acknowledge the first editable layer.")
-        yield line({"type": "done"})
-
-    return records(chunks())
+    response = [] if retry else [{"type": "plan", "slots": slots}]
+    for index, slot in enumerate(slots):
+        if retry and slot["id"] != MISSING:
+            continue
+        body = {"id": slot["id"], "kind": slot["kind"]}
+        if index in titles:
+            body.update(text=titles[index], x=.10, y=.17, width=.80, height=.23, size=.07, color="#eff8ff")
+        else:
+            body.update(shape="ellipse", width=.065, height=.037, opacity=.75, x=.13 + (index % 6) * .125,
+                        y=.45 + (index % 3) * .12, color=("#76d3ff", "#d2ecf5", "#e4a967")[index % 3])
+        if not retry and index == 24:
+            body["x"] = 216
+        response.append({"type": "layer", "layer": body})
+    return response
 
 
 def main():
@@ -91,7 +76,7 @@ def main():
     parser.add_argument("phase", choices=("first", "retry"))
     args = parser.parse_args()
     retry = args.phase == "retry"
-    # The staging gate supplies the deterministic stream in place of the provider call.
+    # The staging gate supplies the deterministic response in place of the provider call.
     layer_generation.hyperframe_provider = lambda: None
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
         job = fixture_job(conn, args.project, args.revision, retry)
@@ -100,7 +85,7 @@ def main():
         except JobError as error:
             conn.rollback()
             fail_job(conn, job.id, error.code, str(error), True, worker_id=WORKER, attempt=job.attempts)
-            if retry or error.code != "LAYER_STREAM_INCOMPLETE":
+            if retry or error.code != "DRAFT_VALIDATION_FAILED":
                 raise
         else:
             if not retry or not complete_job(conn, job.id, worker_id=WORKER, attempt=job.attempts):

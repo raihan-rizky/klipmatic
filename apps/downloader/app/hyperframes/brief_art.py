@@ -172,7 +172,7 @@ def element(raw, subjects, assets, fonts, *, default_font="Inter"):
     else:
         font = raw.get("font", default_font)
         align = raw.get("align", "center")
-        if font not in fonts or align not in ("left", "center", "right"):
+        if not isinstance(font, str) or font not in fonts or not isinstance(align, str) or align not in ("left", "center", "right"):
             fail("uses an unavailable font or alignment.")
         data.update(text=label(raw.get("text"), 240), font=font, weight=700, align=align,
                     size=scalar(raw.get("size", .05), .022, .28, field="text size"), color=paint(raw.get("color")))

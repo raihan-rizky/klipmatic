@@ -10,9 +10,9 @@ import pytest
 from PIL import Image
 
 from app.errors import JobError
-from app.hyperframes import reference_repair, reference_review, reference_style, swiss_grid
+from app.hyperframes import draft_shots, reference_review, reference_style, swiss_grid
 from app.hyperframes.action_direction import VisualDirectionError
-from app.hyperframes.brief_planner import brief_intent, brief_outline, compile_brief_storyboard, compile_reference_shots
+from app.hyperframes.brief_planner import brief_intent, brief_outline, compile_brief_storyboard, compile_draft_shots
 from app.hyperframes.fonts import font_manifest
 from tests.reference_market import BRIEF, OUTPUT, REQUEST, STYLE, sample_records
 
@@ -43,70 +43,6 @@ def render_answer(command, groups):
     return subprocess.CompletedProcess(command, 0, json.dumps({"id": "frames", "value": json.dumps(frames)}).encode())
 
 
-def run_review():
-    plan, scene = reference_review.candidate(sample_records(), REQUEST, EMPTY, [], FONTS, None)
-    candidates = {
-        beat["id"]: {"beat": beat, "layers": [layer for layer in scene["layers"] if layer.get("groupId") == beat["group"]["id"]]}
-        for beat in plan["scenes"]
-    }
-    state = {"outline": plan["scenes"], "approved": {}, "intent": {"mode": plan["intentMode"]}}
-    return candidates, state
-
-
-def test_reference_review_retry_reuses_the_candidate_and_reviews_once(reference_browser, monkeypatch):
-    candidates, state = run_review()
-    attempts, reviews = [], []
-
-    def render(command, *, timeout, **options):
-        folder = Path(command[3])
-        groups = json.loads((folder / "data.js").read_text().split("=", 1)[1])["groups"]
-        attempts.append((folder, groups))
-        assert timeout <= 75
-        if len(attempts) == 1:
-            raise subprocess.TimeoutExpired(command, timeout)
-        return render_answer(command, groups)
-
-    def judge(_prompt, images, *, review):
-        assert review
-        reviews.append(images)
-        return iter([{"shots": [verdict(shot) for shot in candidates]}])
-
-    monkeypatch.setattr(reference_review.subprocess, "run", render)
-    errors = {}
-    result = reference_repair.review_shots(EMPTY, state, candidates, errors, REQUEST, STYLE, [], ("ref",), judge, False)
-    assert result.keys() == candidates.keys() and not errors
-    assert len(attempts) == 2 and attempts[0][0] != attempts[1][0]
-    assert attempts[0][1] == attempts[1][1]
-    assert len(reviews) == 1 and len(reviews[0]) == 4
-
-
-def test_reference_review_isolates_a_painter_failure(reference_browser, monkeypatch, caplog):
-    candidates, state = run_review()
-    attempts, reviews = [], []
-
-    def render(command, **options):
-        groups = json.loads((Path(command[3]) / "data.js").read_text().split("=", 1)[1])["groups"]
-        attempts.append(groups)
-        if len(groups) > 1 or groups == ["scene-pasokan"]:
-            return subprocess.CompletedProcess(command, 0, b'{"id":"render-error","value":"omit this detail"}')
-        return render_answer(command, groups)
-
-    def judge(_prompt, images, *, review):
-        assert review
-        reviews.append(images)
-        return iter([{"shots": [verdict("pasar"), verdict("sepakat")]}])
-
-    monkeypatch.setattr(reference_review.subprocess, "run", render)
-    errors = {}
-    result = reference_repair.review_shots(EMPTY, state, candidates, errors, REQUEST, STYLE, [], ("ref",), judge, False)
-    assert list(result) == ["pasar", "sepakat"]
-    assert set(errors) == {"pasokan"}
-    assert len(attempts) == 4 and len(reviews[0]) == 3 and len(reviews) == 1
-    events = [record.event_fields for record in caplog.records if record.getMessage() == "style_review.render_failed"]
-    assert any(event["phase"] == "paint" and event["candidate_id"] == "pasokan" for event in events)
-    assert "omit this detail" not in caplog.text
-
-
 def test_reference_review_reports_the_browser_stage(reference_browser, monkeypatch):
     plan, scene = reference_review.candidate(sample_records(), REQUEST, EMPTY, [], FONTS, None)
 
@@ -119,80 +55,6 @@ def test_reference_review_reports_the_browser_stage(reference_browser, monkeypat
         reference_review.render_samples(scene, plan, [])
     assert failed.value.phase == "navigate"
     assert failed.value.reason == "browser_timeout" and failed.value.transient
-
-
-def test_reference_review_budget_preserves_the_usable_shot(monkeypatch):
-    candidates, state = run_review()
-    now = [10]
-    attempts = []
-
-    def render(_take, plan, _assets, *, timeout):
-        keys = [beat["id"] for beat in plan["scenes"]]
-        attempts.append((keys, timeout))
-        if len(keys) > 1:
-            now[0] += timeout
-            if len(attempts) == 1:
-                raise reference_review.ReviewRenderError("browser_timeout", "driver")
-            raise reference_review.ReviewRenderError("painter_failed", "paint")
-        if keys == ["pasar"]:
-            now[0] += timeout
-            plan["movingFramePairs"] = {"pasar": [[1, 4]]}
-            return ["sample"]
-        now[0] += timeout
-        raise reference_review.ReviewRenderError("browser_timeout", "driver")
-
-    def judge(_prompt, images, *, review):
-        assert images == ("ref", "sample") and review
-        return iter([{"shots": [verdict("pasar")]}])
-
-    monkeypatch.setattr(reference_repair, "monotonic", lambda: now[0])
-    monkeypatch.setattr(reference_review, "render_samples", render)
-    errors = {}
-    result = reference_repair.review_shots(EMPTY, state, candidates, errors, REQUEST, STYLE, [], ("ref",), judge, False)
-    assert list(result) == ["pasar"] and set(errors) == {"pasokan", "sepakat"}
-    assert [timeout for _, timeout in attempts] == [75, 75, 75, 15]
-    assert attempts[-1][0] == ["pasokan"] and now[0] == 250
-
-
-def test_isolation_keeps_artwork_feedback_when_another_shot_times_out(monkeypatch):
-    candidates, state = run_review()
-
-    def render(_take, plan, _assets, *, timeout):
-        keys = [beat["id"] for beat in plan["scenes"]]
-        if len(keys) > 1:
-            raise reference_review.ReviewRenderError("painter_failed", "paint")
-        if keys == ["pasar"]:
-            raise reference_review.ReviewRenderError("browser_timeout", "frames")
-        plan["renderErrors"] = {"pasokan": "Show the subject moving."}
-        return [None]
-
-    def judge(*args, **kwargs):
-        pytest.fail("Rejected shots have no frames for the reviewer.")
-
-    monkeypatch.setattr(reference_review, "render_samples", render)
-    errors = {}
-    eligible = {key: candidates[key] for key in ("pasar", "pasokan")}
-    result = reference_repair.review_shots(EMPTY, state, eligible, errors, REQUEST, STYLE, [], (), judge, False)
-    assert result == {}
-    assert "Retry generation" in errors["pasar"]
-    assert errors["pasokan"] == "Show the subject moving."
-
-
-def test_persistent_single_shot_browser_failure_stops_before_provider_review(monkeypatch):
-    candidates, state = run_review()
-    attempts = []
-
-    def render(_take, _plan, _assets, *, timeout):
-        attempts.append(timeout)
-        raise reference_review.ReviewRenderError("browser_unavailable", "launch")
-
-    def judge(*args, **kwargs):
-        pytest.fail("An unavailable browser cannot produce frames for the reviewer.")
-
-    monkeypatch.setattr(reference_review, "render_samples", render)
-    with pytest.raises(reference_review.ReviewRenderError, match="Retry generation") as failed:
-        reference_repair.review_shots(EMPTY, state, {"pasar": candidates["pasar"]}, {}, REQUEST, STYLE, [], (), judge, False)
-    assert len(attempts) == 2 and failed.value.phase == "launch"
 
 
 def test_reference_review_missing_runtime_is_terminal(reference_browser, monkeypatch):
@@ -231,7 +93,7 @@ def test_reference_shot_with_locked_timing_uses_default_weight(weight):
     outline = brief_outline(raw, OUTPUT, REQUEST, FONTS)
     raw[0]["weight"] = weight
     errors = {}
-    compiled = compile_reference_shots(outline, {shot["id"]: shot for shot in raw}, intent, EMPTY, [], FONTS, REQUEST, None, errors)
+    compiled = compile_draft_shots(outline, {shot["id"]: shot for shot in raw}, intent, EMPTY, [], FONTS, REQUEST, None, errors)
     group = compiled[raw[0]["id"]]["group"]
     assert not errors
     assert (group["start"], group["end"]) == (outline[0]["start"], outline[0]["end"])
@@ -334,164 +196,141 @@ def test_dimensional_references_require_geometry_even_for_a_title_brief():
                 reference_style.check_art(style, [{"elements": [{"kind": "text", "width": .7, "height": .2}]}], "typography")
 
 
-def test_worker_repairs_a_rejected_render_before_it_publishes(conn, monkeypatch):
-    from tests.test_brief_planner import run_brief
-    reviewed = []
-    def samples(doc, plan, assets, *, timeout):
-        reviewed.append(doc)
-        saved = conn.execute("select document->'layers' from hyperframe_layer_scenes").fetchone()[0]
-        assert {layer["groupId"] for layer in saved} == (set() if len(reviewed) == 1 else {"scene-pasar", "scene-sepakat"})
-        return ["sample"]*len(plan["scenes"])
-    monkeypatch.setattr(reference_review, "render_samples", samples)
-    pass_shots = [verdict(i) for i in ("pasar","pasokan","sepakat")]
-    rejected = deepcopy(pass_shots)
-    rejected[1].update(motion=False, repair="Show the second crate coming into view.")
-    replacement = sample_records()
-    replacement[1]["scenes"] = replacement[1]["scenes"][1:2]
-    responses = [sample_records(), [{"shots": rejected}], replacement, [{"shots": pass_shots[1:2]}]]
-    (doc,state), error, calls = run_brief(conn, monkeypatch, responses, request=REQUEST, output=OUTPUT)
-    assert error is None and state == "ready"
-    assert len(calls) == 4 and "second crate" in calls[2]
-    instructions, payload = calls[2].rsplit("\nInput: ", 1)
-    repair = json.loads(payload)["repair"]
-    pending, = repair["pending"]
-    first, last = repair["ready"]
-    assert pending["id"] == "pasokan"
-    assert first["id"] == "pasar" and first["before"] == "Satu peti menunggu di meja."
-    assert first["payoff"] == "Peti jeruk berpindah ke pembeli."
-    assert last["id"] == "sepakat" and last["before"] == "Pembeli dan pedagang menunggu."
-    assert first["end"] == pending["start"] and pending["end"] == last["start"]
-    assert "preceding shot's payoff" in instructions and "following shot's opening" in instructions
-    assert "open on a composed first frame" not in instructions
-    assert len(reviewed) == 2
-    assert {layer["id"]: layer for layer in doc["layers"]} == {layer["id"]: layer for layer in reviewed[-1]["layers"]}
-    saved = conn.execute("select request->'storyboardPlan' from hyperframe_layer_runs").fetchone()[0]
-    assert saved["referenceDigest"] == reference_style.catalog()[STYLE]["sourceDigest"]
-    assert [s["id"] for s in saved["visualReview"]] == ["pasar","pasokan","sepakat"]
+ENGINE_OUTPUT = {"width": 1080, "height": 1920, "duration": 30, "fps": 30}
+ENGINE_PROMPT = "cara mesin motor bekerja"
+ENGINE_REQUEST = {
+    **REQUEST, "prompt": ENGINE_PROMPT, "motionStyleId": "animation-diagram",
+    "profile": {"id": "animation-diagram", "version": 1},
+    "referenceDigest": reference_style.catalog()["animation-diagram"]["sourceDigest"],
+}
 
 
-def test_repair_context_can_resume_a_checkpoint_with_only_the_saved_action():
-    shot = {"id": "opening", "name": "Opening", "start": 0, "end": 90}
-    state = {"errors": {}, "outline": [shot], "approved": {"opening": {"beat": {"action": "Reveal the logo."}}}}
-    assert reference_repair.repair_context(state, "Finish the take.")["ready"] == [
-        {**shot, "action": "Reveal the logo."}
+def engine_records():
+    part = {"id": "piston", "name": "Piston", "kind": "shape", "x": .32, "y": .25, "width": .34,
+            "height": .38, "shape": "rectangle", "color": "#c27c27"}
+    scenes = [
+        {"id": key, "name": name, "weight": 3, "shot": "detail", "subjects": ["engine"],
+         "before": "Piston berada di silinder.", "action": "Piston mendorong poros.",
+         "payoff": "Poros memutar roda.", "captions": False, "elements": [dict(part)]}
+        for key, name in (("overview", "Susunan mesin"), ("combust", "Pembakaran"), ("cycle", "Siklus"))
     ]
+    return [{"type": "intent", "mode": "visual", "subjects": [{"id": "engine", "evidence": "mesin motor"}]},
+            {"type": "storyboard", "scenes": scenes}]
 
 
-@pytest.mark.parametrize("last_attempt_succeeds", [True, False])
-def test_worker_keeps_ready_shots_through_three_different_instance_repairs(conn, monkeypatch, last_attempt_succeeds):
+def test_still_diagram_opens_in_the_editor_after_one_response(conn, monkeypatch):
     from tests.test_brief_planner import run_brief
 
-    def pending_records(problem):
-        records = sample_records()
-        beat = records[1]["scenes"][0]
-        if problem == "rotation":
-            beat["elements"].append({"id": "turn", "kind": "shape", "name": "Trading card", "x": .1, "y": .2,
-                                     "width": .22, "height": .20, "color": "#118833",
-                                     "keyframes": [[0, 0, 0, 1, 0, 1, 1], [100, 0, 0, 1, 16, 1, 1]]})
-            beat["instances"] = [{"id": "card", "parts": ["turn"]},
-                                 {"id": "cloth", "parts": [beat["elements"][0]["id"]]}]
-            beat["instances"][0]["parts"].append(beat["elements"][1]["id"])
-        elif problem == "missing":
-            beat["instances"] = [{"id": "wrong-id", "fromScene": "somewhere"}]
-        return records
+    (doc, state), error, calls = run_brief(conn, monkeypatch, [engine_records()], request=ENGINE_REQUEST, output=ENGINE_OUTPUT)
+    assert error is None and state == "ready"
+    assert len(calls) == 1
+    assert [group["id"] for group in doc["groups"]] == ["scene-overview", "scene-combust", "scene-cycle"]
+    assert doc["groups"][0]["start"] == 0 and doc["groups"][-1]["end"] == 900
+    assert sum(layer["kind"] == "shape" for layer in doc["layers"]) == 3
 
-    monkeypatch.setattr(reference_review, "render_samples", lambda doc, plan, assets, **options: ["sample"] * len(plan["scenes"]))
-    initial = pending_records("rotation")
-    repair = pending_records("missing")
-    good = pending_records(None)
-    for records in (repair, good):
-        records[1]["scenes"] = records[1]["scenes"][:1]
-    responses = [initial, [{"shots": [verdict("pasokan"), verdict("sepakat")]}], repair, repair,
-                 good if last_attempt_succeeds else repair, [{"shots": [verdict("pasar")]}]]
-    (doc, state), error, calls = run_brief(conn, monkeypatch, responses, request=REQUEST, output=OUTPUT)
-    repairs = calls[2:5]
-    assert len(repairs) == len(set(repairs)) == 3
-    assert "translation-only" in repairs[0] and "existing instance ID" in repairs[1]
-    for prompt in repairs:
-        data = json.loads(prompt.split("Input: ")[-1])
-        assert data["brief"] == BRIEF
-        assert [shot["id"] for shot in data["repair"]["pending"]] == ["pasar"]
-        assert [shot["id"] for shot in data["repair"]["ready"]] == ["pasokan", "sepakat"]
+
+def test_optional_missing_caption_does_not_discard_renderable_art(conn, monkeypatch):
+    from tests.test_brief_planner import run_brief
+
+    records = engine_records()
+    records[1]["scenes"][0]["captions"] = True
+    (doc, state), error, calls = run_brief(conn, monkeypatch, [records], request=ENGINE_REQUEST, output=ENGINE_OUTPUT)
+    assert error is None and state == "ready"
+    assert len(calls) == 1
+    assert any(layer["id"] == "scene-overview-piston" for layer in doc["layers"])
+    assert all(layer["id"] != "scene-overview-title" for layer in doc["layers"])
+
+
+def test_malformed_font_in_one_shot_does_not_discard_its_neighbors(conn, monkeypatch):
+    from tests.test_brief_planner import run_brief
+
+    records = engine_records()
+    records[1]["scenes"][-1]["elements"][0]["font"] = []
+    (doc, state), error, calls = run_brief(conn, monkeypatch, [records], request=ENGINE_REQUEST, output=ENGINE_OUTPUT)
+    assert error is None and state == "ready" and len(calls) == 1
+    assert [group["id"] for group in doc["groups"]] == ["scene-overview", "scene-combust", "scene-cycle"]
+
+
+def test_invalid_mechanism_in_one_shot_does_not_discard_its_neighbors(conn, monkeypatch):
+    from tests.test_brief_planner import run_brief
+
+    records = engine_records()
+    records[1]["scenes"][-1].update(subjects=[], elements=[], mechanism={"type": "gears"})
+    (doc, state), error, calls = run_brief(conn, monkeypatch, [records], request=ENGINE_REQUEST, output=ENGINE_OUTPUT)
+    assert error.code == "DRAFT_VALIDATION_FAILED" and state == "failed" and len(calls) == 1
+    assert [group["id"] for group in doc["groups"]] == ["scene-overview", "scene-combust"]
+
+
+def test_unused_painting_field_does_not_prevent_rendering_a_label(conn, monkeypatch):
+    from tests.test_brief_planner import run_brief
+
+    records = engine_records()
+    records[1]["scenes"][-1]["elements"][0].update(kind="text", text="Piston", painting=None)
+    (doc, state), error, calls = run_brief(conn, monkeypatch, [records], request=ENGINE_REQUEST, output=ENGINE_OUTPUT)
+    assert error is None and state == "ready" and len(calls) == 1
+    assert any(layer["id"] == "scene-cycle-piston" and layer["kind"] == "text" for layer in doc["layers"])
+
+
+def test_draft_fallback_salvages_bad_motion_and_retry_only_fills_failed_shot(conn, monkeypatch):
+    from tests.test_brief_planner import run_brief
+
+    initial = engine_records()
+    overview, combust, cycle = initial[1]["scenes"]
+    combust["elements"][0]["keyframes"] = [[200, 0, 0, 1, 0, 1, 1]]
+    cycle["elements"][0].update(kind="image", assetId="unavailable")
+    (doc, state), error, calls = run_brief(conn, monkeypatch, [initial], request=ENGINE_REQUEST, output=ENGINE_OUTPUT)
+    assert error.code == "DRAFT_VALIDATION_FAILED" and state == "failed"
+    assert len(calls) == 1
+    assert [group["id"] for group in doc["groups"]] == ["scene-overview", "scene-combust"]
+    assert next(layer for layer in doc["layers"] if layer["id"] == "scene-combust-piston").get("keyframes") is None
     saved = conn.execute("select request->'shotRepair' from hyperframe_layer_runs").fetchone()[0]
-    assert saved["attempt"] == 3
-    assert {g["id"] for g in doc["groups"]} >= {"scene-pasokan", "scene-sepakat"}
-    if last_attempt_succeeds:
-        assert error is None and state == "ready" and len(calls) == 6
-        assert len(doc["groups"]) == 3
-    else:
-        assert error and state == "failed" and len(calls) == 5
-        assert len(doc["groups"]) == 2
-        resume_failed_shot(conn, doc, good, saved)
+    assert set(saved["approved"]) == {"overview", "combust"}
+    assert set(saved["errors"]) == {"cycle"}
+    fresh = engine_records()[1]
+    retry_shot = fresh["scenes"][-1]
+    resume_diagram_shot(conn, doc, saved, {**fresh, "scenes": [overview, retry_shot]})
 
 
-def resume_failed_shot(conn, doc, replacement, state):
+def resume_diagram_shot(conn, doc, saved, storyboard):
     from psycopg.types.json import Jsonb
     from app.hyperframes import layer_generation
     from app.queue import claim_job
 
     old, revision, project, user = conn.execute("""select r.request,r.revision_id,r.project_id,p.user_id
         from hyperframe_layer_runs r join projects p on p.id=r.project_id""").fetchone()
-    layer = next(item for item in doc["layers"] if item["groupId"] == "scene-pasokan")
-    layer["name"] = "User's edit"
+    doc["layers"][1]["name"] = "User edit"
     conn.execute("update hyperframe_layer_scenes set document=%s where revision_id=%s", (Jsonb(doc), revision))
-    new_run, = conn.execute("""insert into hyperframe_layer_runs(id,revision_id,project_id,ordinal,request)
+    run, = conn.execute("""insert into hyperframe_layer_runs(id,revision_id,project_id,ordinal,request)
         values (gen_random_uuid(),%s,%s,2,%s) returning id""",
-        (revision, project, Jsonb({**old, "shotRepair": {**state, "attempt": 0}}))).fetchone()
-    conn.execute("""insert into jobs(type,user_id,project_id,payload,max_attempts) values ('hyperframes_layers',%s,%s,%s,1)""",
-                 (user, project, Jsonb({"revision_id": str(revision), "run_id": str(new_run)})))
+        (revision, project, Jsonb({**old, "shotRepair": {**saved, "attempt": 0}}))).fetchone()
+    conn.execute("""insert into jobs(type,user_id,project_id,payload,max_attempts)
+        values ('hyperframes_layers',%s,%s,%s,1)""",
+        (user, project, Jsonb({"revision_id": str(revision), "run_id": str(run)})))
     conn.commit()
-    job = claim_job(conn, "repair-resume", ("hyperframes_layers",))
-    calls = []
+    job = claim_job(conn, "draft-retry", ("hyperframes_layers",))
+    prompts = []
 
     def provider(_key, prompt):
-        calls.append(prompt)
-        return iter([{"shots": [verdict("pasar")]}] if len(calls) > 1 else replacement)
+        prompts.append(prompt)
+        return [storyboard]
 
     layer_generation.generate_layers(conn, job, None, call=provider)
-    assert len(calls) == 2 and "Continue the saved generation" in calls[0]
-    assert [shot["id"] for shot in json.loads(calls[0].split("Input: ")[-1])["repair"]["pending"]] == ["pasar"]
+    assert len(prompts) == 1
+    pending, = json.loads(prompts[0].split("Input: ")[-1])["repair"]["pending"]
+    assert pending["id"] == "cycle"
     repaired, status = conn.execute("select document,state from hyperframe_layer_scenes").fetchone()
     assert status == "ready"
-    assert [item for item in repaired["layers"] if item["groupId"] != "scene-pasar"] == doc["layers"]
-    assert repaired["groups"][1:] == doc["groups"]
+    assert repaired["layers"][:len(doc["layers"])] == doc["layers"]
+    assert [g["id"] for g in repaired["groups"]] == ["scene-overview", "scene-combust", "scene-cycle"]
+    assert (repaired["groups"][-1]["start"], repaired["groups"][-1]["end"]) == (pending["start"], pending["end"])
 
 
-@pytest.mark.parametrize("consent,styled,allowed", [(False, True, False), (True, False, False), (True, True, True)])
-def test_personal_film_review_requires_consent_and_a_styled_dispatched_run(conn, consent, styled, allowed):
-    from psycopg.types.json import Jsonb
-    from app.errors import JobError
-    from app.hyperframes.metering import reserve_call
-    from app.queue import claim_job
-    user, = conn.execute("insert into auth.users(email) values ('styles@example.test') returning id").fetchone()
-    conn.execute("insert into profiles(user_id) values(%s)", (user,))
-    project, = conn.execute("insert into projects(user_id,kind,title) values(%s,'hyperframes','Market') returning id", (user,)).fetchone()
-    conn.execute("insert into hyperframe_projects(project_id) values(%s)", (project,))
-    revision, = conn.execute("insert into hyperframe_revisions(project_id,number,input) values(%s,1,'{}') returning id", (project,)).fetchone()
-    conn.execute("insert into hyperframe_layer_scenes(project_id,revision_id,document) values(%s,%s,%s)",
-                 (project, revision, Jsonb(EMPTY)))
-    grant, = conn.execute("""insert into video_key_actions(id,owner_id,provider,model,endpoint,expires_at,allow_style_review)
-        values(gen_random_uuid(),%s,'gemini','fixture','https://example.test',now()+interval '5 minutes',%s) returning id""",
-        (user, consent)).fetchone()
-    conn.execute("select set_config('klipmatic.video_key',%s,true)", (str(grant),))
-    run, = conn.execute("""insert into hyperframe_layer_runs(id,project_id,revision_id,ordinal,request)
-        values(gen_random_uuid(),%s,%s,1,%s) returning id""", (project, revision, Jsonb(REQUEST if styled else {"mode":"scene"}))).fetchone()
-    conn.execute("insert into jobs(type,user_id,project_id,payload) values('hyperframes_layers',%s,%s,%s)",
-                 (user, project, Jsonb({"run_id": str(run), "revision_id": str(revision)})))
-    conn.commit()
-    job = claim_job(conn, "review-test", ("hyperframes_layers",))
-    conn.execute("update hyperframe_layer_runs set status='running' where id=%s", (run,))
-    conn.commit()
-    def denied():
-        with pytest.raises(JobError) as red:
-            reserve_call(conn, job, "check", personal=True, review=True, image_count=2)
-        assert red.value.code == "KEY_REQUIRED"
-    denied()
-    reserve_call(conn, job, "create", personal=True, image_count=1)
-    if allowed:
-        assert reserve_call(conn, job, "check", personal=True, review=True, image_count=2)[1] == 2048
-    denied()
-    assert conn.execute("select count(*) from generation_calls where run_id=%s", (run,)).fetchone()[0] == 1 + allowed
+def test_repair_context_can_resume_a_checkpoint_with_only_the_saved_action():
+    shot = {"id": "opening", "name": "Opening", "start": 0, "end": 90}
+    state = {"errors": {}, "outline": [shot], "approved": {"opening": {"beat": {"action": "Reveal the logo."}}}}
+    assert draft_shots.repair_context(state, "Finish the take.")["ready"] == [
+        {**shot, "action": "Reveal the logo."}
+    ]
 
 
 def test_reference_opening_keeps_a_subject_in_step_with_its_painted_joint():
@@ -550,18 +389,11 @@ def test_swiss_wordmark_uses_the_grid_and_moving_ink_instead_of_tiny_accents(con
         "titleRole": "primary", "captions": False, "elements": [small_square, small_rule, title],
     }]}
     request = {**REQUEST, "prompt": "Klipmatic", "profile": {"id": swiss_grid.STYLE_ID, "version": 1}}
-    samples = []
-
-    def render(document, plan, assets, *, timeout):
-        samples.append(document)
-        return ["frame strip"] * len(plan["scenes"])
-
-    monkeypatch.setattr(reference_review, "render_samples", render)
+    monkeypatch.setattr(reference_review, "render_samples", lambda *_: pytest.fail("Draft publication called visual review"))
     (doc, state), error, calls = run_brief(conn, monkeypatch, [[opening, storyboard, {"type": "done"}]],
                                          request=request, output=OUTPUT)
     assert error is None and state == "ready"
     assert calls == []
-    assert doc["layers"] == samples[0]["layers"]
     assert len(doc["groups"]) >= 4 and doc["groups"][-1]["end"] == 450
     titles = [layer for layer in doc["layers"] if layer["kind"] == "text"]
     assert len(titles) == len(doc["groups"]) and all(layer["text"] == "Klipmatic" and layer["size"] >= .1 for layer in titles)

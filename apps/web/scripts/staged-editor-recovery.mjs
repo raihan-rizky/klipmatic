@@ -9,22 +9,16 @@ function workerFixture(fixture, phase) {
   const python = process.env.KLIPMATIC_FIXTURE_PYTHON
   const child = spawn(python || 'uv', [...(python ? [] : ['run', '--no-sync', 'python']),
     '-m', 'scripts.stage_layer_recovery', fixture.projectId, fixture.revisionId, phase], {
-    cwd: process.env.KLIPMATIC_FIXTURE_CWD, stdio: ['pipe', 'pipe', 'pipe'],
+    cwd: process.env.KLIPMATIC_FIXTURE_CWD, stdio: ['ignore', 'ignore', 'pipe'],
   })
-  let output = '', error = '', wake
-  const first = new Promise(resolve => { wake = resolve })
-  child.stdout.on('data', chunk => {
-    output += chunk
-    if (output.includes('first-ready')) wake()
-  })
+  let error = ''
   child.stderr.on('data', chunk => { error = (error + chunk).slice(-6000) })
   const done = new Promise((resolve, reject) => {
     child.once('error', reject)
     child.once('close', code => code === 0 ? resolve() : reject(new Error('Fixture worker failed. ' + error)))
   })
   void done.catch(() => {})
-  return { first: phase === 'first' ? Promise.race([first, done.then(() => { if (!output.includes('first-ready')) throw new Error('First layer was never published.') })]) : done,
-    done, resume: () => child.stdin.end('continue\n'), close: () => { if (child.exitCode === null) child.kill() } }
+  return { done, close: () => { if (child.exitCode === null) child.kill() } }
 }
 
 export async function exerciseEditorRecovery(browser, origin, cookies, db) {
@@ -152,13 +146,9 @@ export async function exerciseEditorRecovery(browser, origin, cookies, db) {
     const api = `/api/hyperframes/projects/${fixture.projectId}/revisions/${fixture.revisionId}/layers`
     await page.goto(url.href, { waitUntil: 'domcontentloaded' })
     first = workerFixture(fixture, 'first')
-    await first.first
+    await first.done
     await page.waitForSelector(readySelector('beat-00'))
     const firstEditableAt = await page.evaluate(() => performance.timeOrigin + performance.now())
-    await page.waitForSelector('[data-layer-id="beat-47"]')
-    if (await page.$(readySelector('beat-47'))) throw new Error('The fixture tail was already settled when the first layer arrived.')
-    first.resume()
-    await first.done
     const [checkpoint] = await db`select a.queued_at,a.first_layer_at from hyperframe_layer_run_attempts a
       join hyperframe_layer_runs r on r.id=a.run_id where r.revision_id=${fixture.revisionId} and a.attempt=1`
     if (!checkpoint?.first_layer_at || firstEditableAt < checkpoint.first_layer_at.getTime()) {

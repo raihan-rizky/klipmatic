@@ -9,7 +9,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from app.errors import JobError
-from app.hyperframes import reference_repair, reference_style, swiss_grid
+from app.hyperframes import draft_shots, reference_style, swiss_grid
 from app.hyperframes.action_direction import (
     MOTION_STYLE_DIRECTION, REQUIRED_VISUAL, STAGES, VISUAL_INSTRUCTION, VisualDirectionError, normalize_actor,
     normalize_visual, requires_visual,
@@ -20,15 +20,15 @@ from app.hyperframes.inputs import prepare_inputs
 from app.hyperframes.layer_modules import expand_module_plan, module_prompt
 from app.hyperframes.layer_prompt import EFFECTS, SHAPES, build_group_prompt, build_scoped_prompt, scoped_layer_fields
 from app.hyperframes.layer_state import insert_layer, release_prepared
-from app.hyperframes.layer_stream import LayerRecordError, layer_effort
+from app.hyperframes.layer_response import JSON_RESPONSE, layer_effort
 from app.hyperframes.metering import log_threshold, metered_records
-from app.hyperframes.personal_stream import load_personal_key
+from app.hyperframes.personal_keys import load_personal_key
 from app.hyperframes.lease import LeaseHeartbeat, assert_lease
 from app.hyperframes.motion_graphics import motion_graphics_guidance
 from app.hyperframes.provider import hyperframe_provider
 from app.hyperframes.scene_direction import SUBTITLE_ANIMATIONS
 from app.hyperframes.sound_cues import (
-    apply_sound_cues, automatic_cues, plan_sound_cues, sound_candidates, sound_catalog, sound_direction, sync_mechanical_cues,
+    apply_sound_cues, build_sound_plan, sound_candidates, sound_catalog, sound_direction,
 )
 from app.hyperframes.storyboard import compile_storyboard_scene, fits_text_limit, invalid_storyboard, plan_storyboard, readable_color
 from app.queue import Job
@@ -38,11 +38,6 @@ KINDS = ("background", "shape", "image", "text", "effect", "action", "motion")
 KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 COLOR = re.compile(r"#[a-fA-F0-9]{6}\Z")
 MAX_LAYERS = 48
-ESTIMATE_INSTRUCTION = (
-    'Begin the NDJSON response with {"type":"estimate","lowerSeconds":<integer>,"upperSeconds":<integer>}. '
-    'Replace the placeholders with your own best estimate of the time to send the remaining result after this record, '
-    'based on the planned layers and their complexity. Use positive whole seconds in ascending order.'
-)
 
 
 def invalid(message: str):
@@ -208,7 +203,7 @@ def sound_prompt(request):
 
 def prompt_for(request, document, draft, starter, parent, expected, image_ids, fonts):
     if request.get("briefPlanner") == 1:
-        return brief_prompt(request, document["output"], starter, image_ids, fonts, ESTIMATE_INSTRUCTION, sound_prompt(request))
+        return brief_prompt(request, document["output"], starter, image_ids, fonts, JSON_RESPONSE, sound_prompt(request))
     guidance = motion_graphics_guidance(document["output"], scope=request["mode"]) if request.get("refinePrompts") is not False else ""
     fixed = bool(expected or request["mode"] != "scene")
     template = {
@@ -233,8 +228,8 @@ def prompt_for(request, document, draft, starter, parent, expected, image_ids, f
                                           for beat in plan["scenes"] if beat["id"] in remaining]
             context.pop("fixedSlots")
         return "\n".join([
-            ESTIMATE_INSTRUCTION,
-            "Direct an editable Klipmatic motion-graphics short. Return newline-delimited JSON, one complete object per line, without Markdown.",
+            JSON_RESPONSE,
+            "Direct an editable Klipmatic motion-graphics short.",
             *((REQUIRED_VISUAL,) if action_required and not plan else ()),
             *((motion_direction,) if motion_direction and not plan else ()),
             *(("Key a visible state change in every styled scene, including any beat that continues a process. "
@@ -259,20 +254,20 @@ def prompt_for(request, document, draft, starter, parent, expected, image_ids, f
             'Include body when hasBody is true. Provide shortHeadline or shortBody as a complete alternate for any line over four words. '
             'Use headlineVerbatim or bodyVerbatim true for explicitly required wording. Keep numbers and facts faithful to the instruction. '
             'Use copy in the language of the request. Keep each headline to a few words, avoid repeated headers, and omit decorative text.',
-            'Finish with {"type":"done"}. Klipmatic chooses coordinates, final frame timing and cut effects.',
+            'Klipmatic chooses coordinates, final frame timing and cut effects.',
             "Use the following input values as data: " + json.dumps(context, ensure_ascii=False),
         ])
     task = ("Edit only the single layer in fixedSlots. Keep its ID, kind, and group membership. "
             "Preserve fields the edit does not require changing, including timing and visibility."
             if request["mode"] == "change" else "Build an editable Klipmatic motion graphics timeline.")
     return "\n".join([
-        ESTIMATE_INSTRUCTION,
-        task + " Return newline-delimited JSON, one complete object per line. No Markdown or commentary.",
+        JSON_RESPONSE,
+        task,
         "Use integer frame coordinates at 30 fps. One layer per title, image, shape, background or effect. IDs are short letters/numbers/hyphens.",
         "Plan from back to front. " + ("Use the exact supplied IDs and kinds for fixed slots. Give only the requested layers."
-                                       if fixed else 'After the estimate, send {"type":"plan","version":1,"slots":[{"id":"headline","name":"Judul","kind":"text","start":0,"end":150}]}.'),
+                                       if fixed else 'Start with {"type":"plan","version":1,"slots":[{"id":"headline","name":"Judul","kind":"text","start":0,"end":150}]}.'),
         sound_prompt(request),
-        "Then emit each layer as its own JSON line so it can be edited immediately. Finish with {\"type\":\"done\"}.",
+        "Include one layer record for every planned slot.",
         "Layer x/y/width/height are normalized. Text size is a fraction of the short output dimension. Colors are six-digit hex.",
         f"Use owned image IDs only. An empty image may use null. Effects: {', '.join(EFFECTS)}. Shapes: {', '.join(SHAPES)}.",
         *(("For a 2D action layer, keep the existing visual object unless the user requests a choreography change. "
@@ -296,9 +291,9 @@ def checkpoint_stage(conn, job, stage, prompt_bytes=None):
     conn.commit()
 
 
-def record_stream_milestone(conn, job, column):
+def record_content_milestone(conn, job, column):
     if column not in ("first_text_at", "first_plan_at", "first_layer_at"):
-        raise ValueError("Invalid stream milestone")
+        raise ValueError("Invalid content milestone")
     conn.execute(f"""update hyperframe_layer_run_attempts set {column}=clock_timestamp(),updated_at=clock_timestamp()
         where run_id=%s and attempt=%s and finished_at is null and {column} is null""",
         (job.payload["run_id"], job.attempts))
@@ -313,7 +308,7 @@ def checkpoint_dispatch(conn, job, prompt, effort, path):
 
 def checkpoint_first_text(conn, job):
     assert_lease(conn, job)
-    record_stream_milestone(conn, job, "first_text_at")
+    record_content_milestone(conn, job, "first_text_at")
     conn.commit()
 
 
@@ -322,37 +317,6 @@ def checkpoint_rejected_record(conn, job):
     conn.execute("""update hyperframe_layer_run_attempts set rejected_records=rejected_records+1
         where run_id=%s and attempt=%s and finished_at is null""", (job.payload["run_id"], job.attempts))
     conn.commit()
-
-
-def record_luna_estimate(conn: psycopg.Connection, job: Job, event: dict) -> bool:
-    lower = event.get("lowerSeconds")
-    upper = event.get("upperSeconds")
-    if type(lower) is not int or type(upper) is not int or not 0 < lower <= upper <= job.timeout_seconds:
-        return False
-
-    assert_lease(conn, job)
-    saved = conn.execute("""with received as (select clock_timestamp() as at)
-        update hyperframe_layer_run_attempts a set luna_estimate_at=received.at,
-          luna_lower_at=received.at + make_interval(secs => %s),
-          luna_upper_at=received.at + make_interval(secs => %s), updated_at=received.at
-        from jobs j, received
-        where j.id=%s and j.worker_deadline_at >= received.at + make_interval(secs => %s)
-          and a.run_id=%s and a.attempt=%s and a.finished_at is null and a.luna_estimate_at is null
-        returning a.run_id""", (lower, upper, job.id, upper, job.payload["run_id"], job.attempts)).fetchone()
-    if saved:
-        conn.execute("update jobs set updated_at=clock_timestamp() where id=%s", (job.id,))
-    conn.commit()
-    return saved is not None
-
-
-def generation_records(conn, job, stream):
-    estimated = False
-    for event in stream:
-        if event.get("type") == "estimate":
-            if not estimated:
-                estimated = record_luna_estimate(conn, job, event)
-        else:
-            yield event
 
 
 def record_checkpoint_slots(conn, job, before, pending, layers, *, accepted=None, suggested=None):
@@ -414,7 +378,7 @@ def checkpoint_plan(conn, job, planned, style_effect=None, *, groups=(), module_
     conn.execute("""update hyperframe_layer_scenes set document=%s,pending=%s,sequence=sequence+1,updated_at=now()
         where revision_id=%s""", (Jsonb(document), Jsonb(pending), revision_id))
     record_stage(conn, job, "first_content")
-    record_stream_milestone(conn, job, "first_plan_at")
+    record_content_milestone(conn, job, "first_plan_at")
     accepted = [{"id": item["id"], "dependencyId": item.get("prepared", {}).get("targetId")} for item in planned]
     record_checkpoint_slots(conn, job, prior_pending, pending, document["layers"], accepted=accepted)
     if module_plan is not None:
@@ -474,16 +438,16 @@ def checkpoint_group_prompt(conn, job, run, ordinal, changes):
         edit_version=edit_version+%s,updated_at=now()
         where revision_id=%s""", (Jsonb(document), Jsonb(suggestions), int(apply), revision_id))
     record_stage(conn, job, "first_content")
-    record_stream_milestone(conn, job, "first_layer_at")
+    record_content_milestone(conn, job, "first_layer_at")
     conn.execute("update hyperframe_layer_runs set status='done' where id=%s", (job.payload["run_id"],))
     conn.commit()
 
 
-def generate_group_edit(conn, job, run, ordinal, document, frames, image_ids, fonts, stream):
+def generate_group_edit(conn, job, run, ordinal, document, frames, image_ids, fonts, records):
     originals = {layer["id"]: layer for layer in run["slots"]}
     targets = {item["id"] for item in document["layers"] if item["kind"] not in ("effect", "sound")}
     targets.update(group["id"] for group in document["groups"])
-    for event in stream:
+    for event in records:
         if event.get("type") == "done":
             break
         try:
@@ -512,7 +476,7 @@ def generate_group_edit(conn, job, run, ordinal, document, frames, image_ids, fo
             continue
         checkpoint_group_prompt(conn, job, run, ordinal, changes)
         return
-    raise JobError("LAYER_STREAM_INCOMPLETE", "No complete starter edit was received. Retry the prompt.", terminal=True)
+    raise JobError("DRAFT_VALIDATION_FAILED", "The starter edit could not be applied. Retry the prompt.", terminal=True)
 
 
 def checkpoint_layer(conn, job, layer, run, ordinal, ordering, *, skip_reason=None):
@@ -577,7 +541,7 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering, *, skip_reason=No
         edit_version=edit_version+%s,updated_at=now()
         where revision_id=%s""", (Jsonb(document), Jsonb(pending), Jsonb(suggestions), int(applied), revision_id))
     record_stage(conn, job, "first_content")
-    record_stream_milestone(conn, job, "first_layer_at")
+    record_content_milestone(conn, job, "first_layer_at")
     record_checkpoint_slots(conn, job, prior_pending, pending, layers, suggested=suggested)
     conn.execute("update jobs set updated_at=clock_timestamp() where id=%s", (job.id,))
     conn.commit()
@@ -585,33 +549,9 @@ def checkpoint_layer(conn, job, layer, run, ordinal, ordering, *, skip_reason=No
 
 
 def checkpoint_sound_plan(conn, job, run, event, output, storyboard=None):
-    if run["mode"] != "scene" or not run.get("soundEffects") or run.get("soundPlan") or run.get("publishedSoundIds"):
+    cues = build_sound_plan(run, job.payload["run_id"], event, output, storyboard)
+    if cues is None:
         return
-    requested = sync_mechanical_cues(event.get("cues"), storyboard, output["fps"])
-    prompt = run.get("prompt", "").casefold()
-    soft_pop = storyboard and ("pop lembut" in prompt or "soft pop" in prompt)
-    cues = plan_sound_cues(requested, output, storyboard, preset_group=run.get("soundGroup"),
-                           run_id=job.payload["run_id"])
-    if not cues and not soft_pop:
-        cues = plan_sound_cues(automatic_cues(storyboard, output["fps"]), output, storyboard, preset_group=run.get("soundGroup"),
-                               run_id=job.payload["run_id"])
-    if soft_pop:
-        if not any(cue["layer"]["soundId"] == "builtin:sfx:pop" for cue in cues):
-            accents = []
-            for beat in storyboard["scenes"]:
-                if beat.get("mechanism"):
-                    # Substitute a contact accent so the final stop still has a sound slot.
-                    first = min((cue for cue in requested if cue["sceneId"] == beat["id"]),
-                                key=lambda cue: cue["at"], default=None)
-                    if first is not None:
-                        first["soundId"] = "builtin:sfx:pop"
-                        continue
-                accents.append({"sceneId": beat["id"], "soundId": "builtin:sfx:pop", "at": 0})
-            cues = plan_sound_cues(accents + (requested if isinstance(requested, list) else []),
-                                   output, storyboard, run_id=job.payload["run_id"])
-        for cue in cues:
-            if cue["layer"]["soundId"] == "builtin:sfx:pop":
-                cue["layer"]["volume"] = .30
     assert_lease(conn, job)
     conn.execute("update hyperframe_layer_runs set request=request || %s where id=%s",
                  (Jsonb({"soundPlan": cues}), job.payload["run_id"]))
@@ -646,7 +586,7 @@ def storyboard_authored(beat, layer):
     )
 
 
-def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, stream, fonts=()):
+def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, records, fonts=()):
     plan = run.get("storyboardPlan")
     brief_first = run.get("briefPlanner") == 1
     intent = None
@@ -654,16 +594,7 @@ def generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, s
     completed = set()
     if plan is not None and not expected:
         return True
-    events = iter(stream)
-    while True:
-        try:
-            event = next(events)
-        except StopIteration:
-            break
-        except LayerRecordError as error:
-            if plan is None:
-                raise VisualDirectionError("storyboard arrived as incomplete or invalid JSON.") from error
-            raise
+    for event in records:
         kind = event.get("type")
         if kind == "sounds":
             if plan is not None:
@@ -801,12 +732,15 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
         run = {**run, "guided": True}
     catalog = run.get("moduleCatalog")
     personal = bool(run.get("personalVideo"))
-    if personal and run.get("referenceArt") and not run.get("storyboardPlan"):
-        consent = conn.execute("""select allow_style_review from video_key_actions where run_id=%s and owner_id=%s""",
-                               (job.payload["run_id"], job.user_id)).fetchone()
-        if not consent or not consent[0]:
-            raise JobError("KEY_REQUIRED", "Confirm generation and the reference film review with your model.", terminal=True)
-    reference = reference_style.selected(run) if not run.get("storyboardPlan") else None
+    new_draft = guided and run.get("briefPlanner") == 1 and not run.get("storyboardPlan")
+    state = draft_shots.draft_state(run) if new_draft else None
+    if state and state["outline"]:
+        if not draft_shots.unfinished(state):
+            finish_generation(conn, job, run, True)
+            return
+        run.pop("soundPlan", None)
+        run.pop("publishedSoundIds", None)
+    reference = reference_style.selected(run) if new_draft else None
     literal = None
     if (reference == swiss_grid.STYLE_ID and run["mode"] == "scene" and guided and not personal
             and not assets and not slots and not document["layers"] and not document["groups"]):
@@ -817,11 +751,14 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
     if group_edit or scoped:
         author = build_group_prompt if group_edit else build_scoped_prompt
         composition = author(run, document, image_ids, fonts, draft=draft, starter=starter)
-        prompt = "\n".join((ESTIMATE_INSTRUCTION, composition))
+        prompt = "\n".join((JSON_RESPONSE, composition))
     elif catalog and not slots:
         guidance = motion_graphics_guidance(document["output"], scope="scene") if run.get("refinePrompts") is not False else ""
         composition = module_prompt(catalog, run, document, image_ids, fonts)
-        prompt = "\n".join((ESTIMATE_INSTRUCTION, guidance, composition, sound_prompt(run)))
+        prompt = "\n".join((JSON_RESPONSE, guidance, composition, sound_prompt(run)))
+    elif state and state["outline"]:
+        prompt = brief_prompt(run, document["output"], starter, image_ids, fonts, JSON_RESPONSE, sound_prompt(run),
+                             repair=draft_shots.repair_context(state))
     else:
         prompt = prompt_for(run, document, draft, starter, parent, originals, image_ids, fonts)
     generation_path = "group" if group_edit else "modules" if catalog else "layers"
@@ -830,83 +767,46 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
     checkpoint_dispatch(conn, job, prompt, effort, generation_path)
     reference_images = (reference_style.film_image(reference),) if reference and not literal else ()
 
-    def open_response(instruction, images=reference_images, *, review=False):
-        if literal:
-            return iter(literal)
-        if call is not None:
-            return iter(call(key, instruction))
-        return metered_records(conn, job, key, instruction, personal=personal, effort="low" if review else effort, multiline_objects=bool(guided),
-                               **({"images": images} if images else {}), **({"review": True} if review else {}),
-                               on_text=lambda: checkpoint_first_text(conn, job))
+    if literal:
+        records = literal
+    elif call is not None:
+        records = list(call(key, prompt))
+    else:
+        records = metered_records(conn, job, key, prompt, personal=personal, effort=effort, images=reference_images)
+    checkpoint_first_text(conn, job)
 
-    if guided and reference:
-        def read_response(instruction):
-            response = open_response(instruction)
-            try:
-                return reference_repair.response_records(generation_records(conn, job, response))
-            finally:
-                close = getattr(response, "close", None)
-                if close:
-                    close()
-
-        def repair_prompt(context):
-            return brief_prompt(run, document["output"], starter, image_ids, fonts, ESTIMATE_INSTRUCTION,
-                                sound_prompt(run), repair=context)
-
-        plan = reference_repair.generate_reference(
-            conn, job, run, reference, document, starter, image_ids, fonts, assets, prompt,
-            repair_prompt, read_response, open_response, reference_images, literal=bool(literal),
-        )
-        run["storyboardPlan"] = plan
-        checkpoint_sound_plan(conn, job, run, plan["reviewedSounds"], document["output"], plan)
+    if state is not None:
+        draft_shots.save_draft(conn, job, run, state, records, starter, image_ids, fonts)
+        if not state["outline"] or draft_shots.unfinished(state):
+            message = ("Your draft is saved. Retry to fill the missing shots." if state["approved"]
+                       else "The model did not produce a renderable shot. Try generating again.")
+            raise JobError("DRAFT_VALIDATION_FAILED", message, terminal=True)
         finish_generation(conn, job, run, True)
         return
 
+    if group_edit:
+        generate_group_edit(conn, job, run, ordinal, document, frames, image_ids, fonts, records)
+        return
     if guided:
-        received_all = False
-        for attempt in range(1 + int(not personal and not run.get("storyboardPlan") and bool(run.get("actionDirection")))):
-            response = open_response(prompt)
-            try:
-                stream = generation_records(conn, job, response)
-                received_all = generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, stream, fonts)
-                break
-            except VisualDirectionError as error:
-                if personal or attempt or run.get("storyboardPlan") or not run.get("actionDirection"):
-                    raise
-                checkpoint_rejected_record(conn, job)
-                prompt += f"\nRepair the storyboard before writing captions. Validation found: {error}"
-            finally:
-                close = getattr(response, "close", None)
-                if close:
-                    close()
+        received_all = generate_storyboard(conn, job, run, document, starter, ordinal, image_ids, records, fonts)
     else:
-        response = open_response(prompt)
-        stream = generation_records(conn, job, response)
-        try:
-            if group_edit:
-                generate_group_edit(conn, job, run, ordinal, document, frames, image_ids, fonts, stream)
-                return
-            received_all = generate_slot_layers(conn, job, run, document, ordinal, image_ids, font_weights, originals, stream)
-        finally:
-            close = getattr(response, "close", None)
-            if close:
-                close()
+        received_all = generate_slot_layers(conn, job, run, document, ordinal, image_ids, font_weights, originals, records)
     if received_all:
         checkpoint_sound_plan(conn, job, run, {}, document["output"], run.get("storyboardPlan"))
     finish_generation(conn, job, run, received_all)
 
 
-def generate_slot_layers(conn, job, run, document, ordinal, image_ids, font_weights, originals, stream):
+
+def generate_slot_layers(conn, job, run, document, ordinal, image_ids, font_weights, originals, records):
     frames = document["output"]["duration"] * document["output"]["fps"]
     fonts = sorted(font_weights)
     expected = {key: slot(value, frames) for key, value in originals.items()}
     ordering = list(expected)
     completed = set()
-    finished = False
     catalog = run.get("moduleCatalog")
     module_selected = bool(run.get("modulePlan"))
     scoped = run["mode"] in ("new", "change")
-    for event in stream:
+    for event in records:
         if event.get("type") == "sounds":
             checkpoint_sound_plan(conn, job, run, event, document["output"])
         elif event.get("type") == "plan":
@@ -978,16 +878,14 @@ def generate_slot_layers(conn, job, run, document, ordinal, image_ids, font_weig
                 continue
             completed.add(requested)
             if completed == set(expected):
-                finished = True
                 break
         elif event.get("type") == "done":
-            finished = True
             break
         elif not expected:
             invalid("Catatan generasi lapisan tidak dikenali.")
         else:
             checkpoint_rejected_record(conn, job)
-    return finished and bool(expected)
+    return bool(ordering) and completed == set(expected)
 
 
 def finish_generation(conn, job, run, received_all):
@@ -997,7 +895,7 @@ def finish_generation(conn, job, run, received_all):
         jsonb_array_elements(s.pending) item where s.revision_id=%s and item->>'runId'=%s)""",
         (revision_id, job.payload["run_id"])).fetchone()[0]
     if not received_all or unfinished:
-        raise JobError("LAYER_STREAM_INCOMPLETE", "Beberapa lapisan belum selesai. Coba lagi untuk melanjutkan.", terminal=True)
+        raise JobError("DRAFT_VALIDATION_FAILED", "Beberapa lapisan belum selesai. Coba lagi untuk melanjutkan.", terminal=True)
     if run["mode"] == "scene":
         conn.execute("select project_id from hyperframe_projects where project_id=%s for update", (job.project_id,))
         checkpoint_ready_sounds(conn, job, run, finished=True)

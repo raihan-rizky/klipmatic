@@ -25,7 +25,7 @@ def module_prompt(catalog, request, document, image_ids, fonts):
             "currentLayers": carried, "currentGroups": document["groups"], "ownedImages": image_ids, "fonts": fonts}
     return "\n".join((
         "Compose an editable motion-graphics timeline using a short sequence of supplied modules.",
-        'After the estimate, send {"type":"plan","modules":[{"id":"hook","module":"kinetic-title","start":0,"end":120}]}.',
+        'Start with {"type":"plan","modules":[{"id":"hook","module":"kinetic-title","start":0,"end":120}]}.',
         "Use unique lowercase instance IDs (up to 28 characters). Place each beat as an integer frame range at 30 fps.",
         "Leave existing layers and groups intact. Use overlays where beats overlap.",
         "A diagram-callout may specify attachTo with another module instance ID or an existing group ID.",
@@ -34,7 +34,6 @@ def module_prompt(catalog, request, document, image_ids, fonts):
         "The layer ID is m-<instance ID>-<fill name>. Only emit the specified text fills. Do not invent numerical facts.",
         'If the modules cannot express the request, use {"type":"plan","slots":[{"id":"headline","kind":"text","name":"Title","start":0,"end":120}]} instead.',
         "For this freeform plan emit one layer record for each slot. Use normalized x/y/width/height and fractional text size, owned image IDs and six-digit hex colors.",
-        'Finish with {"type":"done"}. Return newline-delimited JSON without Markdown or code.',
         json.dumps(data, ensure_ascii=False, separators=(",", ":")),
     ))
 

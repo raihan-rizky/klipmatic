@@ -642,7 +642,7 @@ export function LayerBoard({ ownerId, projectId, revisionId, draft, generationEn
         await layerCommand(editor.path + '/resume', {})
         await editor.refresh()
       })}>Retry with Luna</button>
-      <PersonalVideoButton styleReview={!!referenceStyleId(draft)} label="Retry with my key" onConfirm={fundingId => void perform(async () => {
+      <PersonalVideoButton styleReference={!!referenceStyleId(draft)} label="Retry with my key" onConfirm={fundingId => void perform(async () => {
         await layerCommand(editor.path + '/resume',{fundingId}); await editor.refresh()
       })} />
     </div>}
