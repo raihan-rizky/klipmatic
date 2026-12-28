@@ -20,12 +20,13 @@ const cards = [
 ]
 export interface StarterChoices { assetId?: string; targetId?: string }
 
-export default function LayerStyleBrowser({ output, onClose, onChoose, onInsert, returnFocus, images = {}, targets = [] }: {
+export default function LayerStyleBrowser({ output, onClose, onChoose, onInsert, returnFocus, images = {}, targets = [], standalone = false }: {
   output: OutputSettings; onClose: () => void
   returnFocus: RefObject<HTMLButtonElement | null>
   images?: Record<string, string>; targets?: Array<{ id: string; name: string; kind: LayerKind | 'group' }>
-  onChoose: (id: string, presentation: Presentation) => void
+  onChoose?: (id: string, presentation: Presentation) => void
   onInsert: (id: string, presentation: Presentation, options: StarterChoices) => void
+  standalone?: boolean
 }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<keyof typeof filters>('all')
@@ -41,7 +42,7 @@ export default function LayerStyleBrowser({ output, onClose, onChoose, onInsert,
   const end = Math.min(output.fps * 4, output.duration * output.fps - 1)
   const card = cards.find(item => item.id === selected)!
   const style = findLayerStyle(selected)
-  const targeted = Boolean(style?.effect && style.effect !== 'grain')
+  const targeted = !standalone && Boolean(style?.effect && style.effect !== 'grain')
   const choices = targets.filter(item => style?.effect !== 'rise' && style?.effect !== 'focus' || item.kind === 'text')
   const sample = useMemo(() => {
     const base = createComposition(output)
@@ -123,8 +124,8 @@ export default function LayerStyleBrowser({ output, onClose, onChoose, onInsert,
           </section>
         </div>
         <footer className={styles.actions}>
-          {style && <button type="button" className={styles.button} onClick={() => { onChoose(selected, presentation); onClose() }}>Use as project style</button>}
-          <button type="button" className={styles.primary} disabled={targeted && !choices.some(item => item.id === targetId)}
+          {style && onChoose && <button type="button" className={styles.button} onClick={() => { onChoose(selected, presentation); onClose() }}>Use as project style</button>}
+          <button type="button" className={styles.primary} disabled={(targeted && !choices.some(item => item.id === targetId)) || (standalone && selected === 'image' && !images[assetId])}
             onClick={() => { onInsert(selected, presentation, { assetId: assetId || undefined, targetId: targetId || undefined }); onClose() }}>Add to timeline</button>
         </footer>
       </Dialog.Content>

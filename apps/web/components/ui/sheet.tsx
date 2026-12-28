@@ -13,10 +13,10 @@ export const SheetDescription = DialogPrimitive.Description
 
 export const SheetContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { closeLabel?: string; overlayClassName?: string }
+>(({ className, children, closeLabel = 'Tutup inspector', overlayClassName, ...props }, ref) => (
   <DialogPrimitive.Portal>
-    <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm" />
+    <DialogPrimitive.Overlay className={cn('fixed inset-0 z-50 bg-black/70 backdrop-blur-sm', overlayClassName)} />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
@@ -27,7 +27,7 @@ export const SheetContent = React.forwardRef<
     >
       {children}
       <DialogPrimitive.Close
-        aria-label="Tutup inspector"
+        aria-label={closeLabel}
         className="absolute right-4 top-4 grid size-11 place-items-center rounded-lg text-muted hover:bg-surface-soft hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
         <X className="size-5" aria-hidden="true" />

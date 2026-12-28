@@ -95,7 +95,7 @@ export function createScenePlayback() {
           session = {
             doc: scene.document,
             abort,
-            opening: openScenePlacement(scene.document, scene.images, abort.signal),
+            opening: openScenePlacement(scene, abort.signal),
           }
           sessions.set(item.assetId, session)
         }

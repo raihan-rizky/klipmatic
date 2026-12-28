@@ -1,6 +1,6 @@
 'use client'
 
-import { Eye, EyeOff, Lock, Unlock } from 'lucide-react'
+import { Eye, EyeOff, Lock, Unlock, Volume2, VolumeX } from 'lucide-react'
 import type {
   TimelineTransition,
   TimelineCommand,
@@ -8,16 +8,20 @@ import type {
   TransitionJoint,
   VisualTransform,
 } from '@klipmatic/engine'
-import { Button } from '@/components/ui/button'
 import { TimelineClip } from './TimelineClip'
 import type { TimelineSelection } from './TimelineEditor'
 import { JointTransitionPopover } from './JointTransitionPopover'
 import { TRANSITION_MIME } from './TransitionLibrary'
 import { TimelineTransitionIcon } from './TimelineTransitionIcon'
 import { TimelineTransitionTarget } from './TimelineTransitionTarget'
+import { TimelineLayerLabel } from '../hyperframes/TimelineLayerRow'
+import styles from '../hyperframes/layerEditor.module.css'
 
 export function TimelineTrack({
   track,
+  fitted,
+  assetNames,
+  readOnly,
   candidateDuration,
   timelineDuration,
   pixelsPerSecond,
@@ -38,6 +42,9 @@ export function TimelineTrack({
   onInvalidTransitionDrop,
 }: {
   track: TimelineTrackType
+  fitted: boolean
+  assetNames?: Record<string, string>
+  readOnly?: boolean
   onEditScene?: (clipId:string)=>void
   candidateDuration: number
   timelineDuration: number
@@ -69,42 +76,44 @@ export function TimelineTrack({
     clip.timelineStart,
     clip.timelineStart + clip.sourceOut - clip.sourceIn,
   ])
+  const active = (selected?.kind === 'clip' || selected?.kind === 'track') && selected.trackId === track.id
+  const detail = primary ? 'Utama' : track.clips.length ? `${track.clips.length} klip` : 'Kosong'
+  const VisibilityIcon = track.type === 'audio'
+    ? track.hidden ? VolumeX : Volume2
+    : track.hidden ? EyeOff : Eye
+  const visibilityAction = track.hidden ? `Tampilkan ${track.name}` : `Sembunyikan ${track.name}`
+  const lockAction = track.locked ? `Buka kunci ${track.name}` : `Kunci ${track.name}`
 
   return (
-    <div className="grid min-h-16 grid-cols-[12rem_minmax(0,1fr)] border-b border-border/70">
-      <div className="sticky left-0 z-20 flex items-center gap-1 border-r border-border bg-surface px-2">
+    <div className={`${styles.trackRow} ${styles.clipTrack}`} data-selected={active || undefined} data-hidden={track.hidden || undefined}>
+      <TimelineLayerLabel name={track.name} label={track.name} detail={detail} selected={active}
+        onSelect={() => onSelectionChange({ kind: 'track', trackId: track.id })}>
         <button
           type="button"
-          className="min-w-0 flex-1 truncate rounded-lg px-2 py-2 text-left text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          onClick={() => onSelectionChange({ kind: 'track', trackId: track.id })}
-        >
-          {track.name}
-        </button>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          aria-label={track.hidden ? `Tampilkan ${track.name}` : `Sembunyikan ${track.name}`}
+          className={styles.visibility}
+          aria-label={visibilityAction}
+          title={visibilityAction}
           aria-pressed={track.hidden}
+          disabled={readOnly || track.locked}
           onClick={() => onCommand({ type: 'setTrackHidden', trackId: track.id, hidden: !track.hidden })}
         >
-          {track.hidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-        </Button>
-        <Button
+          <VisibilityIcon size={16} aria-hidden="true" />
+        </button>
+        <button
           type="button"
-          size="icon"
-          variant="ghost"
-          aria-label={track.locked ? `Buka kunci ${track.name}` : `Kunci ${track.name}`}
+          className={styles.visibility}
+          aria-label={lockAction}
+          title={lockAction}
           aria-pressed={track.locked}
+          disabled={readOnly}
           onClick={() => onCommand({ type: 'setTrackLocked', trackId: track.id, locked: !track.locked })}
         >
-          {track.locked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
-        </Button>
-      </div>
+          {track.locked ? <Lock size={16} aria-hidden="true" /> : <Unlock size={16} aria-hidden="true" />}
+        </button>
+      </TimelineLayerLabel>
       <div
-        className="relative"
+        className={styles.trackWell}
         aria-label={`${track.name} timeline drop area`}
-        style={{ minWidth: Math.max(480, timelineDuration * pixelsPerSecond) }}
         onDragOver={(event) => {
           if (event.dataTransfer.types.includes('application/x-klipmatic-asset')) {
             event.preventDefault()
@@ -143,6 +152,9 @@ export function TimelineTrack({
             key={clip.id}
             clip={clip}
             track={track}
+            fitted={fitted}
+            name={track.type === 'caption' ? track.name : assetNames?.[clip.assetId] ?? track.name}
+            readOnly={readOnly}
             candidateDuration={candidateDuration}
             pixelsPerSecond={pixelsPerSecond}
             timelineDuration={timelineDuration}

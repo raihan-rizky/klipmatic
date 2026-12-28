@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { ClipEditor } from '@/components/ClipEditor'
@@ -58,7 +58,7 @@ const workspaceProps: EditorWorkspaceProps = {
 }
 
 test('lays out header preview inspector and timeline', () => {
-  render(<EditorWorkspace {...workspaceProps} />)
+  render(<EditorWorkspace {...workspaceProps} promptPanel={<button type="button">Versi proyek</button>} />)
 
   expect(screen.getByText('Header')).toBeVisible()
   expect(screen.getByText('Preview')).toBeVisible()
@@ -66,7 +66,9 @@ test('lays out header preview inspector and timeline', () => {
     screen.getByRole('complementary', { name: 'Inspector' }),
   ).toBeVisible()
   expect(screen.getByText('Timeline')).toBeVisible()
-  expect(screen.getByRole('complementary', { name: 'Media' })).toBeVisible()
+  const media = screen.getByRole('complementary', { name: 'Media' })
+  expect(media).toBeVisible()
+  expect(within(media).getByRole('button', { name: 'Versi proyek' })).toBeVisible()
 })
 
 test('an opened generated timeline can save its retained MP4 without encoding again', async () => {

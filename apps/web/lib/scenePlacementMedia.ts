@@ -4,8 +4,10 @@ import { createLayerCanvasRenderer } from '../../../packages/hyperframes/src/lay
 import { prepareLayerCanvasMedia } from '../../../packages/hyperframes/src/layer-canvas-media'
 import { mixLayerAudio } from './hyperframes/layerAudio'
 import type { ResolvedMediaAsset } from './clipTypes'
+import { CLIP_LAYER_SOURCE } from './clipTimelineLayers'
 
 export function sceneImages(clipId: string, placement: ScenePlacement): Record<string, string> {
+  if (placement.sourceId === CLIP_LAYER_SOURCE) return {}
   return Object.fromEntries(
     placement.document.layers.flatMap((layer) =>
       layer.kind === 'image' && layer.assetId
@@ -23,7 +25,9 @@ export function sceneMediaAssets(
     const { width, height, duration } = placement.document.output
     return {
       id,
-      name: placement.document.groups.find((group) => group.scene)?.name ?? 'Generated scene',
+      name: placement.sourceId === CLIP_LAYER_SOURCE
+        ? placement.document.groups[0]?.name ?? placement.document.layers[0]?.name ?? 'Layer'
+        : placement.document.groups.find((group) => group.scene)?.name ?? 'Generated scene',
       mediaType: 'video',
       status: 'ready',
       url: null,
@@ -43,18 +47,19 @@ export const sourceFrame = (time: number, scene: Composition) =>
   Math.min(scene.output.duration * scene.output.fps - 1, Math.max(0, Math.floor(time * scene.output.fps + 1e-7)))
 
 export async function openScenePlacement(
-  scene: Composition,
-  images: Record<string, string>,
+  placement: NonNullable<ResolvedMediaAsset['scene']>,
   signal: AbortSignal,
   createCanvas = () => document.createElement('canvas'),
 ) {
+  const { document: scene, images, sourceId } = placement
+  const options = { transparent: sourceId === CLIP_LAYER_SOURCE }
   const canvas = createCanvas()
   canvas.width = scene.output.width
   canvas.height = scene.output.height
   const ctx = canvas.getContext('2d')
   if (!ctx) throw Error('This device cannot draw the generated scene.')
   const media = await prepareLayerCanvasMedia(scene, images, signal)
-  let drawing = createLayerCanvasRenderer(ctx, scene, media)
+  let drawing = createLayerCanvasRenderer(ctx, scene, media, options)
   let drawn = scene
   let mixed: ReturnType<typeof mixLayerAudio> | undefined
   let previousFrame = -1
@@ -75,7 +80,7 @@ export async function openScenePlacement(
         if (closed) throw Error('Scene preview closed.')
         if (drawn !== override) {
           drawing.dispose()
-          drawing = createLayerCanvasRenderer(ctx, override, media)
+          drawing = createLayerCanvasRenderer(ctx, override, media, options)
           drawn = override
         }
         drawing.draw(frame)

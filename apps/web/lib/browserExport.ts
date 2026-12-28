@@ -254,7 +254,7 @@ function createBrowserRuntime(): TimelineExportRuntime {
 
   return {
     async open(asset) {
-      if (asset.scene) return openScenePlacement(asset.scene.document, asset.scene.images, new AbortController().signal)
+      if (asset.scene) return openScenePlacement(asset.scene, new AbortController().signal)
       if (!asset.url) throw new Error(`${asset.name} belum siap diekspor.`)
       const response = await fetch(asset.url)
       if (!response.ok) {

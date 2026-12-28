@@ -154,4 +154,20 @@ describe('canvas layer frames', () => {
     expect(scene.layers[0]).toMatchObject({ x: .25, y: .3 })
     renderer.dispose()
   })
+
+  test('clears the canvas for clip overlays and keeps the default composition background', () => {
+    const scene = createComposition(DEFAULT_OUTPUT)
+    const clearRect = vi.fn(), fillRect = vi.fn()
+    const context = {
+      canvas: { width: scene.output.width, height: scene.output.height },
+      save: vi.fn(), restore: vi.fn(), setTransform: vi.fn(), clearRect, fillRect,
+    } as unknown as LayerCanvasContext
+
+    createLayerCanvasRenderer(context, scene, { image: () => undefined }, { transparent: true }).draw(10)
+    expect(clearRect).toHaveBeenCalledWith(0, 0, scene.output.width, scene.output.height)
+    expect(fillRect).not.toHaveBeenCalled()
+
+    createLayerCanvasRenderer(context, scene, { image: () => undefined }).draw(10)
+    expect(fillRect).toHaveBeenCalledWith(0, 0, scene.output.width, scene.output.height)
+  })
 })

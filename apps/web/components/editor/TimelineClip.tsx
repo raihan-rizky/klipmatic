@@ -6,11 +6,15 @@ import type {
   TimelineCommand,
   TimelineTrack,
 } from '@klipmatic/engine'
-import { cn } from '@/lib/utils'
+import { TimelineLayerBlock } from '../hyperframes/TimelineLayerRow'
+import styles from '../hyperframes/layerEditor.module.css'
 
 export function TimelineClip({
   clip,
   track,
+  fitted,
+  name,
+  readOnly,
   candidateDuration,
   pixelsPerSecond,
   timelineDuration,
@@ -22,6 +26,9 @@ export function TimelineClip({
 }: {
   clip: TimelineClipType
   track: TimelineTrack
+  fitted: boolean
+  name: string
+  readOnly?: boolean
   candidateDuration: number
   pixelsPerSecond: number
   timelineDuration: number
@@ -33,6 +40,7 @@ export function TimelineClip({
   onCommand: (command: TimelineCommand) => void
 }) {
   const duration = clip.sourceOut - clip.sourceIn
+  const locked = readOnly || track.locked
   const [dragStart, setDragStart] = useState(clip.timelineStart)
   const cleanupGesture = useRef<(() => void) | null>(null)
   useEffect(() => setDragStart(clip.timelineStart), [clip.timelineStart])
@@ -51,7 +59,7 @@ export function TimelineClip({
   }
 
   function beginMove(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (track.locked) return
+    if (locked) return
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
     onSelect()
@@ -98,23 +106,13 @@ export function TimelineClip({
     window.addEventListener('pointerup', finish)
     window.addEventListener('pointercancel', cancel)
   }
-  const color =
-    track.type === 'video'
-      ? 'bg-primary/25 border-primary/70'
-      : track.type === 'audio'
-        ? 'bg-sky-400/20 border-sky-400/60'
-        : 'bg-amber-400/20 border-amber-400/60'
-
   return (
     <div
-      className={cn(
-        'absolute top-2 h-12 min-w-11 overflow-hidden rounded-lg border',
-        color,
-        selected && 'ring-2 ring-primary',
-      )}
+      className={styles.clipBlock}
+      data-selected={selected || undefined}
       style={{
         left: dragStart * pixelsPerSecond,
-        width: Math.max(44, duration * pixelsPerSecond),
+        width: Math.max(fitted ? 1 : 44, duration * pixelsPerSecond),
       }}
     >
       <button
@@ -125,11 +123,11 @@ export function TimelineClip({
         onDoubleClick={onEditScene}
         onClick={onSelect}
         onPointerDown={beginMove}
-        className="absolute inset-0 w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className={styles.trackHit}
       >
-        <span className="pointer-events-none block truncate px-3 text-xs font-bold">
-          {track.name}
-        </span>
+        <TimelineLayerBlock kind={track.type === 'audio' ? 'sound' : track.type} selected={selected}>
+          {track.hidden ? track.type === 'audio' ? 'Dibisukan' : 'Disembunyikan' : name}
+        </TimelineLayerBlock>
       </button>
       <input
         type="range"
@@ -138,7 +136,7 @@ export function TimelineClip({
         max={candidateDuration}
         step={1 / 30}
         value={clip.sourceIn}
-        disabled={track.locked}
+        disabled={locked}
         onClick={(event) => event.stopPropagation()}
         onChange={(event) =>
           onCommand({
@@ -149,7 +147,7 @@ export function TimelineClip({
             sourceTime: Number(event.currentTarget.value),
           })
         }
-        className="timeline-trim-handle absolute inset-y-0 left-0 z-10 w-11 cursor-ew-resize opacity-0 focus:opacity-100"
+        className={`timeline-trim-handle absolute inset-y-0 left-0 z-10 cursor-ew-resize opacity-0 focus:opacity-100 ${styles.clipTrim}`}
       />
       <input
         type="range"
@@ -158,7 +156,7 @@ export function TimelineClip({
         max={candidateDuration}
         step={1 / 30}
         value={clip.sourceOut}
-        disabled={track.locked}
+        disabled={locked}
         onClick={(event) => event.stopPropagation()}
         onChange={(event) =>
           onCommand({
@@ -169,7 +167,7 @@ export function TimelineClip({
             sourceTime: Number(event.currentTarget.value),
           })
         }
-        className="timeline-trim-handle absolute inset-y-0 right-0 z-10 w-11 cursor-ew-resize opacity-0 focus:opacity-100"
+        className={`timeline-trim-handle absolute inset-y-0 right-0 z-10 cursor-ew-resize opacity-0 focus:opacity-100 ${styles.clipTrim}`}
       />
     </div>
   )

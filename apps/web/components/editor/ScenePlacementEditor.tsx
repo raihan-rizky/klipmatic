@@ -326,7 +326,7 @@ export function useScenePlacementEditor(host: Host) {
         style={
           {
             marginLeft: clip.timelineStart * pixelsPerSecond,
-            width: 192 + (clip.sourceOut - clip.sourceIn) * pixelsPerSecond,
+            width: `calc(var(--clip-track-label, 192px) + ${(clip.sourceOut - clip.sourceIn) * pixelsPerSecond}px)`,
           } as CSSProperties
         }
       >

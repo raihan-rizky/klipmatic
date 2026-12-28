@@ -78,7 +78,9 @@ function fitImage(ctx: LayerCanvasContext, image: CanvasImageSource, width: numb
   ctx.drawImage(image, (width - w * scale) / 2, (height - h * scale) / 2, w * scale, h * scale)
 }
 
-export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Composition, media: LayerImages) {
+export function createLayerCanvasRenderer(
+  context: LayerCanvasContext, scene: Composition, media: LayerImages, { transparent = false } = {},
+) {
   const { width, height } = scene.output
   const unit = Math.min(width, height)
   const effects = scene.layers.filter((layer): layer is Effect => layer.kind === 'effect')
@@ -311,8 +313,11 @@ export function createLayerCanvasRenderer(context: LayerCanvasContext, scene: Co
       context.setTransform(1, 0, 0, 1, 0, 0)
       context.globalAlpha = 1
       context.globalCompositeOperation = 'source-over'
-      context.fillStyle = '#121310'
-      context.fillRect(0, 0, width, height)
+      if (transparent) context.clearRect(0, 0, width, height)
+      else {
+        context.fillStyle = '#121310'
+        context.fillRect(0, 0, width, height)
+      }
       const motion = planMotion(scene, frame, timing, position)
       for (const unit of canvasPaintUnits(scene)) {
         if (unit.kind === 'layer') drawLayer(context, unit.layer, frame, motion, timing, position)

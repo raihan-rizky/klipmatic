@@ -1,7 +1,7 @@
 'use client'
 
 import { ChevronDown, ChevronRight, Eye, EyeOff, Volume2, VolumeX } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent } from 'react'
 import type { Composition, LayerKind } from '../../../../packages/hyperframes/src/layers'
 import {
   beginTimelineGesture, clampTrim, layerStarterDragType, nearestStarterCut, previewTimelineGesture, timelineRows, transitionStarterDragType, trimLimits,
@@ -12,6 +12,9 @@ import styles from './layerEditor.module.css'
 import timelineStyles from './layerTimeline.module.css'
 import { findSceneCuts } from '../../../../packages/hyperframes/src/scene-transitions'
 import { EmptyLayerRow } from './EmptyLayerRow'
+import { TimelineFitButton } from './TimelineFitButton'
+import { TimelineLayerBlock, TimelineLayerLabel } from './TimelineLayerRow'
+import { TimelineRuler } from './TimelineRuler'
 
 export const layerNames: Record<LayerKind, string> = {
   text: 'Text', image: 'Image', shape: 'Shape', background: 'Background', effect: 'Effect', action: '2D action', motion: '2D motion', sound: 'Sound effect',
@@ -54,7 +57,6 @@ export function LayerTimeline({ scene, pending, loading, generationAnimating = l
   generationAnimating?: boolean
   animatingRows?: ReadonlySet<string>
 }) {
-  const seekId = useId()
   const viewport = useRef<HTMLDivElement>(null)
   const rulerWell = useRef<HTMLDivElement>(null)
   const [dropFrame, setDropFrame] = useState<number | null>(null)
@@ -356,7 +358,7 @@ export function LayerTimeline({ scene, pending, loading, generationAnimating = l
       <button type="button" className={timelineStyles.toolButton} aria-pressed={snap} onClick={() => setSnap(value => !value)}>Snap {snap ? 'on' : 'off'}</button>
       <button type="button" className={timelineStyles.toolButton} aria-label="Zoom out" disabled={zoom <= 1} onClick={() => zoomTo(zoom - 1)}>−</button>
       <span className={timelineStyles.zoomLabel}>{zoom}×</span>
-      <button type="button" className={timelineStyles.toolButton} aria-label="Fit timeline" onClick={fitTimeline}>Fit</button>
+      <TimelineFitButton fitted={zoom === 1} onFit={fitTimeline} />
       <button type="button" className={timelineStyles.toolButton} aria-label="Zoom in" disabled={zoom >= 8} onClick={() => zoomTo(zoom + 1)}>+</button>
     </div>
     <div ref={viewport} className={timelineStyles.viewport} role="region" aria-label="Timeline scroll area" tabIndex={0}
@@ -384,17 +386,14 @@ export function LayerTimeline({ scene, pending, loading, generationAnimating = l
         if (!(event.target as Element).closest('button, a, input, label')) onClearSelection()
       } : undefined}>
       <div ref={canvas} className={timelineStyles.scrollCanvas} style={canvasStyle}>
-        <div className={`${styles.ruler} ${timelineStyles.row}`} style={rowStyle}>
-          <label data-pinned-label="true" className={timelineStyles.pinnedLabel} htmlFor={seekId}>Playhead</label>
-          <div ref={rulerWell} className={`${styles.rulerWell} ${timelineStyles.well}`} style={{ width: trackWidth, minWidth: trackWidth }}>
-            <div className={styles.ticks} aria-hidden="true">{[0, 1, 2, 3, 4].map(mark => <span key={mark}>{Number(((startFrame + span * mark / 4) / scene.output.fps).toFixed(1))}s</span>)}</div>
-            {cuts.map(cut => <i key={cut} className={styles.cutTick} style={{left: pct(cut)}} title={'Cut at frame ' + cut} aria-hidden="true" />)}
-            <div className={styles.rulerMark} style={{ left: pct(frame) }} aria-hidden="true" />
-            {!readOnly && dropFrame !== null && <div className={styles.starterDropGuide} style={{ left: pct(dropFrame) }} aria-hidden="true" />}
-            <input id={seekId} className={styles.seek} type="range" min={startFrame} max={startFrame + span - 1} step={1} value={Math.min(frame, total - 1)}
-              aria-valuetext={seconds(frame)} onChange={event => onSeek(Number(event.target.value))} />
-          </div>
-        </div>
+        <TimelineRuler start={startFrame} end={startFrame + span} last={startFrame + span - 1}
+          value={Math.min(frame, total - 1)} step={1} width={trackWidth} wellRef={rulerWell}
+          rowClassName={timelineStyles.row} rowStyle={rowStyle}
+          labelClassName={timelineStyles.pinnedLabel} wellClassName={timelineStyles.well}
+          formatTick={value => Number((value / scene.output.fps).toFixed(1)) + 's'} formatValue={seconds} onSeek={onSeek}>
+          {cuts.map(cut => <i key={cut} className={styles.cutTick} style={{left: pct(cut)}} title={'Cut at frame ' + cut} aria-hidden="true" />)}
+          {!readOnly && dropFrame !== null && <div className={styles.starterDropGuide} style={{ left: pct(dropFrame) }} aria-hidden="true" />}
+        </TimelineRuler>
         {sceneStrip}
         {!rows.length && (loading
           ? <div className={styles.shelfSkeleton} data-generating={generationAnimating} role="status"
@@ -421,21 +420,18 @@ export function LayerTimeline({ scene, pending, loading, generationAnimating = l
           const movable = !readOnly && hasTimingApi && type !== 'pending' && !(type === 'group' && hasPendingChildren)
           return <div className={`${styles.trackRow} ${timelineStyles.row}`} key={item.id} style={rowStyle}
             data-layer-id={item.id} data-selected={active} data-hidden={hidden} data-nested={nested || undefined}>
-            <div data-pinned-label="true" className={`${styles.trackLabel} ${timelineStyles.pinnedLabel} ${timelineStyles.trackLabel}`}>
-              {type === 'group' && <button type="button" className={styles.disclosure} aria-label={`${expanded.has(item.id) ? 'Collapse' : 'Expand'} ${item.name}`}
-                aria-expanded={expanded.has(item.id)} onClick={() => onExpand(item.id)}>{expanded.has(item.id) ? <ChevronDown aria-hidden size={15} /> : <ChevronRight aria-hidden size={15} />}</button>}
-              <div className={styles.trackIdentity}>
-                <button type="button" className={styles.trackSelect} data-select-layer aria-pressed={active} onClick={() => onSelect(item.id)}>
-                  <strong>{item.name}</strong><span>{rowStatus ?? (busy ? `${label} · Generating` : failed ? `${label} · Failed` : label)}</span>
-                </button>
-              </div>
+            <TimelineLayerLabel name={item.name} selected={active} onSelect={() => onSelect(item.id)}
+              className={`${timelineStyles.pinnedLabel} ${timelineStyles.trackLabel}`}
+              detail={rowStatus ?? (busy ? `${label} · Generating` : failed ? `${label} · Failed` : label)}
+              leading={type === 'group' && <button type="button" className={styles.disclosure} aria-label={`${expanded.has(item.id) ? 'Collapse' : 'Expand'} ${item.name}`}
+                aria-expanded={expanded.has(item.id)} onClick={() => onExpand(item.id)}>{expanded.has(item.id) ? <ChevronDown aria-hidden size={15} /> : <ChevronRight aria-hidden size={15} />}</button>}>
               {visibilityAction && <button type="button" className={styles.visibility} disabled={readOnly} aria-label={`${visibilityAction} ${item.name}`}
                 title={parentHidden ? 'Parent group is hidden' : `${visibilityAction} ${item.name}`} onClick={() => onVisibility(item.id)}>
                 {kind === 'sound' ? (hidden ? <VolumeX aria-hidden size={16} /> : <Volume2 aria-hidden size={16} />)
                   : hidden ? <EyeOff aria-hidden size={16} /> : <Eye aria-hidden size={16} />}
               </button>}
               {failed && <button type="button" className={styles.trackRetry} aria-label={`Retry ${item.name}`} onClick={() => onRetry(failed.runId)}>Retry</button>}
-            </div>
+            </TimelineLayerLabel>
             <div className={`${styles.trackWell} ${timelineStyles.well}`} style={{ ...style, width: trackWidth, minWidth: trackWidth }}>
               <button type="button" className={`${styles.trackHit} ${movable ? timelineStyles.clipMove : type === 'group' && hasPendingChildren ? timelineStyles.groupMoveBlocked : ''}`}
                 aria-label={`Select ${item.name} on timeline`} aria-pressed={active}
@@ -455,10 +451,10 @@ export function LayerTimeline({ scene, pending, loading, generationAnimating = l
                   event.preventDefault()
                   applyKeyboardMove(item, type, event.key === 'ArrowLeft' ? -1 : 1, hasPendingChildren)
                 }}>
-                <span className={type === 'pending' ? item.status === 'failed' ? styles.failedBlock : styles.pendingBlock : styles.layerBlock}
-                  data-kind={kind} data-generating={type === 'pending' && item.status === 'pending' && (animatingRows?.has(item.id) ?? loading) || undefined} aria-hidden="true">
-                  <span>{type === 'pending' ? (typeof rowStatus === 'string' ? rowStatus : item.status === 'failed' ? 'Failed' : 'Generating') : hidden ? kind === 'sound' ? 'Muted' : 'Hidden' : 'text' in item ? item.text : kind === 'motion' ? item.name : label}</span>
-                </span>
+                <TimelineLayerBlock kind={kind} selected={active} state={type === 'pending' ? item.status : 'ready'}
+                  generating={type === 'pending' && item.status === 'pending' && (animatingRows?.has(item.id) ?? loading)}>
+                  {type === 'pending' ? (typeof rowStatus === 'string' ? rowStatus : item.status === 'failed' ? 'Failed' : 'Generating') : hidden ? kind === 'sound' ? 'Muted' : 'Hidden' : 'text' in item ? item.text : kind === 'motion' ? item.name : label}
+                </TimelineLayerBlock>
               </button>
               {snappedFrame !== null && <div className={timelineStyles.snapMarker} style={{ left: pct(snappedFrame) }} aria-hidden="true" />}
               <div className={styles.playhead} style={{ left: pct(frame) }} aria-hidden="true" />

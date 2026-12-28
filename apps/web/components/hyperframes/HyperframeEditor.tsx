@@ -114,7 +114,7 @@ export function HyperframeEditor({ ownerId: initialOwner, initialBalance, initia
     layerStyleId: id, layerPresentation: presentation, starterId: null, generationMode: undefined, motionStyleId: undefined, styleProfileId: undefined,
   })
   const candidateMode = Boolean(clipId && target?.clipKind === 'candidate')
-  const panel = <EditorPromptPanel state={state} enabled={generationEnabled} exportMode={exportMode} target={candidateMode ? target : clipId ? undefined : target} candidateMode={candidateMode} collapsible={!!clipId} initiallyOpen
+  const panel = <EditorPromptPanel state={state} enabled={generationEnabled} exportMode={exportMode} target={candidateMode ? target : clipId ? undefined : target} candidateMode={candidateMode} collapsible={!!clipId}
     onGenerate={fundingId => void (async () => {
       if (!await saveWorkingLayers()) return
       const base = target?.layered && (target.sourceStatus === 'ready' || state.draft.generationMode === 'modules')
