@@ -32,16 +32,16 @@ def test_each_edit_attempt_is_metered_and_only_public_work_is_capped(conn, monke
     conn.commit()
     outputs = []
 
-    def stream(provider, prompt, *, output_limit, on_usage, idle_seconds, response_seconds):
+    def response(provider, prompt, *, output_limit, on_usage, idle_seconds, response_seconds, **options):
         assert (idle_seconds, response_seconds) == ((480, 1440) if operator else (600, 1200))
         outputs.append(output_limit)
         if len(outputs) == 1 or operator:
             on_usage(250)
-            yield {"type": "done"}
+            return [{"type": "done"}]
         else:
             raise JobError("LAYER_PROVIDER_FAILED", terminal=True)
 
-    monkeypatch.setattr(metering, "provider_records", stream)
+    monkeypatch.setattr(metering, "provider_records", response)
     assert list(metering.metered_records(conn, job, None, "first")) == [{"type": "done"}]
     if operator:
         assert list(metering.metered_records(conn, job, None, "x" * 6000)) == [{"type": "done"}]

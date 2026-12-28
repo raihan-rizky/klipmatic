@@ -1,6 +1,5 @@
 import asyncio
 import json
-from dataclasses import replace
 
 import httpx
 import pytest
@@ -9,92 +8,62 @@ from psycopg.types.json import Jsonb
 from app.crypto import ApiKeyRecord
 from app.errors import JobError
 from app.hyperframes import layer_generation
-from app.hyperframes.layer_stream import provider_records, records
+from app.hyperframes.layer_response import provider_records
 from app.queue import claim_job, settle_hyperframe_job_failure
 from tests.conftest import new_conn
 
 
-def test_releases_a_complete_layer_before_asking_for_the_next_chunk():
-    def chunks():
-        yield '{"type":"layer",'
-        yield '"layer":{"id":"title"}}\n'
-        reached_second.append(True)
-        yield '{"type":"layer","layer":{"id":"later"}}\n'
-
-    reached_second = []
-    stream = records(chunks())
-    assert next(stream)["layer"]["id"] == "title"
-    assert reached_second == []
-    assert next(stream)["layer"]["id"] == "later"
-
-
-def test_openai_compat_stream_publishes_content_instead_of_reasoning():
-    seen = []
+def test_provider_returns_one_complete_json_draft():
+    expected = [{"type": "layer", "layer": {"id": "title"}}]
+    usage = []
+    requests = []
 
     def response(request):
         body = json.loads(request.content)
-        assert body["stream"] is True
+        requests.append(body)
+        assert not body.get("stream")
         assert body["reasoning_effort"] == "medium"
-        assert body["stream_options"]["include_usage"]
         assert body["max_tokens"] == 2048
-        assert "response_format" not in body
         assert request.extensions["timeout"]["read"] == 600
-        assert request.extensions["timeout"]["connect"] == 12
-        records = [
-            {"choices": [{"delta": {"reasoning_content": "private"}}]},
-            {"choices": [{"delta": {"content": '{"type":"done"}\n'}}]},
-            {"choices": [], "usage": {"prompt_tokens": 20, "completion_tokens": 30, "total_tokens": 50}},
-        ]
-        sse = "".join(f"data: {json.dumps(item)}\n\n" for item in records) + "data: [DONE]\n\n"
-        return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, text=sse)
+        return httpx.Response(200, json={
+            "choices": [{"finish_reason": "stop", "message": {
+                "content": json.dumps({"records": expected}), "reasoning_content": "internal",
+            }}],
+            "usage": {"prompt_tokens": 20, "completion_tokens": 30},
+        })
 
     key = ApiKeyRecord("demo", "openai_compat", "https://example.test/v1", "cx/gpt-6-luna", "fixture")
-    usage = []
-    stream = provider_records(key, "Layer prompt", effort="medium", on_text=lambda: seen.append("text"),
-                              output_limit=2048, on_usage=usage.append, transport=httpx.MockTransport(response))
-    assert next(stream) == {"type": "done"}
-    stream.close()
+    assert list(provider_records(key, "Layer prompt", effort="medium", output_limit=2048,
+                                 on_usage=usage.append, transport=httpx.MockTransport(response))) == expected
     assert usage == [50]
-    assert seen == ["text"]
+    assert len(requests) == 1
 
 
-def test_response_deadline_interrupts_a_stalled_read_after_publishing_a_record():
-    closed = []
+def test_provider_rejects_truncated_json_even_if_a_record_is_complete():
+    key = ApiKeyRecord("demo", "openai_compat", "https://example.test/v1", "cx/gpt-6-luna", "fixture")
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={
+        "choices": [{"finish_reason": "length", "message": {"content": '{"records":[{"type":"plan"}'}}],
+    }))
+    with pytest.raises(JobError) as error:
+        list(provider_records(key, "Layer prompt", transport=transport))
+    assert error.value.code == "DRAFT_RESPONSE_INVALID"
 
-    class StalledStream(httpx.AsyncByteStream):
-        async def __aiter__(self):
-            first = {"choices": [{"delta": {"content": '{"type":"plan"}\n'}}]}
-            yield f"data: {json.dumps(first)}\n\n".encode()
-            await asyncio.sleep(2)
-            yield b'data: [DONE]\n\n'
 
-        async def aclose(self):
-            closed.append(True)
-
-    def response(request):
-        assert request.extensions["timeout"]["read"] == 90
-        return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, stream=StalledStream())
+def test_response_deadline_cancels_the_whole_request():
+    async def response(_request):
+        await asyncio.sleep(2)
+        raise AssertionError("The response deadline was ignored")
 
     key = ApiKeyRecord("demo", "openai_compat", "https://example.test/v1", "cx/gpt-6-luna", "fixture")
-    stream = provider_records(key, "Layer prompt", idle_seconds=90, response_seconds=0.5,
-                              transport=httpx.MockTransport(response))
-    assert next(stream) == {"type": "plan"}
-    with pytest.raises(JobError, match="Waktu respons model habis") as error:
-        next(stream)
-    assert error.value.code == "LAYER_STREAM_INCOMPLETE"
-    assert closed == [True]
+    with pytest.raises(JobError) as error:
+        list(provider_records(key, "Layer prompt", response_seconds=0.05, transport=httpx.MockTransport(response)))
+    assert error.value.code == "DRAFT_PROVIDER_TIMEOUT"
 
 
-def test_records_recovers_at_an_ndjson_boundary():
-    events = list(records(['{"type":"plan"}\nbroken\n{"type":"layer","layer":{"id":"later"}}']))
-    assert events[1]["type"] == "invalid_record"
-    assert events[2]["layer"]["id"] == "later"
-
-
-def enqueue_stream_scene(conn, monkeypatch):
-    user = conn.execute("insert into auth.users (email) values ('stream@example.test') returning id").fetchone()[0]
+def enqueue_scene(conn, monkeypatch):
+    user = conn.execute("insert into auth.users (email) values ('draft@example.test') returning id").fetchone()[0]
     conn.execute("insert into profiles (user_id) values (%s)", (user,))
-    project = conn.execute("insert into projects (user_id,kind,title) values (%s,'hyperframes','Stream') returning id", (user,)).fetchone()[0]
+    project = conn.execute("insert into projects (user_id,kind,title) values (%s,'hyperframes','Draft') returning id", (user,)).fetchone()[0]
     conn.execute("insert into hyperframe_projects (project_id) values (%s)", (project,))
     revision = conn.execute("insert into hyperframe_revisions (project_id,number,input) values (%s,1,'{}') returning id", (project,)).fetchone()[0]
     document = {"version": 1, "output": {"width": 1080, "height": 1080, "duration": 10, "fps": 30}, "layers": [], "groups": []}
@@ -113,89 +82,56 @@ def enqueue_stream_scene(conn, monkeypatch):
     return job, revision, run
 
 
-def test_estimate_is_visible_before_layers_and_keeps_the_first_valid_range(conn, monkeypatch):
-    job, revision, run = enqueue_stream_scene(conn, monkeypatch)
-    conn.execute("update jobs set worker_deadline_at=clock_timestamp()+interval '45 seconds' where id=%s", (job.id,))
-    conn.commit()
+def test_expired_job_cannot_publish_a_draft(conn, monkeypatch):
+    job, revision, _ = enqueue_scene(conn, monkeypatch)
 
-    def stream(_key, prompt):
-        assert prompt.startswith('Begin the NDJSON response with {"type":"estimate"')
-        for lower, upper in [(True, 8), (4.5, 8), (8, 4), (2, 120), (3, 8), (4, 9)]:
-            yield {"type": "estimate", "lowerSeconds": lower, "upperSeconds": upper}
+    def response(_key, _prompt):
         with new_conn() as observer:
-            interval = observer.execute("""select extract(epoch from luna_lower_at-luna_estimate_at),
-                extract(epoch from luna_upper_at-luna_estimate_at), slots
-                from hyperframe_layer_run_attempts where run_id=%s and attempt=%s""", (run, job.attempts)).fetchone()
-            assert interval == (3, 8, None)
-        yield {"type": "plan", "slots": [{"id": "card", "name": "Card", "kind": "shape", "start": 0, "end": 90}]}
-        yield {"type": "layer", "layer": {"id": "card", "kind": "shape"}}
+            observer.execute("update jobs set worker_deadline_at=clock_timestamp()-interval '1 second' where id=%s", (job.id,))
+        return [{"type": "plan", "slots": [{"id": "title", "kind": "text", "name": "Title"}]},
+                {"type": "layer", "layer": {"id": "title", "kind": "text", "text": "Draft"}}]
 
-    layer_generation.generate_layers(conn, job, None, call=stream)
-    state, document = conn.execute("select state,document from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
-    assert state == "ready"
-    assert [layer["id"] for layer in document["layers"]] == ["card"]
+    with pytest.raises(JobError) as error:
+        layer_generation.generate_layers(conn, job, None, call=response)
+    assert error.value.code == "WORKER_LOST"
+    assert conn.execute("select document->'layers' from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone() == ([],)
 
 
-def test_a_worker_that_lost_its_claim_cannot_publish_an_estimate(conn, monkeypatch):
-    job, _, run = enqueue_stream_scene(conn, monkeypatch)
-    with pytest.raises(JobError) as failure:
-        layer_generation.record_luna_estimate(conn, replace(job, attempts=job.attempts + 1), {
-            "lowerSeconds": 3, "upperSeconds": 8,
-        })
-    assert failure.value.code == "WORKER_LOST"
-    assert conn.execute("select luna_estimate_at from hyperframe_layer_run_attempts where run_id=%s",
-                        (run,)).fetchone()[0] is None
-
-
-def test_layer_checkpoints_publish_live_and_keep_manual_edits_after_interruption(conn, monkeypatch):
-    job, revision, run = enqueue_stream_scene(conn, monkeypatch)
+def test_worker_waits_for_complete_response_before_applying_layers(conn, monkeypatch):
+    job, revision, run = enqueue_scene(conn, monkeypatch)
     plan = [
-        {"id": "bg", "kind": "background", "name": "Latar"},
-        {"id": "title", "kind": "text", "name": "Judul"},
-        {"id": "effect", "kind": "effect", "name": "Efek judul"},
-        {"id": "caption", "kind": "text", "name": "Keterangan"},
+        {"id": "title", "kind": "text", "name": "Title"},
+        {"id": "effect", "kind": "effect", "name": "Title motion"},
+        {"id": "caption", "kind": "text", "name": "Caption"},
     ]
+    manual = {"id": "manual", "kind": "text", "name": "Manual edit", "text": "Kept"}
 
-    def stream(_key, _prompt):
-        yield {"type": "plan", "version": 1, "slots": plan}
+    def response(_key, _prompt):
+        yield {"type": "plan", "slots": plan}
         yield {"type": "layer", "layer": {"id": "effect", "kind": "effect", "effect": "rise", "targetId": "title"}}
         with new_conn() as observer:
-            working, pending = observer.execute("select document,pending from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
-            assert working["layers"] == []
-            assert next(item for item in pending if item["id"] == "effect")["status"] == "pending"
-            slots, count = observer.execute("select slots,ready_count from hyperframe_layer_run_attempts where run_id=%s",
-                                            (run,)).fetchone()
-            assert count == 0
-            assert next(item for item in slots if item["id"] == "effect")["dependencyId"] == "title"
-        yield {"type": "layer", "layer": {"id": "title", "kind": "text", "text": "Draf"}}
-        with new_conn() as observer:
-            working, pending = observer.execute("select document,pending from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
-            assert [item["id"] for item in working["layers"]] == ["title", "effect"]
-            assert {item["id"] for item in pending} == {"bg", "caption"}
-            slots, count, first_ready = observer.execute("""select slots,ready_count,first_ready_at
-                from hyperframe_layer_run_attempts where run_id=%s""", (run,)).fetchone()
-            assert [(item["id"], item["state"]) for item in slots] == [
-                ("bg", "pending"), ("title", "ready"), ("effect", "ready"), ("caption", "pending"),
-            ]
-            assert count == 2 and first_ready is not None
-            working["layers"][0]["text"] = "Edit manual"
-            observer.execute("update hyperframe_layer_scenes set document=%s,edit_version=edit_version+1,sequence=sequence+1 where revision_id=%s",
-                             (Jsonb(working), revision))
-        yield {"type": "layer", "layer": {"id": "bg", "kind": "background"}}
+            doc, pending = observer.execute("select document,pending from hyperframe_layer_scenes where revision_id=%s",
+                                            (revision,)).fetchone()
+            assert doc["layers"] == [] and pending == []
+            doc["layers"].append(manual)
+            observer.execute("update hyperframe_layer_scenes set document=%s,edit_version=edit_version+1 where revision_id=%s",
+                             (Jsonb(doc), revision))
+        yield {"type": "layer", "layer": {"id": "title", "kind": "text", "text": "Draft"}}
 
-    with pytest.raises(JobError, match="Beberapa lapisan belum selesai"):
-        layer_generation.generate_layers(conn, job, None, call=stream)
-    settle_hyperframe_job_failure(conn, job.type, job.payload, "LAYER_STREAM_INCOMPLETE", "Coba lagi")
+    with pytest.raises(JobError) as error:
+        layer_generation.generate_layers(conn, job, None, call=response)
+    assert error.value.code == "DRAFT_VALIDATION_FAILED"
+    settle_hyperframe_job_failure(conn, job.type, job.payload, error.value.code, str(error.value))
     conn.commit()
-    working, pending, state = conn.execute("select document,pending,state from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
-    assert [item["id"] for item in working["layers"]] == ["bg", "title", "effect"]
-    assert working["layers"][1]["text"] == "Edit manual"
+    working, pending, state = conn.execute("select document,pending,state from hyperframe_layer_scenes where revision_id=%s",
+                                          (revision,)).fetchone()
+    assert working["layers"][0] == manual
+    assert [item["id"] for item in working["layers"]] == ["manual", "title", "effect"]
     assert [(item["id"], item["status"]) for item in pending] == [("caption", "failed")]
     assert state == "failed"
     outcome, slots = conn.execute("select outcome,slots from hyperframe_layer_run_attempts where run_id=%s", (run,)).fetchone()
     assert outcome == "failed"
     assert next(item for item in slots if item["id"] == "caption")["state"] == "failed"
-    assert conn.execute("select count(*) from jobs where type in ('hyperframes_export','hyperframes_render')").fetchone()[0] == 0
 
 
 def test_resumed_brief_keeps_edited_instance_and_title(conn, monkeypatch):
@@ -206,9 +142,17 @@ def test_resumed_brief_keeps_edited_instance_and_title(conn, monkeypatch):
     board["scenes"] = board["scenes"][:2]
     board["scenes"][0]["titleQuote"] = "Sepatu baru"
     request = {**REQUEST, "prompt": brief + ' Judul “Sepatu baru”.'}
-    (doc, state), error, calls = run_brief(conn, monkeypatch, [[intent, board, {"type": "scene", "id": "pair",
-                                                                               "headline": "First draft"}]], request)
-    assert error.code == "LAYER_STREAM_INCOMPLETE" and state == "failed" and len(calls) == 1
+    def start_legacy_run(conn, job, storage, *, call):
+        run, _, document, _, starter, _, ordinal = layer_generation.load_run(conn, job)
+        received = layer_generation.generate_storyboard(conn, job, run, document, starter, ordinal, [],
+                                                        call(None, ""), ["Inter"])
+        layer_generation.finish_generation(conn, job, run, received)
+
+    with monkeypatch.context() as legacy:
+        legacy.setattr(layer_generation, "generate_layers", start_legacy_run)
+        (doc, state), error, calls = run_brief(conn, legacy, [[intent, board, {"type": "scene", "id": "pair",
+                                                                           "headline": "First draft"}]], request)
+    assert error.code == "DRAFT_VALIDATION_FAILED" and state == "failed" and len(calls) == 1
     frozen, revision, project = conn.execute("select request, revision_id, project_id from hyperframe_layer_runs").fetchone()
     pending, = conn.execute("select pending from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
     assert [slot["id"] for slot in pending] == ["scene-lift-title"]
@@ -227,6 +171,7 @@ def test_resumed_brief_keeps_edited_instance_and_title(conn, monkeypatch):
         from projects where id=%s""", (Jsonb({"revision_id": str(revision), "run_id": str(run)}), project))
     conn.commit()
     job = claim_job(conn, "brief-resume", ("hyperframes_layers",))
+    monkeypatch.setattr(layer_generation, "hyperframe_provider", lambda: object())
 
     def remaining(_key, prompt):
         assert '"remainingScenes": [{"id": "lift"' in prompt
@@ -244,7 +189,7 @@ def test_resumed_brief_keeps_edited_instance_and_title(conn, monkeypatch):
 
 
 def test_prepared_effect_stays_unpublished_if_its_target_fails(conn, monkeypatch):
-    job, revision, run = enqueue_stream_scene(conn, monkeypatch)
+    job, revision, run = enqueue_scene(conn, monkeypatch)
 
     def interrupted(_key, _prompt):
         yield {"type": "plan", "slots": [{"id": "title", "kind": "text"}, {"id": "effect", "kind": "effect"}]}
@@ -252,7 +197,7 @@ def test_prepared_effect_stays_unpublished_if_its_target_fails(conn, monkeypatch
 
     with pytest.raises(JobError, match="Beberapa lapisan belum selesai"):
         layer_generation.generate_layers(conn, job, None, call=interrupted)
-    settle_hyperframe_job_failure(conn, job.type, job.payload, "LAYER_STREAM_INCOMPLETE", "Interrupted")
+    settle_hyperframe_job_failure(conn, job.type, job.payload, "DRAFT_VALIDATION_FAILED", "Interrupted")
     conn.commit()
     document, pending = conn.execute("select document,pending from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
     assert document["layers"] == []
@@ -264,8 +209,8 @@ def test_prepared_effect_stays_unpublished_if_its_target_fails(conn, monkeypatch
 
 
 def test_invalid_middle_layer_keeps_its_slot_and_publishes_later_layers(conn, monkeypatch):
-    job, revision, run = enqueue_stream_scene(conn, monkeypatch)
-    def stream(_key, _prompt):
+    job, revision, run = enqueue_scene(conn, monkeypatch)
+    def response(_key, _prompt):
         yield {"type": "plan", "slots": [{"id": key, "kind": "text"} for key in ("first", "bad", "last")]}
         yield {"type": "layer", "layer": {"id": "first", "text": "First"}}
         yield {"type": "invalid_record"}
@@ -274,8 +219,8 @@ def test_invalid_middle_layer_keeps_its_slot_and_publishes_later_layers(conn, mo
         yield {"type": "done"}
 
     with pytest.raises(JobError) as failure:
-        layer_generation.generate_layers(conn, job, None, call=stream)
-    assert failure.value.code == "LAYER_STREAM_INCOMPLETE"
+        layer_generation.generate_layers(conn, job, None, call=response)
+    assert failure.value.code == "DRAFT_VALIDATION_FAILED"
     conn.rollback()
     settle_hyperframe_job_failure(conn, job.type, job.payload, failure.value.code, "Interrupted")
     conn.commit()
@@ -291,7 +236,7 @@ def test_invalid_middle_layer_keeps_its_slot_and_publishes_later_layers(conn, mo
 
 @pytest.mark.parametrize("newer", [False, True])
 def test_group_prompt_publishes_one_scoped_result_and_respects_a_newer_member_prompt(conn, monkeypatch, newer):
-    job, revision, run = enqueue_stream_scene(conn, monkeypatch)
+    job, revision, run = enqueue_scene(conn, monkeypatch)
     group = {"id": "starter", "name": "Starter", "styleId": "takeaway", "presentation": "grouped",
              "start": 0, "end": 300, "x": 0, "y": 0, "scale": 1, "opacity": 1, "hidden": False}
     layers = [layer_generation.normalize_layer(
@@ -309,21 +254,20 @@ def test_group_prompt_publishes_one_scoped_result_and_respects_a_newer_member_pr
         from generation_usage where run_id=%s""", (run,))
     conn.commit()
 
-    def stream(_key, prompt):
-        assert 'After the estimate, return one NDJSON record: {"type":"group"' in prompt
+    def response(_key, prompt):
+        assert 'Return one group record: {"type":"group"' in prompt
         assert "Background layer." in prompt and "Text layer." in prompt and "Image layer." not in prompt
         if newer:
             with new_conn() as writer:
                 writer.execute("""insert into hyperframe_layer_runs (id,revision_id,project_id,ordinal,target_id,request)
                     values (gen_random_uuid(),%s,%s,2,'title','{"mode":"change"}')""", (revision, job.project_id))
-        yield {"type": "estimate", "lowerSeconds": 4, "upperSeconds": 12}
         yield {"type": "group", "patches": [
             {"id": "base", "patch": {"color": "#000099"}}, {"id": "title", "patch": {"text": "Ice floats"}},
         ]}
 
-    layer_generation.generate_layers(conn, job, None, call=stream)
+    layer_generation.generate_layers(conn, job, None, call=response)
     saved, suggestions, version = conn.execute("select document,suggestions,edit_version from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
-    assert conn.execute("select luna_estimate_at is not null from hyperframe_layer_run_attempts where run_id=%s",
+    assert conn.execute("select first_text_at is not null and luna_estimate_at is null from hyperframe_layer_run_attempts where run_id=%s",
                         (run,)).fetchone() == (True,)
     assert len(suggestions) == 1
     assert saved["layers"][2] == layers[2]
@@ -338,8 +282,8 @@ def test_group_prompt_publishes_one_scoped_result_and_respects_a_newer_member_pr
         assert suggestions[0]["applied"] is True
 
 
-def test_module_plan_instantiates_authored_layout_then_streams_content(conn, monkeypatch):
-    job, revision, run = enqueue_stream_scene(conn, monkeypatch)
+def test_module_plan_instantiates_authored_layout_and_content(conn, monkeypatch):
+    job, revision, run = enqueue_scene(conn, monkeypatch)
     group = {"id": "template-style", "name": "Kinetic Title", "styleId": "kinetic-title", "presentation": "grouped",
              "start": 0, "end": 120, "x": 0, "y": 0, "scale": 1, "opacity": 1, "hidden": False}
     title = layer_generation.normalize_layer({"id": "template-title", "kind": "text", "text": "Sample"},
@@ -352,17 +296,15 @@ def test_module_plan_instantiates_authored_layout_then_streams_content(conn, mon
     conn.execute("update hyperframe_layer_runs set request=%s where id=%s", (Jsonb(request), run))
     conn.commit()
 
-    def stream(_key, prompt):
+    def response(_key, prompt):
         assert "kinetic-title" in prompt
-        yield {"type": "estimate", "lowerSeconds": 5, "upperSeconds": 14}
         yield {"type": "plan", "modules": [{"id": "opener", "module": "kinetic-title", "start": 30, "end": 150}]}
         with new_conn() as observer:
             before, pending = observer.execute("select document,pending from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
-            assert [item["id"] for item in before["layers"]] == ["m-opener-line"]
-            assert [item["id"] for item in pending] == ["m-opener-title"]
+            assert before["layers"] == [] and pending == []
         yield {"type": "layer", "layer": {"id": "m-opener-title", "text": "Why Ice Floats"}}
 
-    layer_generation.generate_layers(conn, job, None, call=stream)
+    layer_generation.generate_layers(conn, job, None, call=response)
     document = conn.execute("select document from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()[0]
     assert document["groups"][0]["id"] == "m-opener-style"
     assert document["layers"][1]["id"] == "m-opener-title"
@@ -405,20 +347,19 @@ def test_scoped_text_edit_publishes_a_patch_without_reading_unrelated_assets(con
 
     monkeypatch.setattr(layer_generation, "prepare_inputs", forbid_asset_reads)
 
-    def stream(_key, prompt):
+    def response(_key, prompt):
         assert "Unrelated long caption" not in prompt
         assert "Text layer." not in prompt
         assert "Apply the instruction directly" in prompt
         data = json.loads(prompt.split("REQUEST_DATA:\n", 1)[1])
         assert data["selectedStyle"]["id"] == draft["styleProfileId"]
-        yield {"type": "estimate", "lowerSeconds": 2, "upperSeconds": 6}
         yield {"type": "layer", "layer": {"id": "title", "patch": {"text": "Updated headline"}}}
 
-    layer_generation.generate_layers(conn, job, None, call=stream)
+    layer_generation.generate_layers(conn, job, None, call=response)
     with new_conn() as observer:
         saved, suggestions = observer.execute("select document,suggestions from hyperframe_layer_scenes where revision_id=%s",
                                               (revision,)).fetchone()
         assert saved["layers"] == [{**title, "text": "Updated headline"}, other]
         assert suggestions[0]["applied"] is True
-        assert observer.execute("""select outcome,ready_count,luna_estimate_at is not null
+        assert observer.execute("""select outcome,ready_count,first_text_at is not null and luna_estimate_at is null
             from hyperframe_layer_run_attempts where run_id=%s""", (run,)).fetchone() == ("completed", 1, True)

@@ -20,7 +20,7 @@ export interface ShotGenerationProgress {
 
 export interface LayerGenerationRun {
   shotRepair?: ShotGenerationProgress
-  styleReview?: boolean
+  styleReference?: boolean
   failure?: {code:string | null;message:string | null}
   personal?: {provider:string;model:string}
   runId: string
@@ -71,7 +71,7 @@ export interface GenerationRunRow {
     approved: string[]
     visible: string[]
   }
-  style_review?: boolean
+  style_reference?: boolean
   failure?: {code:string | null;message:string | null}
   personal?: {provider:string;model:string}
   run_id: string
@@ -122,7 +122,7 @@ function runProgress(row: GenerationRunRow, unfinishedRuns: ReadonlySet<string>)
   } : undefined
   return {
     ...(row.failure && {failure:row.failure}),
-    ...(row.style_review && {styleReview: true}),
+    ...(row.style_reference && {styleReference: true}),
     ...(row.personal && {personal:row.personal}),
     ...(shotRepair && {shotRepair}),
     runId: row.run_id, attempt: attempt?.attempt ?? Math.max(1, row.job_attempt ?? 0), mode: row.mode,

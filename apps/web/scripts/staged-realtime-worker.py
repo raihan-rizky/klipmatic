@@ -1,5 +1,6 @@
 """Feed one deterministic layer to the real worker in isolated staging."""
 
+import json
 import os
 import sys
 from uuid import UUID
@@ -7,7 +8,6 @@ from uuid import UUID
 import psycopg
 
 from app.hyperframes import layer_generation
-from app.hyperframes.layer_stream import records
 from app.queue import claim_job
 from app.worker import run_claimed
 
@@ -32,11 +32,11 @@ def main():
 
         def handle(database, claimed):
             layer_generation.hyperframe_provider = lambda: None
-            response = records([
+            response = [json.loads(record) for record in (
                 '{"type":"layer","layer":{"id":"realtime-fixture","kind":"shape","shape":"rectangle",'
                 '"x":0.2,"y":0.2,"width":0.5,"height":0.5,"color":"#4d8f99"}}\n',
                 '{"type":"done"}\n',
-            ])
+            )]
             layer_generation.generate_layers(database, claimed, None, call=lambda *_: response)
 
         run_claimed(conn, job, {TYPE: handle})

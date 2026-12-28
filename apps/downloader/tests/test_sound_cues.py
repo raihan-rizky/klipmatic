@@ -112,7 +112,7 @@ def test_catalog_appears_only_in_enabled_full_revision_prompts():
             assert '"type":"sounds"' not in prompt
 
 
-def test_storyboard_publishes_ready_sound_in_the_same_worker_stream(conn, monkeypatch):
+def test_storyboard_publishes_sound_from_the_complete_response(conn, monkeypatch):
     user = conn.execute("insert into auth.users(email) values ('sound-cues@example.test') returning id").fetchone()[0]
     conn.execute("insert into profiles(user_id) values (%s)", (user,))
     project = conn.execute("insert into projects(user_id,kind,title) values (%s,'hyperframes','Sound') returning id", (user,)).fetchone()[0]
@@ -132,7 +132,7 @@ def test_storyboard_publishes_ready_sound_in_the_same_worker_stream(conn, monkey
     monkeypatch.setattr(layer_generation, "hyperframe_provider", lambda: object())
     calls = []
 
-    def stream(_key, prompt):
+    def response(_key, prompt):
         calls.append(prompt)
         yield {"type": "storyboard", "scenes": [
             {"id": "intro", "name": "Intro", "role": "opening", "layout": "statement", "readingUnits": 4, "hasBody": False, "motion": "reveal"},
@@ -142,14 +142,14 @@ def test_storyboard_publishes_ready_sound_in_the_same_worker_stream(conn, monkey
         yield {"type": "scene", "id": "intro", "headline": "Introductions"}
         with new_conn() as observer:
             live, pending = observer.execute("select document,pending from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
-            cue = next(layer for layer in live["layers"] if layer["kind"] == "sound")
-            scene = next(group for group in live["groups"] if group["id"] == cue["groupId"])
-            assert cue["start"] == scene["start"] + (scene["end"] - scene["start"]) // 4
-            assert pending
+            assert live["layers"] == [] and pending == []
         yield {"type": "scene", "id": "end", "headline": "The end"}
 
-    layer_generation.generate_layers(conn, job, None, call=stream)
+    layer_generation.generate_layers(conn, job, None, call=response)
     assert len(calls) == 1 and '"type":"sounds"' in calls[0]
     final, state = conn.execute("select document,state from hyperframe_layer_scenes where revision_id=%s", (revision,)).fetchone()
     assert state == "ready"
-    assert [layer["groupId"] for layer in final["layers"] if layer["kind"] == "sound"] == ["scene-intro"]
+    cue, = [layer for layer in final["layers"] if layer["kind"] == "sound"]
+    assert cue["groupId"] == "scene-intro"
+    scene = next(group for group in final["groups"] if group["id"] == cue["groupId"])
+    assert cue["start"] == scene["start"] + (scene["end"] - scene["start"]) // 4

@@ -49,7 +49,8 @@ GRAPHIC_CATALOG = 'packages/hyperframes/assets/graphic-accents.json'
 RUNNING_WORKER_FILES = {
     'apps/downloader/app/hyperframes/' + name for name in (
         'action_direction.py', 'layer_generation.py', 'layer_modules.py', 'layer_prompt.py',
-        'motion_tracks.py', 'sound_cues.py', 'storyboard.py', 'layer_stream.py',
+        'motion_tracks.py', 'sound_cues.py', 'storyboard.py', 'layer_response.py',
+        'draft_shots.py', 'personal_keys.py',
         'brief_art.py', 'brief_planner.py', 'brief_profiles.py',
     )
 }
@@ -77,7 +78,9 @@ WORKER_FILES = {
         'app/hyperframes/brief_planner.py',
         'app/hyperframes/coupled_motion.py',
         'app/hyperframes/layer_generation.py',
-        'app/hyperframes/layer_stream.py',
+        'app/hyperframes/layer_response.py',
+        'app/hyperframes/draft_shots.py',
+        'app/hyperframes/personal_keys.py',
         'app/hyperframes/reference_review.py',
         'app/hyperframes/storyboard.py',
         'app/hyperframes/swiss_grid.py',

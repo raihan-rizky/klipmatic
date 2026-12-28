@@ -7,7 +7,7 @@ import styles from './layerEditor.module.css'
 
 export const generationLabels: Record<GenerationStage, string> = {
   queued: 'Queued', starting: 'Starting worker', preparing_media: 'Preparing media',
-  waiting_for_ai: 'Waiting for Luna', receiving_ai: 'Receiving Luna’s response', generating_layers: 'Generating layers',
+  waiting_for_ai: 'Waiting for Luna', receiving_ai: 'Validating draft', generating_layers: 'Generating layers',
   completed: 'Generation complete', failed: 'Generation needs attention', superseded: 'Superseded', timed_out: 'Generation timed out',
 }
 
@@ -92,7 +92,7 @@ export function LayerGenerationStrip({ run, reconnecting, observedAt, layerNames
       {run.retryable && <button className={styles.button} type="button" onClick={() => onRetry(run.runId)}>
         Retry with Luna
       </button>}
-      {run.retryable && !/^(CONTENT_BLOCKED|STORAGE|UPLOAD|RENDER)/.test(run.failure?.code ?? '') && <PersonalVideoButton styleReview={run.styleReview} label="Retry with my key" onConfirm={id => onRetry(run.runId,id)} />}
+      {run.retryable && !/^(CONTENT_BLOCKED|STORAGE|UPLOAD|RENDER)/.test(run.failure?.code ?? '') && <PersonalVideoButton styleReference={run.styleReference} label="Retry with my key" onConfirm={id => onRetry(run.runId,id)} />}
     </div>
     {slots && <div className={styles.generationSummary}>
       <div className={styles.generationMarks} role="group" aria-label={shots?.length ? 'Shots in this generation' : 'Layers in this generation'}>
