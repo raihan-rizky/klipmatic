@@ -16,7 +16,8 @@ from app.providers.llm import GenerationSettings, _request
 
 JSON_RESPONSE = (
     'Return one JSON object with a "records" array containing the objects described below, in order. '
-    'Use JSON only.'
+    'The first record must be {"type":"estimate","lowerSeconds":<integer>,"upperSeconds":<integer>}. '
+    'This single JSON document replaces newline-delimited JSON. Use JSON only.'
 )
 MAX_RESPONSE_BYTES = 256 * 1024
 MAX_HTTP_BYTES = 8 * 1024 * 1024
