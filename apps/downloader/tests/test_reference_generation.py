@@ -519,7 +519,11 @@ def test_production_painter_accepts_the_market_and_rejects_motion_hidden_behind_
     from tests.test_brief_planner import run_brief
     (doc, state), error, calls = run_brief(conn, monkeypatch, [sample_records()], request=REQUEST, output=OUTPUT)
     assert error is None and state == "ready" and len(calls) == 1
-    plan = conn.execute("select request->'storyboardPlan' from hyperframe_layer_runs").fetchone()[0]
+    repair = conn.execute("select request->'shotRepair' from hyperframe_layer_runs").fetchone()[0]
+    plan = {
+        "scenes": [repair["approved"][shot["id"]]["beat"] for shot in repair["outline"]],
+        "intentMode": repair["intent"]["mode"],
+    }
     group = doc["groups"][0]
     # Same pose keys and subject IDs. A full-frame opaque set in front hides every moving item.
     cover = next(layer for layer in doc["layers"] if layer.get("painting") and layer["groupId"] == group["id"])
