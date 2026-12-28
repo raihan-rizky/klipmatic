@@ -15,8 +15,7 @@ test('uses the trimmed source frame and reads a single mix through the linked au
   const buffer = { duration: 15 }
   f.mix.mockResolvedValue(buffer)
   const source = await openScenePlacement(
-    document,
-    {},
+    { document, images: {}, sourceId: 'retained' },
     new AbortController().signal,
     () => ({ getContext: () => ({}) }) as unknown as HTMLCanvasElement,
   )

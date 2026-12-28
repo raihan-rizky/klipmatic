@@ -14,6 +14,10 @@ import { AssetInspector } from './AssetInspector'
 import { PanelHeader } from './PanelHeader'
 import { TRANSITION_LABELS } from './TransitionLibrary'
 import { TransitionInspector } from './TransitionInspector'
+import { LayerNumericField, LayerPropertiesHeader, LayerVisibilityField } from '../hyperframes/LayerPropertyControls'
+import styles from '../hyperframes/layerEditor.module.css'
+
+const TRACK_KIND = { video: 'Video', audio: 'Audio', caption: 'Caption' } as const
 
 export function selectionHeading(
   spec: EditSpecV3,
@@ -40,8 +44,8 @@ export function selectionHeading(
     const clip = track.clips.find((item) => item.id === selected.clipId)
     const name = clip ? assetNames[clip.assetId] ?? clip.assetId : '?'
     return {
-      title: `Clip · ${name}`,
-      hint: 'Geser di canvas untuk memindah atau resize overlay.',
+      title: track.type === 'caption' ? track.name : `Clip · ${name}`,
+      hint: track.type === 'video' ? 'Geser di canvas untuk memindah atau resize overlay.' : '',
     }
   }
   if (track) {
@@ -63,6 +67,7 @@ export function LayerInspector({
   assetNames = {},
   onSelectFirstClip,
   onOpenMedia,
+  readOnly = false,
 }: {
   spec: EditSpecV3
   selected: TimelineSelection | null
@@ -70,12 +75,14 @@ export function LayerInspector({
   assetNames?: Record<string, string>
   onSelectFirstClip?: () => void
   onOpenMedia?: () => void
+  readOnly?: boolean
 }) {
   const heading = selectionHeading(spec, selected, assetNames)
 
   if (selected?.kind === 'transition') {
     return (
       <>
+        <LayerPropertiesHeader />
         <PanelHeader title={heading.title} hint={heading.hint} />
         <TransitionInspector
           spec={spec}
@@ -86,12 +93,13 @@ export function LayerInspector({
     )
   }
   if (selected?.kind === 'joint') {
-    return <PanelHeader title={heading.title} hint={heading.hint} />
+    return <><LayerPropertiesHeader /><PanelHeader title={heading.title} hint={heading.hint} /></>
   }
   const track = spec.timeline.tracks.find((item) => item.id === selected?.trackId)
   if (!track) {
     return (
       <>
+        <LayerPropertiesHeader />
         <PanelHeader title={heading.title} hint={heading.hint} />
         <div className="space-y-3 p-5">
           <Film className="size-6 text-muted" aria-hidden="true" />
@@ -119,19 +127,40 @@ export function LayerInspector({
   }
   const finalVideo = track.type === 'video' &&
     spec.timeline.tracks.filter((item) => item.type === 'video').length === 1
+  const clip = selected?.kind === 'clip' ? track.clips.find(item => item.id === selected.clipId) : undefined
+  const locked = readOnly || track.locked
+  const fps = spec.output.frameRate
+  const sourceStart = clip ? Math.round(clip.sourceIn * fps) : 0
+  const sourceEnd = clip ? Math.round(clip.sourceOut * fps) : 0
+  const setTrim = (edge: 'start' | 'end', frame: number) => {
+    if (!clip || locked) return
+    onCommand({ type: 'trimClip', trackId: track.id, clipId: clip.id, edge, sourceTime: frame / fps })
+  }
 
   return (
     <>
-      <PanelHeader title={heading.title} hint={heading.hint} />
-      <div className="space-y-5 p-5">
-        {selected?.kind === 'clip' ? (() => {
-          const clip = track.clips.find((item) => item.id === selected.clipId)
-          return clip ? (
+      <LayerPropertiesHeader kind={TRACK_KIND[track.type]} />
+      <div className={styles.inspectorBody} key={clip ? `${track.id}:${clip.id}` : track.id}>
+        <h3 className={styles.selectionName}>{heading.title}</h3>
+        <LayerVisibilityField title="Visibilitas" label={`Tampilkan layer ${track.name}`}
+          description={track.hidden ? 'Disembunyikan' : 'Aktif'} visible={!track.hidden} disabled={locked}
+          onChange={visible => onCommand({ type: 'setTrackHidden', trackId: track.id, hidden: !visible })} />
+        {clip && <fieldset className={styles.timingFields} disabled={locked}>
+          <legend>Trim sumber</legend>
+          <div className={styles.fields}>
+            <LayerNumericField label="Awal (frame)" min={0} max={sourceEnd - 1} value={sourceStart} commitOnBlur
+              onChange={frame => setTrim('start', frame)} />
+            <LayerNumericField label="Akhir (frame)" min={sourceStart + 1} max={sourceEnd} value={sourceEnd} commitOnBlur
+              onChange={frame => setTrim('end', frame)} />
+          </div>
+        </fieldset>}
+        {clip && track.type !== 'caption' && <details className={styles.inspectorDetails}>
+          <summary>{track.type === 'audio' ? 'Pengaturan audio' : 'Tampilan dan posisi'}</summary>
+          <fieldset disabled={locked} className="min-w-0 pb-3">
             <AssetInspector trackId={track.id} clip={clip} onCommand={onCommand} />
-          ) : null
-        })() : null}
+          </fieldset>
+        </details>}
         <Accordion
-          key={selected?.kind}
           type="single"
           collapsible
           defaultValue={selected?.kind === 'track' ? 'layer-settings' : undefined}
@@ -144,6 +173,7 @@ export function LayerInspector({
                 <input
                   id="layer-name"
                   value={track.name}
+                  disabled={locked}
                   onChange={(event) => onCommand({ type: 'renameTrack', trackId: track.id, name: event.target.value })}
                   className="mt-2 min-h-11 w-full rounded-lg border border-border bg-background px-3"
                 />
@@ -152,6 +182,7 @@ export function LayerInspector({
                 <Button
                   type="button"
                   variant="secondary"
+                  disabled={locked}
                   onClick={() => onCommand({
                     type: 'duplicateTrack',
                     trackId: track.id,
@@ -165,7 +196,7 @@ export function LayerInspector({
                 <Button
                   type="button"
                   variant="destructive"
-                  disabled={track.locked || finalVideo}
+                  disabled={locked || finalVideo}
                   title={finalVideo ? 'Buat video layer lain sebelum menghapus primary layer.' : undefined}
                   onClick={() => onCommand({ type: 'deleteTrack', trackId: track.id })}
                 >

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { HyperframeEditor } from '../components/hyperframes/HyperframeEditor'
@@ -99,8 +99,15 @@ test('opens the first ready clip once and carries the next prompt and file into 
   ready = true
   fireEvent(window, new Event('online'))
   await screen.findByRole('region', { name: 'first-clip' }, { timeout: 5000 })
+  const versions = screen.getByRole('button', { name: 'Versi proyek' })
+  expect(versions.getAttribute('aria-expanded')).toBe('false')
+  expect(screen.queryByRole('dialog', { name: 'Versi proyek' })).toBeNull()
+  fireEvent.click(versions)
+  const panel = screen.getByRole('dialog', { name: 'Versi proyek' })
   expect((screen.getByLabelText('Project prompt') as HTMLTextAreaElement).value).toBe('Follow-up idea')
   expect(screen.getByText('logo.png')).toBeTruthy()
+  fireEvent.keyDown(panel, { key: 'Escape' })
+  await waitFor(() => expect(document.activeElement).toBe(versions))
   expect(location.pathname).toBe('/clips/first-clip')
   expect(replace).toHaveBeenCalledWith(null, '', '/clips/first-clip')
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith('/timeline'))).toHaveLength(1)
@@ -119,6 +126,7 @@ test('candidate-linked revisions mount ClipEditor without opening a generated ti
 
   expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/timeline'))).toBe(false)
   expect(location.pathname + location.search).toBe('/editor?project=project&revision=candidate-revision')
+  fireEvent.click(screen.getByRole('button', { name: 'Versi proyek' }))
   expect((screen.getByRole('button', { name: 'Generate new version' }) as HTMLButtonElement).disabled).toBe(true)
 })
 
@@ -130,8 +138,10 @@ test('candidate-linked failures do not expose generated retry or render actions'
   render(<HyperframeEditor ownerId="owner" initialProject={candidateProject} targetRevisionId={candidate.id} generationEnabled />)
   await screen.findByRole('region', { name: 'candidate-clip' })
 
-  expect(screen.queryByRole('button', { name: 'Retry with Luna' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Render MP4' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Versi proyek' }))
+  const panel = within(screen.getByRole('dialog', { name: 'Versi proyek' }))
+  expect(panel.queryByRole('button', { name: 'Retry with Luna' })).toBeNull()
+  expect(panel.queryByRole('button', { name: 'Render MP4' })).toBeNull()
 })
 
 test('retries a failed render in place and keeps a later ready revision off the open timeline', async () => {
@@ -152,6 +162,7 @@ test('retries a failed render in place and keeps a later ready revision off the 
   fireEvent.change(screen.getByLabelText('Project prompt'), { target: { value: 'Idea for v2' } })
   fireEvent.click(screen.getByRole('button', { name: 'Coba render lagi' }))
   await screen.findByRole('region', { name: 'first-clip' })
+  fireEvent.click(screen.getByRole('button', { name: 'Versi proyek' }))
   expect((screen.getByLabelText('Project prompt') as HTMLTextAreaElement).value).toBe('Idea for v2')
   revisions = [followUp, ready]
   fireEvent(window, new Event('online'))
@@ -172,9 +183,9 @@ test('keeps a draft conflict actionable after the target opens', async () => {
   await screen.findByText('Draft berubah.', {}, { timeout: 3000 })
   ready = true
   fireEvent(window, new Event('online'))
-  await screen.findByRole('region', { name: 'first-clip' })
+  const panel = await screen.findByRole('dialog', { name: 'Versi proyek' })
   expect((screen.getByLabelText('Project prompt') as HTMLTextAreaElement).value).toBe('Local edits')
-  expect(screen.getByRole('alert').closest('details')?.open).toBe(true)
+  expect(within(panel).getByRole('alert').textContent).toContain('Draft berubah.')
   fireEvent.click(screen.getByRole('button', { name: 'Muat draft tersimpan' }))
   await waitFor(() => expect((screen.getByLabelText('Project prompt') as HTMLTextAreaElement).value).toBe('Saved elsewhere'))
 })
@@ -210,6 +221,7 @@ test('a layered successor opens from the legacy clip editor', async () => {
   }))
   render(<HyperframeEditor ownerId="owner" initialProject={{ ...project, activeRevisionId: null, revisions }} generationEnabled />)
   await screen.findByRole('region', { name: 'legacy-clip' })
+  fireEvent.click(screen.getByRole('button', { name: 'Versi proyek' }))
   fireEvent.change(screen.getByLabelText('Project prompt'), { target: { value: 'Layered successor' } })
   fireEvent.click(screen.getByRole('button', { name: 'Generate new version' }))
   await screen.findByRole('region', { name: 'Lapisan v2' })

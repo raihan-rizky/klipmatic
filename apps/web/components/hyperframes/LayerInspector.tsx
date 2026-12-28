@@ -1,7 +1,7 @@
 'use client'
 import { useBalance, AllowanceStatus } from './Allowance'
 
-import { Eye, EyeOff, Trash2 } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { EFFECTS, LAYER_FONTS, SHAPES, SUBTITLE_ANIMATIONS, type Composition, type Layer, type LayerGroup, type Presentation } from '../../../../packages/hyperframes/src/layers'
 import { CAMERA_MOVES } from '../../../../packages/hyperframes/src/scene-camera'
@@ -11,6 +11,7 @@ import type { LayerGroupSuggestion, LayerSuggestion, PromptReviewChoice } from '
 import type { LayerGenerationRun } from '@/lib/hyperframes/generationProgress'
 import { LAYER_EASINGS, LINK_STYLES, type ArtLink, type TransformKey } from '../../../../packages/hyperframes/src/layer-art'
 import { LayerRunStatus } from './LayerGenerationStrip'
+import { LayerNumericField as Numeric, LayerPropertiesHeader, LayerVisibilityField } from './LayerPropertyControls'
 import { layerNames } from './LayerTimeline'
 import { getSoundEffect } from '../../../../packages/hyperframes/src/sound-catalog'
 import { moveSound, trimSoundStart, type WaitingLayer } from './layerTimelineState'
@@ -54,31 +55,6 @@ function StarterPromptReview({ result, members, busy, onApply }: {
       onClick={() => onApply(result, [...selected.values()])}>Apply selected changes</button>}
     {!sets.length && <p>The proposed layers are no longer available.</p>}
   </fieldset>
-}
-
-function Numeric({ label, value, min, max, step = 1, disabled, commitOnBlur, onChange, onBlur }: {
-  label: string; value: number; min: number; max: number; step?: number | 'any'; disabled?: boolean; commitOnBlur?: boolean
-  onChange: (value: number) => void; onBlur?: () => void
-}) {
-  const [draft, setDraft] = useState<string | null>(null)
-  return <label className={styles.label}>{label}
-    <input className={styles.field} type="number" min={min} max={max} step={step} disabled={disabled}
-      value={draft ?? value} onChange={event => {
-        const input = event.currentTarget
-        setDraft(input.value)
-        if (!commitOnBlur && input.value && input.validity.valid) onChange(input.valueAsNumber)
-      }} onBlur={event => {
-        const input = event.currentTarget
-        if (commitOnBlur && draft !== null && input.value && input.validity.valid) onChange(input.valueAsNumber)
-        setDraft(null)
-        onBlur?.()
-      }} onKeyDown={event => {
-        if (commitOnBlur && event.key === 'Enter') {
-          event.preventDefault()
-          event.currentTarget.blur()
-        }
-      }} />
-  </label>
 }
 
 function ActorKeyControls({ actor, onChange, onEndEdit }: {
@@ -220,7 +196,7 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
   const generationStatus = generation && <LayerRunStatus run={generation} reconnecting={reconnecting}
     observedAt={generationObservedAt} ready={Boolean(layer)} onRetry={onRetry} />
   if (!item) return <aside id="layer-properties" tabIndex={-1} className={styles.inspector} aria-label="Layer properties">
-    <div className={styles.panelTop}><h2>Properties</h2></div>
+    <LayerPropertiesHeader />
     {waiting ? <div className={styles.inspectorBody}>
       <h3 className={styles.selectionName}>{waiting.name}</h3>
       {generationStatus}
@@ -246,7 +222,7 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
       onBlur={() => { if (nameDraft?.trim()) edit({ name: nameDraft.trim() }); setNameDraft(null) }} />
   </label>
   if (layer?.kind === 'sound') return <aside id="layer-properties" tabIndex={-1} className={styles.inspector} aria-label="Layer properties">
-    <div className={styles.panelTop}><h2>Properties</h2><span>Sound effect</span></div>
+    <LayerPropertiesHeader kind="Sound effect" />
     <div className={styles.inspectorBody}>
       <p className={styles.selectionName}>{getSoundEffect(layer.soundId)?.name ?? layer.name}</p>
       {nameField}
@@ -286,7 +262,7 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
   const showingPrompt = canPrompt && mode === 'prompt'
 
   return <aside id="layer-properties" tabIndex={-1} className={styles.inspector} aria-label="Layer properties">
-    <div className={styles.panelTop}><h2>Properties</h2><span>{layer ? layerNames[layer.kind] : group?.scene ? 'Scene' : 'Style group'}</span></div>
+    <LayerPropertiesHeader kind={layer ? layerNames[layer.kind] : group?.scene ? 'Scene' : 'Style group'} />
     <div className={styles.inspectorBody}>
       <h3 className={styles.selectionName}>{item.name}</h3>
       {generationStatus}
@@ -354,10 +330,8 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
         </fieldset>}
         {((suggestion && !suggestion.applied) || (starterSuggestion && !starterSuggestion.applied)) && canPrompt &&
           <button type="button" className={styles.inlineAction} onClick={() => setMode('prompt')}>Review prompt result</button>}
-        <label className={styles.visibilityField}>{item.hidden || parent?.hidden ? <EyeOff aria-hidden size={17} /> : <Eye aria-hidden size={17} />}
-          <span>Visibility <small>{item.hidden ? 'Hidden' : parent?.hidden ? 'Parent group is hidden' : 'Visible'}</small></span>
-          <input type="checkbox" aria-label="Show layer in preview and export" checked={!item.hidden} onChange={() => onVisibility(item.id)} />
-        </label>
+        <LayerVisibilityField label="Show layer in preview and export" visible={!item.hidden} hiddenByParent={parent?.hidden}
+          description={item.hidden ? 'Hidden' : parent?.hidden ? 'Parent group is hidden' : 'Visible'} onChange={() => onVisibility(item.id)} />
         <fieldset className={styles.timingFields}>
           <legend>Timing</legend>
           <div className={styles.fields}>

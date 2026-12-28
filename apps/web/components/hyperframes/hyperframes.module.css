@@ -30,6 +30,42 @@
 .composer { padding: 22px; border: 1px solid #343228; border-radius: 8px; background: #11110f; }
 .composer fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .compactComposer textarea { min-height: 6rem; }
+.clipProjectTrigger { width: 100%; min-height: 44px; padding-inline: .5rem; }
+.clipProjectSheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 86dvh;
+  overflow: hidden;
+  padding: 0;
+  border-radius: .75rem .75rem 0 0;
+  background: #1b1e17;
+  overscroll-behavior: contain;
+}
+.clipProjectSheetHeader {
+  min-height: 4.5rem;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding: .75rem 4.25rem .75rem 1rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.1rem;
+  font-weight: 750;
+}
+.clipProjectSheetHeader h2:focus { outline: none; }
+.clipProjectContent {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem 1rem max(1rem, env(safe-area-inset-bottom));
+}
+.clipProjectForm { min-width: 0; }
+.clipProjectForm .composerOptions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr)); }
+.clipProjectForm .selectedStyle { justify-content: flex-start; }
+.clipProjectForm .projectSettings { justify-self: start; max-width: 100%; }
+@media (min-width: 64rem) {
+  .clipProjectTrigger { justify-content: flex-start; padding: .55rem .7rem; text-align: start; }
+  .clipProjectSheet { inset: 0 0 0 auto; width: min(32rem, 45vw); max-height: none; border-radius: 0; }
+}
 .composerOptions { display: flex; flex-wrap: wrap; gap: .45rem; }
 .emptyFrame { height: min(29vh, 15rem); }
 @media (max-width: 639px) {

@@ -68,13 +68,13 @@ export function EditorHeader({
     : generated ? 'Render & simpan edit' : 'Ekspor MP4'
   return (
     <TooltipProvider delayDuration={200}>
-      <header className="border-b border-border bg-surface px-4 py-3 sm:px-6 lg:px-8">
+      <header className="border-b border-border bg-surface px-4 py-3 sm:px-6 lg:px-8 lg:py-2">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
+          <div className="min-w-0 lg:flex lg:items-center lg:gap-3">
             {returnAction
               ? <Button type="button" size="sm" variant="ghost" onClick={returnAction.run}
-                className="-ml-3" disabled={returnAction.disabled}>{returnAction.label}</Button>
-              : <p className="text-xs font-black uppercase tracking-[0.18em] text-primary">Video editor</p>}
+                className="-ml-3 lg:min-h-11 lg:shrink-0" disabled={returnAction.disabled}>{returnAction.label}</Button>
+              : <p className="text-xs font-black uppercase tracking-[0.18em] text-primary lg:shrink-0">Video editor</p>}
             <h1 className="truncate text-xl font-black tracking-normal sm:text-2xl">
               {title}
             </h1>

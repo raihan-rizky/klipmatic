@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Pause, Play } from 'lucide-react'
 import {
   drawTimelineComposite, visualLayerGeometry, type TimelineClip,
@@ -445,10 +445,13 @@ export function TimelinePreview({
   const playbackStatus = playbackStatusText(transportState, firstFrame)
 
   return (
-    <section className="flex min-h-0 flex-col bg-black" aria-label="Video preview" data-clip-style={styleStatus} data-playback={transportState}>
-      <div className="flex min-h-0 flex-1 items-center justify-center p-3 sm:p-5">
+    <section data-clip-player data-clip-portrait={spec.output.width < spec.output.height || undefined}
+      className="flex min-h-0 flex-col bg-black" aria-label="Video preview" data-clip-style={styleStatus} data-playback={transportState}>
+      <div data-clip-monitor className="flex min-h-0 flex-1 items-center justify-center p-3 sm:p-5">
         <div
+          data-clip-frame
           className="relative inline-flex max-h-[44svh] max-w-full sm:max-h-[56vh]"
+          style={{ '--clip-preview-ratio': spec.output.width / spec.output.height } as CSSProperties}
           onDragOver={(event) => {
             if (event.dataTransfer.types.includes('application/x-klipmatic-asset')) {
               event.preventDefault()
@@ -556,7 +559,7 @@ export function TimelinePreview({
         </p>
       ) : null}
 
-      <div className="flex items-center gap-3 border-t border-white/10 bg-surface px-3 py-2">
+      <div data-clip-preview-controls className="flex items-center gap-3 border-t border-white/10 bg-surface px-3 py-2">
         <Button
           type="button"
           variant="ghost"

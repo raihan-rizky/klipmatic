@@ -9,6 +9,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet'
+import styles from '../hyperframes/layerEditor.module.css'
 
 export interface EditorWorkspaceProps {
   promptPanel?: ReactNode
@@ -28,50 +29,48 @@ export function EditorWorkspace({
   timeline,
 }: EditorWorkspaceProps) {
   return (
-    <section className="editor-workspace -mx-4 overflow-hidden border-y border-border bg-background sm:-mx-6 lg:-mx-8">
+    <section data-clip-workspace className="editor-workspace -mx-4 min-w-0 border-y border-border bg-background sm:-mx-6 lg:-mx-8">
       {header}
-      {promptPanel}
-      <div className="grid grid-cols-2 gap-2 border-b border-border p-2 lg:hidden">
-        <Sheet>
-          <SheetTrigger asChild>
-            <Button type="button" variant="secondary" className="w-full">
-              <Library className="size-4" aria-hidden="true" />
-              Buka media
-            </Button>
-          </SheetTrigger>
-          <SheetContent aria-label="Media">
-            <SheetTitle className="mb-4 pr-12 text-xl font-black">
-              Media
-            </SheetTitle>
-            {mediaLibrary}
-          </SheetContent>
-        </Sheet>
-        <Sheet>
-          <SheetTrigger asChild>
-            <Button type="button" variant="secondary" className="w-full">
-              <SlidersHorizontal className="size-4" aria-hidden="true" />
-              Buka inspector
-            </Button>
-          </SheetTrigger>
-          <SheetContent aria-label="Inspector">
-            <SheetTitle className="mb-4 pr-12 text-xl font-black">
-              Inspector
-            </SheetTitle>
-            {inspector}
-          </SheetContent>
-        </Sheet>
-      </div>
-      <div className="grid min-h-0 lg:grid-cols-[14rem_minmax(0,1fr)_20rem]">
+      <div data-clip-work-area className="grid min-h-0 lg:grid-cols-[clamp(11rem,15vw,14rem)_minmax(0,1fr)_clamp(15rem,22vw,20rem)]">
         <aside
           aria-label="Media"
-          className="hidden max-h-[60vh] overflow-y-auto border-r border-border bg-surface lg:block"
+          className={`grid min-w-0 gap-2 border-b border-border bg-surface p-2 lg:block lg:max-h-[60vh] lg:overflow-y-auto lg:border-r lg:border-b-0 lg:p-0 ${
+            promptPanel ? 'grid-cols-3' : 'grid-cols-2'
+          }`}
         >
-          {mediaLibrary}
+          <div className="contents lg:hidden">
+            <Sheet>
+              <SheetTrigger asChild>
+                <Button type="button" variant="secondary" className="w-full px-2" aria-label="Buka media">
+                  <Library className="size-4 shrink-0" aria-hidden="true" />
+                  Media
+                </Button>
+              </SheetTrigger>
+              <SheetContent aria-label="Media" closeLabel="Tutup media">
+                <SheetTitle className="mb-4 pr-12 text-xl font-black">Media</SheetTitle>
+                {mediaLibrary}
+              </SheetContent>
+            </Sheet>
+            <Sheet>
+              <SheetTrigger asChild>
+                <Button type="button" variant="secondary" className="w-full px-2" aria-label="Buka inspector">
+                  <SlidersHorizontal className="size-4 shrink-0" aria-hidden="true" />
+                  Inspector
+                </Button>
+              </SheetTrigger>
+              <SheetContent aria-label="Inspector" className={styles.clipProperties} aria-describedby={undefined}>
+                <SheetTitle className="sr-only">Inspector</SheetTitle>
+                {inspector}
+              </SheetContent>
+            </Sheet>
+          </div>
+          {promptPanel && <div className="min-w-0 lg:border-b lg:border-border lg:p-3">{promptPanel}</div>}
+          <div className="hidden lg:block">{mediaLibrary}</div>
         </aside>
-        {preview}
+        <div data-clip-preview-column className="min-w-0">{preview}</div>
         <aside
           aria-label="Inspector"
-          className="hidden max-h-[60vh] overflow-y-auto border-l border-border bg-surface lg:block"
+          className={`${styles.clipProperties} hidden max-h-[60vh] overflow-y-auto border-l border-border lg:block`}
         >
           {inspector}
         </aside>

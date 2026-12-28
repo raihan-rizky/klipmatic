@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useReducer, useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { applyTimelineCommand, type EditSpecV3 } from '@klipmatic/engine'
 import { TimelineEditor } from '@/components/editor/TimelineEditor'
+import { createEditorHistory, editorHistoryReducer } from '@/components/editor/editorHistory'
 import { editorContext, makeEditorSpec } from './editorFixtures'
 
 afterEach(cleanup)
@@ -113,6 +115,98 @@ test('split dispatches selected clip at the current playhead', async () => {
   })
 })
 
+test('timeline ruler seeks and zooms on the same scale as the clips', async () => {
+  const props = propsFor(makeEditorSpec())
+  render(<TimelineEditor {...props} />)
+
+  const ruler = screen.getByRole('slider', { name: 'Playhead' })
+  fireEvent.change(ruler, { target: { value: '12' } })
+  expect(props.onPlayheadChange).toHaveBeenCalledWith(12)
+
+  const clip = screen.getByRole('button', { name: 'Video, 30.0 detik' })
+  const playhead = screen.getByLabelText('Playhead 10.0 detik')
+  expect(clip.parentElement).toHaveStyle({ width: '1080px' })
+  expect(playhead.style.left).toContain('360px')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Perbesar timeline' }))
+  expect(clip.parentElement).toHaveStyle({ width: '1440px' })
+  expect(playhead.style.left).toContain('480px')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Perkecil timeline' }))
+  expect(clip.parentElement).toHaveStyle({ width: '1080px' })
+})
+
+test('Fit shows the full duration on every track and refits on resize', () => {
+  let resize: () => void = () => undefined
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(onResize: () => void) { resize = onResize }
+    observe() {}
+    disconnect() {}
+  })
+  try {
+    const spec = makeEditorSpec()
+    spec.timeline.duration = 120
+    spec.timeline.tracks.forEach(track => { track.clips[0]!.sourceOut = 120 })
+    const { container } = render(<TimelineEditor {...propsFor(spec)} candidateDuration={120} />)
+    const viewport = container.querySelector<HTMLElement>('.timeline-scroll')!
+    const ruler = screen.getByRole('slider', { name: 'Playhead' })
+    const label = container.querySelector('label')!
+    let viewportWidth = 390
+    Object.defineProperty(viewport, 'clientWidth', { get: () => viewportWidth })
+    vi.spyOn(label, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 152, 44))
+    viewport.scrollLeft = 240
+
+    const fit = screen.getByRole('button', { name: 'Fit timeline' })
+    fireEvent.click(fit)
+
+    expect(fit).toHaveAttribute('aria-pressed', 'true')
+    expect(viewport.scrollLeft).toBe(0)
+    expect(ruler.parentElement).toHaveStyle({ width: '230px' })
+    expect(screen.getByText('2:00', { selector: '[data-tick-edge="end"]' })).toBeVisible()
+    for (const name of ['Video', 'Audio', 'Caption']) {
+      expect(screen.getByRole('button', { name: `${name}, 120.0 detik` }).parentElement)
+        .toHaveStyle({ width: '230px' })
+    }
+
+    viewportWidth = 630
+    act(() => resize())
+    expect(ruler.parentElement).toHaveStyle({ width: '470px' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Perbesar timeline' }))
+    expect(fit).toHaveAttribute('aria-pressed', 'false')
+    expect(ruler.parentElement).toHaveStyle({ width: '705px' })
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('timeline trim and delete update the draft and undo restores both edits', () => {
+  const base = makeEditorSpec()
+  function TimelineWithHistory() {
+    const [history, dispatch] = useReducer(editorHistoryReducer, base, createEditorHistory)
+    const [selected, select] = useState<Parameters<typeof TimelineEditor>[0]['selected']>(propsFor(base).selected)
+    return <TimelineEditor {...propsFor(base)} spec={history.present} selected={selected} onSelectionChange={select}
+      onCommand={command => dispatch({ type: 'push', spec: applyTimelineCommand(history.present, command, editorContext) })}
+      canUndo={history.past.length > 0} onUndo={() => dispatch({ type: 'undo' })} />
+  }
+  render(<TimelineWithHistory />)
+
+  fireEvent.change(screen.getByRole('slider', { name: 'Trim akhir Video' }), { target: { value: '25' } })
+  expect(screen.getByRole('button', { name: 'Video, 25.0 detik' })).toBeVisible()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Split' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Hapus' }))
+  expect(screen.queryByRole('button', { name: 'Video, 10.0 detik' })).toBeNull()
+
+  const undo = screen.getByRole('button', { name: 'Undo' })
+  fireEvent.click(undo)
+  expect(screen.getByRole('button', { name: 'Video, 10.0 detik' })).toBeVisible()
+  fireEvent.click(undo)
+  expect(screen.getByRole('button', { name: 'Video, 25.0 detik' })).toBeVisible()
+  fireEvent.click(undo)
+  expect(screen.getByRole('button', { name: 'Video, 30.0 detik' })).toBeVisible()
+})
+
 test('all gesture actions have named button or range alternatives', () => {
   render(<TimelineEditor {...propsFor(makeEditorSpec())} />)
 
@@ -124,6 +218,21 @@ test('all gesture actions have named button or range alternatives', () => {
   for (const slider of screen.getAllByRole('slider', { name: /Trim akhir/ })) {
     expect(slider).toBeVisible()
   }
+})
+
+test('selecting a split clip highlights its layer label and only its own block', () => {
+  const source = makeEditorSpec()
+  const props = propsFor(source)
+  const spec = applyTimelineCommand(source, { type: 'splitClip', trackId: props.selected.trackId,
+    clipId: props.selected.clipId, outputTime: 10 }, editorContext)
+  render(<TimelineEditor {...props} spec={spec} assetNames={{ 'asset-candidate': 'Klip sumber' }} />)
+
+  expect(screen.getByRole('button', { name: 'Video', pressed: true })).toBeVisible()
+  const first = screen.getByRole('button', { name: 'Video, 10.0 detik', pressed: true })
+  const second = screen.getByRole('button', { name: 'Video, 20.0 detik', pressed: false })
+  expect(first.querySelector('[data-kind="video"]')).toHaveAttribute('data-selected', 'true')
+  expect(second.querySelector('[data-kind="video"]')).not.toHaveAttribute('data-selected')
+  expect(first).toHaveTextContent('Klip sumber')
 })
 
 test('timeline pointer drag commits one move command', () => {

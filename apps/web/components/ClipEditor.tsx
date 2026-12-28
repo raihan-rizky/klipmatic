@@ -20,6 +20,7 @@ import { StatePanel } from '@/components/StatePanel'
 import { Button } from '@/components/ui/button'
 import { CaptionControls } from '@/components/editor/CaptionControls'
 import { ClipStylePanel } from '@/components/editor/ClipStylePanel'
+import { ClipTimelineLayerActions } from '@/components/editor/ClipTimelineLayerActions'
 import { CropControls } from '@/components/editor/CropControls'
 import { EditorHeader } from '@/components/editor/EditorHeader'
 import { EditorToasts } from '@/components/editor/EditorToasts'
@@ -51,6 +52,7 @@ import { useGlobalShortcuts } from '@/components/editor/useGlobalShortcuts'
 import { useEditorAutosave } from '@/components/editor/useEditorAutosave'
 import { useToasts } from '@/components/editor/useToasts'
 import type { ClipEditorPayload } from '@/lib/clipTypes'
+import type { ClipLayerCommand } from '@/lib/clipTimelineLayers'
 import { createPreviewClip } from '@/lib/candidatePreviewClient'
 import { BUILTIN_MEDIA, getBuiltInAsset } from '@/lib/builtinMedia'
 import { browserExportSupport, exportClipMp4 } from '@/lib/browserExport'
@@ -511,13 +513,13 @@ function ReadyClipEditor({
   const typing = useRef<{key:string; spec:typeof history.present} | null>(null)
   const dispatchCommand = useCallback(
     (command: TimelineCommand, session?: string) => {
-      if (editingLocked) return
+      if (editingLocked) return false
       const next = applyTimelineCommand(
         history.present,
         command,
         timelineContext,
       )
-      if (next === history.present) return
+      if (next === history.present) return false
       const continueEdit = Boolean(session && typing.current?.key===session && typing.current.spec===history.present)
       typing.current = session ? {key:session,spec:next} : null
       historyDispatch({ type: 'push', spec: next, continueEdit })
@@ -535,6 +537,7 @@ function ReadyClipEditor({
       ) {
         setSelected(null)
       }
+      return true
     },
     [editingLocked, history.present, selected, timelineContext],
   )
@@ -557,6 +560,18 @@ function ReadyClipEditor({
     () => sceneMediaAssets(clipId, sceneEditor.previewSpec.timeline.scenePlacements),
     [clipId, sceneEditor.previewSpec.timeline.scenePlacements],
   )
+
+  function insertTimelineLayer(command: ClipLayerCommand) {
+    if (!dispatchCommand(command)) return false
+    if (command.type === 'insertAsset') {
+      const builtIn = getBuiltInAsset(command.assetId)
+      if (builtIn) setAssets(current => current.some(asset => asset.id === builtIn.id) ? current : [...current, builtIn])
+    }
+    sceneEditor.cancel()
+    setSelected({ kind: 'clip', trackId: command.trackId, clipId: command.clipId })
+    setPlaying(false)
+    return true
+  }
 
   function insertScene(pin: ScenePin, name: string) {
     const timeline = history.present.timeline
@@ -897,6 +912,8 @@ function ReadyClipEditor({
   }, [currentExpiredMediaError])
   const visibleError = error ?? expiredMediaError ?? (autosave.recovery ? null : autosave.error)
   const showGeneralControls = !selected || selected.kind === 'track' || selected.kind === 'clip'
+  const selectedTrack = selected?.kind === 'track' || selected?.kind === 'clip'
+    ? history.present.timeline.tracks.find(track => track.id === selected.trackId) : undefined
   const inspector = (
     <div className="divide-y divide-border">
       {selected?.kind==='clip' && sceneEditor.canOpen(selected) && !sceneEditor.isOpen && <Button type="button" disabled={sceneEditor.loading}
@@ -906,9 +923,10 @@ function ReadyClipEditor({
         selected={selected}
         onCommand={dispatchCommand}
         assetNames={assetNames}
+        readOnly={editingLocked}
         onSelectFirstClip={selectFirstClip}
       />
-      {showGeneralControls ? <div className="p-5">
+      {showGeneralControls && (!selectedTrack || selectedTrack.id === history.present.timeline.primaryTrackId) ? <div className="p-4">
         <CropControls
           spec={history.present}
           onCommand={dispatchCommand}
@@ -917,7 +935,7 @@ function ReadyClipEditor({
           trackingPending={trackingPending}
         />
       </div> : null}
-      {showGeneralControls && !payload.clip.originRevisionId ? <div className="p-5">
+      {showGeneralControls && (!selectedTrack || selectedTrack.type === 'caption') && !payload.clip.originRevisionId ? <div className="p-4">
         <CaptionControls spec={history.present} onCommand={dispatchCommand} />
       </div> : null}
     </div>
@@ -961,7 +979,7 @@ function ReadyClipEditor({
           />
         }
         preview={
-          <div className="relative">
+          <div data-clip-preview-stack className="relative">
             {autosave.recovery && <section aria-label="Pemulihan draf" aria-busy={recoveryWorking} className="space-y-2 border-b border-border bg-surface p-3 text-sm">
               <p role="status" className="font-bold">
                 {autosave.recovery === 'conflict' ? 'Versi klip sudah berubah' : autosave.recovery === 'review' ? 'Meninjau draf lokal' : 'Draf lokal tersedia'}
@@ -1089,10 +1107,14 @@ function ReadyClipEditor({
           <TimelineEditor
             onEditScene={(trackId,clipId)=>void sceneEditor.enter({trackId,clipId})} sceneRows={sceneEditor.rows}
             spec={history.present}
+            layerActions={<ClipTimelineLayerActions spec={history.present} playhead={playhead} assets={assets}
+              disabled={editingLocked} onInsert={insertTimelineLayer} />}
+            assetNames={assetNames}
+            readOnly={editingLocked}
             candidateDuration={payload.clip.durationSec}
             playhead={playhead}
             selected={selected}
-            onPlayheadChange={setPlayhead}
+            onPlayheadChange={time => { setPlaying(false); setPlayhead(time) }}
             onSelectionChange={next=>{
               if (next?.kind!=='clip' || next.clipId!==sceneEditor.clip?.id) sceneEditor.cancel()
               setSelected(next)

@@ -3,7 +3,8 @@ import { useBalance } from './Allowance'
 import { PersonalVideoButton } from './PersonalVideoButton'
 import { referenceStyleId } from '@/lib/hyperframes/types'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Layers } from 'lucide-react'
 import { PromptComposer } from './PromptComposer'
 import { RevisionHistory, revisionStatus } from './RevisionHistory'
 import { StarterFonts } from './StyleSample'
@@ -12,13 +13,15 @@ import { editorHref } from '@/lib/hyperframes/editorLocation'
 import type { HyperframeRevisionDto } from '@/lib/hyperframes/types'
 import type { HyperframeExportMode } from '@/lib/hyperframes/exportMode'
 import { WorkerAvailability } from '@/components/WorkerAvailability'
+import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { layerCommand } from './layerEditorClient'
 import styles from './hyperframes.module.css'
 
 type Controller = ReturnType<typeof useHyperframeProject>
 
-export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', target, candidateMode = false, collapsible, initiallyOpen = false, onSelectRevision, onGenerate }: {
-  state: Controller; enabled: boolean; target?: HyperframeRevisionDto | null; candidateMode?: boolean; collapsible?: boolean; initiallyOpen?: boolean
+export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', target, candidateMode = false, collapsible, onSelectRevision, onGenerate }: {
+  state: Controller; enabled: boolean; target?: HyperframeRevisionDto | null; candidateMode?: boolean; collapsible?: boolean
   onSelectRevision?: (revision: HyperframeRevisionDto) => void
   onGenerate?: (fundingId?: string) => void
   exportMode?: HyperframeExportMode
@@ -27,7 +30,11 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
   const { balance, canGenerate } = useBalance()
   const revision = target ?? state.selected
   const conflict = state.error?.code === 'DRAFT_CONFLICT'
-  const disclosure = useRef<HTMLDetailsElement>(null)
+  const revisions = state.project?.revisions ?? []
+  const hasHistory = balance?.tier.history !== false && revisions.length > 0
+  const statusId = useId()
+  const versionsTitle = useRef<HTMLHeadingElement>(null)
+  const [showVersions, setShowVersions] = useState(false)
   const [copying, setCopying] = useState(false)
   const [copyError, setCopyError] = useState('')
   async function copyLegacy() {
@@ -40,7 +47,7 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
     finally { setCopying(false) }
   }
   useEffect(() => {
-    if (conflict && disclosure.current) disclosure.current.open = true
+    if (conflict && collapsible) setShowVersions(true)
   }, [conflict, collapsible])
   const panel = <section aria-label="Hyperframes" className={styles.scope}>
     <StarterFonts />
@@ -70,29 +77,51 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
       </button>
       {copyError && <p role="alert">{copyError}</p>}
     </div>}
-    <PromptComposer compact draft={state.draft} files={state.files} onFiles={state.setFiles}
-      onChange={state.edit} onSubmit={() => onGenerate ? onGenerate() : void state.generate()}
-      disabled={!!state.busy || state.loading} canGenerate={enabled && !active && !conflict}
-      busy={state.busy} hasRevisions={!!state.project?.revisions.length} />
-    {enabled && balance?.tier.personalKeys !== false && <PersonalVideoButton styleReference={!!referenceStyleId(state.draft)} label="Use my API key" disabled={!state.draft.prompt.trim() || !!state.busy || state.loading || !!active || conflict} onConfirm={id => onGenerate ? onGenerate(id) : void state.generate(undefined,id)} />}
-    <div className="flex flex-wrap items-center gap-2">
-      {state.project && state.saved && !state.busy && !state.saving
-        ? <p role="status" className="text-sm text-muted">
-          Draf tersimpan di <a href="/projects?view=editor" className="font-bold underline underline-offset-4">Editor Tersimpan</a>.
-        </p>
-        : <button type="button" className={styles.secondary}
-          disabled={!!state.busy || state.saving || state.loading || conflict ||
-            (!state.project && !state.draft.prompt.trim() && !state.files.length)}
-          onClick={() => void state.saveDraft()}>Simpan draf</button>}
+    <div className={collapsible ? styles.clipProjectForm : undefined}>
+        <PromptComposer compact draft={state.draft} files={state.files} onFiles={state.setFiles}
+          onChange={state.edit} onSubmit={onGenerate ?? (() => void state.generate())}
+          disabled={!!state.busy || state.loading} canGenerate={enabled && !active && !conflict}
+          busy={state.busy} hasRevisions={revisions.length > 0} />
+        {enabled && balance?.tier.personalKeys !== false && <PersonalVideoButton styleReference={!!referenceStyleId(state.draft)} label="Use my API key" disabled={!state.draft.prompt.trim() || !!state.busy || state.loading || !!active || conflict} onConfirm={id => onGenerate ? onGenerate(id) : void state.generate(undefined,id)} />}
+        <div className="flex flex-wrap items-center gap-2">
+          {state.project && state.saved && !state.busy && !state.saving
+            ? <p role="status" className="text-sm text-muted">
+              Draf tersimpan di <a href="/projects?view=editor" className="font-bold underline underline-offset-4">Editor Tersimpan</a>.
+            </p>
+            : <button type="button" className={styles.secondary}
+              disabled={!!state.busy || state.saving || state.loading || conflict ||
+                (!state.project && !state.draft.prompt.trim() && !state.files.length)}
+              onClick={() => void state.saveDraft()}>Simpan draf</button>}
+        </div>
     </div>
-    {balance?.tier.history !== false && !!state.project?.revisions.length && <RevisionHistory revisions={state.project.revisions}
-      selectedId={target?.id ?? state.selected?.id} onSelect={onSelectRevision ?? state.restore} disabled={!!state.busy} />}
+    {hasHistory && <RevisionHistory revisions={revisions} selectedId={target?.id ?? state.selected?.id}
+      onSelect={onSelectRevision ?? state.restore} disabled={!!state.busy} />}
   </section>
   if (!collapsible) return panel
-  return <details ref={disclosure} open={initiallyOpen} className="border-b border-border bg-surface px-4">
-    <summary className="cursor-pointer py-3 font-bold">Hyperframes · Buat versi baru</summary>
-    <div className="max-h-[55vh] max-w-2xl overflow-auto pb-4">{panel}</div>
-  </details>
+  const summaryStatus = state.error ? 'Periksa draf' : state.busy || (active ? revisionStatus(active) : hasHistory ? `${revisions.length} versi` : '')
+  return <Sheet open={showVersions} onOpenChange={setShowVersions}>
+    <SheetTrigger asChild>
+      <Button type="button" variant="secondary" className={styles.clipProjectTrigger} aria-label="Versi proyek"
+        aria-describedby={summaryStatus ? statusId : undefined}>
+        <Layers size={17} className="shrink-0" aria-hidden="true" />
+        <span className="min-w-0">Versi<span className="hidden lg:inline"> proyek</span>
+          {summaryStatus && <span id={statusId} className="sr-only lg:not-sr-only lg:block lg:truncate lg:text-xs lg:font-normal lg:text-muted">{summaryStatus}</span>}
+        </span>
+      </Button>
+    </SheetTrigger>
+    <SheetContent className={styles.clipProjectSheet} overlayClassName="bg-black/35 backdrop-blur-none"
+      closeLabel="Tutup panel versi" aria-describedby={undefined} onOpenAutoFocus={event => {
+        if (versionsTitle.current) {
+          event.preventDefault()
+          versionsTitle.current.focus({ preventScroll: true })
+        }
+      }}>
+      <header className={styles.clipProjectSheetHeader}>
+        <SheetTitle ref={versionsTitle} tabIndex={-1}>Versi proyek</SheetTitle>
+      </header>
+      <div className={styles.clipProjectContent}>{panel}</div>
+    </SheetContent>
+  </Sheet>
 }
 
 export function SavedEditorPrompt({ projectId, ownerId, enabled, exportMode }: { projectId: string; ownerId: string; enabled: boolean; exportMode?: HyperframeExportMode }) {

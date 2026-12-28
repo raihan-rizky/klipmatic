@@ -20,10 +20,11 @@ export interface LayerPrompt {
 
 const soundCategories = [...new Set(SOUND_CATALOG.map(sound => sound.category))].sort()
 
-export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enabled, busy, disclosureRef }: {
+export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, onImage, enabled = false, busy, disclosureRef }: {
   images: Record<string, string>; targets: Array<{ id: string; name: string }>
-  onAdd: (kind: VisualLayerKind, graphic?: GraphicAccent) => boolean | Promise<boolean>; onPrompt: (input: LayerPrompt) => Promise<boolean>
-  onSound?: (soundId: string) => boolean | Promise<boolean>; enabled: boolean; busy: boolean
+  onAdd: (kind: VisualLayerKind, graphic?: GraphicAccent) => boolean | Promise<boolean>; onPrompt?: (input: LayerPrompt) => Promise<boolean>
+  onSound?: (soundId: string) => boolean | Promise<boolean>; enabled?: boolean; busy: boolean
+  onImage?: (assetId: string) => boolean | Promise<boolean>
   disclosureRef?: RefObject<HTMLDetailsElement | null>
 }) {
   const formId = useId()
@@ -62,7 +63,7 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enable
       if (matchingSoundId && await onSound?.(matchingSoundId)) close()
       return
     }
-    if (!enabled || !canPrompt || !prompt.trim()) return
+    if (!enabled || !onPrompt || !canPrompt || !prompt.trim()) return
     const sent = await onPrompt({
       kind,
       prompt,
@@ -75,6 +76,12 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enable
       setFile(current => current === file ? undefined : current)
       close()
     }
+  }
+
+  async function addManually() {
+    if (kind === 'sound' || kind === 'graphic' || !manual || busy) return
+    const added = kind === 'image' && onImage ? assetId && await onImage(assetId) : await onAdd(kind)
+    if (added) close()
   }
 
   return <details className={styles.addBox} ref={disclosure}>
@@ -103,11 +110,13 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enable
         </select></label>
         <button className={styles.primary} type="submit" disabled={!manual || busy || !matchingSoundId}>Add sound effect</button>
       </>}
-      {kind !== 'sound' && kind !== 'graphic' && enabled && <>
+      {kind === 'image' && (onImage || (enabled && onPrompt)) && imageIds.length > 0 &&
+        <label className={styles.label}>Image<select className={styles.field} value={assetId} disabled={!!file || busy} onChange={event => setAssetId(event.target.value)}>
+          <option value="">{onImage ? 'Choose an image' : 'Empty image slot'}</option>
+          {imageIds.map((id, index) => <option key={id} value={id}>{onImage ? images[id] : `Image ${index + 1}`}</option>)}
+        </select></label>}
+      {kind !== 'sound' && kind !== 'graphic' && enabled && onPrompt && <>
         {kind === 'image' && <>
-          {imageIds.length > 0 && <label className={styles.label}>Image<select className={styles.field} value={assetId} disabled={!!file} onChange={event => setAssetId(event.target.value)}>
-            <option value="">Empty image slot</option>{imageIds.map((id, index) => <option key={id} value={id}>Image {index + 1}</option>)}
-          </select></label>}
           <label className={styles.label}>Upload image<input type="file" className={styles.field} accept="image/png,image/jpeg,image/webp" disabled={busy}
             onChange={event => {
               setFile(event.currentTarget.files?.[0])
@@ -122,8 +131,9 @@ export function AddLayerForm({ images, targets, onAdd, onPrompt, onSound, enable
         <AllowanceStatus layer />
       </>}
       {kind !== 'sound' && kind !== 'graphic' && <div className={styles.actions}>
-        <button className={styles.button} disabled={!manual || busy} type="button" onClick={() => { void Promise.resolve(onAdd(kind)).then(added => { if (added) close() }) }}>Add manually</button>
-        {enabled && <button className={styles.primary} disabled={!canPrompt || busy || !prompt.trim()} type="submit">Generate layer</button>}
+        <button className={styles.button} disabled={!manual || busy || (kind === 'image' && !!onImage && !Object.hasOwn(images, assetId))}
+          type="button" onClick={() => void addManually()}>Add manually</button>
+        {enabled && onPrompt && <button className={styles.primary} disabled={!canPrompt || busy || !prompt.trim()} type="submit">Generate layer</button>}
       </div>}
     </form>
   </details>

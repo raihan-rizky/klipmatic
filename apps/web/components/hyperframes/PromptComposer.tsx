@@ -56,6 +56,7 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
       {draft.baseRevisionId && editableStarters && <p className={styles.muted}>Luna menambahkan starter ke timeline yang dipilih.</p>}
       {compact && <div className={styles.composerOptions}>
         <button ref={opener} type="button" className={`${styles.secondary} ${styles.selectedStyle}`} aria-haspopup="dialog" aria-expanded={galleryOpen}
+          aria-label={`Style · ${styleName ?? 'Auto'}`}
           onClick={() => setGalleryOpen(true)}>
           {!editableStarters && (profile || motionStyle) ? <StyleThumbnail id={(profile ?? motionStyle)!.id} />
             : layerStyle ? <LayerStyleThumbnail id={layerStyle.id} /> : starter ? <StyleSample starter={starter} ratio={16 / 9} compact />

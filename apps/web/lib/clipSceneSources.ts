@@ -5,6 +5,7 @@ import { layerAssets } from './hyperframes/layerAssets'
 import { HyperframeError, notFound, requireId } from './hyperframes/errors'
 import { deliverMedia, type MediaObject } from './mediaDelivery'
 import { putPrivateR2Bytes, readR2Bytes } from './r2'
+import { CLIP_LAYER_SOURCE } from './clipTimelineLayers'
 
 type RetainedImage = MediaObject & { originalKey: string; sha256: string }
 type Pin = { id: string; document: Composition; images: Record<string, RetainedImage> }
@@ -58,8 +59,13 @@ export function validatePlacementSources(
   pins: Pin[],
 ) {
   for (const [id, entry] of Object.entries(placements)) {
+    if (!id.startsWith('scene:')) throw invalid('Invalid scene placement.')
+    if (entry?.sourceId === CLIP_LAYER_SOURCE) {
+      if (imageIds(parsed(entry.document)).length) throw invalid('Use the clip media library to add images.')
+      continue
+    }
     const pin = pins.find((item) => item.id === entry?.sourceId)
-    if (!pin || !id.startsWith('scene:')) throw invalid('This generated scene is unavailable in this clip.')
+    if (!pin) throw invalid('This generated scene is unavailable in this clip.')
     const scene = parsed(entry.document)
     if (
       Object.entries(scene.output).some(
@@ -77,13 +83,12 @@ export async function checkClipSceneSources(sql: Sql, owner: string, clipId: str
   )?.timeline?.scenePlacements
   if (entries === undefined) return
   if (!entries || typeof entries !== 'object' || Array.isArray(entries)) throw invalid('Invalid scene placements.')
-  const ids = [...new Set(Object.values(entries).map((entry) => entry?.sourceId))]
-  if (!ids.length) return
+  const ids = [...new Set(Object.values(entries).map((entry) => entry?.sourceId))].filter(id => id !== CLIP_LAYER_SOURCE)
   ids.forEach(requireId)
-  const pins = await sql<
+  const pins = ids.length ? await sql<
     Pin[]
   >`select s.id,s.document,s.images from clip_scene_sources s join clips c on c.id=s.clip_id
-    join projects p on p.id=c.project_id where c.id=${clipId} and p.user_id=${owner} and s.ready and s.id=any(${ids}::uuid[])`
+    join projects p on p.id=c.project_id where c.id=${clipId} and p.user_id=${owner} and s.ready and s.id=any(${ids}::uuid[])` : []
   validatePlacementSources(entries, pins)
 }
 

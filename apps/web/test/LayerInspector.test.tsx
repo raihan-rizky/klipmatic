@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
@@ -62,7 +62,42 @@ test('header kontekstual tampil dan accordion layer settings hadir', () => {
   )
 
   expect(screen.getByText('Clip · Klip fixture')).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Properties' })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Layer settings' })).toBeVisible()
+})
+
+test.each(['video', 'audio', 'caption'] as const)('%s layer properties use the existing visibility and trim commands', (type) => {
+  const spec = makeEditorSpec()
+  const track = spec.timeline.tracks.find(item => item.type === type)!
+  const clip = track.clips[0]!
+  const onCommand = vi.fn()
+  render(<LayerInspector spec={spec} selected={{ kind: 'clip', trackId: track.id, clipId: clip.id }} onCommand={onCommand} />)
+
+  fireEvent.click(screen.getByRole('checkbox', { name: `Tampilkan layer ${track.name}` }))
+  expect(onCommand).toHaveBeenLastCalledWith({ type: 'setTrackHidden', trackId: track.id, hidden: true })
+
+  const end = screen.getByRole('spinbutton', { name: 'Akhir (frame)' })
+  fireEvent.change(end, { target: { value: '600' } })
+  fireEvent.blur(end)
+  expect(onCommand).toHaveBeenLastCalledWith({ type: 'trimClip', trackId: track.id, clipId: clip.id, edge: 'end', sourceTime: 20 })
+})
+
+test('switching from audio to caption replaces the trim fields', () => {
+  const spec = makeEditorSpec()
+  const onCommand = vi.fn()
+  const selectClip = (type: 'audio' | 'caption') => {
+    const track = spec.timeline.tracks.find(item => item.type === type)!
+    return <LayerInspector spec={spec} assetNames={assetNames} onCommand={onCommand}
+      selected={{ kind: 'clip', trackId: track.id, clipId: track.clips[0]!.id }} />
+  }
+  const { rerender } = render(selectClip('audio'))
+
+  rerender(selectClip('caption'))
+
+  const caption = spec.timeline.tracks.find(track => track.type === 'caption')!
+  expect(screen.getByRole('heading', { name: caption.name })).toBeVisible()
+  expect(screen.getAllByRole('spinbutton', { name: 'Akhir (frame)' })).toHaveLength(1)
+  expect(screen.queryByText('Pengaturan audio')).toBeNull()
 })
 
 test('empty state menawarkan aksi cepat', async () => {
