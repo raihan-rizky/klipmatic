@@ -517,9 +517,8 @@ def test_joint_motion_stops_and_camera_stops_preserve_rebounds_and_holds():
 @pytest.mark.skipif(not HAS_REVIEW_BROWSER, reason="requires the built worker player and Chromium")
 def test_production_painter_accepts_the_market_and_rejects_motion_hidden_behind_it(conn, monkeypatch):
     from tests.test_brief_planner import run_brief
-    result = {"shots": [verdict(i) for i in ("pasar", "pasokan", "sepakat")]}
-    (doc, state), error, calls = run_brief(conn, monkeypatch, [sample_records(), [result]], request=REQUEST, output=OUTPUT)
-    assert error is None and state == "ready" and len(calls) == 2
+    (doc, state), error, calls = run_brief(conn, monkeypatch, [sample_records()], request=REQUEST, output=OUTPUT)
+    assert error is None and state == "ready" and len(calls) == 1
     plan = conn.execute("select request->'storyboardPlan' from hyperframe_layer_runs").fetchone()[0]
     group = doc["groups"][0]
     # Same pose keys and subject IDs. A full-frame opaque set in front hides every moving item.
