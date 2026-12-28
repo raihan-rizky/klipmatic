@@ -180,6 +180,26 @@ test('Fit shows the full duration on every track and refits on resize', () => {
   }
 })
 
+test('Fit includes a track that extends beyond the video output', () => {
+  const spec = makeEditorSpec()
+  const audio = spec.timeline.tracks.find(track => track.type === 'audio')!
+  audio.clips[0]!.sourceOut = 60
+  const props = propsFor(spec)
+  const { container } = render(<TimelineEditor {...props} />)
+  const viewport = container.querySelector<HTMLElement>('.timeline-scroll')!
+  const ruler = screen.getByRole('slider', { name: 'Playhead' })
+  Object.defineProperty(viewport, 'clientWidth', { value: 390 })
+  vi.spyOn(container.querySelector('label')!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 152, 44))
+
+  fireEvent.click(screen.getByRole('button', { name: 'Fit timeline' }))
+
+  expect(ruler).toHaveAttribute('max', '60')
+  expect(screen.getByRole('button', { name: 'Audio, 60.0 detik' }).parentElement).toHaveStyle({ width: '230px' })
+  expect(screen.getByRole('button', { name: 'Video, 30.0 detik' }).parentElement).toHaveStyle({ width: '115px' })
+  fireEvent.change(ruler, { target: { value: '48' } })
+  expect(props.onPlayheadChange).toHaveBeenCalledWith(30)
+})
+
 test('timeline trim and delete update the draft and undo restores both edits', () => {
   const base = makeEditorSpec()
   function TimelineWithHistory() {
