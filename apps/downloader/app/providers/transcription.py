@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -7,6 +8,8 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import partial
+from hashlib import sha256
 from pathlib import Path
 
 import httpx
@@ -41,6 +44,13 @@ class Word:
     text: str
     start: float
     end: float
+
+
+@dataclass(frozen=True)
+class WhisperWindowResult:
+    words: tuple[Word, ...]
+    text: str
+    language: str | None
 
 
 @dataclass(frozen=True)
@@ -221,6 +231,69 @@ def _try_local_transcription(local_fn, audio, duration_sec, env, *, fallback=Fal
     return replace(result, words=words) if words != result.words else result
 
 
+def _transcribe_required_local(local_fn, audio: Path, duration_sec: int, env: Mapping[str, str],
+                               conn, job, verified_audio_digest: str | None) -> tuple[TranscriptResult | None, int]:
+    from app.providers.local_transcription import (
+        OVERLAP_SECONDS,
+        SAMPLE_RATE,
+        WINDOW_SECONDS,
+        has_smaller_local_model,
+        release_local_model,
+        resolve_whisper_profile,
+        transcribe_local,
+    )
+
+    can_fallback = has_smaller_local_model(env)
+    checkpoints = None
+    alternate = None
+    fallback_fn = local_fn
+    if (conn is not None and job is not None and job.type == "transcribe"
+            and duration_sec > WINDOW_SECONDS and local_fn is transcribe_local):
+        from app.ffmpeg import sha256_file
+        from app.transcription_checkpoints import TranscriptionCheckpoints
+
+        try:
+            primary = resolve_whisper_profile(env)
+            alternate = resolve_whisper_profile(env, fallback=True) if can_fallback else None
+        except LocalWhisperConfigError as error:
+            raise JobError("TRANSCRIBE_FAILED", str(error), terminal=True) from error
+        window_rules = (1, SAMPLE_RATE, WINDOW_SECONDS, OVERLAP_SECONDS)
+        profile_key = sha256(json.dumps(
+            (window_rules, primary.configuration(), alternate.configuration() if alternate else None),
+            separators=(",", ":"),
+        ).encode()).hexdigest()
+        checkpoints = TranscriptionCheckpoints.open(
+            conn, job, str(job.payload["source_id"]), verified_audio_digest or sha256_file(audio),
+            duration_sec, profile_key, primary_artifact_id=primary.artifact_id,
+            fallback_artifact_id=alternate.artifact_id if alternate else None,
+        )
+        local_fn = partial(local_fn, profile=primary, checkpoints=checkpoints)
+        fallback_fn = partial(fallback_fn, profile=alternate, checkpoints=checkpoints)
+
+    if checkpoints is None or checkpoints.active_profile == "primary":
+        result = _try_local_transcription(local_fn, audio, duration_sec, env)
+        if result is not None:
+            return result, 1
+        release_local_model()
+        if not can_fallback:
+            if checkpoints is not None:
+                checkpoints.close()
+            return None, 1
+        deadline = job.deadline_at if job is not None else None
+        if deadline is not None and datetime.now(UTC) >= deadline:
+            return None, 1
+        if checkpoints is not None and alternate is not None:
+            checkpoints.select_fallback(alternate.artifact_id)
+
+    try:
+        result = _try_local_transcription(fallback_fn, audio, duration_sec, env, fallback=True)
+    finally:
+        release_local_model()
+    if result is None and checkpoints is not None:
+        checkpoints.close()
+    return result, 2
+
+
 def transcribe(
     audio: Path,
     duration_sec: int,
@@ -232,6 +305,7 @@ def transcribe(
     conn=None,
     job=None,
     optional: bool = False,
+    verified_audio_digest: str | None = None,
 ) -> TranscriptResult:
     """Transcribe locally by default; use HTTP providers only when explicit.
 
@@ -241,29 +315,18 @@ def transcribe(
     e = _env(env)
     configured_names = e.get("TRANSCRIBE_PROVIDERS", "").strip()
     if providers is None and not configured_names:
-        from app.providers.local_transcription import (
-            has_smaller_local_model,
-            release_local_model,
-            transcribe_local,
-        )
+        from app.providers.local_transcription import transcribe_local
 
         local_fn = local_fn or transcribe_local
         started = time.monotonic()
-        attempt = 1
         with local_whisper_slot(conn, job):
             if optional:
                 result = local_fn(audio, duration_sec, env=e)
+                attempt = 1
             else:
-                result = _try_local_transcription(local_fn, audio, duration_sec, e)
-                if result is None:
-                    release_local_model()
-                    deadline = job.deadline_at if job is not None else None
-                    if has_smaller_local_model(e) and (deadline is None or datetime.now(UTC) < deadline):
-                        attempt = 2
-                        try:
-                            result = _try_local_transcription(local_fn, audio, duration_sec, e, fallback=True)
-                        finally:
-                            release_local_model()
+                result, attempt = _transcribe_required_local(
+                    local_fn, audio, duration_sec, e, conn, job, verified_audio_digest,
+                )
                 if result is None:
                     raise JobError("TRANSCRIBE_FAILED", "Local Whisper produced no usable timed words.", terminal=True)
         emit(

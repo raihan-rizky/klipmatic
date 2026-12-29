@@ -548,3 +548,109 @@ def test_optional_clip_caption_uses_the_local_slot_without_fallback(monkeypatch,
                    job=SimpleNamespace(deadline_at=None), optional=True)
 
     assert calls == ['entered', 'small', 'released']
+
+
+@pytest.mark.parametrize("silent_middle", [False, True])
+def test_local_transcription_resumes_completed_windows(tmp_path, monkeypatch, silent_middle):
+    from app.providers import local_transcription
+
+    monkeypatch.setattr(local_transcription, "WINDOW_SECONDS", 4)
+    monkeypatch.setattr(local_transcription, "OVERLAP_SECONDS", 1)
+    audio = tmp_path / "long-clip.wav"
+    _write_audio(audio, 9)
+    tokens = [
+        [("opening", 0.3, 0.7), ("before", 3.5, 3.9), ("after", 4.3, 4.7)],
+        [] if silent_middle else [("before", 0.5, 0.9), ("after", 1.3, 1.7), ("middle", 4.6, 4.9)],
+        [("middle", 0.6, 0.9), ("tail", 1.2, 1.6)],
+    ]
+
+    class StopDuringWindow(BaseException):
+        pass
+
+    class Checkpoints:
+        def __init__(self):
+            self.results = {}
+
+        def restore(self, ordinal, start_sample, end_sample):
+            return self.results.get((ordinal, start_sample, end_sample))
+
+        def save(self, ordinal, start_sample, end_sample, result):
+            self.results[ordinal, start_sample, end_sample] = result
+
+    def model(calls, interrupt=False):
+        def run(samples, **settings):
+            ordinal = [80_000, 96_000, 32_000].index(len(samples))
+            calls.append(ordinal)
+
+            def segments():
+                for text, start, end in tokens[ordinal]:
+                    word = SimpleNamespace(word=text, start=start, end=end)
+                    yield SimpleNamespace(text=text, start=start, end=end, words=[word])
+                if interrupt and ordinal == 2:
+                    raise StopDuringWindow()
+
+            return segments(), SimpleNamespace(language="id")
+
+        return SimpleNamespace(transcribe=run)
+
+    uninterrupted = local_transcription.transcribe_local(audio, 9, env={}, model=model([]))
+    checkpoints = Checkpoints()
+    first_calls = []
+    with pytest.raises(StopDuringWindow):
+        local_transcription.transcribe_local(audio, 9, env={}, model=model(first_calls, interrupt=True),
+                                             checkpoints=checkpoints)
+    assert first_calls == [0, 1, 2]
+    assert list(checkpoints.results) == [(0, 0, 64_000), (1, 64_000, 128_000)]
+    if silent_middle:
+        assert checkpoints.results[1, 64_000, 128_000].words == ()
+
+    resumed_calls = []
+    resumed = local_transcription.transcribe_local(
+        audio, 9, env={}, model=model(resumed_calls), checkpoints=checkpoints,
+    )
+
+    assert resumed_calls == [2]
+    assert resumed == uninterrupted
+    assert list(checkpoints.results) == [(0, 0, 64_000), (1, 64_000, 128_000), (2, 128_000, 144_000)]
+    assert [word.text for word in resumed.words].count("before") == 1
+    assert [word.text for word in resumed.words].count("after") == int(not silent_middle)
+
+
+def test_resolve_whisper_profile_uses_cached_revision_and_effective_settings(tmp_path, monkeypatch):
+    from app.providers.local_transcription import resolve_whisper_profile
+
+    revision = "a" * 40
+    snapshot = tmp_path / "models--Systran--faster-whisper-base" / "snapshots" / revision
+    snapshot.mkdir(parents=True)
+    (snapshot / "model.bin").write_bytes(b"model")
+    (snapshot / "tokenizer.json").write_text("{}", encoding="utf-8")
+
+    def download(model, *, local_files_only):
+        assert (model, local_files_only) == ("base", True)
+        return str(snapshot)
+
+    monkeypatch.setattr("faster_whisper.download_model", download)
+    profile = resolve_whisper_profile({
+        "LOCAL_WHISPER_MODEL": "base", "LOCAL_WHISPER_BEAM_SIZE": "1",
+        "LOCAL_WHISPER_VAD_MIN_SILENCE_MS": "1250",
+    })
+    assert profile.model_path == str(snapshot)
+    assert revision in profile.artifact_id
+    assert (profile.language, profile.device, profile.compute_type, profile.beam_size, profile.vad_min_silence_ms) == (
+        "id", "cpu", "int8", 1, 1250,
+    )
+
+
+def test_resolve_whisper_profile_distinguishes_changed_model_artifact(tmp_path):
+    from app.providers.local_transcription import resolve_whisper_profile
+
+    model_file = tmp_path / "model.bin"
+    model_file.write_bytes(b"original weights")
+    (tmp_path / "tokenizer.json").write_text("{}", encoding="utf-8")
+    profile = resolve_whisper_profile({"LOCAL_WHISPER_FALLBACK_PATH": str(tmp_path)}, fallback=True)
+    model_file.write_bytes(b"changed weights!")
+    updated = resolve_whisper_profile({"LOCAL_WHISPER_FALLBACK_PATH": str(tmp_path)}, fallback=True)
+
+    assert profile.model_name == updated.model_name == "tiny"
+    assert profile.model_path == updated.model_path
+    assert profile.artifact_id != updated.artifact_id

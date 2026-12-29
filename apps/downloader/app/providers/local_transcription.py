@@ -2,14 +2,25 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, replace
 from functools import lru_cache
+from hashlib import file_digest, sha256
 from itertools import chain
 from math import isfinite
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import numpy as np
+from app.providers.transcription import (
+    LocalWhisperConfigError,
+    TranscriptResult,
+    WhisperWindowResult,
+    Word,
+)
 
-from app.providers.transcription import LocalWhisperConfigError, TranscriptResult, Word
+if TYPE_CHECKING:
+    import numpy as np
+
+    from app.transcription_checkpoints import TranscriptionCheckpoints
 
 DEFAULT_MODEL = "small"
 FALLBACK_MODEL = "tiny"
@@ -39,6 +50,83 @@ def _int_env(env: Mapping[str, str], key: str, default: int, minimum: int) -> in
     if value < minimum:
         raise LocalWhisperConfigError(f"{key} must be at least {minimum}")
     return value
+
+
+@dataclass(frozen=True)
+class WhisperProfile:
+    model_name: str
+    model_source: str
+    model_path: str
+    artifact_id: str
+    device: str
+    compute_type: str
+    language: str
+    beam_size: int
+    vad_min_silence_ms: int
+    fallback: bool
+    error: Exception | None = None
+
+    def configuration(self) -> tuple:
+        return (self.model_name, self.model_source, self.device, self.compute_type, self.language,
+                self.beam_size, self.vad_min_silence_ms, self.fallback)
+
+
+def _whisper_settings(env: Mapping[str, str], fallback: bool) -> WhisperProfile:
+    name = FALLBACK_MODEL if fallback else env.get("LOCAL_WHISPER_MODEL", DEFAULT_MODEL)
+    source = (env.get("LOCAL_WHISPER_FALLBACK_PATH") or name) if fallback else name
+    return WhisperProfile(
+        model_name=Path(name).name if Path(name).is_absolute() else name,
+        model_source=source,
+        model_path=source,
+        artifact_id="",
+        device=env.get("LOCAL_WHISPER_DEVICE", "cpu"),
+        compute_type=env.get("LOCAL_WHISPER_COMPUTE_TYPE", "int8"),
+        language=env.get("LOCAL_WHISPER_LANGUAGE", "id"),
+        beam_size=_int_env(env, "LOCAL_WHISPER_BEAM_SIZE", 5, 1),
+        vad_min_silence_ms=_int_env(env, "LOCAL_WHISPER_VAD_MIN_SILENCE_MS", 2000, 0),
+        fallback=fallback,
+    )
+
+
+def _model_fingerprint(directory: Path) -> str:
+    files = [directory / name for name in ("model.bin", "config.json", "tokenizer.json", "preprocessor_config.json")]
+    files.extend(sorted(directory.glob("vocabulary.*")))
+    digest = sha256()
+    for path in files:
+        digest.update(path.name.encode("utf-8") + b"\0")
+        if path.is_file():
+            with path.open("rb") as model_file:
+                digest.update(file_digest(model_file, "sha256").digest())
+    return digest.hexdigest()
+
+
+def _resolve_model_artifact(source: str, fallback: bool) -> tuple[Path, str]:
+    path = Path(source)
+    if path.is_dir():
+        return path, _model_fingerprint(path)
+
+    from faster_whisper import download_model
+
+    try:
+        path = Path(download_model(source, local_files_only=True))
+        if not (path / "model.bin").is_file():
+            raise FileNotFoundError("The cached Whisper model is incomplete.")
+    except FileNotFoundError:
+        if fallback:
+            raise
+        path = Path(download_model(source, local_files_only=False))
+    if path.parent.name == "snapshots" and (path / "tokenizer.json").is_file():
+        return path, path.name
+    return path, _model_fingerprint(path)
+
+
+def resolve_whisper_profile(env: Mapping[str, str], *, fallback: bool = False) -> WhisperProfile:
+    profile = _whisper_settings(env, fallback)
+    try:
+        path, artifact_id = _resolve_model_artifact(profile.model_path, fallback)
+    except (OSError, RuntimeError, ValueError) as error:
+        return replace(profile, artifact_id="unavailable", error=error)
+    return replace(profile, model_path=str(path), artifact_id=artifact_id)
 
 
 @lru_cache(maxsize=1)
@@ -83,6 +171,8 @@ def _pcm_blocks(audio: Path) -> Iterator[np.ndarray]:
 
 
 def _audio_windows(audio: Path) -> Iterator[tuple[np.ndarray, float, float, float]]:
+    import numpy as np
+
     blocks = _pcm_blocks(audio)
     block = next(blocks, None)
     if block is None:
@@ -129,6 +219,37 @@ def _segment_words(segment, text: str) -> list[Word]:
     return words or _distribute(text, start, end)
 
 
+def _transcribe_window(whisper, samples: np.ndarray, profile: WhisperProfile,
+                       window_start: float, start: float, end: float) -> WhisperWindowResult:
+    segments, info = whisper.transcribe(
+        samples,
+        language=profile.language,
+        beam_size=profile.beam_size,
+        word_timestamps=True,
+        vad_filter=True,
+        vad_parameters={"min_silence_duration_ms": profile.vad_min_silence_ms},
+    )
+    window_end = window_start + len(samples) / SAMPLE_RATE
+    words = []
+    text_parts = []
+    for segment in segments:
+        text = str(getattr(segment, "text", "") or "").strip()
+        parsed = _segment_words(segment, text)
+        owned = []
+        for word in parsed:
+            if not (isfinite(word.start) and isfinite(word.end) and 0 <= word.start <= word.end):
+                raise ValueError("Local Whisper produced invalid word timestamps.")
+            word_start = window_start + word.start
+            word_end = min(window_start + word.end, window_end)
+            if word_start < word_end and start <= (word_start + word_end) / 2 < end:
+                owned.append(Word(word.text, word_start, word_end))
+        words.extend(owned)
+        if owned:
+            text_parts.append(text if text and len(owned) == len(parsed) else " ".join(word.text for word in owned))
+    words.sort(key=lambda word: word.start)
+    return WhisperWindowResult(tuple(words), " ".join(text_parts), getattr(info, "language", None))
+
+
 def transcribe_local(
     audio: Path,
     duration_sec: int,
@@ -136,57 +257,43 @@ def transcribe_local(
     env: Mapping[str, str] | None = None,
     model=None,
     fallback: bool = False,
+    profile: WhisperProfile | None = None,
+    checkpoints: TranscriptionCheckpoints | None = None,
 ) -> TranscriptResult:
     """Transcribe the recording in bounded windows with source-relative word times."""
-    e = _env(env)
-    model_name = FALLBACK_MODEL if fallback else e.get("LOCAL_WHISPER_MODEL", DEFAULT_MODEL)
-    model_source = (e.get("LOCAL_WHISPER_FALLBACK_PATH") or model_name) if fallback else model_name
-    device = e.get("LOCAL_WHISPER_DEVICE", "cpu")
-    compute_type = e.get("LOCAL_WHISPER_COMPUTE_TYPE", "int8")
-    language = e.get("LOCAL_WHISPER_LANGUAGE", "id")
-    beam_size = _int_env(e, "LOCAL_WHISPER_BEAM_SIZE", 5, 1)
-    vad_min_silence_ms = _int_env(e, "LOCAL_WHISPER_VAD_MIN_SILENCE_MS", 2000, 0)
-    whisper = model if model is not None else _load_model(model_source, device, compute_type, fallback)
+    local_files_only = profile is not None or fallback
+    settings = profile or _whisper_settings(_env(env), fallback)
+    if settings.error is not None:
+        raise settings.error
 
+    whisper = model
     words: list[Word] = []
     text_parts: list[str] = []
     detected_language = None
-    for samples, window_start, start, end in _audio_windows(audio):
-        segments, info = whisper.transcribe(
-            samples,
-            language=language,
-            beam_size=beam_size,
-            word_timestamps=True,
-            vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": vad_min_silence_ms},
-        )
-        detected_language = detected_language or getattr(info, "language", None)
-        window_end = window_start + len(samples) / SAMPLE_RATE
-        for segment in segments:
-            text = str(getattr(segment, "text", "") or "").strip()
-            parsed = _segment_words(segment, text)
-            owned = []
-            for word in parsed:
-                if not (isfinite(word.start) and isfinite(word.end) and 0 <= word.start <= word.end):
-                    raise ValueError("Local Whisper produced invalid word timestamps.")
-                word_start = window_start + word.start
-                word_end = min(window_start + word.end, window_end)
-                if word_start < word_end and start <= (word_start + word_end) / 2 < end:
-                    owned.append(Word(word.text, word_start, word_end))
-            words.extend(owned)
-            if owned:
-                text_parts.append(text if text and len(owned) == len(parsed) else " ".join(word.text for word in owned))
+    for index, (samples, window_start, start, end) in enumerate(_audio_windows(audio)):
+        bounds = (index, round(start * SAMPLE_RATE), round(end * SAMPLE_RATE))
+        window = checkpoints.restore(*bounds) if checkpoints is not None else None
+        if window is None:
+            if whisper is None:
+                whisper = _load_model(settings.model_path, settings.device, settings.compute_type, local_files_only)
+            window = _transcribe_window(whisper, samples, settings, window_start, start, end)
+            if checkpoints is not None:
+                checkpoints.save(*bounds, window)
+        detected_language = detected_language or window.language
+        words.extend(window.words)
+        if window.text:
+            text_parts.append(window.text)
 
     if not words:
         raise RuntimeError("local Whisper tidak menghasilkan word timestamp")
     words.sort(key=lambda word: word.start)
     return TranscriptResult(
-        language=detected_language or language,
+        language=detected_language or settings.language,
         text=" ".join(text_parts) or " ".join(word.text for word in words),
         words=words,
         provider="local_whisper",
-        model=Path(model_name).name if Path(model_name).is_absolute() else model_name,
+        model=settings.model_name,
         cost_usd=0.0,
         timing_precision="word",
-        local_fallback=fallback,
+        local_fallback=settings.fallback,
     )

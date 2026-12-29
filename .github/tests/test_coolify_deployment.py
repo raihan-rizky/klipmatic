@@ -90,7 +90,7 @@ class CoolifyDeploymentTests(unittest.TestCase):
                          [f'COPY {source} /work/{source}'])
 
     def test_vector_contract_update_rebuilds_the_painter_on_the_same_worker_layers(self):
-        contract = build_release_image.VECTOR_CONTRACT
+        contract = 'packages/hyperframes/src/layer-art.ts'
         planner = 'apps/downloader/app/hyperframes/brief_art.py'
         recipe, count = build_release_image.patch_live_worker({contract, planner})
         checked_in = (ROOT / build_release_image.WORKER_DOCKERFILE).read_text(encoding='utf-8')
@@ -100,6 +100,27 @@ class CoolifyDeploymentTests(unittest.TestCase):
         self.assertIn('COPY --from=reference-player /reference-player.js /opt/klipmatic/reference-player.js', recipe)
         self.assertEqual(count, 2)
         self.assertIsNone(build_release_image.patch_live_worker({contract, 'apps/downloader/uv.lock'}))
+
+    def test_whisper_release_layers_include_checkpoints_and_rebuild_the_reference_player(self):
+        worker_sources = {
+            'apps/downloader/app/handlers/transcribe.py',
+            'apps/downloader/app/hyperframes/generation_motion.py',
+            'apps/downloader/app/providers/local_transcription.py',
+            'apps/downloader/app/providers/transcription.py',
+            'apps/downloader/app/transcription_checkpoints.py',
+            'apps/downloader/app/worker.py',
+        }
+        changes = worker_sources | {'packages/hyperframes/src/layer-particles.ts'}
+
+        patched = build_release_image.patch_live_worker(changes)
+
+        self.assertIsNotNone(patched)
+        recipe, count = patched
+        self.assertEqual(count, len(worker_sources) + 1)
+        for source in worker_sources:
+            self.assertIn(f'COPY {source} /work/{source}', recipe)
+        self.assertIn('COPY --from=reference-player /reference-player.js /opt/klipmatic/reference-player.js', recipe)
+        self.assertIsNone(build_release_image.patch_live_worker(changes | {'apps/downloader/uv.lock'}))
 
     def test_browser_cutover_preserves_worker_layers_and_updates_the_storage_probe(self):
         changes = {'apps/web/lib/browserMp4.ts', 'docker-compose.build.yml', 'packages/db/migrations/0011_client_render_cutover.sql',

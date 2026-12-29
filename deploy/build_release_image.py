@@ -20,8 +20,8 @@ PATCH_BASES = {
     ),
 }
 LIVE_WORKER_PATCH_BASE = (
-    'bcdb7ab87724afc38fbdf265c47babfb6ef19b67',
-    'sha256:482a967e6554adbf48c6540e7d5f375e0558cb9aaf18f7f3ca26205cc1e153d8',
+    'e9876b2e46711fa60c918d7ec43803482281d57e',
+    'sha256:114ed8cf68eb34b14524f56f27974b247641192754c81b322df3f7b5639b6b9e',
 )
 RUNNING_BASE = '560c391fe0998c9d7c6488ace90c8440c25d084b'
 WORKER_BASE = 'ff61b562f4ea602d41d93793740429992c7fee7b'
@@ -55,7 +55,7 @@ RUNNING_WORKER_FILES = {
     )
 }
 WORKER_DOCKERFILE = 'apps/downloader/Dockerfile'
-VECTOR_CONTRACT = 'packages/hyperframes/src/layer-art.ts'
+REFERENCE_PLAYER_SOURCE = 'packages/hyperframes/src/'
 FONTS_COPY = 'COPY packages/hyperframes/assets/fonts.json /work/packages/hyperframes/assets/fonts.json'
 
 WORKER_FILES = {
@@ -68,10 +68,13 @@ WORKER_FILES = {
         'app/handlers/analyze.py',
         'app/handlers/fetch_segments.py',
         'app/handlers/render_previews.py',
+        'app/handlers/transcribe.py',
         'app/prompts/highlights_v2.py',
         'app/providers/local_transcription.py',
+        'app/providers/transcription.py',
         'app/queue.py',
         'app/segment_cache.py',
+        'app/transcription_checkpoints.py',
         'app/handlers/ingest.py',
         'app/browser_protocol.py',
         'app/hyperframes/brief_art.py',
@@ -80,6 +83,7 @@ WORKER_FILES = {
         'app/hyperframes/layer_generation.py',
         'app/hyperframes/layer_response.py',
         'app/hyperframes/draft_shots.py',
+        'app/hyperframes/generation_motion.py',
         'app/hyperframes/personal_keys.py',
         'app/hyperframes/reference_review.py',
         'app/hyperframes/storyboard.py',
@@ -128,7 +132,7 @@ def worker_changes(changes):
     shared = {'.dockerignore', 'packages/hyperframes/assets/fonts.json', 'packages/shared/src/workerEvents.ts',
               *SOUND_CATALOGS, STYLE_CATALOG, GRAPHIC_CATALOG}
     tests = ('apps/downloader/tests/', 'apps/downloader/browser-runtime/test/')
-    reference_inputs = ('packages/hyperframes/src/', 'packages/hyperframes/assets/generation-references/',
+    reference_inputs = (REFERENCE_PLAYER_SOURCE, 'packages/hyperframes/assets/generation-references/',
                         'packages/hyperframes/assets/fonts/')
     shared.update(('packages/hyperframes/scripts/style-examples/render-take.ts',
                    'packages/hyperframes/scripts/style-examples/review-pixels.ts'))
@@ -169,13 +173,13 @@ def compact_dockerfile(service, changes, *, base=None):
 def patch_live_worker(changes):
     if 'docker-compose.build.yml' in changes:
         return None
-    rebuild_player = VECTOR_CONTRACT in changes
-    sources = changes - {VECTOR_CONTRACT}
+    player_changes = {path for path in changes if path.startswith(REFERENCE_PLAYER_SOURCE)}
+    sources = changes - player_changes
     recipe = compact_dockerfile('worker', sources, base=LIVE_WORKER_PATCH_BASE)
     if not recipe:
         return None
     added = len(sources & WORKER_FILES.keys())
-    if rebuild_player:
+    if player_changes:
         dockerfile = Path(WORKER_DOCKERFILE).read_text(encoding='utf-8')
         stage = re.search(r'^FROM [^\n]+ AS reference-player\n.*?(?=^FROM )', dockerfile, re.M | re.S)
         if not stage:
