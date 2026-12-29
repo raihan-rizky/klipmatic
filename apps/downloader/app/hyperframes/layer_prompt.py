@@ -8,7 +8,7 @@ from app.hyperframes import reference_style
 from app.hyperframes.brief_profiles import profiles, style_rules
 
 
-EFFECTS = ("rise", "focus", "grain", "snap", "wipe", "bounce", "heartbeat")
+EFFECTS = ("rise", "focus", "grain", "snap", "wipe", "bounce", "heartbeat", "glow", "particles")
 SHAPES = ("rectangle", "ellipse", "triangle", "grid", "shade")
 
 _COMMON_FIELDS = frozenset({

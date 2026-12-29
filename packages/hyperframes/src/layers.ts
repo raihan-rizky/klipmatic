@@ -13,7 +13,7 @@ import { MAX_SCENE_TRANSITION_FRAMES, MIN_SCENE_TRANSITION_FRAMES, SCENE_TRANSIT
 
 export const ADDABLE_LAYER_KINDS = ['background', 'shape', 'image', 'text', 'effect'] as const
 export const LAYER_KINDS = [...ADDABLE_LAYER_KINDS, 'action', 'motion', 'sound'] as const
-export const EFFECTS = ['rise', 'focus', 'grain', 'snap', 'wipe', 'bounce', 'heartbeat'] as const
+export const EFFECTS = ['rise', 'focus', 'grain', 'snap', 'wipe', 'bounce', 'heartbeat', 'glow', 'particles'] as const
 export const SHAPES = ['rectangle', 'ellipse', 'triangle', 'grid', 'shade'] as const
 export const SUBTITLE_ANIMATIONS = ['none', 'fade-up', 'word-reveal', 'line-wipe'] as const
 export const LAYER_FONTS = [...new Set(fonts.map(font => font.family))]

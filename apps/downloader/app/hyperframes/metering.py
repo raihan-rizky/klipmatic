@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime, timezone
 
 from app.errors import JobError
 from app.hyperframes.layer_response import provider_records
@@ -19,13 +20,16 @@ def reserve_call(conn, job, prompt, personal=False, image_count=0):
     row = conn.execute("""
         select u.origin,u.is_video,u.token_limit,u.exempt,
           (p.settings->>'providerIdleTimeoutMinutes')::int * 60,
-          (p.settings->>'providerResponseTimeoutMinutes')::int * 60
+          case when %s and p.settings->>'providerResponseTimeoutMinutes'='20' and not exists (
+            select 1 from generation_history where before_settings->>'providerResponseTimeoutMinutes'
+              is distinct from after_settings->>'providerResponseTimeoutMinutes'
+          ) then 4500 else (p.settings->>'providerResponseTimeoutMinutes')::int * 60 end
         from generation_usage u
         join hyperframe_layer_runs r on r.id=u.run_id
         cross join generation_policy p
         where u.run_id=%s and u.owner_id=%s and u.status='held' and r.status='running'
         for update of u,r
-    """, (job.payload["run_id"], job.user_id)).fetchone()
+    """, (job.payload.get("generation_quality") == "max", job.payload["run_id"], job.user_id)).fetchone()
     if row is None:
         conn.rollback()
         raise JobError("WORKER_LOST", "Reservasi generasi tidak tersedia.", terminal=True)
@@ -63,6 +67,12 @@ def metered_records(conn, job, provider, prompt, *, personal=False, effort="max"
         conn, job, prompt, personal=personal, image_count=len(images),
     )
     try:
+        if job.payload.get("generation_quality") and getattr(job, "deadline_at", None):
+            remaining = (job.deadline_at - datetime.now(timezone.utc)).total_seconds()
+            if remaining <= 0:
+                raise JobError("DRAFT_PROVIDER_TIMEOUT", "The generation time limit has passed.", terminal=True)
+            response_seconds = min(response_seconds, remaining)
+            idle_seconds = min(idle_seconds, response_seconds)
         return provider_records(provider, prompt, personal=personal, effort=effort, images=images,
                                 output_limit=output, on_usage=usage.append,
                                 idle_seconds=idle_seconds, response_seconds=response_seconds)

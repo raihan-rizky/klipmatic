@@ -2,6 +2,9 @@ import { DEFAULT_OUTPUT, type OutputSettings } from '../../../../packages/hyperf
 import type { MotionStyleId } from '../../../../packages/hyperframes/src/motion-styles'
 import type { WorkerAvailabilitySnapshot } from '../workerJobs'
 
+export const GENERATION_QUALITIES = ['low', 'medium', 'high', 'max'] as const
+export type GenerationQuality = typeof GENERATION_QUALITIES[number]
+
 export interface HyperframeDraft {
   prompt: string
   starterId: string | null
@@ -13,11 +16,12 @@ export interface HyperframeDraft {
   refinePrompts?: boolean
   soundEffects?: boolean
   generationMode?: 'modules'
+  generationQuality?: GenerationQuality
   motionStyleId?: MotionStyleId
   styleProfileId?: string
 }
 
-export const DEFAULT_DRAFT: HyperframeDraft = { prompt: '', starterId: null, output: DEFAULT_OUTPUT, assetIds: [], baseRevisionId: null }
+export const DEFAULT_DRAFT: HyperframeDraft = { prompt: '', starterId: null, output: DEFAULT_OUTPUT, assetIds: [], baseRevisionId: null, generationQuality: 'medium' }
 
 export function referenceStyleId(draft: HyperframeDraft) {
   const id = draft.styleProfileId ?? draft.motionStyleId

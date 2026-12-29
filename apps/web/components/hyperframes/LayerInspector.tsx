@@ -256,7 +256,8 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
   ]
   const members = group ? scene.layers.filter(candidate => candidate.groupId === group.id) : []
   const groupPending = !!group && pending.some(candidate => candidate.groupId === group.id)
-  const missingTarget = layer?.kind === 'effect' && layer.effect !== 'grain' && !targets.some(target => target.id === layer.targetId)
+  const needsEffectTarget = layer?.kind === 'effect' && layer.effect !== 'grain' && layer.effect !== 'particles'
+  const missingTarget = needsEffectTarget && !targets.some(target => target.id === layer.targetId)
   const layerRun = pending.find(candidate => candidate.id === layer?.id)
   const canPrompt = (!!layer || members.some(member => member.kind !== 'sound')) && generationEnabled
   const showingPrompt = canPrompt && mode === 'prompt'
@@ -419,9 +420,9 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
           </select></label>}
           {layer?.kind === 'effect' && <>
             <label className={styles.label}>Effect<select className={styles.field} value={layer.effect} onChange={event => edit({ effect: event.target.value as typeof layer.effect })}>
-              {EFFECTS.map((effect, index) => <option key={effect} value={effect}>{['Kinetic Type', 'Soft Focus', 'Analog Film', 'Text Snap', 'Wipe', 'Bounce In', 'Heartbeat'][index]}</option>)}
+              {EFFECTS.map((effect, index) => <option key={effect} value={effect}>{['Kinetic Type', 'Soft Focus', 'Analog Film', 'Text Snap', 'Wipe', 'Bounce In', 'Heartbeat', 'Glow', 'Particles'][index]}</option>)}
             </select></label>
-            {layer.effect !== 'grain' && <label className={styles.label}>Effect target<select className={styles.field} value={missingTarget ? '' : layer.targetId ?? ''} onChange={event => edit({ targetId: event.target.value || null })}>
+            {needsEffectTarget && <label className={styles.label}>Effect target<select className={styles.field} value={missingTarget ? '' : layer.targetId ?? ''} onChange={event => edit({ targetId: event.target.value || null })}>
               <option value="">Choose a target</option>{targets.map(target => <option key={target.id} value={target.id}>{target.name}</option>)}
             </select></label>}
             {missingTarget && <p className={styles.inspectorNote}>Choose a target to preview this effect.</p>}

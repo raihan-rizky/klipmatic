@@ -105,7 +105,7 @@ export function canvasPaintUnits(scene: Composition): CanvasPaintUnit[] {
     const group = layer.groupId ? groups.get(layer.groupId) : undefined
     if (layer.kind === 'sound') continue
     if (!group) { units.push({ kind: 'layer', layer }); continue }
-    if ((layer.kind !== 'effect' || layer.effect === 'grain') && !painted.has(group.id)) {
+    if ((layer.kind !== 'effect' || layer.effect === 'grain' || layer.effect === 'particles') && !painted.has(group.id)) {
       painted.add(group.id)
       units.push({ kind: 'group', group, layers: scene.layers.filter(child => child.groupId === group.id) })
     }

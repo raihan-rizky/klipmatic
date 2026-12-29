@@ -5,9 +5,9 @@ import type { PublicApiKey } from '@/lib/apiKeys'
 import { ModelPicker, keyRequest } from '../ModelPicker'
 import { PRESETS, type Provider } from '@/lib/apiKeyConfig'
 
-export function PersonalVideoButton({label,onConfirm,disabled=false,styleReference=false}:{label:string;onConfirm:(id:string)=>void;disabled?:boolean;styleReference?:boolean}) {
+export function PersonalVideoButton({label,onConfirm,disabled=false,styleReference=false,className="min-h-11 px-2 underline"}:{label:string;onConfirm:(id:string)=>void;disabled?:boolean;styleReference?:boolean;className?:string}) {
   const [open,setOpen] = useState(false)
-  return <><button type="button" className="min-h-11 px-2 underline" disabled={disabled} onClick={() => setOpen(true)}>{label}</button>
+  return <><button type="button" className={className} disabled={disabled} onClick={() => setOpen(true)}>{label}</button>
     {open && <KeyDialog styleReference={styleReference} onClose={() => setOpen(false)} onConfirm={id => {setOpen(false);onConfirm(id)}} />}</>
 }
 

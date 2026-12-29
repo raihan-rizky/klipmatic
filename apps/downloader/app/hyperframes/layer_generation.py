@@ -16,6 +16,7 @@ from app.hyperframes.action_direction import (
 )
 from app.hyperframes.brief_planner import brief_intent, brief_prompt, compile_brief_storyboard, duplicate_caption_labels
 from app.hyperframes.fonts import font_manifest
+from app.hyperframes.generation_motion import QUALITY_DIRECTION, apply_generation_motion
 from app.hyperframes.inputs import prepare_inputs
 from app.hyperframes.layer_modules import expand_module_plan, module_prompt
 from app.hyperframes.layer_prompt import EFFECTS, SHAPES, build_group_prompt, build_scoped_prompt, scoped_layer_fields
@@ -762,8 +763,12 @@ def generate_layers(conn: psycopg.Connection, job: Job, storage: Storage,
     else:
         prompt = prompt_for(run, document, draft, starter, parent, originals, image_ids, fonts)
     generation_path = "group" if group_edit else "modules" if catalog else "layers"
+    quality = run.get("generationQuality")
     effort = layer_effort(run["mode"] if generation_path == "layers" else generation_path,
                           default="medium" if run.get("briefPlanner") == 1 else "max")
+    if quality in QUALITY_DIRECTION:
+        effort = quality
+        prompt = QUALITY_DIRECTION[quality] + "\n" + prompt
     checkpoint_dispatch(conn, job, prompt, effort, generation_path)
     reference_images = (reference_style.film_image(reference),) if reference and not literal else ()
 
@@ -899,6 +904,12 @@ def finish_generation(conn, job, run, received_all):
     if run["mode"] == "scene":
         conn.execute("select project_id from hyperframe_projects where project_id=%s for update", (job.project_id,))
         checkpoint_ready_sounds(conn, job, run, finished=True)
+        if run.get("generationQuality") in ("medium", "high", "max"):
+            document, pending, touched = draft_shots.current_scene(conn, job)
+            if apply_generation_motion(document, run["generationQuality"], set(run.get("carriedGroupIds", ())),
+                                       pending, touched, MAX_LAYERS):
+                conn.execute("update hyperframe_layer_scenes set document=%s where revision_id=%s",
+                             (Jsonb(document), revision_id))
     conn.execute("update hyperframe_layer_runs set status='done' where id=%s", (job.payload["run_id"],))
     if run["mode"] == "scene":
         conn.execute("update hyperframe_layer_scenes set state='ready', error_message=null,sequence=sequence+1 where revision_id=%s", (revision_id,))

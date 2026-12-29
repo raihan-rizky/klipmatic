@@ -2,6 +2,7 @@ import type { Composition, Layer } from './layers'
 import type { SceneCut, sampleSceneTransition } from './scene-transitions'
 import type { GeneratedTextLayout, TextMotion, layoutGeneratedText, paintGeneratedText } from './generated-text'
 import type { drawAction } from './action-scene/main'
+import type { paintParticles } from './layer-particles'
 import type { drawMotion, planMotion } from './action-scene/motion-painter'
 import type { layerArtRenderer } from './layer-art-render'
 import type { sampleSceneCamera } from './scene-camera'
@@ -16,6 +17,7 @@ interface LayerRuntimeVisuals {
   sampleCut: typeof sampleSceneTransition
   layoutText: typeof layoutGeneratedText
   paintText: typeof paintGeneratedText
+  paintParticles?: typeof paintParticles
   drawAction?: typeof drawAction
   drawMotion?: typeof drawMotion
   planMotion?: typeof planMotion
@@ -31,7 +33,7 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
   const effects = scene.layers.filter(layer => layer.kind === 'effect')
   const splitting = new Map<string, Set<'letters' | 'words'>>()
   const textTargets = new Map<string, string[]>()
-  const grains = new Map<string, CanvasRenderingContext2D>()
+  const effectCanvases = new Map<string, CanvasRenderingContext2D>()
   const actions = new Map<string, CanvasRenderingContext2D>()
   const artwork = new Map<string, CanvasRenderingContext2D>()
   const fittedText = new Map<string, { context: CanvasRenderingContext2D; layout?: GeneratedTextLayout }>()
@@ -95,20 +97,21 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
   for (const layer of scene.layers) {
     if (layer.kind === 'sound') continue
     if (layer.kind === 'effect') {
-      if (layer.effect === 'grain') {
+      if (layer.effect === 'grain' || layer.effect === 'particles') {
+        const canvas = stage.createElement('canvas')
+        const grain = layer.effect === 'grain'
+        canvas.width = grain ? 144 : Math.ceil(layer.width * width)
+        canvas.height = grain ? 144 : Math.ceil(layer.height * height)
+        canvas.dataset.layer = layer.id
+        const placement = grain
+          ? { inset: '0', width: '100%', height: '100%', mixBlendMode: 'soft-light' }
+          : { left: length(layer.x, width), top: length(layer.y, height), width: length(layer.width, width), height: length(layer.height, height) }
+        Object.assign(canvas.style, { position: 'absolute', pointerEvents: 'none', ...placement })
         const container = parent(layer)
-        const grain = stage.createElement('canvas')
-        grain.width = 144
-        grain.height = 144
-        grain.dataset.layer = layer.id
-        Object.assign(grain.style, {
-          position: 'absolute', inset: '0', width: '100%', height: '100%',
-          mixBlendMode: 'soft-light', pointerEvents: 'none',
-        })
-        container.append(grain)
-        nodes.set(layer.id, grain)
-        const context = grain.getContext('2d')
-        if (context) grains.set(layer.id, context)
+        container.append(canvas)
+        nodes.set(layer.id, canvas)
+        const context = canvas.getContext('2d')
+        if (context) effectCanvases.set(layer.id, context)
       }
       continue
     }
@@ -262,6 +265,7 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
       node.style.transform = 'translate(' + length(group.x, width) + ',' + length(group.y, height) + ') scale(' + group.scale + ')'
       node.style.opacity = String(group.opacity)
       node.style.clipPath = ''
+      node.style.filter = ''
     }
     for (const layer of scene.layers) {
       const node = nodes.get(layer.id)
@@ -340,9 +344,18 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
       const amount = effect.intensity * effect.opacity
       if (!amount) continue
       const { start, end } = timing(effect)
+      if (effect.effect === 'particles') {
+        const context = effectCanvases.get(effect.id)
+        if (context) {
+          context.clearRect(0, 0, context.canvas.width, context.canvas.height)
+          context.canvas.style.opacity = '1'
+          visuals?.paintParticles?.(context, context.canvas.width, context.canvas.height, frame, start, end, scene.output.fps, amount)
+        }
+        continue
+      }
       const progress = (frame - start) / Math.max(1, end - start - 1)
       if (effect.effect === 'grain') {
-        const context = grains.get(effect.id)
+        const context = effectCanvases.get(effect.id)
         if (!context) continue
         const pixels = context.createImageData(context.canvas.width, context.canvas.height)
         let seed = Math.imul(1 + Math.floor(frame / 2), 16777619)
@@ -392,6 +405,12 @@ export function mountComposition(root: HTMLElement, scene: Composition, images: 
         case 'heartbeat': {
           const scale = piecewise(progress, [[0, 1], [.14, 1.3], [.28, 1], [.42, 1.3], [.7, 1], [1, 1]])
           node.style.transform += ' scale(' + (1 + (scale - 1) * amount) + ')'
+          break
+        }
+        case 'glow': {
+          const strength = Math.sin(Math.PI * progress) ** 2 * amount
+          const blur = Math.min(width, height) * .048 * strength
+          node.style.filter = 'drop-shadow(0 0 ' + blur + 'px rgba(72,177,255,' + .9 * strength + '))'
           break
         }
       }
