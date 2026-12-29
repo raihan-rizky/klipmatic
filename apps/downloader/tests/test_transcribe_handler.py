@@ -1,15 +1,19 @@
 import json
 from dataclasses import replace
 from hashlib import sha256
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import numpy as np
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 
 from app.errors import JobDeferred, JobError, StaleAttempt
 from app.handlers.transcribe import handle_transcribe
 from app.providers.transcription import TranscriptResult, Word
 from app.queue import Job, claim_job
+from app.reaper import reap_stale_jobs
 from app.transcripts import serialize_transcript
 from tests.conftest import new_conn
 from tests.pipeline_fakes import claimed_job
@@ -39,16 +43,16 @@ def _user(conn, email: str = "t@test.id") -> str:
     return str(uid)
 
 
-def _ready_source(conn, external_id: str = "dQw4w9WgXcQ") -> str:
+def _ready_source(conn, external_id: str = "dQw4w9WgXcQ", *, duration_sec: int = 3600) -> str:
     sid = conn.execute(
         """
         insert into sources (kind, external_id, is_public, url_original, status,
                              duration_sec, audio_r2_key, audio_sha256)
-        values ('youtube', %s, true, 'https://youtu.be/x', 'ready', 3600,
+        values ('youtube', %s, true, 'https://youtu.be/x', 'ready', %s,
                 'audio/abc.opus', %s)
         returning id
         """,
-        (external_id, sha256(AUDIO).hexdigest()),
+        (external_id, duration_sec, sha256(AUDIO).hexdigest()),
     ).fetchone()[0]
     conn.commit()
     return str(sid)
@@ -193,7 +197,7 @@ def test_fallback_publishes_actual_model_and_reuses_saved_transcript(conn, deps,
     monkeypatch.setenv('LOCAL_WHISPER_MODEL', 'small')
     monkeypatch.setattr('app.providers.local_transcription.transcribe_local', local)
     deps.pop('transcribe_fn')
-    u, s = _user(conn), _ready_source(conn)
+    u, s = _user(conn), _ready_source(conn, duration_sec=180)
     if legacy_audio:
         conn.execute('update sources set audio_sha256=null where id=%s', (s,))
         conn.commit()
@@ -241,7 +245,7 @@ def test_exhausted_local_fallback_preserves_audio_without_continuation(conn, dep
     monkeypatch.setenv('LOCAL_WHISPER_MODEL', 'small')
     monkeypatch.setattr('app.providers.local_transcription.transcribe_local', silence)
     deps.pop('transcribe_fn')
-    u, s = _user(conn), _ready_source(conn)
+    u, s = _user(conn), _ready_source(conn, duration_sec=180)
     job = _job(conn, s, _project(conn, u, s), u)
 
     with pytest.raises(JobError) as error:
@@ -266,7 +270,7 @@ def test_local_capacity_wait_leaves_the_model_attempt_available(conn, deps, monk
     monkeypatch.delenv('TRANSCRIBE_PROVIDERS', raising=False)
     monkeypatch.setattr('app.providers.local_transcription.transcribe_local', local)
     deps.pop('transcribe_fn')
-    u, s = _user(conn), _ready_source(conn)
+    u, s = _user(conn), _ready_source(conn, duration_sec=180)
     first_claim = _job(conn, s, _project(conn, u, s), u)
     worker = first_claim.worker_id.rsplit(':', 1)[0]
     with new_conn() as blocker:
@@ -433,3 +437,213 @@ def test_transcribe_commit_failure_rolls_back_transcript(conn, deps):
     conn.rollback()
     assert conn.execute('select count(*) from transcripts').fetchone()[0] == 0
     assert conn.execute('select status from jobs where id=%s', (job.id,)).fetchone() == ('running',)
+
+
+
+class WorkerInterrupted(BaseException):
+    pass
+
+
+@pytest.fixture
+def windowed_whisper(monkeypatch):
+    from app.providers import local_transcription
+
+    monkeypatch.delenv("TRANSCRIBE_PROVIDERS", raising=False)
+    monkeypatch.setenv("LOCAL_WHISPER_MODEL", "base")
+    state = SimpleNamespace(ordinal=0, calls=[], interrupt=None, fail_base=False, fail_tiny=False,
+                            unavailable_artifact=None)
+
+    def windows(audio):
+        for index, (start, end) in enumerate(((0, 180), (180, 360), (360, 425))):
+            state.ordinal = index
+            yield np.zeros(32_000, dtype=np.float32), start, start, end
+
+    def load(model, *args):
+        def infer(samples, **kwargs):
+            state.calls.append((model, state.ordinal))
+            if state.interrupt == (model, state.ordinal):
+                raise WorkerInterrupted()
+            if (state.fail_base and model == "base") or (state.fail_tiny and model == "tiny"):
+                raise RuntimeError("fixture model failed")
+            text = "utama" if model == "base" else "cadangan"
+            word = SimpleNamespace(word=text, start=0.2, end=0.5)
+            segment = SimpleNamespace(text=text, start=0.2, end=0.5, words=[word])
+            return iter([segment]), SimpleNamespace(language="id")
+        return SimpleNamespace(transcribe=infer)
+
+    def artifact(source, fallback):
+        if source == state.unavailable_artifact:
+            raise OSError("fixture artifact temporarily unavailable")
+        return local_transcription.Path(source), f"fixture-artifact:{source}"
+
+    monkeypatch.setattr(local_transcription, "_audio_windows", windows)
+    monkeypatch.setattr(local_transcription, "_resolve_model_artifact", artifact)
+    monkeypatch.setattr(local_transcription, "_load_model", load)
+    monkeypatch.setattr(local_transcription, "release_local_model", lambda: None)
+    return state
+
+
+@pytest.fixture
+def long_transcription(conn, deps, windowed_whisper):
+    deps.pop("transcribe_fn")
+    owner = _user(conn)
+    source_id = _ready_source(conn, duration_sec=425)
+    job = _job(conn, source_id, _project(conn, owner, source_id), owner)
+    return job, deps, windowed_whisper
+
+
+def _resume_transcription(conn, job, *, manual=False):
+    if manual:
+        conn.execute("update jobs set status='dead', locked_by=null, locked_at=null where id=%s", (job.id,))
+        job_id = str(conn.execute("""insert into jobs (type, payload, user_id, project_id, retry_of)
+            values ('transcribe', %s, %s, %s, %s) returning id""",
+            (Jsonb(job.payload), job.user_id, job.project_id, job.id)).fetchone()[0])
+    else:
+        conn.execute("update jobs set locked_at=now()-interval '10 minutes' where id=%s", (job.id,))
+        conn.commit()
+        assert reap_stale_jobs(conn) == 1
+        conn.execute("update jobs set worker_cleanup_until=now()-interval '1 second' where id=%s", (job.id,))
+        job_id = job.id
+    conn.commit()
+    resumed = claim_job(conn, "fixture-replacement", ("transcribe",))
+    assert resumed and resumed.id == job_id
+    return resumed
+
+
+def _checkpoints(conn):
+    return conn.execute("""select profile, ordinal from transcription_checkpoint_windows
+        order by profile, ordinal""").fetchall()
+
+
+def _assert_final_transcription(conn, job, options, *, fallback=False):
+    assert conn.execute("select status from jobs where id=%s", (job.id,)).fetchone() == ("done",)
+    assert conn.execute("""select count(*) from jobs where continuation_of=%s and type='analyze'""",
+                        (job.id,)).fetchone() == (1,)
+    assert conn.execute("select count(*) from transcription_checkpoint_runs").fetchone() == (0,)
+    assert _checkpoints(conn) == []
+    key, count = conn.execute("select r2_key, word_count from transcripts").fetchone()
+    assert count == 3
+    transcript = json.loads(options["storage"].get_bytes(key))
+    assert (transcript["model"], transcript["local_fallback"]) == ("tiny" if fallback else "base", fallback)
+    assert [word["start"] for word in transcript["words"]] == pytest.approx([0.2, 180.2, 360.2])
+    assert {word["text"] for word in transcript["words"]} == {"cadangan" if fallback else "utama"}
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_transcription_checkpoint_resumes_through_job_handler(conn, long_transcription, manual):
+    job, options, whisper = long_transcription
+    whisper.interrupt = ("base", 1)
+    with pytest.raises(WorkerInterrupted):
+        handle_transcribe(conn, job, **options)
+
+    assert _checkpoints(conn) == [("primary", 0)]
+    assert conn.execute("select count(*) from transcripts").fetchone() == (0,)
+    assert conn.execute("select count(*) from jobs where continuation_of=%s", (job.id,)).fetchone() == (0,)
+    resumed = _resume_transcription(conn, job, manual=manual)
+    assert resumed.attempts == (1 if manual else 2)
+    whisper.calls.clear()
+    whisper.interrupt = None
+
+    handle_transcribe(conn, resumed, **options)
+    handle_transcribe(conn, resumed, **options)
+
+    assert whisper.calls == [("base", 1), ("base", 2)]
+    _assert_final_transcription(conn, resumed, options)
+
+
+@pytest.mark.parametrize("interrupt_window", [0, 1])
+def test_transcription_checkpoint_resumes_selected_fallback(conn, long_transcription, interrupt_window):
+    job, options, whisper = long_transcription
+    whisper.fail_base = True
+    whisper.interrupt = ("tiny", interrupt_window)
+    with pytest.raises(WorkerInterrupted):
+        handle_transcribe(conn, job, **options)
+    assert conn.execute("select active_profile from transcription_checkpoint_runs").fetchone() == ("fallback",)
+    assert _checkpoints(conn) == [("fallback", index) for index in range(interrupt_window)]
+    resumed = _resume_transcription(conn, job)
+    whisper.fail_base = False
+    whisper.interrupt = None
+    whisper.calls.clear()
+
+    handle_transcribe(conn, resumed, **options)
+
+    assert whisper.calls == [("tiny", index) for index in range(interrupt_window, 3)]
+    _assert_final_transcription(conn, resumed, options, fallback=True)
+
+
+@pytest.mark.parametrize("interrupt_window", [0, 1])
+def test_transcription_checkpoint_resumes_fallback_after_primary_recovers(conn, long_transcription, interrupt_window):
+    job, options, whisper = long_transcription
+    whisper.unavailable_artifact = "base"
+    whisper.interrupt = ("tiny", interrupt_window)
+    with pytest.raises(WorkerInterrupted):
+        handle_transcribe(conn, job, **options)
+
+    assert _checkpoints(conn) == [("fallback", index) for index in range(interrupt_window)]
+    resumed = _resume_transcription(conn, job)
+    whisper.unavailable_artifact = None
+    whisper.interrupt = None
+    whisper.calls.clear()
+
+    handle_transcribe(conn, resumed, **options)
+
+    assert whisper.calls == [("tiny", index) for index in range(interrupt_window, 3)]
+    _assert_final_transcription(conn, resumed, options, fallback=True)
+
+
+def test_transcription_checkpoint_retries_upload_without_inference(conn, long_transcription):
+    job, options, whisper = long_transcription
+    upload = options["storage"].put_bytes
+    put = upload.side_effect
+    upload.side_effect = OSError("fixture upload interrupted")
+    with pytest.raises(OSError, match="fixture upload interrupted"):
+        handle_transcribe(conn, job, **options)
+    assert _checkpoints(conn) == [("primary", 0), ("primary", 1), ("primary", 2)]
+    resumed = _resume_transcription(conn, job)
+    upload.side_effect = put
+    whisper.calls.clear()
+
+    handle_transcribe(conn, resumed, **options)
+
+    assert whisper.calls == []
+    _assert_final_transcription(conn, resumed, options)
+
+
+def test_transcription_checkpoint_rejects_changed_source_on_publication(conn, long_transcription):
+    job, options, _ = long_transcription
+    upload = options["storage"].put_bytes
+    put = upload.side_effect
+
+    def replace_audio(key, data, content_type):
+        with new_conn() as other:
+            other.execute("update sources set audio_r2_key='audio/changed.opus' where id=%s",
+                          (job.payload["source_id"],))
+        put(key, data, content_type)
+
+    upload.side_effect = replace_audio
+    with pytest.raises(JobError) as error:
+        handle_transcribe(conn, job, **options)
+
+    assert (error.value.code, error.value.terminal) == ("TRANSCRIBE_FAILED", False)
+    assert conn.execute("select count(*) from transcripts").fetchone() == (0,)
+    assert conn.execute("select count(*) from jobs where continuation_of=%s", (job.id,)).fetchone() == (0,)
+    assert _checkpoints(conn) == [("primary", 0), ("primary", 1), ("primary", 2)]
+
+
+def test_terminal_transcription_closes_checkpoint_run_before_manual_retry(conn, long_transcription):
+    job, options, whisper = long_transcription
+    whisper.fail_base = whisper.fail_tiny = True
+    with pytest.raises(JobError) as error:
+        handle_transcribe(conn, job, **options)
+    assert (error.value.code, error.value.terminal) == ("TRANSCRIBE_FAILED", True)
+    assert conn.execute("select count(*) from transcription_checkpoint_runs").fetchone() == (0,)
+    assert conn.execute("select count(*) from transcripts").fetchone() == (0,)
+    assert conn.execute("select count(*) from jobs where continuation_of=%s", (job.id,)).fetchone() == (0,)
+    resumed = _resume_transcription(conn, job, manual=True)
+    whisper.calls.clear()
+    whisper.fail_base = whisper.fail_tiny = False
+
+    handle_transcribe(conn, resumed, **options)
+
+    assert whisper.calls == [("base", index) for index in range(3)]
+    _assert_final_transcription(conn, resumed, options)

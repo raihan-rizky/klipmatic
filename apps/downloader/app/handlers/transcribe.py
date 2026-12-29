@@ -26,6 +26,7 @@ from app.providers.transcription import (
 from app.providers.transcription import transcribe as _transcribe
 from app.queue import Job
 from app.storage import Storage, storage_from_env
+from app.transcription_checkpoints import delete_source_checkpoints
 from app.transcripts import store_transcript, upload_transcript, valid_saved_transcript
 
 
@@ -48,6 +49,7 @@ def handle_transcribe(
     conn.commit()
     if existing and valid_saved_transcript(storage, existing[0], duration_sec):
         lock_project_attempt(conn, job, source_id=source_id)
+        delete_source_checkpoints(conn, job.project_id, source_id)
         finish_pipeline_job(conn, job, next_type='analyze', next_payload=job.payload)
         return
     if not audio_key or not storage.exists(audio_key):
@@ -61,8 +63,10 @@ def handle_transcribe(
             raise JobError('TRANSCRIBE_FAILED', 'Stored audio failed validation.')
         pipeline_progress(conn, job, 30)
         try:
-            result = (transcribe_fn(audio, duration_sec, conn=conn, job=job) if transcribe_fn is _transcribe
-                      else transcribe_fn(audio, duration_sec))
+            if transcribe_fn is _transcribe:
+                result = transcribe_fn(audio, duration_sec, conn=conn, job=job, verified_audio_digest=audio_digest)
+            else:
+                result = transcribe_fn(audio, duration_sec)
         except LocalWhisperBusy:
             park_pipeline_job(conn, job, reason='LOCAL_CAPACITY', retry_at=datetime.now(UTC)+timedelta(seconds=3))
             raise JobDeferred() from None
@@ -72,7 +76,12 @@ def handle_transcribe(
         key = upload_transcript(storage, source_id, result)
     try:
         lock_project_attempt(conn, job, source_id=source_id)
+        current = conn.execute('''select status, audio_r2_key, audio_sha256, duration_sec from sources
+            where id=%s for share''', (source_id,)).fetchone()
+        if current != ('ready', audio_key, audio_digest, duration_sec):
+            raise JobError('TRANSCRIBE_FAILED', 'Source audio changed during transcription.')
         store_transcript(conn, storage, source_id, result, uploaded_key=key, commit=False)
+        delete_source_checkpoints(conn, job.project_id, source_id)
         finish_pipeline_job(conn, job, next_type='analyze', next_payload=job.payload)
     except BaseException:
         conn.rollback()

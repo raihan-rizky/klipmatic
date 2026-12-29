@@ -1,0 +1,13 @@
+# made by 100x verify mutate
+# command: uv run --locked --directory apps/downloader pytest tests/test_transcribe_handler.py -q --tb=no -k transcription_checkpoint_resumes
+# defect: apps/downloader/app/providers/local_transcription.py:275 edit: Replay the already committed windows.
+# exit: 1
+# digest: a6bbc689ef1533c5
+FAIL  whisper-resume. a planted defect made the check fail at apps/downloader/app/providers/local_transcription.py:275: edit: Replay the already committed windows. (exit 1)
+FF.F.F                                                                   [100%]
+=========================== short test summary info ===========================
+FAILED tests/test_transcribe_handler.py::test_transcription_checkpoint_resumes_through_job_handler[False]
+FAILED tests/test_transcribe_handler.py::test_transcription_checkpoint_resumes_through_job_handler[True]
+FAILED tests/test_transcribe_handler.py::test_transcription_checkpoint_resumes_selected_fallback[1]
+FAILED tests/test_transcribe_handler.py::test_transcription_checkpoint_resumes_fallback_after_primary_recovers[1]
+4 failed, 2 passed, 25 deselected in 16.14s

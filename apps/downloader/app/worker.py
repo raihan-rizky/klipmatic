@@ -36,6 +36,7 @@ from app.reaper import reap_expired_media_assets, reap_stale_jobs, recover_queue
 from app.retry_policy import RETRY_DELAY_SECONDS
 from app.session_resources import available_memory, ensure_capacity
 from app.source_runtime import source_limits, validate_source_runtime
+from app.transcription_checkpoints import reap_expired_transcription_checkpoints
 
 log = logging.getLogger(__name__)
 
@@ -350,6 +351,7 @@ def main() -> None:
                         recover_queue_waits(conn, PYTHON_JOB_TYPES)
                         if time.monotonic() >= next_assets:
                             reap_expired_media_assets(conn, storage)
+                            reap_expired_transcription_checkpoints(conn)
                             next_assets = time.monotonic() + 3600
                 except Exception as error:
                     emit(log, "worker.recovery.failed", service="media-worker", worker_id=worker_id,

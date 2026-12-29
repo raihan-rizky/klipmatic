@@ -1,0 +1,10 @@
+# made by 100x verify mutate
+# command: uv run --locked --directory apps/downloader pytest tests/test_transcription_checkpoints.py::test_project_relinked_during_inference_cannot_keep_old_checkpoint -q --tb=no
+# defect: apps/downloader/app/transcription_checkpoints.py:87 edit: Allow a still-owned job to save after its project changes source.
+# exit: 1
+# digest: 1600c21cc42a46d7
+FAIL  whisper-checkpoint-scope. a planted defect made the check fail at apps/downloader/app/transcription_checkpoints.py:87: edit: Allow a still-owned job to save after its project changes source. (exit 1)
+F                                                                        [100%]
+=========================== short test summary info ===========================
+FAILED tests/test_transcription_checkpoints.py::test_project_relinked_during_inference_cannot_keep_old_checkpoint
+1 failed in 3.80s

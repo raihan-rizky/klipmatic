@@ -1,0 +1,16 @@
+ts	id	event	commit	hash	note	result
+2026-12-29T15:33:15Z	whisper-resume	add	92050c4	3280c93daeda73bd	A compatible retry skips committed audio windows and publishes one completed transcript and analysis continuation.	unchecked
+2026-12-29T15:33:16Z	whisper-checkpoint-scope	add	92050c4	e8d3f847a4f04caf	The current job can save a checkpoint only while its project is authorized for the same source.	unchecked
+2026-12-29T15:33:17Z	whisper-resume	run	92050c4	3280c93daeda73bd	exit 0, 23 s	holds
+2026-12-29T15:33:40Z	whisper-checkpoint-scope	run	92050c4	e8d3f847a4f04caf	exit 0, 7.5 s	holds
+2026-12-29T15:35:04Z	whisper-resume	mutate	92050c4	3280c93daeda73bd	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/whisper-resume.txt	killed 2 of 2
+2026-12-29T15:35:44Z	whisper-checkpoint-scope	mutate	92050c4	e8d3f847a4f04caf	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/whisper-checkpoint-scope.txt	killed 1 of 1
+2026-12-29T15:38:07Z	whisper-resume	run	92050c4	f6f58b2c419116d9	exit 0, 37.1 s	holds
+2026-12-29T15:38:45Z	whisper-checkpoint-scope	run	92050c4	7c496130615ec920	exit 0, 13.6 s	holds
+2026-12-29T15:39:00Z	whisper-resume	sync	92050c4	f6f58b2c419116d9	Reviewed the active profile and retry path in this checkout. The tracked code matches the proof worktree.	holds
+2026-12-29T15:39:02Z	whisper-checkpoint-scope	sync	92050c4	7c496130615ec920	Confirmed the project/source fence on run open and checkpoint progress writes in this checkout.	holds
+2026-12-29T16:14:04Z	whisper-resume	amend	c13a8ed	184e31f24c492ae9	was {"property":"A compatible retry skips committed audio windows and publishes one completed transcript and analysis continuation.","covers":"apps/downloader/app/transcription_checkpoints.py,apps/downloader/app/handlers/transcribe.py,apps/downloader/app/providers/local_transcription.py,apps/downloader/app/providers/transcription.py,packages/db/migrations/0031_transcription_checkpoints.sql","command":"uv run --locked --directory apps/downloader pytest tests/test_transcribe_handler.py -q --tb=no -k transcription_checkpoint_resumes","level":"sampled"} evidence: Migration 0031 on dev and main is already assigned. Register the same SQL as migration 0032.	unchecked
+2026-12-29T16:16:24Z	whisper-resume	run	c13a8ed	184e31f24c492ae9	exit 0, 19.8 s	holds
+2026-12-29T16:16:43Z	whisper-checkpoint-scope	run	c13a8ed	e8d3f847a4f04caf	exit 0, 6.2 s	holds
+2026-12-29T16:16:50Z	whisper-resume	sync	c13a8ed	184e31f24c492ae9	Verified recovery after the additional registered editor migration on the current release base.	holds
+2026-12-29T16:16:52Z	whisper-checkpoint-scope	sync	c13a8ed	e8d3f847a4f04caf	Verified the current job and project fence on the current release base.	holds
