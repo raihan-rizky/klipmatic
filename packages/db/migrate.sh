@@ -36,3 +36,5 @@ apply_if_missing "select 1 from pg_constraint where conname='generation_timeout_
 apply_if_missing "select 1 where to_regprocedure('public.worker_transcribe_deadline_seconds(numeric)') is not null" 0027_transcription_deadline
 apply_if_missing "select 1 from information_schema.columns where table_schema='public' and table_name='download_session_state' and column_name='caption_recovery_attempt'" 0028_caption_audio_recovery
 apply_if_missing "select 1 where to_regclass('public.analysis_provider_runs') is not null" 0029_analysis_provider_recovery
+apply_if_missing "select 1 from information_schema.columns where table_schema='public' and table_name='hyperframe_revisions' and column_name='imported_clip_id'" 0030_hyperframe_imported_clips
+apply_if_missing "select 1 where to_regprocedure('public.worker_generation_quality_seconds(text)') is not null" 0031_editor_generation_quality

@@ -58,3 +58,12 @@ def test_each_edit_attempt_is_metered_and_only_public_work_is_capped(conn, monke
     assert conn.execute("select tokens, estimated, refused from generation_calls order by tokens").fetchall() == [
         (250, False, False), (4750, True, True),
     ]
+
+
+def test_slider_budgets_keep_the_legacy_and_operator_limits(conn):
+    assert conn.execute("select worker_generation_quality_seconds(null)").fetchone() == (None,)
+    for quality, expected in [("low", 300), ("medium", 900), ("high", 1800), ("max", 4500)]:
+        assert conn.execute("select worker_generation_quality_seconds(%s)", (quality,)).fetchone() == (expected,)
+    assert conn.execute("select worker_deadline_seconds('hyperframes_layers')").fetchone() == (1800,)
+    conn.execute("update generation_policy set settings=settings || '{\"generationTimeoutMinutes\":40}'::jsonb")
+    assert conn.execute("select worker_generation_quality_seconds('max')").fetchone() == (2400,)

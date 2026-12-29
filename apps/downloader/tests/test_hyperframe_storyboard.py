@@ -164,3 +164,18 @@ def test_storyboard_resume_preserves_ready_text_and_cuts(conn, monkeypatch):
     assert result["sceneTransitions"] == edit
     assert conn.execute("""select first_text_at is not null and luna_estimate_at is null
         from hyperframe_layer_run_attempts where run_id=%s and attempt=1""", (next_run,)).fetchone() == (True,)
+
+
+def test_max_adds_looping_particles_without_changing_carried_groups():
+    from app.hyperframes.generation_motion import apply_generation_motion
+
+    layers = [
+        {"id": f"{group}-title", "kind": "text", "start": 0, "end": 150, "groupId": group}
+        for group in ("new", "carried")
+    ]
+    document = {"layers": layers, "groups": [{"id": group, "hidden": False} for group in ("new", "carried")]}
+    assert apply_generation_motion(document, "max", {"carried"}, [], [], 3)
+    assert [(layer["groupId"], layer["effect"], layer["end"]) for layer in layers[2:]] == [
+        ("new", "particles", 150),
+    ]
+    assert not apply_generation_motion(document, "max", {"carried"}, [], [], 3)

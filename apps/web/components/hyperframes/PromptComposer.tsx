@@ -12,11 +12,14 @@ import { StyleSample } from './StyleSample'
 import { LayerStyleThumbnail } from './LayerStyleThumbnail'
 import { StyleThumbnail } from './StyleThumbnail'
 import { Layers, SlidersHorizontal } from 'lucide-react'
+import { GenerationQualitySlider } from './GenerationQualitySlider'
+import { PersonalVideoButton } from './PersonalVideoButton'
+import { referenceStyleId } from '@/lib/hyperframes/types'
 import styles from './hyperframes.module.css'
 
-export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disabled, canGenerate, busy, hasRevisions, compact = false }: {
+export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disabled, canGenerate, busy, hasRevisions, compact = false, onPersonalSubmit }: {
   draft: HyperframeDraft; files: File[]; onFiles: (files: File[]) => void; onChange: (patch: Partial<HyperframeDraft>) => void;
-  onSubmit: () => void; disabled: boolean; canGenerate: boolean; busy: string | null; hasRevisions: boolean; compact?: boolean
+  onSubmit: () => void; disabled: boolean; canGenerate: boolean; busy: string | null; hasRevisions: boolean; compact?: boolean; onPersonalSubmit?: (fundingId: string) => void
 }) {
   const [galleryOpen, setGalleryOpen] = useState(false)
   const [fileError, setFileError] = useState<string | null>(null)
@@ -102,15 +105,28 @@ export function PromptComposer({ draft, files, onFiles, onChange, onSubmit, disa
           {!durations.includes(draft.output.duration) && <option disabled value={draft.output.duration}>{draft.output.duration}s</option>}
           {durations.map(duration => <option key={duration} value={duration}>{duration}s</option>)}</select></label>
       </div>
-      <label><input type="checkbox" checked={draft.refinePrompts !== false} aria-describedby="refine-prompts-help"
+      {!compact && <><label><input type="checkbox" checked={draft.refinePrompts !== false} aria-describedby="refine-prompts-help"
         onChange={event => onChange({ refinePrompts: event.target.checked })} /> Refine prompts</label>
-      <p id="refine-prompts-help" className={styles.muted}>Adds style-specific detail to video and layer prompts.</p>
+      <p id="refine-prompts-help" className={styles.muted}>Adds style-specific detail to video and layer prompts.</p></>}
       <label><input type="checkbox" checked={draft.soundEffects !== false}
         onChange={event => onChange({ soundEffects: event.target.checked })} /> Sound effects</label>
       </div>
       {!allowed && <p role="status">Check prompt length, images and available durations before generating.</p>}
       <AllowanceStatus />
-      <button type="submit" className={styles.primary} disabled={!canSubmit}>{busy ?? (compact ? (hasRevisions ? 'Generate new version' : 'Generate preview') : (hasRevisions ? 'Buat pratinjau baru' : 'Buat pratinjau'))}</button>
+      {compact ? <div className={styles.generationControls}>
+        <GenerationQualitySlider mode={draft.generationQuality ?? 'max'} onChange={generationQuality => onChange({ generationQuality })} />
+        <label className={styles.refineOption}>
+          <input type="checkbox" checked={draft.refinePrompts !== false} aria-describedby="refine-prompts-help"
+            onChange={event => onChange({ refinePrompts: event.target.checked })} /> Refine
+        </label>
+        <p id="refine-prompts-help" className={styles.muted}>Adds style-specific detail before generation.</p>
+        <div className={styles.generationActions} data-personal={!!onPersonalSubmit}>
+          <button type="submit" className={styles.primary} disabled={!canSubmit}>{busy ?? (hasRevisions ? 'Generate new version' : 'Generate preview')}</button>
+          {onPersonalSubmit && <PersonalVideoButton className={styles.secondary} styleReference={!!referenceStyleId(draft)}
+            label="Generate with my API key" disabled={!interactive || !canGenerate || !allowed || !draft.prompt.trim() || disabled}
+            onConfirm={onPersonalSubmit} />}
+        </div>
+      </div> : <button type="submit" className={styles.primary} disabled={!canSubmit}>{busy ?? (hasRevisions ? 'Buat pratinjau baru' : 'Buat pratinjau')}</button>}
     </fieldset>
     <StyleGallery open={galleryOpen} value={editableStarters ? EDITABLE_STARTERS : draft.styleProfileId ?? draft.motionStyleId ?? draft.starterId} allowEditableStarters={compact}
       onApply={selectStyle} onClose={() => setGalleryOpen(false)} returnFocus={opener} />

@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { activeLayerImageIds, createLayerCanvasRenderer, type LayerCanvasContext } from '../src/layer-canvas'
 import { canvasLayerGeometry } from '../src/layer-canvas-geometry'
-import { createComposition, makeLayer, type LayerGroup } from '../src/layers'
+import { createComposition, makeLayer, parseComposition, type LayerGroup } from '../src/layers'
 import { DEFAULT_OUTPUT } from '../src/contracts'
 import { layoutGeneratedText } from '../src/generated-text'
 
@@ -169,5 +169,30 @@ describe('canvas layer frames', () => {
 
     createLayerCanvasRenderer(context, scene, { image: () => undefined }).draw(10)
     expect(fillRect).toHaveBeenCalledWith(0, 0, scene.output.width, scene.output.height)
+  })
+
+  test('particles loop by frame and keep the same positions after seeking', () => {
+    const particles = { ...makeLayer('effect', 'sparks', 10, 139), effect: 'particles', targetId: null }
+    const scene = parseComposition({ ...createComposition(DEFAULT_OUTPUT), layers: [particles] })
+    const arc = vi.fn()
+    const context = {
+      canvas: { width: scene.output.width, height: scene.output.height },
+      save: vi.fn(), restore: vi.fn(), setTransform: vi.fn(), fillRect: vi.fn(),
+      translate: vi.fn(), beginPath: vi.fn(), arc, fill: vi.fn(),
+    } as unknown as LayerCanvasContext
+    const renderer = createLayerCanvasRenderer(context, scene, { image: () => undefined })
+    const sample = (frame: number) => {
+      arc.mockClear()
+      renderer.draw(frame)
+      return [...arc.mock.calls]
+    }
+
+    const first = sample(25)
+    expect(first.length).toBeGreaterThan(0)
+    expect(sample(26)).not.toEqual(first)
+    expect(sample(25 + Math.round(scene.output.fps * 2.4))).toEqual(first)
+    expect(sample(10)).toEqual([])
+    expect(sample(139)).toEqual([])
+    expect(sample(25)).toEqual(first)
   })
 })

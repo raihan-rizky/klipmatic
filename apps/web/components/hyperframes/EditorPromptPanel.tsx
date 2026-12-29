@@ -81,8 +81,9 @@ export function EditorPromptPanel({ state, enabled, exportMode = 'legacy', targe
         <PromptComposer compact draft={state.draft} files={state.files} onFiles={state.setFiles}
           onChange={state.edit} onSubmit={onGenerate ?? (() => void state.generate())}
           disabled={!!state.busy || state.loading} canGenerate={enabled && !active && !conflict}
-          busy={state.busy} hasRevisions={revisions.length > 0} />
-        {enabled && balance?.tier.personalKeys !== false && <PersonalVideoButton styleReference={!!referenceStyleId(state.draft)} label="Use my API key" disabled={!state.draft.prompt.trim() || !!state.busy || state.loading || !!active || conflict} onConfirm={id => onGenerate ? onGenerate(id) : void state.generate(undefined,id)} />}
+          busy={state.busy} hasRevisions={revisions.length > 0}
+          onPersonalSubmit={enabled && balance?.tier.personalKeys !== false
+            ? id => onGenerate ? onGenerate(id) : void state.generate(undefined, id) : undefined} />
         <div className="flex flex-wrap items-center gap-2">
           {state.project && state.saved && !state.busy && !state.saving
             ? <p role="status" className="text-sm text-muted">

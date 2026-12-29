@@ -1,6 +1,7 @@
 import type { Composition, Layer, LayerGroup } from './layers'
 import type { LayerPosition, LayerTimingOverride } from './layer-runtime'
 import { canvasEffectActive, canvasEffectTransform, canvasItemVisible, canvasPaintUnits, canvasTimingFor } from './layer-canvas-geometry'
+import { paintParticles } from './layer-particles'
 import { findSceneCuts, sampleSceneTransition } from './scene-transitions'
 import { layoutGeneratedText, paintGeneratedText, type GeneratedTextLayout } from './generated-text'
 import { drawAction } from './action-scene/main'
@@ -84,6 +85,7 @@ export function createLayerCanvasRenderer(
   const { width, height } = scene.output
   const unit = Math.min(width, height)
   const effects = scene.layers.filter((layer): layer is Effect => layer.kind === 'effect')
+  const glows = effects.filter(effect => effect.effect === 'glow').reverse()
   const groups = new Map(scene.groups.map(group => [group.id, group]))
   const sceneCuts = findSceneCuts(scene)
   const illustration = referencePainter(drawFlatFigure, modelGeometry, modelWorld, paintingStudio)
@@ -108,6 +110,12 @@ export function createLayerCanvasRenderer(
 
   function transform(ctx: LayerCanvasContext, id: string, w: number, h: number, frame: number, timing?: LayerTimingOverride) {
     const effect = canvasEffectTransform(scene, id, frame, timing, w, h)
+    const glow = glows.find(layer => layer.targetId === id && canvasEffectActive(scene, layer, frame, timing))
+    if (glow) {
+      const strength = Math.sin(Math.PI * progress(glow, frame, timing)) ** 2 * glow.intensity * glow.opacity
+      ctx.shadowBlur = unit * .048 * strength
+      ctx.shadowColor = 'rgba(72, 177, 255, ' + .9 * strength + ')'
+    }
     for (const factor of effect.opacityFactors) ctx.globalAlpha *= factor
     if (effect.offset) ctx.translate(0, effect.offset)
     if (effect.scale !== 1) { ctx.translate(w / 2, h / 2); ctx.scale(effect.scale, effect.scale); ctx.translate(-w / 2, -h / 2) }
@@ -191,7 +199,11 @@ export function createLayerCanvasRenderer(
     if (layer.kind === 'sound' || !canvasItemVisible(layer, frame, timing)) return
     ctx.save()
     if (layer.kind === 'effect') {
-      if (layer.effect === 'grain' && layer.intensity * layer.opacity > 0) {
+      if (layer.effect === 'particles') {
+        const { start, end } = canvasTimingFor(layer, timing)
+        ctx.translate(layer.x * width, layer.y * height)
+        paintParticles(ctx, layer.width * width, layer.height * height, frame, start, end, scene.output.fps, layer.intensity * layer.opacity)
+      } else if (layer.effect === 'grain' && layer.intensity * layer.opacity > 0) {
         grain ??= surface(144, 144)
         const sample = Math.floor(frame / 2)
         if (sample !== grainFrame) {

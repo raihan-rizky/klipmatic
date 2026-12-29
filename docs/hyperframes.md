@@ -12,6 +12,19 @@ Select **Render MP4** to encode the current composition on your device. **Render
 
 Layer and generated timeline exports of at least 16 MiB use 8 MiB parts. Reopen the editor in the same browser profile to resume a saved local MP4. The upload asks storage which parts it already has. Temporary multipart uploads expire after 24 hours of inactivity. After expiry, the browser can upload the same local MP4 again.
 
+## Generation mode
+
+The Editor’s **Generation mode** slider ranges from a fast Low draft to Max with
+spring motion, brighter glow and looping particle layers you can trim or edit.
+Max asks the model to review its storyboard before returning the final draft.
+New projects start at Medium with **Refine** checked. **Generate with my API
+key** uses the Editor’s existing saved or one-time key dialog.
+
+New jobs use budgets of 5, 15, 30 or 75 minutes. Site-specific timeout settings
+take precedence when they set a lower limit. Max can use the longer response
+window on the shared router. Keep the worker's 9Router proxy read timeout in
+sync using the host configuration in the deployment guide.
+
 ## Local configuration
 
 Open **Editor** or bookmark `/editor` to start with the prompt and an empty timeline. The first submission saves a resumable project address. Use **Layer styles** to browse pinned samples from Lemo OpusCar, HyperFrames and Animate.css. Scene presets can appear as separate layers or as an expandable group. Older HTML revisions keep their saved source and MP4s. **Create editable copy** starts a new layered revision from the original prompt, style and input snapshots. [Style source notices](../apps/web/public/hyperframes-style-notices.txt)

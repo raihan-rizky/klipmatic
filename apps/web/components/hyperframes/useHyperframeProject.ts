@@ -17,6 +17,7 @@ async function request<T>(url: string, method = 'GET', body?: unknown): Promise<
 
 export function sameDraft(a: HyperframeDraft, b: HyperframeDraft): boolean {
   return a.prompt === b.prompt && a.starterId === b.starterId && a.generationMode === b.generationMode &&
+    (a.generationQuality ?? 'max') === (b.generationQuality ?? 'max') &&
     a.motionStyleId === b.motionStyleId && a.styleProfileId === b.styleProfileId &&
     (a.refinePrompts !== false) === (b.refinePrompts !== false) &&
     (a.layerStyleId ?? null) === (b.layerStyleId ?? null) &&
@@ -315,7 +316,7 @@ export function useHyperframeProject(initial?: HyperframeProjectDto, projectId?:
     const id = await ensureProject()
     if (!pending.current) await save(draftRef.current)
     const uploadedDraft = await draftWithUploads(id)
-    const snapshot = { ...uploadedDraft, baseRevisionId: baseRevisionId ?? (uploadedDraft.generationMode ? null : uploadedDraft.baseRevisionId) }
+    const snapshot = { ...uploadedDraft, generationQuality: uploadedDraft.generationQuality ?? 'max' as const, baseRevisionId: baseRevisionId ?? (uploadedDraft.generationMode ? null : uploadedDraft.baseRevisionId) }
     const signature = JSON.stringify(snapshot)
     await save(snapshot)
     remember(id, { originRevisionId: selectedId, url: `/api/hyperframes/projects/${id}/revisions`, body: { draft: snapshot, expectedVersion: draftVersion.current, requestKey: crypto.randomUUID(), fundingId } })

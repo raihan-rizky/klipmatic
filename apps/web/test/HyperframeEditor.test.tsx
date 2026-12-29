@@ -37,6 +37,9 @@ test('direct entry displays the prompt and an empty timeline without creating a 
   expect(screen.getByRole('button', { name: 'Style · Auto' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Settings · 9:16 · 15s' })).toBeTruthy()
   expect((screen.getByRole('button', { name: 'Generate preview' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByRole('slider', { name: 'Generation mode' }).getAttribute('aria-valuetext')).toBe('Medium')
+  expect((screen.getByRole('checkbox', { name: 'Refine' }) as HTMLInputElement).checked).toBe(true)
+  expect(screen.getByRole('button', { name: 'Generate with my API key' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Generate with starters' })).toBeNull()
   expect(fetcher).not.toHaveBeenCalled()
 })
@@ -63,10 +66,13 @@ test.each(['Auto', 'BlockFrame', 'Editable starters', 'Diagram Animasi', 'Editor
     await waitFor(() => expect(document.activeElement).toBe(opener))
   }
   expect(submitted).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByRole('slider', { name: 'Generation mode' }), { target: { value: '3' } })
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Refine' }))
   fireEvent.click(screen.getByRole('button', { name: 'Generate preview' }))
   await waitFor(() => expect(submitted).toHaveBeenCalledTimes(1))
   const motionStyle = style === 'Diagram Animasi' ? 'animation-diagram' : style === 'Editorial Cutout' ? 'editorial-cutout' : undefined
   expect(submitted.mock.calls[0]![0]).toMatchObject({
+    generationQuality: 'max', refinePrompts: false,
     prompt: draft.prompt, output: draft.output, starterId: style === 'Auto' || motionStyle ? null : 'blockframe',
   })
   expect(submitted.mock.calls[0]![0].motionStyleId).toBe(motionStyle)

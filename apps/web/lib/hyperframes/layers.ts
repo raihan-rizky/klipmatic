@@ -45,6 +45,8 @@ interface LayerRun {
   groupId?: string
   fixedPreset?: boolean
   refinePrompts?: boolean
+  generationQuality?: HyperframeDraft['generationQuality']
+  carriedGroupIds?: string[]
   soundEffects?: boolean
   soundGroup?: Pick<Composition['groups'][number], 'id' | 'start' | 'end'>
   moduleCatalog?: ReturnType<typeof compileModuleCatalog>
@@ -232,7 +234,9 @@ async function enqueueLayerRun(
   await tx`insert into hyperframe_layer_runs (id,project_id,revision_id,ordinal,target_id,request)
     values (${runId},${projectId},${revisionId},${ordinal},${run.targetId ?? null},${tx.json(json(run))})`
   const [job] = await tx`insert into jobs (type,payload,user_id,project_id,max_attempts)
-    values ('hyperframes_layers',${tx.json({ revision_id: revisionId, run_id: runId })},${userId},${projectId},1) returning id`
+    values ('hyperframes_layers',${tx.json({ revision_id: revisionId, run_id: runId,
+      ...(run.generationQuality ? { generation_quality: run.generationQuality } : {}),
+    })},${userId},${projectId},1) returning id`
   return String(job!.id)
 }
 
@@ -282,6 +286,8 @@ export async function startLayerGeneration(tx: TransactionSql, userId: string, p
   return enqueueLayerRun(tx, userId, projectId, revisionId, {
     mode: 'scene', prompt: draft.prompt, slots, fixedPreset: !modular && !!style && !style.effect, styleEffect,
     refinePrompts: draft.refinePrompts !== false,
+    ...(draft.generationQuality ? { generationQuality: draft.generationQuality } : {}),
+    ...(carried?.groups.length ? { carriedGroupIds: carried.groups.map(group => group.id) } : {}),
     soundEffects: draft.soundEffects !== false,
     ...(soundGroup ? { soundGroup: { id: soundGroup.id, start: soundGroup.start, end: soundGroup.end } } : {}),
     ...(modular ? { moduleCatalog: compileModuleCatalog(scene.output, draft.layerPresentation ?? 'grouped', modulePalette(draft)) } : {}),

@@ -4,7 +4,7 @@ import { findLayerStyle } from '../../../../packages/hyperframes/src/layer-style
 import { findMotionStyle } from '../../../../packages/hyperframes/src/motion-styles'
 import { findLunaProfile } from '../../../../packages/hyperframes/src/luna-profiles'
 import { HyperframeError, UUID } from './errors'
-import type { HyperframeDraft } from './types'
+import { GENERATION_QUALITIES, type GenerationQuality, type HyperframeDraft } from './types'
 
 export function validateDraft(input: unknown, submitting = false): HyperframeDraft {
   if (!input || typeof input !== 'object') throw new HyperframeError('INVALID_DRAFT', 'Enter a prompt and choose output settings.')
@@ -19,6 +19,9 @@ export function validateDraft(input: unknown, submitting = false): HyperframeDra
   if (draft.layerStyleId != null && (typeof draft.layerStyleId !== 'string' || !findLayerStyle(draft.layerStyleId))) throw new HyperframeError('INVALID_STYLE', 'Gaya lapisan tidak tersedia.')
   if (draft.layerPresentation != null && draft.layerPresentation !== 'separate' && draft.layerPresentation !== 'grouped') throw new HyperframeError('INVALID_STYLE', 'Pilih tata letak lapisan.')
   if (draft.generationMode !== undefined && draft.generationMode !== 'modules') throw new HyperframeError('INVALID_DRAFT', 'Choose a supported generation mode.')
+  if (draft.generationQuality !== undefined && !GENERATION_QUALITIES.includes(draft.generationQuality as GenerationQuality)) {
+    throw new HyperframeError('INVALID_DRAFT', 'Choose Low, Medium, High or Max.')
+  }
   if (draft.refinePrompts !== undefined && typeof draft.refinePrompts !== 'boolean') throw new HyperframeError('INVALID_DRAFT', 'Choose whether to refine prompts.')
   if (draft.soundEffects !== undefined && typeof draft.soundEffects !== 'boolean') throw new HyperframeError('INVALID_DRAFT', 'Choose whether to add sound effects.')
   const profile = findLunaProfile(draft.styleProfileId)
@@ -33,6 +36,7 @@ export function validateDraft(input: unknown, submitting = false): HyperframeDra
     prompt: draft.prompt, starterId: draft.starterId as string | null, output, assetIds: draft.assetIds as string[], baseRevisionId: draft.baseRevisionId as string | null,
     ...(draft.layerStyleId !== undefined ? { layerStyleId: draft.layerStyleId as string | null } : {}),
     ...(draft.layerPresentation ? { layerPresentation: draft.layerPresentation as 'separate' | 'grouped' } : {}),
+    ...(draft.generationQuality !== undefined ? { generationQuality: draft.generationQuality as GenerationQuality } : {}),
     ...(draft.generationMode === 'modules' ? { generationMode: 'modules' as const } : {}),
     ...(motionStyle ? { motionStyleId: motionStyle.id } : {}),
     ...(profile?.sourceId ? { styleProfileId: profile.id } : {}),
