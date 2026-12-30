@@ -1,9 +1,9 @@
-import { BELT_LENGTH, ROLLER_RADIUS, ROLLER_X } from './state'
+import { BELT_LENGTH, FILM_HEIGHT, ROLLER_RADIUS, ROLLER_X } from './state'
 
 type Point = [number, number, number]
 type UV = [number, number]
 export type Mesh = number[]
-export const SURFACE = { film: 0, graphite: 1, alloy: 2, brass: 3, lime: 4, slide: 5, ink: 6 } as const
+const SURFACE = { film: 0, graphite: 1, alloy: 2, brass: 3, lime: 4, slide: 5, ink: 6 } as const
 
 function quad(mesh: Mesh, corners: Point[], normal: Point, material: number, uv: UV[] = [[0, 0], [1, 0], [1, 1], [0, 1]]) {
   for (const i of [0, 1, 2, 0, 2, 3]) mesh.push(...corners[i]!, ...normal, ...uv[i]!, material)
@@ -57,13 +57,14 @@ function beltPoint(distance: number): [number, number, number, number] {
 
 export function filmBand(): Mesh {
   const mesh: Mesh = []
+  const halfHeight = FILM_HEIGHT / 2
   for (let i = 0; i < 192; i++) {
     const t = i / 192
     const next = (i + 1) / 192
     const [x0, z0] = beltPoint(t * BELT_LENGTH)
     const [x1, z1] = beltPoint(next * BELT_LENGTH)
     const [, , nx, nz] = beltPoint((t + next) / 2 * BELT_LENGTH)
-    quad(mesh, [[x0,-1.03,z0],[x1,-1.03,z1],[x1,1.03,z1],[x0,1.03,z0]], [nx,0,nz], SURFACE.film,
+    quad(mesh, [[x0,-halfHeight,z0],[x1,-halfHeight,z1],[x1,halfHeight,z1],[x0,halfHeight,z0]], [nx,0,nz], SURFACE.film,
       [[t*6,0],[next*6,0],[next*6,1],[t*6,1]])
   }
   return mesh
@@ -74,9 +75,14 @@ export function sprocket(): Mesh {
   lathe(mesh, [[0,-1.09],[.66,-1.09],[.73,-1.04],[.73,1.03],[.66,1.07],[0,1.07]], SURFACE.graphite)
   for (const y of [-1.05, 1.06]) {
     lathe(mesh, [[.81,y-.05],[1.014,y-.05],[1.04,y-.02],[1.04,y+.03],[1.01,y+.06],[.81,y+.06],[.81,y-.05]], SURFACE.alloy)
+    lathe(mesh, [[.812,y+.027],[.846,y+.057],[.859,y+.057],[.848,y+.027]], SURFACE.brass)
+    lathe(mesh, [[.967,y+.058],[.980,y+.067],[.997,y+.055]], SURFACE.alloy)
     for (let i = 0; i < 6; i++) {
       const a = Math.PI * i / 3
-      box(mesh, [.52*Math.cos(a),y+.012,.52*Math.sin(a)], [.74,.08,.12], SURFACE.alloy, -a)
+      const cos = Math.cos(a), sin = Math.sin(a)
+      box(mesh, [.52 * cos, y + .012, .52 * sin], [.74, .08, .15], SURFACE.alloy, -a)
+      box(mesh, [.57 * cos, y + .053, .57 * sin], [.31, .009, .037], SURFACE.graphite, -a)
+      lathe(mesh, [[.026,y+.054],[.036,y+.06],[0,y+.064]], SURFACE.brass, .751 * cos, .751 * sin, 12)
     }
     lathe(mesh, [[0,y+.02],[.28,y+.02],[.28,y+.08],[.22,y+.12],[0,y+.12]], SURFACE.alloy)
   }
@@ -84,7 +90,7 @@ export function sprocket(): Mesh {
   box(mesh, [0,1.251,0], [.14,.008,.026], SURFACE.graphite)
   for (let i = 0; i < 16; i++) {
     const a = 2 * Math.PI * i / 16
-    box(mesh, [.94*Math.cos(a),1.122,.94*Math.sin(a)], [.10,.009,i % 4 === 0 ? .042 : .016], SURFACE.graphite, -a)
+    box(mesh, [.927 * Math.cos(a), 1.126, .927 * Math.sin(a)], [.065, .01, i % 4 === 0 ? .042 : .017], SURFACE.graphite, -a)
   }
   return mesh
 }
@@ -100,12 +106,14 @@ export function chassis(): Mesh {
 export function registrationHub(): Mesh {
   const mesh: Mesh = []
   lathe(mesh, [[.31,1.14],[.54,1.18],[.57,1.21],[.57,1.25],[.53,1.29],[0,1.29]], SURFACE.graphite)
-  quad(mesh, [[-.37,1.294,.37],[.37,1.294,.37],[.37,1.294,-.37],[-.37,1.294,-.37]], [0,1,0], SURFACE.ink)
+  lathe(mesh, [[.493,1.28],[.517,1.299],[.528,1.294],[.537,1.277]], SURFACE.brass)
+  quad(mesh, [[-.37,1.302,.37],[.37,1.302,.37],[.37,1.302,-.37],[-.37,1.302,-.37]], [0,1,0], SURFACE.ink)
   return mesh
 }
 
 export function slide(): Mesh {
   const mesh: Mesh = []
+  box(mesh, [0, 0, -.033], [1.024, 1.024, .064], SURFACE.graphite)
   quad(mesh, [[-.5,-.5,0],[.5,-.5,0],[.5,.5,0],[-.5,.5,0]], [0,0,1], SURFACE.slide)
   return mesh
 }
