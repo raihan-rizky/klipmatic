@@ -6,10 +6,12 @@ import { Menu, X, UserRound } from 'lucide-react'
 import styles from './studioNavigation.module.css'
 
 const links = [
-  { href: '/#cara-kerja', label: 'Cara kerja', section: true }, { href: '/#gaya', label: 'Pustaka gaya', section: true },
+  { href: '/#cara-buat-video', label: 'Cara buat video', section: true },
+  { href: '/#cara-kerja', label: 'Cara potong klip', section: true },
+  { href: '/#gaya', label: 'Pustaka gaya', section: true },
   { href: '/#how-to-use', label: 'How To Use', section: true },
-  { href: '/projects', label: 'Riwayat' }, { href: '/editor', label: 'Buka editor' },
-  { href: '/#url-video', label: 'Buat klip' }, { href: '/settings/keys', label: 'API Key' },
+  { href: '/editor', label: 'Buat dari prompt' }, { href: '/#url-video', label: 'Cari klip' },
+  { href: '/projects', label: 'Riwayat' }, { href: '/settings/keys', label: 'API Key' },
 ]
 
 export function StudioNavigation() {

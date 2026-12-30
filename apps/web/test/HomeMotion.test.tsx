@@ -1,13 +1,70 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { STARTERS } from '@klipmatic/hyperframes/catalogue'
 import Home from '@/app/page'
-import { DURATION, PORTRAIT_FRACTION, frameAt } from '@/components/home/transport/state'
+import { DURATION, EXPORT_PREVIEW_TIME, FRAME_PITCH, PORTRAIT_FRACTION, STAGE_SECONDS, frameAt } from '@/components/home/transport/state'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 afterEach(cleanup)
+
+test('the homepage gives first-time editors both ways to start', () => {
+  render(<Home />)
+  const hero = within(screen.getByRole('region', { name: 'Buat video dari prompt.' }))
+  expect(hero.getByText('Mulai dari ide atau link, meski baru pertama kali edit video.')).toBeVisible()
+  expect(hero.getByRole('link', { name: 'Mulai dari prompt' })).toHaveAttribute('href', '/editor')
+  expect(hero.getByRole('textbox', { name: 'Link video' })).toBeVisible()
+  expect(hero.getByRole('button', { name: 'Cari klip terbaik' })).toBeVisible()
+})
+
+test('switching motion graphics keeps the prompt, composition code, and preview in sync', async () => {
+  const user = userEvent.setup()
+  render(<Home />)
+  const section = screen.getByRole('region', { name: 'Dari prompt ke video' })
+  const guide = within(section)
+  expect(section).toHaveAttribute('id', 'cara-buat-video')
+  expect(guide.getByText('9:16')).toBeVisible()
+  const flow = within(guide.getByRole('list', { name: 'Alur pembuatan video' }))
+  expect(flow.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Prompt', 'Kode AI', 'HyperFrames', 'MP4'])
+  expect(guide.getByRole('img', { name: 'Pratinjau Tipografi kinetik' })).toBeVisible()
+  expect(guide.getByText(/"effect": "rise"/)).toBeVisible()
+
+  await user.click(guide.getByRole('button', { name: 'Grafik batang' }))
+  expect(guide.getByRole('button', { name: 'Grafik batang' })).toHaveAttribute('aria-pressed', 'true')
+  expect(guide.getByRole('img', { name: 'Pratinjau Grafik batang' })).toBeVisible()
+  expect(guide.getByText(/"targetId": "batang-4"/)).toBeVisible()
+  expect(guide.getByRole('link', { name: 'Buka editor video' })).toHaveAttribute('href', '/editor')
+
+  const prompt = guide.getByText(/Animasikan empat batang/)
+  await user.click(guide.getByRole('button', { name: 'Salin prompt' }))
+  expect(await guide.findByText('Prompt tersalin. Tempel di Project prompt.')).toBeVisible()
+  expect(await navigator.clipboard.readText()).toBe(prompt.textContent)
+
+  await user.click(guide.getByRole('button', { name: 'Bauhaus 3D' }))
+  expect(guide.getByRole('button', { name: 'Bauhaus 3D' })).toHaveAttribute('aria-pressed', 'true')
+  expect(guide.getByRole('img', { name: 'Pratinjau Bauhaus 3D' })).toBeVisible()
+  expect(guide.getByRole('heading', { name: 'Potongan kode demo WebGL' })).toBeVisible()
+  expect(guide.getByText(/"turns": 1/)).toBeVisible()
+  expect(guide.getByRole('button', { name: 'Bauhaus Shapes' })).toBeVisible()
+})
+
+test('visitors can compare the source clip with an opening title made from a prompt', () => {
+  render(<Home />)
+  const example = within(screen.getByRole('region', { name: 'Contoh edit klip dengan prompt' }))
+  expect(example.getByText('Tambahkan judul pembuka “Sebelum fajar.”')).toBeVisible()
+  const original = example.getByRole('button', { name: 'Klip asli' })
+  const edited = example.getByRole('button', { name: 'Dengan judul' })
+  expect(edited).toHaveAttribute('aria-pressed', 'true')
+  expect(example.getByRole('img', { name: 'Klip dengan judul Sebelum fajar.' })).toBeVisible()
+  fireEvent.click(original)
+  expect(original).toHaveAttribute('aria-pressed', 'true')
+  expect(edited).toHaveAttribute('aria-pressed', 'false')
+  expect(example.getByRole('img', { name: 'Klip asli, matahari terbit di pegunungan' })).toBeVisible()
+  fireEvent.click(edited)
+  expect(example.getByRole('img', { name: 'Klip dengan judul Sebelum fajar.' })).toBeVisible()
+})
 
 test('selecting a workflow stage holds its frame and explains the action', () => {
   render(<Home />)
@@ -83,15 +140,14 @@ test('reduced motion leaves all styles still until a preview is requested', () =
 test('How To Use switches between the clipping and prompt workflows and points to each starting control', () => {
   render(<Home />)
   const guide = within(screen.getByRole('region', { name: 'How To Use' }))
-  expect(guide.getByRole('radio', { name: 'Dari link video' })).toBeChecked()
-  expect(guide.getByRole('link', { name: 'Tempel link video' })).toHaveAttribute('href', '#url')
-  expect(guide.getByRole('list')).toHaveTextContent('Edit klip')
-  fireEvent.click(guide.getByRole('radio', { name: 'Dari ide' }))
-  expect(guide.getByRole('radio', { name: 'Dari ide' })).toBeChecked()
+  expect(guide.getByRole('radio', { name: 'Dari prompt' })).toBeChecked()
   expect(guide.getByRole('list')).toHaveTextContent('Generate preview')
-  expect(guide.getByRole('link', { name: 'Pilih gaya di pustaka' })).toHaveAttribute('href', '#gaya')
+  expect(guide.getByRole('link', { name: 'Mulai dari prompt' })).toHaveAttribute('href', '/editor')
   expect(guide.queryByText('Edit klip')).not.toBeInTheDocument()
   fireEvent.click(guide.getByRole('radio', { name: 'Dari link video' }))
+  expect(guide.getByRole('link', { name: 'Tempel link video' })).toHaveAttribute('href', '#url')
+  expect(guide.getByRole('list')).toHaveTextContent('Edit klip')
+  expect(guide.getByRole('list')).toHaveTextContent('Add generated scene')
   expect(guide.getByRole('list')).toHaveTextContent('Ekspor MP4')
 })
 
@@ -100,12 +156,12 @@ test('the six guide illustrations follow the selected route and keep a manual pa
   const guide = within(screen.getByRole('region', { name: 'How To Use' }))
   const list = guide.getByRole('list')
   const cues = () => Array.from(list.querySelectorAll('[data-guide-cue]'), el => el.getAttribute('data-guide-cue'))
-  expect(cues()).toEqual(['link', 'transcript', 'crop'])
+  expect(cues()).toEqual(['prompt', 'swatches', 'timeline'])
   expect(list).toHaveAttribute('data-cues-running', 'true')
   fireEvent.click(guide.getByRole('button', { name: 'Jeda animasi langkah' }))
   expect(list).toHaveAttribute('data-cues-running', 'false')
-  fireEvent.click(guide.getByRole('radio', { name: 'Dari ide' }))
-  expect(cues()).toEqual(['swatches', 'prompt', 'timeline'])
+  fireEvent.click(guide.getByRole('radio', { name: 'Dari link video' }))
+  expect(cues()).toEqual(['link', 'transcript', 'crop'])
   expect(list).toHaveAttribute('data-cues-running', 'false')
   fireEvent.click(guide.getByRole('button', { name: 'Putar animasi langkah' }))
   expect(list).toHaveAttribute('data-cues-running', 'true')
@@ -114,6 +170,7 @@ test('the six guide illustrations follow the selected route and keep a manual pa
 test('guide steps advance in order and a pressed illustration repeats until released', () => {
   render(<Home />)
   const guide = within(screen.getByRole('region', { name: 'How To Use' }))
+  fireEvent.click(guide.getByRole('radio', { name: 'Dari link video' }))
   const list = guide.getByRole('list')
   const current = () => list.querySelector('[data-guide-current="true"] [data-guide-cue]')!
   // React uses the prefixed event in DOMs without an AnimationEvent constructor.
@@ -139,6 +196,7 @@ test('repeating a guide step is explicit under reduced motion and leaves the seq
   try {
     render(<Home />)
     const guide = within(screen.getByRole('region', { name: 'How To Use' }))
+    fireEvent.click(guide.getByRole('radio', { name: 'Dari link video' }))
     const list = guide.getByRole('list')
     const first = guide.getByRole('button', { name: 'Ulangi langkah Masukkan link' })
     const second = guide.getByRole('button', { name: 'Ulangi langkah Pilih sorotan' })
@@ -155,7 +213,7 @@ test('repeating a guide step is explicit under reduced motion and leaves the seq
     fireEvent.click(second)
     expect(list).toHaveAttribute('data-cues-running', 'false')
     fireEvent.click(first)
-    fireEvent.click(guide.getByRole('radio', { name: 'Dari ide' }))
+    fireEvent.click(guide.getByRole('radio', { name: 'Dari prompt' }))
     expect(list.querySelector('[aria-pressed="true"]')).toBeNull()
     expect(list).toHaveAttribute('data-cues-running', 'false')
   } finally {
@@ -166,7 +224,7 @@ test('repeating a guide step is explicit under reduced motion and leaves the seq
 test('framing the portrait holds the export preview and remembers the crop across stages', () => {
   render(<Home />)
   const crop = screen.getByRole('slider', { name: 'Geser bingkai 9:16' })
-  const panel = screen.getByRole('region', { name: 'Cara kerja' })
+  const panel = screen.getByRole('region', { name: 'Cara potong klip' })
   const left = () => parseFloat(panel.style.getPropertyValue('--crop-left')) / 100
   fireEvent.change(crop, { target: { value: '100' } })
   expect(left()).toBeCloseTo(1 - PORTRAIT_FRACTION)
@@ -180,12 +238,22 @@ test('framing the portrait holds the export preview and remembers the crop acros
   expect(left()).toBe(0)
 })
 
-test('the marked hub and crop return to their starting pose at the loop boundary', () => {
+test('the crop frame follows the film and releases a portrait clip before the reel loops', () => {
   const start = frameAt(0, 1)
+  const fed = frameAt(STAGE_SECONDS, 1)
   const end = frameAt(DURATION, 1)
+  const exported = frameAt(EXPORT_PREVIEW_TIME, 1)
+  expect(fed.clip.origin[0] - start.clip.origin[0]).toBeCloseTo(FRAME_PITCH)
+  expect(fed.clip.origin[2]).toBeCloseTo(start.clip.origin[2])
+  expect(exported.cropWidth).toBeCloseTo(PORTRAIT_FRACTION)
+  expect(exported.cropLeft).toBeCloseTo(1 - PORTRAIT_FRACTION)
+  expect(exported.clip.width / exported.clip.height).toBeCloseTo(9 / 16)
+  expect(exported.clip.origin[2]).toBeGreaterThan(fed.clip.origin[2])
+  expect(exported.clip.pitch).toBeLessThan(0)
   expect(end.rollerAngle - start.rollerAngle).toBeCloseTo(2 * Math.PI)
   expect(end.cropWidth).toBe(start.cropWidth)
   expect(end.cropLeft).toBe(start.cropLeft)
+  expect(end.gate).toBe(start.gate)
 })
 
 test('a source image that already failed before hydration disables framing', () => {
