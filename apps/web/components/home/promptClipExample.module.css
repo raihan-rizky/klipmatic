@@ -1,0 +1,98 @@
+.example {
+  display: grid;
+  grid-template-areas: 'copy preview' 'switch preview';
+  grid-template-columns: minmax(0, 1fr) minmax(126px, 31%);
+  align-items: center;
+  gap: 8px 16px;
+  padding: 15px 16px;
+  border-top: 1px solid var(--line);
+  background: #1d1e16;
+}
+
+.copy { grid-area: copy; }
+.copy h3 {
+  margin: 0;
+  color: var(--foreground);
+  font: 700 0.9375rem/1.3 "Archivo", sans-serif;
+}
+.copy p {
+  margin: 5px 0 0;
+  color: var(--quiet);
+  font: 400 0.8125rem/1.45 var(--mono);
+}
+
+.switch {
+  grid-area: switch;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-self: start;
+}
+.switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid #747561;
+  border-radius: 3px;
+  color: var(--quiet);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  text-align: center;
+}
+.switch button:hover { background: #303124; color: var(--foreground); }
+.switch button[aria-pressed="true"] {
+  border-color: var(--foreground);
+  background: #35372a;
+  color: var(--foreground);
+}
+.switch svg { width: 13px; height: 13px; flex: none; }
+
+.preview {
+  grid-area: preview;
+  display: flex;
+  align-items: end;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0 7% 6%;
+  border: 1px solid #747561;
+  border-radius: 3px;
+  background: #25271b;
+  container-type: inline-size;
+}
+.preview img {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.preview[data-title="true"]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(transparent 22%, rgb(11 12 8 / 88%));
+}
+.title {
+  color: #fff9e7;
+  font: 900 1.25rem/.88 "Barlow", "Bahnschrift", sans-serif;
+  font-size: clamp(1rem, 15cqw, 2rem);
+  letter-spacing: -.04em;
+}
+.title span { display: block; font-style: italic; }
+
+@media (max-width: 480px) {
+  .example {
+    grid-template-areas: 'copy preview' 'switch switch';
+    grid-template-columns: minmax(0, 1fr) minmax(100px, 37%);
+    gap: 10px 12px;
+    padding: 12px;
+  }
+}

@@ -7,32 +7,32 @@ import { usePlayback } from './usePlayback'
 import styles from './howToUse.module.css'
 
 const routes = {
+  idea: {
+    label: 'Dari prompt',
+    title: 'Ubah ide jadi video',
+    steps: [
+      ['prompt', 'Tulis ide video', <>Ceritakan video yang ingin kamu buat di <b>Project prompt</b>. Atur format dan durasi di <b>Settings</b>.</>],
+      ['swatches', 'Pilih gaya', <>Kalau sudah punya tampilan yang kamu suka, pilih gaya di editor atau lihat contohnya di Pustaka gaya.</>],
+      ['timeline', 'Putar hasilnya', <>Pilih <b>Generate preview</b>, lalu tonton hasilnya. Atur waktu tiap layer sebelum mengekspor MP4.</>],
+    ],
+    href: '/editor', action: 'Mulai dari prompt',
+  },
   video: {
     label: 'Dari link video',
     title: 'Potong video jadi klip',
     steps: [
       ['link', 'Masukkan link', <>Tempel link YouTube, TikTok, atau Google Drive. Pilih <b>Cari klip terbaik</b> untuk memulai analisis.</>],
       ['transcript', 'Pilih sorotan', <>Putar pratinjau kandidat dan baca kutipan transkripnya. Pilih <b>Edit klip</b> pada bagian yang ingin kamu ambil.</>],
-      ['crop', 'Rapikan potongan', <>Sesuaikan crop dan caption di editor. Pilih <b>Ekspor MP4</b> saat klip siap disimpan.</>],
+      ['crop', 'Rapikan potongan', <>Sesuaikan crop dan caption. Pakai <b>Add generated scene</b> untuk memasukkan adegan yang kamu buat lewat prompt. Simpan hasilnya dengan <b>Ekspor MP4</b>.</>],
     ],
     href: '#url', action: 'Tempel link video',
-  },
-  idea: {
-    label: 'Dari ide',
-    title: 'Ubah ide jadi video',
-    steps: [
-      ['swatches', 'Temukan gaya', <>Putar contoh gerak di Pustaka gaya. Pilih <b>Pakai gaya</b> untuk membawa pilihanmu ke editor.</>],
-      ['prompt', 'Tulis arahan', <>Isi <b>Project prompt</b> dengan teks dan urutan adegan. Buka <b>Settings</b> untuk mengatur format dan durasi.</>],
-      ['timeline', 'Putar hasilnya', <>Pilih <b>Generate preview</b>, lalu tonton hasilnya. Atur waktu tiap layer sebelum mengekspor MP4.</>],
-    ],
-    href: '#gaya', action: 'Pilih gaya di pustaka',
   },
 } as const
 
 type Route = keyof typeof routes
 
 export function HowToUse() {
-  const [route, setRoute] = useState<Route>('video')
+  const [route, setRoute] = useState<Route>('idea')
   const [turn, setTurn] = useState(0)
   const [repeat, setRepeat] = useState<{ index: number; playing: boolean } | null>(null)
   const guide = routes[route]
@@ -68,7 +68,7 @@ export function HowToUse() {
       <h2 id="how-title" lang="en">How To Use</h2>
       <fieldset className={styles.routes}>
         <legend>Mau mulai dari mana?</legend>
-        {(['video', 'idea'] as const).map(value => <label key={value} className={styles.route}>
+        {(['idea', 'video'] as const).map(value => <label key={value} className={styles.route}>
           <input type="radio" name="how-route" value={value} checked={route === value}
             onChange={() => selectRoute(value)} aria-controls="how-sheet" />
           {value === 'video' ? <Link2 aria-hidden="true" /> : <Type aria-hidden="true" />}

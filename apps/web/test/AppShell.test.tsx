@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
-import { expect, test } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, test } from 'vitest'
 import { AppShell } from '@/components/AppShell'
+
+afterEach(cleanup)
 
 test('the studio navigation reaches real sections and restores focus when dismissed', () => {
   render(<AppShell><h1>Konten</h1></AppShell>)
   expect(screen.getByRole('link', { name: /Klipmatic/i })).toHaveAttribute('href', '/')
   expect(screen.getByRole('navigation', { name: 'Navigasi utama' })).toBeVisible()
   for (const [label, href] of Object.entries({
-    'Cara kerja': '/#cara-kerja', 'Pustaka gaya': '/#gaya', 'How To Use': '/#how-to-use', 'Buat klip': '/#url-video',
-    'Buka editor': '/editor', 'Riwayat': '/projects', 'API Key': '/settings/keys', 'Akun': '/login',
+    'Cara buat video': '/#cara-buat-video',
+    'Cara potong klip': '/#cara-kerja', 'Pustaka gaya': '/#gaya', 'How To Use': '/#how-to-use', 'Cari klip': '/#url-video',
+    'Buat dari prompt': '/editor', 'Riwayat': '/projects', 'API Key': '/settings/keys', 'Akun': '/login',
   })) expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', href)
   const menu = screen.getByRole('button', { name: 'Menu' })
   fireEvent.click(menu)

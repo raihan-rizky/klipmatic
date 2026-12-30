@@ -6,7 +6,7 @@ export const metadata = {
     default: 'Klipmatic',
     template: '%s · Klipmatic',
   },
-  description: 'Ubah video panjang menjadi klip pendek siap posting.',
+  description: 'Buat video dari prompt, temukan sorotan dari video panjang, dan tambahkan adegan buatanmu ke klip.',
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
