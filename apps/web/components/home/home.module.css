@@ -24,13 +24,30 @@
 .intake h1 > span { color: var(--primary); }
 .intake h1 em { display: inline-block; margin-left: .035em; padding-inline-end: .07em; font-style: normal; transform: skew(-8deg); }
 .intro {
-  max-width: 41ch;
+  max-width: 48ch;
   color: var(--quiet);
   font-size: clamp(16px, 1.22vw, 19px);
   line-height: 1.55;
   margin: 22px 0 0;
 }
-.intakeForm { scroll-margin-top: 92px; margin-top: clamp(24px, 2.7vw, 42px); }
+.intro strong {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--foreground);
+  font-weight: 700;
+}
+.intake .promptAction {
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+  padding-inline: 16px;
+  margin-top: clamp(18px, 2.1vw, 28px);
+  border-radius: 3px;
+  color: var(--primary-foreground);
+  font-size: 0.9375rem;
+}
+.promptAction svg { width: 17px; height: 17px; flex: none; }
+.intakeForm { scroll-margin-top: 92px; margin-top: clamp(23px, 2.45vw, 38px); }
 .form { display: grid; gap: 9px; }
 .formLabel { justify-self: start; font: 700 14px/1.4 "Archivo", sans-serif; }
 .entry {
@@ -58,11 +75,11 @@
 .inputWrap .urlInput:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; box-shadow: none; }
 .entry .submit {
   flex: none; justify-content: space-between; gap: 10px; min-height: 46px; padding: 8px 14px;
-  border-radius: 2px; color: var(--primary-foreground); background: var(--primary);
+  border: 1px solid #747561; border-radius: 2px; color: var(--foreground); background: var(--surface-raised);
   font-size: 14px; font-weight: 700; line-height: 1.2;
 }
 .entry .submit::after { content: none; }
-.entry .submit:hover:enabled { background: #e1ff75; transform: none; }
+.entry .submit:hover:enabled, .entry a.submit:hover { background: var(--surface-soft); border-color: var(--foreground); transform: none; }
 .entry .submit:active:enabled { transform: translateY(1px); }
 .entry a.submit:hover { text-decoration: underline; text-underline-offset: 3px; }
 .entry .submit:disabled { pointer-events: auto; cursor: not-allowed; }
@@ -88,15 +105,17 @@
 .demoMode, .clock, .counter { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .demoMode {
   display: inline-flex; align-items: center; gap: 7px; color: #c4c1ad;
-  font-size: 11px;
+  font-size: 11px; white-space: nowrap;
 }
 .viewport {
   position: relative; isolation: isolate; width: 100%; aspect-ratio: 2.13;
-  overflow: hidden; background-color: #202219;
-  background-image: radial-gradient(ellipse 41% 10% at 53% 79%, rgb(4 6 2 / 52%), transparent),
-    radial-gradient(ellipse at 53% 39%, #373b2b 0, transparent 71%),
-    linear-gradient(rgb(200 207 160 / 4%) 1px, transparent 1px), linear-gradient(90deg, rgb(200 207 160 / 4%) 1px, transparent 1px);
-  background-size: auto, auto, 26px 26px, 26px 26px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 41% 12% at 51% 80%, rgb(4 6 3 / 72%), transparent),
+    radial-gradient(ellipse at 37% 36%, rgb(119 91 54 / 37%), transparent 67%),
+    linear-gradient(rgb(230 233 197 / 4%) 1px, transparent 1px) center / 25px 25px,
+    linear-gradient(90deg, rgb(230 233 197 / 4%) 1px, transparent 1px) center / 25px 25px,
+    radial-gradient(ellipse at 56% 45%, #323729, #1b1e16 78%);
 }
 .viewport canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; }
 .viewport[data-renderer="webgl"] canvas { opacity: 1; }
@@ -230,15 +249,6 @@
 .useStyle svg { width: 14px; height: 14px; color: var(--primary); }
 .styleMeta:hover .useStyle, .styleMeta:focus-visible .useStyle { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
 .styleMeta:active { background: #292b22; }
-.footer {
-  display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: 0 10px;
-  margin-top: 19px; padding-block: 10px; border-top: 1px solid var(--line); font-size: 13px; color: var(--quiet);
-}
-.footer a { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-weight: 700; color: var(--foreground); }
-.footer a:hover { text-decoration: underline; text-underline-offset: 4px; }
-.footer a:active { transform: translateY(1px); }
-.footer svg { width: 15px; height: 15px; }
-
 .home :is(button, a):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .home :is(.styleMeta, .stageKeys button, .transportBar button):focus-visible { outline-offset: -3px; box-shadow: inset 0 0 0 5px var(--background); }
 @media (min-width: 981px) and (max-width: 1140px) {
@@ -256,7 +266,7 @@
 @media (max-width: 700px) {
   .home { padding-top: 0; }
   .workbench { grid-template-columns: minmax(0,1fr); gap: 30px; }
-  .intake h1 { font-size: clamp(56px, 10.3vw, 72px); }
+  .intake h1 { font-size: clamp(46px, 10.3vw, 72px); }
   .intro { margin-top: 15px; }
   .intakeForm { margin-top: 21px; }
   .entry { flex-direction: row; }
@@ -266,6 +276,7 @@
   .reelWindow { --tile: calc((100% - 12px) / 2.2); }
 }
 @media (max-width: 480px) {
+  .promptAction { width: 100%; }
   .stageDetail { gap: 12px; padding: 12px; }
   .entry { flex-direction: column; }
   .entry .submit { justify-content: space-between; }
@@ -274,7 +285,6 @@
   .reelHeading > div:first-child { flex: 1 0 100%; }
   .reelControls { margin-left: 0; }
   .reelControls .counter { order: 1; margin: 0 0 0 8px; }
-  .footer { justify-content: start; }
 }
 @media (prefers-reduced-motion: reduce) {
   .reelTrack[data-moving="true"] { transition: none; }

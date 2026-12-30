@@ -5,6 +5,7 @@ import { Pause, Play } from 'lucide-react'
 import { DURATION, EXPORT_PREVIEW_TIME, PORTRAIT_FRACTION, SOURCE_IMAGE_POSITION, STAGES, STAGE_SECONDS, frameAt } from './transport/state'
 import { TransportViewport, type FrameRenderer } from './TransportViewport'
 import { FramingControl } from './FramingControl'
+import { PromptClipExample } from './PromptClipExample'
 import { usePlayback } from './usePlayback'
 import styles from './home.module.css'
 import motion from './motion.module.css'
@@ -53,8 +54,8 @@ export function FilmDemo() {
     '--source-y': SOURCE_IMAGE_POSITION * 100 + '%', '--portrait-width': PORTRAIT_FRACTION * 100 + '%',
   } as CSSProperties}>
     <header className={styles.demoHeader}>
-      <h2 id="workflow-title">Cara kerja</h2>
-      <span className={styles.demoMode}>Simulasi · 16:9 ke 9:16</span>
+      <h2 id="workflow-title">Cara potong klip</h2>
+      <span className={styles.demoMode}>16:9 ke 9:16</span>
     </header>
     <TransportViewport currentFrame={currentFrame} renderer={renderer} sourceError={sourceError} setSourceError={setSourceError} />
     <div className={styles.transportBar}>
@@ -84,5 +85,6 @@ export function FilmDemo() {
       </div>
       <FramingControl disabled={sourceError} onFrame={position => { setPlaying(false); update(EXPORT_PREVIEW_TIME, position) }} />
     </div>
+    <PromptClipExample />
   </section>
 }

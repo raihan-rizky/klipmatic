@@ -39,12 +39,12 @@ export function TransportViewport({ currentFrame, renderer, sourceError, setSour
       world.render(currentFrame.current)
     }
     const sizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null
-    async function open() {
+    const open = async () => {
       const attempt = ++generation
       try {
-        const [module, mark] = await Promise.all([import('./transport/world'), readHubMark(), image!.decode()])
+        const [module, mark] = await Promise.all([import('./transport/world'), readHubMark(), image.decode()])
         if (!live || attempt !== generation) return
-        world = module.createTransport(screen!, image!, mark)
+        world = module.createTransport(screen, image, mark)
         if (!world) return
         renderer.current = world.render
         resize()
@@ -82,8 +82,11 @@ export function TransportViewport({ currentFrame, renderer, sourceError, setSour
     }
   }, [currentFrame, renderer, setSourceError])
 
+  const description = ready
+    ? 'Simulasi rol film 3D. Bingkai mengikuti film, lalu klip vertikal terangkat dari rol.'
+    : 'Cuplikan lanskap dengan bingkai potong.'
   return <div className={styles.viewport} data-renderer={ready ? 'webgl' : 'poster'} role="img"
-    aria-label={sourceError ? 'Gambar contoh belum tersedia.' : 'Simulasi rol film yang menyorot satu bingkai lanskap dan memotongnya menjadi klip vertikal.'}>
+    aria-label={sourceError ? 'Gambar contoh belum tersedia.' : description}>
     <div className={styles.poster}>
       <img ref={poster} src={FOOTAGE.src} alt="" width={FOOTAGE.width} height={FOOTAGE.height}
         fetchPriority="high" onLoad={() => setSourceError(false)} onError={() => setSourceError(true)} />
