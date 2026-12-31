@@ -1,9 +1,9 @@
 export const STAGE_SECONDS = 6
 export const EXPORT_PREVIEW_TIME = 2 * STAGE_SECONDS + 1
 export const STAGES = [
-  { name: 'Sumber', previewTime: 1, action: 'Tempel link', detail: 'Klipmatic menyusun transkrip bertanda waktu dari audio video.' },
-  { name: 'Sorotan', previewTime: STAGE_SECONDS + 3, action: 'Pilih momen', detail: 'Baca cuplikan transkrip dan pilih bagian yang ingin disimpan.' },
-  { name: 'Ekspor', previewTime: EXPORT_PREVIEW_TIME, action: 'Rapikan klip', detail: 'Atur crop 9:16 dan caption di editor, lalu unduh MP4.' },
+  { name: 'Sumber', previewTime: 1 },
+  { name: 'Sorotan', previewTime: STAGE_SECONDS + 3 },
+  { name: 'Ekspor', previewTime: EXPORT_PREVIEW_TIME },
 ] as const
 
 export const DURATION = STAGES.length * STAGE_SECONDS
@@ -18,8 +18,8 @@ export const FILM_HEIGHT = 2.06
 export const PICTURE_HEIGHT = 1.60
 export const PICTURE_WIDTH = PICTURE_HEIGHT * SOURCE_ASPECT
 
-export const DEFAULT_FRAMING = .06
-export const FOOTAGE = { src: '/presets/photos/mountain-morning.webp', width: 1080, height: 1920, centerY: .38 } as const
+export const DEFAULT_FRAMING = .5
+export const FOOTAGE = { src: '/clip-examples/iss063e058598.webp', width: 1280, height: 852, centerY: .5 } as const
 export const SOURCE_BAND_HEIGHT = (FOOTAGE.width / FOOTAGE.height) / SOURCE_ASPECT
 // CSS object-position measures travel between edges. The shader samples the image itself.
 export const SOURCE_IMAGE_POSITION = (FOOTAGE.centerY - SOURCE_BAND_HEIGHT / 2) / (1 - SOURCE_BAND_HEIGHT)

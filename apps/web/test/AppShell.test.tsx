@@ -11,8 +11,7 @@ test('the studio navigation reaches real sections and restores focus when dismis
   expect(screen.getByRole('link', { name: /Klipmatic/i })).toHaveAttribute('href', '/')
   expect(screen.getByRole('navigation', { name: 'Navigasi utama' })).toBeVisible()
   for (const [label, href] of Object.entries({
-    'Cara buat video': '/#cara-buat-video',
-    'Cara potong klip': '/#cara-kerja', 'Pustaka gaya': '/#gaya', 'How To Use': '/#how-to-use', 'Cari klip': '/#url-video',
+    'Klip AI': '/#url-video', 'Pustaka gaya': '/#gaya', 'Cara kerja': '/#how-to-use',
     'Buat dari prompt': '/editor', 'Riwayat': '/projects', 'API Key': '/settings/keys', 'Akun': '/login',
   })) expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', href)
   const menu = screen.getByRole('button', { name: 'Menu' })

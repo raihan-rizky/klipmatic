@@ -1,31 +1,31 @@
-import Link from 'next/link'
-import { ArrowRight } from 'lucide-react'
 import { UrlForm } from '@/components/UrlForm'
-import { FilmDemo } from '@/components/home/FilmDemo'
+import { ClipShowcase } from '@/components/home/ClipShowcase'
 import { HowToUse } from '@/components/home/HowToUse'
 import { PromptVideoGuide } from '@/components/home/PromptVideoGuide'
 import { StyleReel } from '@/components/home/StyleReel'
-import { Button } from '@/components/ui/button'
 import styles from '@/components/home/home.module.css'
+
+export const metadata = {
+  title: 'Klip AI untuk Shorts, Reels, dan TikTok',
+}
 
 export default function Home() {
   return <div className={styles.home}>
     <div className={styles.workbench}>
       <section className={styles.intake} aria-labelledby="home-title">
-        <h1 id="home-title">Buat video{' '}<br /><span>dari <em>prompt.</em></span></h1>
+        <h1 id="home-title">Video panjang{' '}<br />jadi klip pendek{' '}<br /><em>siap tayang.</em></h1>
         <p className={styles.intro}>
-          <strong>Mulai dari ide atau link, meski baru pertama kali edit video.</strong>
-          Potong video panjang jadi klip, lalu tambahkan adegan yang kamu buat lewat prompt.
+          AI memilih momen terbaik dan membuat caption. Edit dengan prompt, lalu unduh klip 9:16 untuk Shorts, Reels, atau TikTok.
         </p>
-        <Button asChild className={styles.promptAction}>
-          <Link href="/editor">Mulai dari prompt <ArrowRight aria-hidden="true" /></Link>
-        </Button>
         <div id="url-video" className={styles.intakeForm}><UrlForm /></div>
       </section>
-      <FilmDemo />
+      <ClipShowcase />
     </div>
-    <PromptVideoGuide />
-    <StyleReel />
     <HowToUse />
+    <StyleReel />
+    <PromptVideoGuide />
+    <footer className={styles.credits}>
+      Foto contoh dari <a href="https://images.nasa.gov/">NASA</a> dan NASA/Joel Kowsky.
+    </footer>
   </div>
 }

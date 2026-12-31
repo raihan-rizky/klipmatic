@@ -89,7 +89,7 @@ export function TransportViewport({ currentFrame, renderer, sourceError, setSour
     aria-label={sourceError ? 'Gambar contoh belum tersedia.' : description}>
     <div className={styles.poster}>
       <img ref={poster} src={FOOTAGE.src} alt="" width={FOOTAGE.width} height={FOOTAGE.height}
-        fetchPriority="high" onLoad={() => setSourceError(false)} onError={() => setSourceError(true)} />
+        loading="lazy" onLoad={() => setSourceError(false)} onError={() => setSourceError(true)} />
       <span className={styles.posterGate} />
     </div>
     <canvas ref={canvas} width={960} height={450} aria-hidden="true" />

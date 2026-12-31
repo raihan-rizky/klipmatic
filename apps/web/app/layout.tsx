@@ -6,7 +6,7 @@ export const metadata = {
     default: 'Klipmatic',
     template: '%s · Klipmatic',
   },
-  description: 'Buat video dari prompt, temukan sorotan dari video panjang, dan tambahkan adegan buatanmu ke klip.',
+  description: 'Ubah video panjang jadi klip vertikal untuk Shorts, Reels, dan TikTok. Pilih sorotan AI, sesuaikan caption, edit dengan prompt, lalu ekspor ke MP4.',
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

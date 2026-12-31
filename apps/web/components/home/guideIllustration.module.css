@@ -18,7 +18,7 @@
 
 /* A single pass is the same length in the sequence and in step repeat. */
 .frame *, .frame *::before, .frame *::after {
-  animation-duration: 2.4s;
+  animation-duration: 6s;
   animation-iteration-count: infinite;
   animation-fill-mode: both;
   animation-play-state: var(--cue-playback, paused);
