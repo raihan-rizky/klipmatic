@@ -4,7 +4,7 @@ import { DEFAULT_EDIT_SPEC } from '@klipmatic/engine'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
 import { listCandidates } from '../lib/candidates'
-import { ClipNotFoundError, createClipFromCandidate, loadClipPreview } from '../lib/clips'
+import { ClipNotFoundError, createClipFromCandidate, loadClipEditor, loadClipPreview, updateClip } from '../lib/clips'
 import { listHistory, readAnalysisProgress } from '../lib/historyQueries'
 import { promoteCandidateClip } from '../lib/hyperframes/promotion'
 
@@ -15,6 +15,7 @@ let analysis: string
 let unrelated: string
 let editor: string
 let savedClip: string
+let savedClipAt: string
 let previewClip: string
 let published: string
 let legacy: string
@@ -36,12 +37,13 @@ beforeAll(async () => {
     (${analysis}, 0, 10, 0.9, 'Pilih lensa', 'Hook', 'Transkrip', 'ready', 'previews/private.mp4'),
     (${analysis}, 12, 20, 0.8, 'Atur fokus', 'Hook', 'Transkrip', 'pending', null) returning id`
   const [draft] = await db`insert into clips (project_id, candidate_id, created_at, edit_spec)
-    values (${analysis}, ${candidates[0]!.id}, '2025-04-17 08:00:00+00', ${db.json(JSON.parse(JSON.stringify({
+    values (${analysis}, ${candidates[0]!.id}, now() - interval '48 hours', ${db.json(JSON.parse(JSON.stringify({
       ...DEFAULT_EDIT_SPEC, crop: { ...DEFAULT_EDIT_SPEC.crop, focusX: 0.2 },
-    })))}) returning id`
+    })))}) returning id, created_at`
   const [preview] = await db`insert into clips (project_id, candidate_id, edit_spec)
     values (${analysis}, ${candidates[1]!.id}, ${db.json(JSON.parse(JSON.stringify(DEFAULT_EDIT_SPEC)))}) returning id`
   savedClip = String(draft!.id)
+  savedClipAt = draft!.created_at.toISOString()
   previewClip = String(preview!.id)
   await db`insert into jobs (type, project_id, user_id, payload, status, progress)
     values ('render_previews', ${analysis}, ${owner}, '{}', 'running', 45)`
@@ -95,7 +97,7 @@ test('shows saved clip work and existing HyperFrames projects in the editor view
   const page = await listHistory(db, owner, 'editor')
   expect(page.items).toEqual([
     expect.objectContaining({ kind: 'editor', id: editor, title: 'Judul pembuka', href: expect.stringContaining(`project=${editor}`) }),
-    expect.objectContaining({ kind: 'clip', id: savedClip, href: `/editor?clip=${savedClip}`, activityAt: '2025-04-17T08:00:00.000Z' }),
+    expect.objectContaining({ kind: 'clip', id: savedClip, href: `/editor?clip=${savedClip}`, activityAt: savedClipAt }),
   ])
   expect(page.items.map(item => item.id)).not.toContain(previewClip)
 })
@@ -110,22 +112,23 @@ test('promoted candidates appear once as the canonical Hyperframes editor', asyn
     (project_id, start_sec, end_sec, score, title, hook_text, transcript_slice)
     values (${clipper!.id}, 0, 10, 0.9, 'Promoted candidate', 'Hook', 'Transcript'),
       (${clipper!.id}, 12, 22, 0.8, 'Unpromoted candidate', 'Hook', 'Transcript') returning id`
-  const [promotedClip] = await db`insert into clips (project_id, candidate_id, edit_spec, updated_at)
-    values (${clipper!.id}, ${promotedCandidate!.id}, ${db.json(JSON.parse(JSON.stringify(DEFAULT_EDIT_SPEC)))}, '2025-05-01 09:00:00+00') returning id`
+  const [promotedClip] = await db`insert into clips (project_id, candidate_id, edit_spec, edit_version, updated_at)
+    values (${clipper!.id}, ${promotedCandidate!.id}, ${db.json(JSON.parse(JSON.stringify(DEFAULT_EDIT_SPEC)))},
+      1, now() - interval '1 hour') returning id, updated_at`
   const [unpromotedClip] = await db`insert into clips (project_id, candidate_id, edit_spec, updated_at)
     values (${clipper!.id}, ${plainCandidate!.id}, ${db.json(JSON.parse(JSON.stringify({
       ...DEFAULT_EDIT_SPEC, crop: { ...DEFAULT_EDIT_SPEC.crop, focusX: 0.3 },
-    })))}, '2025-05-01 08:00:00+00') returning id`
+    })))}, now() - interval '2 hours') returning id`
   const promoted = await promoteCandidateClip(db, viewer, String(promotedClip!.id), randomUUID())
-  await db`update hyperframe_projects set updated_at = '2025-05-01 07:00:00+00' where project_id = ${promoted.projectId}`
-  await db`update hyperframe_revisions set updated_at = '2025-05-01 07:30:00+00' where id = ${promoted.revisionId}`
+  await db`update hyperframe_projects set updated_at = now() - interval '4 hours' where project_id = ${promoted.projectId}`
+  await db`update hyperframe_revisions set updated_at = now() - interval '3 hours' where id = ${promoted.revisionId}`
 
   const page = await listHistory(db, viewer, 'editor')
   expect(page.items.filter(item => item.kind === 'editor')).toEqual([
     expect.objectContaining({
       projectId: promoted.projectId,
       href: `/editor?project=${promoted.projectId}&revision=${promoted.revisionId}`,
-      activityAt: '2025-05-01T09:00:00.000Z',
+      activityAt: promotedClip!.updated_at.toISOString(),
     }),
   ])
   expect(page.items.filter(item => item.kind === 'clip')).toEqual([
@@ -134,21 +137,61 @@ test('promoted candidates appear once as the canonical Hyperframes editor', asyn
   expect(page.items.map(item => item.id)).not.toContain(String(promotedClip!.id))
 })
 
+test('keeps an opened analysis clip in history and resumes its autosaved timeline', async () => {
+  const editorOwner = await makeUser(db, 'analysis-clip-editor@example.test')
+  const [project] = await db`insert into projects (user_id, source_id, title)
+    select ${editorOwner}, source_id, 'Kamera' from projects where id = ${analysis} returning id`
+  const projectId = String(project!.id)
+  const [candidate] = await db`insert into clip_candidates
+    (project_id, start_sec, end_sec, score, title, hook_text, transcript_slice)
+    values (${projectId}, 0, 12, 0.9, 'Atur lensa', 'Hook', 'Transkrip') returning id`
+  const candidateId = String(candidate!.id)
+  const { clipId } = await createClipFromCandidate(db, editorOwner, candidateId)
+  await loadClipPreview(db, editorOwner, clipId)
+  await db`update clips set updated_at = now() where id = ${clipId}`
+  expect((await listHistory(db, editorOwner, 'editor')).items).toEqual([])
+  expect((await listCandidates(db, editorOwner, projectId))[0]?.savedClipId).toBeUndefined()
+
+  const opened = await loadClipEditor(db, editorOwner, clipId)
+  const entry = { id: clipId, kind: 'clip', title: 'Atur lensa', candidateId, href: `/editor?clip=${clipId}` }
+  const first = await listHistory(db, editorOwner, 'editor')
+  expect(first.items).toMatchObject([entry])
+  expect((await listHistory(db, editorOwner, 'semua')).items[0]).toMatchObject(entry)
+  expect((await listCandidates(db, editorOwner, projectId))[0]?.savedClipId).toBe(clipId)
+  await db`update clips set updated_at = now() where id = ${clipId}`
+  await loadClipEditor(db, editorOwner, clipId)
+  expect((await listHistory(db, editorOwner, 'editor')).items).toEqual(first.items)
+
+  const edited = structuredClone(opened.clip.editSpec)
+  edited.timeline.tracks[0]!.clips[0]!.sourceOut = 8
+  edited.crop.focusX = 0.25
+  const saved = await updateClip(db, editorOwner, clipId, {
+    editSpec: edited, expectedVersion: opened.clip.editVersion,
+  })
+  const history = await listHistory(db, editorOwner, 'editor')
+  expect(history.items).toMatchObject([entry])
+  const resumed = await createClipFromCandidate(db, editorOwner, candidateId, history.items[0]!.id)
+  const { clip } = await loadClipEditor(db, editorOwner, resumed.clipId)
+  expect(clip).toMatchObject({ id: clipId, editVersion: saved.editVersion, editSpec: saved.editSpec })
+  expect(clip.editSpec.timeline.tracks[0]!.clips[0]!.sourceOut).toBe(8)
+  expect(clip.editSpec.crop.focusX).toBe(0.25)
+})
+
 test('resumes the last saved scene while giving active generation priority', async () => {
   const artist = await makeUser(db, 'history-revisions@example.test')
   const [project] = await db`insert into projects (user_id, kind, title)
     values (${artist}, 'hyperframes', 'Komposisi') returning id`
   const id = String(project!.id)
-  await db`insert into hyperframe_projects (project_id, updated_at) values (${id}, '2025-04-18 08:00:00+00')`
+  await db`insert into hyperframe_projects (project_id, updated_at) values (${id}, now() - interval '4 hours')`
   const [earlier, selected] = await db`insert into hyperframe_revisions (project_id, number, input)
     values (${id}, 1, '{}'), (${id}, 2, '{}') returning id`
-  await db`insert into hyperframe_layer_scenes (revision_id, project_id, document, edit_version, updated_at) values
-    (${earlier!.id}, ${id}, '{}', 2, '2025-04-19 08:00:00+00'),
-    (${selected!.id}, ${id}, '{}', 0, '2025-04-20 08:00:00+00')`
+  const [savedScene] = await db`insert into hyperframe_layer_scenes (revision_id, project_id, document, edit_version, updated_at) values
+    (${earlier!.id}, ${id}, '{}', 2, now() - interval '3 hours'),
+    (${selected!.id}, ${id}, '{}', 0, now() - interval '2 hours') returning updated_at`
   await db`update hyperframe_projects set selected_revision_id = ${selected!.id} where project_id = ${id}`
 
   expect((await listHistory(db, artist, 'editor')).items).toMatchObject([{
-    kind: 'editor', revision: 1, status: 'ready', activityAt: '2025-04-19T08:00:00.000Z',
+    kind: 'editor', revision: 1, status: 'ready', activityAt: savedScene!.updated_at.toISOString(),
     href: `/editor?project=${id}&revision=${earlier!.id}`,
   }])
 
@@ -158,9 +201,12 @@ test('resumes the last saved scene while giving active generation priority', asy
     kind: 'editor', revision: 2, status: 'working', href: `/editor?project=${id}&revision=${selected!.id}`,
   }])
 
-  await db`update hyperframe_projects set active_revision_id = null, updated_at = '2025-04-21 08:00:00+00' where project_id = ${id}`
+  const [settled] = await db`update hyperframe_projects set active_revision_id = null, updated_at = now() - interval '1 hour'
+    where project_id = ${id} returning updated_at`
+  await db`update hyperframe_layer_scenes set state = 'ready' where revision_id = ${selected!.id}`
   expect((await listHistory(db, artist, 'editor')).items).toMatchObject([{
-    kind: 'editor', revision: 2, activityAt: '2025-04-21T08:00:00.000Z',
+    kind: 'editor', revision: 2, status: 'ready', activityAt: settled!.updated_at.toISOString(),
+    href: `/editor?project=${id}&revision=${selected!.id}`,
   }])
 })
 
@@ -183,8 +229,10 @@ test('resumes a history page without skipping entries with the same timestamp', 
   const viewer = await makeUser(db, 'history-paging@example.test')
   const [source] = await db`select id from sources where external_id='shared-history'`
   await db`insert into projects (user_id, source_id, title, created_at)
-    select ${viewer}, ${source!.id}, 'Video', '2026-12-16 12:00:00.718432+00'::timestamptz
+    select ${viewer}, ${source!.id}, 'Video', date_trunc('second', now() - interval '1 hour') + interval '0.718432 seconds'
     from generate_series(1, 24)`
+  await db`insert into projects (user_id, source_id, title, created_at)
+    select ${viewer}, ${source!.id}, 'Lama', now() - interval '73 hours' from generate_series(1, 24)`
   const first = await listHistory(db, viewer, 'semua')
   const next = await listHistory(db, viewer, 'semua', first.nextCursor!)
   expect(first.items).toHaveLength(20)
@@ -194,14 +242,58 @@ test('resumes a history page without skipping entries with the same timestamp', 
   expect((await listHistory(db, viewer, 'semua', 'invalid-cursor')).items).toEqual(first.items)
 })
 
+test('applies a rolling 72-hour window to each entry and its analysis progress', async () => {
+  const viewer = await makeUser(db, 'history-retention@example.test')
+  const [source] = await db`select source_id from projects where id = ${analysis}`
+  const [expired, recent] = await db`insert into projects (user_id, source_id, title, created_at) values
+    (${viewer}, ${source!.source_id}, 'Analisis lama', now() - interval '72 hours'),
+    (${viewer}, ${source!.source_id}, 'Analisis baru', now() - interval '71 hours 59 minutes') returning id`
+  const [candidate] = await db`insert into clip_candidates (project_id, start_sec, end_sec, score, title, hook_text, transcript_slice)
+    values (${expired!.id}, 0, 12, 0.8, 'Lensa', 'Hook', 'Transkrip') returning id`
+  const [, freshDraft] = await db`insert into clips (project_id, candidate_id, edit_version, created_at, updated_at) values
+    (${expired!.id}, ${candidate!.id}, 1, now() - interval '5 days', now() - interval '73 hours'),
+    (${expired!.id}, ${candidate!.id}, 2, now() - interval '5 days', now()) returning id`
+
+  const [motion] = await db`insert into projects (user_id, kind, title, created_at)
+    values (${viewer}, 'hyperframes', 'Pembuka', now() - interval '5 days') returning id`
+  await db`insert into hyperframe_projects (project_id, updated_at) values (${motion!.id}, now() - interval '73 hours')`
+  const [revision] = await db`insert into hyperframe_revisions
+    (project_id, number, input, source_status, source_key, source_hash, poster_key, render_status, video_key, probe, updated_at)
+    select ${motion!.id}, number, input, source_status, source_key, source_hash, poster_key, render_status, video_key,
+      probe, now() - interval '73 hours' from hyperframe_revisions where id = ${legacy} returning id`
+  await db`insert into clips (project_id, origin_revision_id, created_at, updated_at)
+    values (${motion!.id}, ${revision!.id}, now() - interval '5 days', now() - interval '73 hours')`
+  const freshVideoId = randomUUID()
+  const checksum = 'c'.repeat(64)
+  await db`insert into hyperframe_exports
+    (id, project_id, user_id, revision_id, kind, label, snapshot, content_hash, status, created_at, video_key, bytes, sha256, probe, completed_at)
+    values
+    (${randomUUID()}, ${motion!.id}, ${viewer}, ${revision!.id}, 'layers', 'Video lama', '{}', ${'a'.repeat(64)}, 'ready',
+      now() - interval '4 days', 'exports/old.mp4', 500, ${checksum}, '{"width":720,"height":1280}', now() - interval '73 hours'),
+    (${freshVideoId}, ${motion!.id}, ${viewer}, ${revision!.id}, 'layers', 'Video baru', '{}', ${'b'.repeat(64)}, 'uploading',
+      now() - interval '4 days', null, null, null, null, null)`
+
+  expect((await listHistory(db, viewer, 'semua')).items.map(item => item.id)).toEqual([freshDraft!.id, recent!.id])
+  expect((await listHistory(db, viewer, 'analisis')).items.map(item => item.id)).toEqual([recent!.id])
+  expect((await listHistory(db, viewer, 'editor')).items.map(item => item.id)).toEqual([freshDraft!.id])
+  expect((await listHistory(db, viewer, 'video')).items).toEqual([])
+  const progress = await readAnalysisProgress(db, viewer, [expired!.id, recent!.id])
+  expect(progress.map(item => item.projectId)).toEqual([recent!.id])
+
+  await db`update hyperframe_exports set status = 'ready', video_key = 'exports/new.mp4', bytes = 500,
+    sha256 = ${checksum}, probe = '{"width":720,"height":1280}', completed_at = now() where id = ${freshVideoId}`
+  expect((await listHistory(db, viewer, 'video')).items.map(item => item.id)).toEqual([freshVideoId])
+})
+
 test('reopens the requested saved draft and prepares its expired media', async () => {
   const [row] = await db`select candidate_id, edit_spec from clips where id = ${savedClip}`
   const candidateId = String(row!.candidate_id)
   await db`insert into clips (project_id, candidate_id, edit_spec, created_at, updated_at)
     values (${analysis}, ${candidateId}, '{}', now() + interval '1 second', now() + interval '1 second')`
-  const [newerDraft] = await db`insert into clips (project_id, candidate_id, edit_spec, updated_at)
-    values (${analysis}, ${candidateId}, ${db.json(row!.edit_spec)}, now()) returning id`
+  const [newerDraft] = await db`insert into clips (project_id, candidate_id, edit_spec, edit_version, updated_at)
+    values (${analysis}, ${candidateId}, '{}', 1, now()) returning id`
   expect((await listCandidates(db, owner, analysis))[0]?.savedClipId).toBe(newerDraft!.id)
+  expect((await listHistory(db, owner, 'editor')).items).toContainEqual(expect.objectContaining({ id: newerDraft!.id }))
 
   await expect(createClipFromCandidate(db, other, candidateId, savedClip)).rejects.toBeInstanceOf(ClipNotFoundError)
   await expect(createClipFromCandidate(db, owner, candidateId, previewClip)).rejects.toBeInstanceOf(ClipNotFoundError)
