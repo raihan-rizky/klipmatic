@@ -1,32 +1,42 @@
 'use client'
 
-import { useId, useState } from 'react'
-import { Plus } from 'lucide-react'
-import { FOOTAGE, SOURCE_IMAGE_POSITION } from './transport/state'
+import { useId, useState, type ReactNode } from 'react'
+import { Sparkles } from 'lucide-react'
+import { FOOTAGE } from './transport/state'
 import styles from './promptClipExample.module.css'
 
-export function PromptClipExample() {
+export function PromptClipExample({ children }: { children?: ReactNode }) {
   const previewId = useId()
   const [showTitle, setShowTitle] = useState(true)
 
-  return <section className={styles.example} aria-label="Contoh edit klip dengan prompt">
-    <div className={styles.copy}>
-      <h3>Edit klip dengan prompt</h3>
-      <p>Tambahkan judul pembuka “Sebelum fajar.”</p>
+  return <section className={styles.example} aria-label="Contoh edit klip dengan prompt" data-standalone={!children}>
+    <div className={styles.stage}>
+      {children ?? <div className={styles.script}>
+        <h3><Sparkles aria-hidden="true" />Project prompt</h3>
+        <p>Buat video vertikal tentang matahari terbit dari orbit Bumi. Munculkan judul saat cahaya pertama terlihat.</p>
+      </div>}
+      <div id={previewId} className={styles.preview} role="img" data-title={showTitle}
+        aria-label={showTitle ? 'Klip dengan judul Sebelum fajar.' : 'Klip asli, matahari terbit dari orbit Bumi'}>
+        <div className={styles.footage}>
+          <img src={FOOTAGE.src} width={FOOTAGE.width} height={FOOTAGE.height} alt="" draggable={false} />
+        </div>
+        {showTitle && <div aria-hidden="true" className={styles.treatment}>
+          <span className={styles.orbit} />
+          <span className={styles.title}>Sebelum <em>fajar.</em></span>
+        </div>}
+        <span className={styles.ratio} aria-hidden="true">9:16</span>
+      </div>
     </div>
-    <div className={styles.switch} role="group" aria-label="Bandingkan hasil edit">
-      <button type="button" aria-pressed={!showTitle} aria-controls={previewId} onClick={() => setShowTitle(false)}>
-        Klip asli
-      </button>
-      <button type="button" aria-pressed={showTitle} aria-controls={previewId} onClick={() => setShowTitle(true)}>
-        <Plus aria-hidden="true" />Dengan judul
-      </button>
-    </div>
-    <div id={previewId} className={styles.preview} role="img" data-title={showTitle}
-      aria-label={showTitle ? 'Klip dengan judul Sebelum fajar.' : 'Klip asli, matahari terbit di pegunungan'}>
-      <img src={FOOTAGE.src} width={FOOTAGE.width} height={FOOTAGE.height} alt="" draggable={false}
-        style={{ objectPosition: `50% ${SOURCE_IMAGE_POSITION * 100}%` }} />
-      {showTitle && <span className={styles.title} aria-hidden="true">Sebelum <span>fajar.</span></span>}
+    <div className={styles.edit}>
+      <p><Sparkles aria-hidden="true" />Tambahkan judul pembuka “Sebelum fajar.”</p>
+      <div className={styles.switch} role="group" aria-label="Bandingkan hasil edit">
+        <button type="button" aria-pressed={!showTitle} aria-controls={previewId} onClick={() => setShowTitle(false)}>
+          Klip asli
+        </button>
+        <button type="button" aria-pressed={showTitle} aria-controls={previewId} onClick={() => setShowTitle(true)}>
+          Dengan judul
+        </button>
+      </div>
     </div>
   </section>
 }
