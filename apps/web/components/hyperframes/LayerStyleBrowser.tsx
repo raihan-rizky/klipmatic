@@ -103,6 +103,7 @@ export default function LayerStyleBrowser({ output, onClose, onChoose, onInsert,
               <a href={card.source} className={styles.sourceLink} target="_blank" rel="noreferrer">{style ? style.repository + ' · ' + style.license : 'Design reference'}</a>
               {style && <a href="/hyperframes-style-notices.txt" className={styles.sourceLink} target="_blank" rel="noreferrer">License notices</a>}
             </div>}
+            {style?.reference && <a href={style.reference} className={styles.sourceLink} target="_blank" rel="noreferrer">Shorts reference</a>}
             {selected === 'image' && Object.keys(images).length > 0 && <label className={styles.label}>Image
               <select className={styles.field} value={assetId} onChange={event => setAssetId(event.target.value)}>
                 <option value="">Empty image slot</option>

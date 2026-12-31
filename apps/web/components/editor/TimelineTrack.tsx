@@ -1,14 +1,17 @@
 'use client'
 
-import { Eye, EyeOff, Lock, Unlock, Volume2, VolumeX } from 'lucide-react'
+import { ChevronDown, ChevronRight, Eye, EyeOff, GripVertical, Lock, Unlock, Volume2, VolumeX } from 'lucide-react'
+import { useState } from 'react'
 import type {
   TimelineTransition,
+  TimeRange,
   TimelineCommand,
   TimelineTrack as TimelineTrackType,
   TransitionJoint,
   VisualTransform,
 } from '@klipmatic/engine'
-import { TimelineClip } from './TimelineClip'
+import type { ResolvedMediaAsset } from '@/lib/clipTypes'
+import { snapToEditPoint, TimelineClip } from './TimelineClip'
 import type { TimelineSelection } from './TimelineEditor'
 import { JointTransitionPopover } from './JointTransitionPopover'
 import { TRANSITION_MIME } from './TransitionLibrary'
@@ -17,20 +20,26 @@ import { TimelineTransitionTarget } from './TimelineTransitionTarget'
 import { TimelineLayerLabel } from '../hyperframes/TimelineLayerRow'
 import styles from '../hyperframes/layerEditor.module.css'
 
+const TRACK_DRAG_TYPE = 'application/x-klipmatic-visual-track'
+
 export function TimelineTrack({
   track,
   fitted,
   assetNames,
+  media, snap, sceneDisclosure,
+  markerTimes = [], onSeek, pauses,
   readOnly,
-  candidateDuration,
+  sourceDuration,
   timelineDuration,
   pixelsPerSecond,
   playhead,
   selected,
-  onSelectionChange, onEditScene,
+  onSelectionChange,
+  onEditScene,
   onCommand,
   onAssetDrop,
   primary,
+  reorderable = false,
   joints,
   transitions,
   frameRate,
@@ -44,9 +53,15 @@ export function TimelineTrack({
   track: TimelineTrackType
   fitted: boolean
   assetNames?: Record<string, string>
+  media: ReadonlyMap<string, ResolvedMediaAsset>
+  snap: boolean
+  markerTimes?: number[]
+  onSeek?: (time: number) => void
+  pauses?: ReadonlyArray<TimeRange & { clipId: string }>
+  sceneDisclosure?: { expanded: boolean; toggle: () => void }
   readOnly?: boolean
-  onEditScene?: (clipId:string)=>void
-  candidateDuration: number
+  onEditScene?: (clipId: string) => void
+  sourceDuration: (assetId: string) => number
   timelineDuration: number
   pixelsPerSecond: number
   playhead: number
@@ -58,6 +73,7 @@ export function TimelineTrack({
     placement: { timelineStart?: number; transform?: VisualTransform },
   ) => void
   primary: boolean
+  reorderable?: boolean
   joints: TransitionJoint[]
   transitions: TimelineTransition[]
   frameRate: number
@@ -72,6 +88,7 @@ export function TimelineTrack({
   ) => void
   onInvalidTransitionDrop: () => void
 }) {
+  const [dropTarget, setDropTarget] = useState(false)
   const snapTargets = track.clips.flatMap((clip) => [
     clip.timelineStart,
     clip.timelineStart + clip.sourceOut - clip.sourceIn,
@@ -85,8 +102,34 @@ export function TimelineTrack({
   const lockAction = track.locked ? `Buka kunci ${track.name}` : `Kunci ${track.name}`
 
   return (
-    <div className={`${styles.trackRow} ${styles.clipTrack}`} data-selected={active || undefined} data-hidden={track.hidden || undefined}>
+    <div className={`${styles.trackRow} ${styles.clipTrack}`} data-selected={active || undefined} data-hidden={track.hidden || undefined}
+      data-track-id={track.id} data-drop-target={dropTarget || undefined}
+      onDragOver={event => {
+        if (!reorderable || readOnly || !event.dataTransfer.types.includes(TRACK_DRAG_TYPE)) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'move'
+        setDropTarget(true)
+      }}
+      onDragLeave={event => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(false)
+      }}
+      onDrop={event => {
+        setDropTarget(false)
+        if (!reorderable || readOnly || !event.dataTransfer.types.includes(TRACK_DRAG_TYPE)) return
+        event.preventDefault()
+        const trackId = event.dataTransfer.getData(TRACK_DRAG_TYPE)
+        if (trackId && trackId !== track.id) onCommand({ type: 'reorderTrack', trackId, order: track.order })
+      }}>
       <TimelineLayerLabel name={track.name} label={track.name} detail={detail} selected={active}
+        leading={<>{sceneDisclosure && <button type="button" className={styles.disclosure}
+          aria-label={'Layer ' + track.name} aria-expanded={sceneDisclosure.expanded} onClick={sceneDisclosure.toggle}>
+          {sceneDisclosure.expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+        </button>}{reorderable && !readOnly && !track.locked && <span draggable className={styles.trackGrip}
+          title={`Geser untuk mengurutkan ${track.name}`} onDragStart={event => {
+            event.dataTransfer.effectAllowed = 'move'
+            event.dataTransfer.setData(TRACK_DRAG_TYPE, track.id)
+            onSelectionChange({ kind: 'track', trackId: track.id })
+          }}><GripVertical size={15} aria-hidden="true" /></span>}</>}
         onSelect={() => onSelectionChange({ kind: 'track', trackId: track.id })}>
         <button
           type="button"
@@ -139,7 +182,8 @@ export function TimelineTrack({
             const pointerTime = (event.clientX - rect.left) / pixelsPerSecond
             const timelineStart = Math.min(
               timelineDuration,
-              Math.max(0, Math.round(pointerTime * 30) / 30),
+              Math.max(0, snapToEditPoint(Math.round(pointerTime * frameRate) / frameRate,
+                snap ? [...markerTimes, ...snapTargets, playhead] : [], pixelsPerSecond)),
             )
             onAssetDrop?.(assetId, { timelineStart })
           } catch {
@@ -151,18 +195,21 @@ export function TimelineTrack({
           <TimelineClip
             key={clip.id}
             clip={clip}
+            asset={media.get(clip.assetId)} snap={snap}
+            onSeek={onSeek} pauses={track.type === 'audio' ? pauses?.filter(pause => pause.clipId === clip.id) : undefined}
             track={track}
             fitted={fitted}
             name={track.type === 'caption' ? track.name : assetNames?.[clip.assetId] ?? track.name}
             readOnly={readOnly}
-            candidateDuration={candidateDuration}
+            frameRate={frameRate}
+            sourceDuration={sourceDuration(clip.assetId)}
             pixelsPerSecond={pixelsPerSecond}
             timelineDuration={timelineDuration}
             playhead={playhead}
             snapTargets={snapTargets.filter((target) =>
               target !== clip.timelineStart &&
               target !== clip.timelineStart + clip.sourceOut - clip.sourceIn
-            )}
+            ).concat(markerTimes)}
             selected={selected?.kind === 'clip' && selected.trackId === track.id && selected.clipId === clip.id}
             onEditScene={onEditScene && (() => onEditScene(clip.id))}
             onSelect={() => onSelectionChange({ kind: 'clip', trackId: track.id, clipId: clip.id })}
@@ -204,16 +251,13 @@ export function TimelineTrack({
           />
         ) : null}
         {!primary && track.type === 'video' ? track.clips.flatMap((clip) => {
-          const clipSelected = selected?.kind === 'clip' &&
-            selected.trackId === track.id && selected.clipId === clip.id
-          const visible = transitionDragActive || clipSelected
           const duration = clip.sourceOut - clip.sourceIn
           return (['in', 'out'] as const).map((edge) => (
             <TimelineTransitionTarget
               key={`${clip.id}:${edge}`}
               left={(clip.timelineStart + (edge === 'out' ? duration : 0)) * pixelsPerSecond}
               ariaLabel={`${edge === 'in' ? 'Masuk' : 'Keluar'} transition ${track.name}`}
-              visible={visible}
+              visible={transitionDragActive}
               onAdd={(type, requestedDuration) => onAddTransition({
                 kind: 'clip-edge',
                 clipId: clip.id,

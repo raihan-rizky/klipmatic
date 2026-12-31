@@ -5,6 +5,17 @@ export interface TranscriptWord {
   end: number
 }
 
+export const CAPTION_FONTS = [
+  { label: 'Arial', value: 'Arial, sans-serif' },
+  { label: 'Inter', value: '"Inter", Arial, sans-serif', weight: 700 },
+  { label: 'Archivo Black', value: '"Archivo Black", Arial, sans-serif', weight: 400 },
+  { label: 'Space Grotesk', value: '"Space Grotesk", Arial, sans-serif', weight: 700 },
+  { label: 'Playfair Display', value: '"Playfair Display", Georgia, serif', weight: 700 },
+  { label: 'JetBrains Mono', value: '"JetBrains Mono", monospace', weight: 700 },
+] as const
+
+export const DEFAULT_CAPTION_WRAP = { width: 0.88, lines: 2 }
+
 export interface EditSpecV1 {
   version: 1
   output: {
@@ -20,6 +31,7 @@ export interface EditSpecV1 {
   }
   captions: {
     enabled: boolean
+    fitToVideo?: boolean
     positionY: number
     fontSize: number
     fontFamily: string
@@ -27,6 +39,7 @@ export interface EditSpecV1 {
     activeColor: string
     backgroundColor: string
     maxWordsPerLine: number
+    wrap?: { width: number; lines: number }
   }
 }
 
@@ -36,6 +49,7 @@ export const DEFAULT_EDIT_SPEC: EditSpecV1 = {
   crop: { mode: 'cover', focusX: 0.5, focusY: 0.5, zoom: 1 },
   captions: {
     enabled: true,
+    fitToVideo: true,
     positionY: 0.78,
     fontSize: 76,
     fontFamily: 'Arial, sans-serif',
@@ -67,6 +81,7 @@ export function normalizeEditSpec(input: unknown): EditSpecV1 {
   const root = object(input)
   const crop = object(root.crop)
   const captions = object(root.captions)
+  const wrap = object(captions.wrap)
   const output = object(root.output)
   const supportedOutput = typeof output.width === 'number' && typeof output.height === 'number' && ['1080x1920', '1920x1080', '1080x1080'].includes(`${output.width}x${output.height}`)
   return {
@@ -79,6 +94,7 @@ export function normalizeEditSpec(input: unknown): EditSpecV1 {
       zoom: number(crop.zoom, DEFAULT_EDIT_SPEC.crop.zoom, 1, 3),
     },
     captions: {
+      fitToVideo: captions.fitToVideo !== false,
       enabled:
         typeof captions.enabled === 'boolean'
           ? captions.enabled
@@ -110,6 +126,12 @@ export function normalizeEditSpec(input: unknown): EditSpecV1 {
           8,
         ),
       ),
+      ...(captions.wrap && typeof captions.wrap === 'object' && !Array.isArray(captions.wrap) ? {
+        wrap: {
+          width: number(wrap.width, DEFAULT_CAPTION_WRAP.width, 0.45, 0.92),
+          lines: Math.round(number(wrap.lines, DEFAULT_CAPTION_WRAP.lines, 1, 3)),
+        },
+      } : {}),
     },
   }
 }

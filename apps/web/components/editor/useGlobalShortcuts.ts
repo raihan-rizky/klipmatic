@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react'
 export interface GlobalShortcutHandlers {
   onTogglePlay(): void
   onSplit(): void
+  onMarker?(): void
   onDeleteSelected(): void
   onUndo(): void
   onRedo(): void
@@ -29,6 +30,7 @@ function eventTargetElement(event: KeyboardEvent): Element | null {
 function shouldIgnore(event: KeyboardEvent): boolean {
   if (event.defaultPrevented) return true
   const target = eventTargetElement(event)
+  if (event.key.toLowerCase() === 'm' && target?.matches('input[type="range"]') && !target.closest('[role="dialog"]')) return false
   return target !== null && target.closest(EDITABLE_SELECTOR) !== null
 }
 
@@ -51,6 +53,12 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers, enabled = t
       }
       if (modifier || event.altKey) return
       switch (event.key) {
+        case 'm':
+        case 'M':
+          if (!call.onMarker || event.repeat) return
+          event.preventDefault()
+          call.onMarker()
+          return
         case ' ':
           event.preventDefault()
           call.onTogglePlay()

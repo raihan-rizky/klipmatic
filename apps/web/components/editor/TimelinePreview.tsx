@@ -1,9 +1,9 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Pause, Play } from 'lucide-react'
+import { Maximize, Minimize, Pause, Play, Scan } from 'lucide-react'
 import {
-  drawTimelineComposite, visualLayerGeometry, type TimelineClip,
+  captionColorsForPreset, drawTimelineComposite, sampleClipTransform, visualLayerGeometry, type TimelineClip,
   evaluateTransitions,
   mapWordsToTimeline,
   type ActiveTimelineItem,
@@ -16,9 +16,10 @@ import {
 } from '@klipmatic/engine'
 import LayerCanvasSelection, { type CanvasSelectionProps } from '../hyperframes/LayerCanvasSelection'
 import { createScenePlayback } from './scenePlayback'
+import workspace from './clipWorkspace.module.css'
 import { Button } from '@/components/ui/button'
 import type { ResolvedMediaAsset } from '@/lib/clipTypes'
-import { createClipStyleSampler, type ClipStyleSampler } from '@/lib/clipStyle/runtime'
+import { createClipStyleSampler, prepareCaptionFont, type ClipStyleSampler } from '@/lib/clipStyle/runtime'
 import { clipStyleMotionKey } from '@/lib/clipStyle/motion'
 import {
   createTimelinePlaybackController,
@@ -41,6 +42,7 @@ type TimelinePreviewProps = {
   words: TranscriptWord[]
   playhead: number
   playing: boolean
+  auditionEnd?: number
   auditionStyle?: ClipStyle | null
   onPlayheadChange: (outputTime: number) => void
   onPlayingChange: (playing: boolean) => void
@@ -84,7 +86,7 @@ export function TimelinePreview({
   onStall,
   errorBanner = null,
   onPrimaryVideoChange,
-  canvasSelection = null, sceneSelection, sceneOverride,
+  canvasSelection = null, sceneSelection, sceneOverride, auditionEnd,
   onCanvasCommit,
   onAssetDrop,
 }: TimelinePreviewProps) {
@@ -98,11 +100,16 @@ export function TimelinePreview({
   useEffect(() => { scenes.retain(assets) }, [assets, scenes])
   useEffect(() => () => scenes.clear(), [scenes])
   const controllerRef = useRef<TimelinePlaybackController | null>(null)
+  const auditionEndRef = useRef(auditionEnd)
+  auditionEndRef.current = auditionEnd
   const reportedTimeRef = useRef(playhead)
   const publishedTimeRef = useRef(playhead)
   const [transportState, setTransportState] = useState<TimelinePlaybackState>('paused')
   const transportStateRef = useRef<TimelinePlaybackState>('paused')
   const [firstFrame, setFirstFrame] = useState(false)
+  const [captionPlacement, setCaptionPlacement] = useState<ReturnType<typeof drawTimelineComposite>>(null)
+  const [showGuide, setShowGuide] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const [stalled, setStalled] = useState<string | null>(null)
   const callbacksRef = useRef({
     onPlayheadChange,
@@ -186,6 +193,19 @@ export function TimelinePreview({
   const styleSampler = useRef<{ key: string; sampler: ClipStyleSampler } | null>(null)
   const [styleStatus, setStyleStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   const [styleRetry, setStyleRetry] = useState(0)
+  const [fontError, setFontError] = useState('')
+  const [fontRetry, setFontRetry] = useState(0)
+  useEffect(() => {
+    setFontError('')
+    if (!spec.captions.enabled || !timelineWords.length) return
+    let live = true
+    void prepareCaptionFont(spec.captions.fontFamily).then(() => {
+      if (live) gateRef.current?.force()
+    }, (error: Error) => {
+      if (live) setFontError(error.message)
+    })
+    return () => { live = false }
+  }, [fontRetry, spec.captions.enabled, spec.captions.fontFamily, timelineWords.length])
   useEffect(() => {
     const request = styleRequest.current
     if (!request) {
@@ -286,6 +306,7 @@ export function TimelinePreview({
           media,
           order: item.order,
           transform: item.transform,
+          mask: item.mask,
           fit: item.fit,
           opacity: 1,
           primary: item.trackId === spec.timeline.primaryTrackId,
@@ -307,15 +328,17 @@ export function TimelinePreview({
           setStyleStatus('failed')
         }
       }
-      drawTimelineComposite(
+      const captions = captionColorsForPreset(spec.captions, spec.clipStyle?.presetId, frame?.style.presetId)
+      const placement = drawTimelineComposite(
         context,
         layers,
-        spec,
+        captions === spec.captions ? spec : { ...spec, captions },
         timelineWords,
         outputTime,
         transitionState,
         frame,
       )
+      if (!playingRef.current) setCaptionPlacement(placement)
       if (!hasPaintedRef.current) {
         hasPaintedRef.current = true
         setFirstFrame(true)
@@ -365,6 +388,7 @@ export function TimelinePreview({
         setTransportState(state)
       },
       onEnded: () => callbacksRef.current.onPlayingChange(false),
+      playbackEnd: () => auditionEndRef.current,
     })
     controllerRef.current = controller
     void controller.seek(playhead).catch(() => undefined)
@@ -445,12 +469,28 @@ export function TimelinePreview({
   const playbackStatus = playbackStatusText(transportState, firstFrame)
 
   return (
-    <section data-clip-player data-clip-portrait={spec.output.width < spec.output.height || undefined}
+    <section data-clip-player data-expanded={expanded || undefined} onKeyDown={event => {
+      if (event.key === 'Escape' && expanded) setExpanded(false)
+    }}
       className="flex min-h-0 flex-col bg-black" aria-label="Video preview" data-clip-style={styleStatus} data-playback={transportState}>
-      <div data-clip-monitor className="flex min-h-0 flex-1 items-center justify-center p-3 sm:p-5">
+      <div className={workspace.monitorTop}>
+        <div><strong>Pratinjau</strong><span>{spec.output.width < spec.output.height ? '9:16' : spec.output.width > spec.output.height ? '16:9' : '1:1'}</span></div>
+        <div>
+          <Button type="button" size="sm" variant="ghost" className="min-h-11" aria-pressed={showGuide}
+            onClick={() => setShowGuide(value => !value)}>
+            <Scan size={15} aria-hidden="true" /> Area aman
+          </Button>
+          <Button type="button" size="icon" variant="ghost" className="size-11"
+            aria-label={expanded ? 'Kecilkan pratinjau' : 'Perbesar pratinjau'} aria-pressed={expanded}
+            onClick={() => setExpanded(value => !value)}>
+            {expanded ? <Minimize size={16} aria-hidden="true" /> : <Maximize size={16} aria-hidden="true" />}
+          </Button>
+        </div>
+      </div>
+      <div data-clip-monitor className="flex min-h-0 flex-1 items-center justify-center bg-[#0c0e0a] p-3 sm:p-5">
         <div
           data-clip-frame
-          className="relative inline-flex max-h-[44svh] max-w-full sm:max-h-[56vh]"
+          className="relative inline-flex max-h-[46svh] max-w-full ring-1 ring-white/15 sm:max-h-[56vh]"
           style={{ '--clip-preview-ratio': spec.output.width / spec.output.height } as CSSProperties}
           onDragOver={(event) => {
             if (event.dataTransfer.types.includes('application/x-klipmatic-asset')) {
@@ -489,15 +529,17 @@ export function TimelinePreview({
             width={spec.output.width}
             height={spec.output.height}
             aria-label={spec.output.width < spec.output.height ? 'Preview video vertikal' : spec.output.width > spec.output.height ? 'Preview video horizontal' : 'Preview video persegi'}
-            className="max-h-[44svh] w-auto max-w-full rounded-lg bg-black sm:max-h-[56vh]"
+            className="max-h-[46svh] w-auto max-w-full bg-black sm:max-h-[56vh]"
             style={{ aspectRatio: `${spec.output.width} / ${spec.output.height}` }}
           />
+          {showGuide && <div aria-hidden="true" className={workspace.frameGuide} />}
           {sceneSelection && (() => {
             const {interaction,clip,primary} = sceneSelection
             const {width,height} = interaction.scene.output
             const activeStyle = primary && visibleStyle && styleSampler.current
               ? {...styleSampler.current.sampler.frameAt(playhead),style:visibleStyle} : undefined
-            const {crop,destination:b} = visualLayerGeometry(spec,{...clip,primary},width,height,activeStyle)
+            const sourceTime = clip.sourceIn + playhead - clip.timelineStart
+            const {crop,destination:b} = visualLayerGeometry(spec,{...clip,primary,sourceTime,transform:sampleClipTransform(clip,sourceTime)},width,height,activeStyle)
             const left = (b.x - crop.sx * b.width / crop.sw) / spec.output.width * 100
             const top = (b.y - crop.sy * b.height / crop.sh) / spec.output.height * 100
             const inset = [b.y/spec.output.height, 1-(b.x+b.width)/spec.output.width, 1-(b.y+b.height)/spec.output.height,b.x/spec.output.width]
@@ -508,17 +550,26 @@ export function TimelinePreview({
               </div>
             </div>
           })()}
-          <CanvasSelectionOverlay
-            selection={canvasSelection}
-            onCommit={(commit) => onCanvasCommit?.(commit)}
-          />
+          {canvasSelection?.kind === 'caption' ? captionPlacement && (
+            <div className="pointer-events-none absolute" style={{
+              left: captionPlacement.area.x / spec.output.width * 100 + '%',
+              top: captionPlacement.area.y / spec.output.height * 100 + '%',
+              width: captionPlacement.area.width / spec.output.width * 100 + '%',
+              height: captionPlacement.area.height / spec.output.height * 100 + '%',
+            }}>
+              <CanvasSelectionOverlay selection={canvasSelection} captionSize={{
+                width: captionPlacement.box.width / captionPlacement.area.width,
+                height: captionPlacement.box.height / captionPlacement.area.height,
+              }} onCommit={commit => onCanvasCommit?.(commit)} />
+            </div>
+          ) : <CanvasSelectionOverlay selection={canvasSelection} onCommit={commit => onCanvasCommit?.(commit)} />}
         </div>
       </div>
 
       {visibleStyle && styleStatus === 'loading' && (
         <p role="status" className="border-t border-border px-3 py-2 text-xs text-muted">Menyiapkan gaya klip…</p>
       )}
-      {(stalled || errorBanner || (visibleStyle && styleStatus === 'failed')) ? (
+      {(stalled || errorBanner || fontError || (visibleStyle && styleStatus === 'failed')) ? (
         <div className="space-y-2 border-t border-white/10 px-3 py-2">
           {stalled ? (
             <div
@@ -549,6 +600,10 @@ export function TimelinePreview({
               <Button type="button" size="sm" variant="secondary" onClick={() => setStyleRetry(value => value + 1)}>Coba gaya lagi</Button>
             </div>
           )}
+          {fontError && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded border border-danger/60 bg-danger/10 p-2 text-sm">
+            <span>{fontError}</span>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setFontRetry(value => value + 1)}>Muat font lagi</Button>
+          </div>}
           {errorBanner}
         </div>
       ) : null}
@@ -616,6 +671,7 @@ export function TimelinePreview({
           return entry.trackType === 'video' ? (
             <video
               key={entry.clipId}
+              data-clip-id={entry.clipId}
               ref={(media) => registerMedia(entry.clipId, media)}
               src={entry.asset.url!}
               preload="none"

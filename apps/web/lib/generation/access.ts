@@ -17,9 +17,9 @@ export async function tierFor(sql: Sql, guest: boolean): Promise<Tier> {
   return row!.tier
 }
 
-export async function clipAllowed(sql: Sql, guest: boolean, action: 'manual' | 'preview') {
+export async function clipAllowed(sql: Sql, guest: boolean, action: 'manual' | 'preview' | 'generate') {
   const tier = await tierFor(sql, guest)
-  return tier.access && tier[action]
+  return tier.access && tier[action] && (action !== 'generate' || tier.manual)
 }
 
 export async function networkAdmission(sql: Sql, request: Request, action: 'signupBurst' | 'networkBurst') {

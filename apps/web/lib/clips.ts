@@ -345,7 +345,7 @@ export async function loadClipEditor(
   if (generated) return generated
   const [row] = await sql`
     select cl.id, cl.project_id, cl.candidate_id, cl.edit_spec, cl.edit_version, cl.render_status, cl.precision_transcript_key,
-           cl.initialize_reframe, c.reframe_path, c.title, c.hook_text, c.start_sec, c.end_sec, p.source_id,
+           cl.initialize_reframe, c.reframe_path, c.title, c.hook_text, c.reason, c.score, c.start_sec, c.end_sec, p.source_id,
            exists (select 1 from jobs j where j.project_id = p.id and j.type = 'render_candidate_preview'
              and j.payload->>'candidate_id' = c.id::text and j.status in ('queued','running')) as tracking_pending,
            (
@@ -503,6 +503,13 @@ export async function loadClipEditor(
       editVersion,
       editSpec,
       timingPrecision,
+    },
+    analysis: {
+      startSec,
+      endSec,
+      score: Number(row.score),
+      hook: String(row.hook_text ?? '').trim(),
+      reason: typeof row.reason === 'string' ? row.reason.trim() || null : null,
     },
     words,
     ...(path ? { reframeSuggestion: { assetId: candidateAsset.id, path } } : {}),

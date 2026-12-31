@@ -29,6 +29,7 @@ export const SHORTCUT_GROUPS: ReadonlyArray<{
     label: 'Editing',
     items: [
       { keys: 'S', action: 'Split di playhead' },
+      { keys: 'M', action: 'Tambah atau edit penanda' },
       { keys: 'Delete / Backspace', action: 'Hapus clip terpilih' },
       { keys: 'Ctrl + Z', action: 'Undo' },
       { keys: 'Ctrl + Shift + Z', action: 'Redo' },

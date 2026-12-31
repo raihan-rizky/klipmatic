@@ -1,5 +1,5 @@
 import type { Composition } from '../../../hyperframes/src/layers'
-import type { EditSpecV1 } from '../types'
+import type { EditSpecV1, TranscriptWord } from '../types'
 import type { ClipStyle } from '../clipStyle'
 import type { ReframePath } from '../reframe'
 
@@ -13,6 +13,15 @@ export interface VisualTransform {
   width: number
   height: number
 }
+
+export interface TransformKeyframe {
+  sourceTime: number
+  transform: VisualTransform
+}
+
+export type VisualMask = 'circle' | 'rounded'
+export interface TimeRange { start: number; end: number }
+export interface TimelineMarker { id: string; time: number; name: string }
 
 export interface TimelineClipV2 {
   id: string
@@ -32,7 +41,9 @@ export interface TimelineClip {
   sourceOut: number
   muted: boolean
   transform?: VisualTransform
-  fit?: 'contain'
+  keyframes?: TransformKeyframe[]
+  mask?: VisualMask
+  fit?: 'contain' | 'cover'
 }
 
 export interface TimelineTrack<TClip = TimelineClip> {
@@ -119,13 +130,14 @@ export interface EditSpecV3 {
   output: EditSpecV1['output']
   crop: EditSpecV1['crop']
   reframe?: { assetId: string; path: ReframePath }
-  captions: EditSpecV1['captions'] & { positionX: number }
+  captions: EditSpecV1['captions'] & { positionX: number; transcript?: TranscriptWord[] }
   clipStyle?: ClipStyle
   timeline: {
     primaryTrackId: string
     duration: number
     tracks: TimelineTrack[]
     scenePlacements?: Record<string, ScenePlacement>
+    markers?: TimelineMarker[]
     transitions: TimelineTransition[]
   }
 }
@@ -147,6 +159,8 @@ export type AssetTimelineCommand =
       trackId: string
       clipId: string
       transform: VisualTransform
+      sourceTime?: number
+      fit?: 'contain' | 'cover'
     }
   | { type: 'setClipMuted'; trackId: string; clipId: string; muted: boolean }
   | { type: 'replaceAsset'; fromAssetId: string; toAssetId: string }
@@ -154,11 +168,17 @@ export type AssetTimelineCommand =
 export type ScenePlacementCommand =
   | (Omit<Extract<AssetTimelineCommand, { type: 'insertAsset' }>, 'type' | 'assetId'> & {
       type: 'insertScenePlacement'; placementId: string; placement: ScenePlacement; inFrame: number; outFrame: number
+      behindVideo?: boolean
     })
   | { type: 'setPlacementScene'; trackId: string; clipId: string; document: Composition; convert?: { placementId: string; sourceId: string } }
 
 export type TimelineCommand =
   | ScenePlacementCommand
+  | { type: 'setVisualKey'; trackId: string; clipId: string; sourceTime: number; remove?: boolean }
+  | { type: 'setVisualMask'; trackId: string; clipId: string; mask?: VisualMask }
+  | { type: 'setMarker'; marker: TimelineMarker }
+  | { type: 'deleteMarker'; id: string }
+  | { type: 'removeTimeRanges'; ranges: TimeRange[] }
   | {
       type: 'trimClip'
       trackId: string
@@ -213,7 +233,8 @@ export interface ActiveTimelineItem {
   order: number
   muted: boolean
   transform?: VisualTransform
-  fit?: 'contain'
+  mask?: VisualMask
+  fit?: 'contain' | 'cover'
   transitionParticipant?: boolean
 }
 

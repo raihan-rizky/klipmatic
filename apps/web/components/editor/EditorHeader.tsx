@@ -73,40 +73,43 @@ export function EditorHeader({
           <div className="min-w-0 lg:flex lg:items-center lg:gap-3">
             {returnAction
               ? <Button type="button" size="sm" variant="ghost" onClick={returnAction.run}
-                className="-ml-3 lg:min-h-11 lg:shrink-0" disabled={returnAction.disabled}>{returnAction.label}</Button>
+                className="-ml-3 min-h-11 lg:shrink-0" disabled={returnAction.disabled}>{returnAction.label}</Button>
               : <p className="text-xs font-black uppercase tracking-[0.18em] text-primary lg:shrink-0">Video editor</p>}
-            <h1 className="truncate text-xl font-black tracking-normal sm:text-2xl">
+            <h1 className="line-clamp-2 text-lg font-black tracking-normal sm:truncate sm:text-2xl">
               {title}
             </h1>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span role="status" className={`text-sm font-bold ${STATUS_CLASS[saveStatus]}`}>
-              {STATUS_LABEL[saveStatus]}
-            </span>
-            {saveStatus === 'error' && (
-              <Button type="button" size="sm" variant="secondary" onClick={onRetry}>
-                <RefreshCw className="size-4" aria-hidden="true" />
-                Coba simpan lagi
-              </Button>
-            )}
-            <Badge variant="muted">{duration.toFixed(1)} detik</Badge>
-            {!generated && <Badge variant={timingPrecision === 'estimated' ? 'warning' : 'default'}>
-              {timingPrecision === 'estimated' ? 'Timing estimasi' : 'Timing presisi'}
-            </Badge>}
-            {!exportSupported ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Badge variant="warning">Ekspor tidak didukung</Badge>
-                </TooltipTrigger>
-                <TooltipContent>{exportReason}</TooltipContent>
-              </Tooltip>
-            ) : exportBlockedReason ? (
-              <span id={exportHintId} role="status" className="text-xs font-medium text-muted">
-                {exportBlockedReason}
+          <div className="flex shrink-0 items-center gap-2 sm:max-w-[58%]">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:justify-end">
+              <span role="status" className={`text-sm font-bold ${STATUS_CLASS[saveStatus]}`}>
+                {STATUS_LABEL[saveStatus]}
               </span>
-            ) : null}
+              {saveStatus === 'error' && (
+                <Button type="button" size="sm" variant="secondary" onClick={onRetry}>
+                  <RefreshCw className="size-4" aria-hidden="true" />
+                  Coba simpan lagi
+                </Button>
+              )}
+              <Badge variant="muted">{duration.toFixed(1)} detik</Badge>
+              {!generated && <Badge variant={timingPrecision === 'estimated' ? 'warning' : 'default'}>
+                {timingPrecision === 'estimated' ? 'Timing estimasi' : 'Timing presisi'}
+              </Badge>}
+              {!exportSupported ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Badge variant="warning">Ekspor tidak didukung</Badge>
+                  </TooltipTrigger>
+                  <TooltipContent>{exportReason}</TooltipContent>
+                </Tooltip>
+              ) : exportBlockedReason ? (
+                <span id={exportHintId} role="status" className="text-xs font-medium text-muted">
+                  {exportBlockedReason}
+                </span>
+              ) : null}
+            </div>
             <Button
               type="button"
+              className="max-w-[48%] shrink-0 whitespace-normal break-words text-center sm:max-w-[60%]"
               onClick={onExport}
               disabled={exporting || !exportSupported || Boolean(exportBlockedReason)}
               aria-describedby={exportSupported && exportBlockedReason ? exportHintId : undefined}

@@ -1,11 +1,13 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   applyTimelineCommand,
   type EditSpecV3,
   type TimelineCommand,
   type TimelineContext,
+  type TimelineTrack,
+  type TimelineClip,
 } from '@klipmatic/engine'
 import {
   detachLayer,
@@ -15,7 +17,6 @@ import {
   type Layer,
 } from '../../../../packages/hyperframes/src/layers'
 import { applyCanvasChange, type CanvasChange } from '../../../../packages/hyperframes/src/canvas-transform'
-import { Button } from '@/components/ui/button'
 import type { ResolvedMediaAsset } from '@/lib/clipTypes'
 import { sceneImages, sourceFrame } from '@/lib/scenePlacementMedia'
 import { LayerTimeline } from '../hyperframes/LayerTimeline'
@@ -52,7 +53,8 @@ type Host = {
 export function useScenePlacementEditor(host: Host) {
   const [open, setOpen] = useState<OpenScene | null>(null)
   const [layerId, selectLayer] = useState<string | null>(null)
-  const [expanded, setExpanded] = useState(new Set<string>())
+  const [groupExpansion, setGroupExpansion] = useState<Record<string, Set<string>>>({})
+  const [childSelected, setChildSelected] = useState(false)
   const [timing, setTiming] = useState<TimelineTimingPreview | null>(null)
   const [canvas, setCanvas] = useState<CanvasChange | null>(null)
   const [loading, setLoading] = useState(false)
@@ -72,6 +74,7 @@ export function useScenePlacementEditor(host: Host) {
   const placement = existing ?? legacy?.pin
   const id = existing ? clip!.assetId : legacy?.placementId
   const scene = placement?.document
+  const expanded = clip ? groupExpansion[clip.id] ?? new Set(scene?.groups.map(group => group.id)) : new Set<string>()
   const fps = scene?.output.fps ?? 30
   const locked =
     host.locked ||
@@ -116,22 +119,19 @@ export function useScenePlacementEditor(host: Host) {
   function reset() {
     setTiming(null)
     setCanvas(null)
-    setExpanded(new Set())
+    setChildSelected(false)
     selectLayer(null)
   }
-  function close() {
+  function openPlaced(spot: OpenScene, doc: Composition) {
     ticket.current++
     setLoading(false)
-    setOpen(null)
     reset()
-    if (clip && track) {
-      host.select({ kind: 'clip', trackId: track.id, clipId: clip.id })
-      requestAnimationFrame(() =>
-        document
-          .querySelector<HTMLElement>('[data-timeline-clip="' + CSS.escape(clip.id) + '"]')
-          ?.focus({ preventScroll: true }),
-      )
-    }
+    setOpen(spot)
+    const visibleLayers = doc.layers.filter(layer => !layer.hidden && layer.kind !== 'effect' && layer.kind !== 'sound')
+    const first = visibleLayers.find(layer => layer.kind === 'text') ?? visibleLayers[0] ?? doc.layers[0]
+    selectLayer(
+      doc.groups.find(group => group.id === first?.groupId && group.presentation === 'grouped')?.id ?? first?.id ?? null,
+    )
   }
   function canOpen(spot: Spot) {
     const t = host.spec.timeline.tracks.find((row) => row.id === spot.trackId)
@@ -166,36 +166,36 @@ export function useScenePlacementEditor(host: Host) {
       const t = current.spec.timeline.tracks.find((t) => t.id === spot.trackId)
       const c = t?.clips.find((c) => c.id === spot.clipId)
       if (version !== ticket.current || current.locked || t?.locked || c?.assetId !== target.assetId) return
-      reset()
-      setOpen(next)
+      openPlaced(next, (placed ?? next.legacy!.pin).document)
       current.pause()
       current.select({ kind: 'clip', ...spot })
       if (current.time < c.timelineStart || current.time >= c.timelineStart + c.sourceOut - c.sourceIn)
         current.seek(c.timelineStart)
-      const doc = (placed ?? next.legacy!.pin).document
-      const first = doc.layers.find((layer) => !layer.hidden && layer.kind !== 'effect' && layer.kind !== 'sound')
-      selectLayer(
-        doc.groups.find((g) => g.id === first?.groupId && g.presentation === 'grouped')?.id ?? first?.id ?? null,
-      )
     } catch (error) {
       if (version === ticket.current) host.report(error instanceof Error ? error.message : 'Could not open scene.')
     } finally {
       if (version === ticket.current) setLoading(false)
     }
   }
-  function change(build: (current: Composition) => Composition, session?: string) {
-    if (!scene || !open || !clip || !track || locked) return
+  function change(build: (current: Composition) => Composition, session?: string, target = clip, row = track) {
+    if (!target || !row || host.locked || row.locked || (target.linkGroupId && host.spec.timeline.tracks.some(
+      other => other.locked && other.clips.some(item => item.linkGroupId === target.linkGroupId),
+    ))) return
+    const pin = host.spec.timeline.scenePlacements?.[target.assetId]
+    const conversion = !pin && target.id === clip?.id ? legacy : undefined
+    const doc = pin?.document ?? conversion?.pin.document
+    if (!doc) return
     try {
-      const next = build(scene)
-      if (next === scene) return
+      const next = build(doc)
+      if (next === doc) return
       host.commit(
         {
           type: 'setPlacementScene',
-          trackId: track.id,
-          clipId: clip.id,
+          trackId: row.id,
+          clipId: target.id,
           document: parseComposition(next),
-          ...(legacy && !existing
-            ? { convert: { placementId: legacy.placementId, sourceId: legacy.pin.sourceId } }
+          ...(conversion
+            ? { convert: { placementId: conversion.placementId, sourceId: conversion.pin.sourceId } }
             : {}),
         },
         session,
@@ -204,14 +204,15 @@ export function useScenePlacementEditor(host: Host) {
       host.report(cause instanceof Error ? cause.message : 'This change could not be applied.')
     }
   }
-  function seek(frame: number) {
-    if (!clip) return
+  function seek(frame: number, target = clip, rate = fps) {
+    if (!target) return
     host.seek(
-      clip.timelineStart +
-        Math.max(0, Math.min(clip.sourceOut - clip.sourceIn - 1 / fps, frame / fps - clip.sourceIn)),
+      target.timelineStart +
+        Math.max(0, Math.min(target.sourceOut - target.sourceIn - 1 / rate, frame / rate - target.sourceIn)),
     )
   }
   function select(id: string) {
+    setChildSelected(true)
     selectLayer(id)
     const item = scene?.layers.find((layer) => layer.id === id) ?? scene?.groups.find((group) => group.id === id)
     if (item && (frame < item.start || frame >= item.end)) {
@@ -219,12 +220,12 @@ export function useScenePlacementEditor(host: Host) {
       seek(item.start)
     }
   }
-  const expand = (id: string) =>
-    setExpanded((old) => {
-      const next = new Set(old)
+  const expand = (id: string, target = clip, doc = scene) =>
+    target && setGroupExpansion((old) => {
+      const next = new Set(old[target.id] ?? doc?.groups.map(group => group.id))
       if (next.has(id)) next.delete(id)
       else next.add(id)
-      return next
+      return { ...old, [target.id]: next }
     })
   const visibility = (id: string) => change((doc) => toggleLayerVisibility(doc, id))
   const layer = scene?.layers.find((item) => item.id === layerId)
@@ -238,7 +239,7 @@ export function useScenePlacementEditor(host: Host) {
           selected: layerId,
           expanded,
           onPause: host.pause,
-          onSelect: selectLayer,
+          onSelect: id => { selectLayer(id); setChildSelected(!!id) },
           onExpand: expand,
           onPreview: setCanvas,
           onCommit: change,
@@ -256,6 +257,7 @@ export function useScenePlacementEditor(host: Host) {
         prompt=""
         busy={false}
         generationEnabled={false}
+        openLayout
         onLayer={(id, patch, session) =>
           change(
             (doc) => ({
@@ -289,14 +291,7 @@ export function useScenePlacementEditor(host: Host) {
         }
         onEndEdit={host.endEdit}
         onMove={(direction) => change((doc) => reorderSceneItem(doc, layerId, direction))}
-        onRemove={() =>
-          change((doc) =>
-            mergeComposition(doc, {
-              changes: layer ? [{ id: layer.id, value: null }] : [],
-              ...(group ? { groups: doc.groups.filter((g) => g.id !== group.id) } : {}),
-            }),
-          )
-        }
+        onRemove={removeSelected}
         onDetach={() => layer && change((doc) => detachLayer(doc, layer.id))}
         onSelect={select}
         onVisibility={visibility}
@@ -310,74 +305,73 @@ export function useScenePlacementEditor(host: Host) {
       />
     </fieldset>
   )
-  function rows(trackId: string, pixelsPerSecond: number) {
-    if (!scene || !clip || !track || track.id !== trackId) return null
-    const start = Math.round(clip.sourceIn * fps),
-      end = Math.round(clip.sourceOut * fps)
-    const cuts = host.spec.timeline.tracks
-      .filter((t) => t.type === 'video' && !t.hidden)
-      .flatMap((t) => t.clips.flatMap((c) => [c.timelineStart, c.timelineStart + c.sourceOut - c.sourceIn]))
-      .map((t) => Math.round((clip.sourceIn + t - clip.timelineStart) * fps))
-      .filter((f) => f >= start && f <= end)
-    return (
-      <section
-        className={styles.inlineScene}
-        aria-label="Scene layers"
-        style={
-          {
-            marginLeft: clip.timelineStart * pixelsPerSecond,
-            width: `calc(var(--clip-track-label, 192px) + ${(clip.sourceOut - clip.sourceIn) * pixelsPerSecond}px)`,
-          } as CSSProperties
-        }
-      >
-        <div className="flex items-center gap-3 bg-surface px-2 py-1">
-          <strong className="text-xs">Scene layers</strong>
-          <Button type="button" size="sm" variant="secondary" onClick={close}>
-            Done
-          </Button>
-        </div>
-        <LayerTimeline
-          scene={scene}
-          pending={[]}
-          loading={false}
-          frame={frame}
-          selected={layerId}
-          expanded={expanded}
-          trim={null}
-          timingPreview={timing}
-          startFrame={start}
-          endFrame={end}
-          hostCuts={cuts}
-          readOnly={locked}
-          onSeek={(f) => {
-            host.pause()
-            seek(f)
-          }}
-          onSelect={select}
-          onExpand={expand}
-          onVisibility={visibility}
-          onRetry={noop}
-          onTrimPreview={noop}
-          onTrim={noop}
-          onTimingPreview={next => {
-            setTiming(next)
-            if (next) host.pause()
-          }}
-          onTimingCommit={ranges => {
-            setTiming(null)
-            host.pause()
-            change(doc => applyTimelineTiming(doc, ranges))
-            const active = ranges.find(range => range.id === layerId) ?? ranges[0]
-            if (active) seek(Math.max(active.start, Math.min(frame, active.end - 1)))
-          }}
-        />
-      </section>
-    )
+  function removeSelected() {
+    if (!layer && !group) return
+    change(doc => mergeComposition(doc, {
+      changes: layer ? [{ id: layer.id, value: null }] : [],
+      ...(group ? { groups: doc.groups.filter(item => item.id !== group.id) } : {}),
+    }))
+    selectLayer(null)
+    setChildSelected(false)
+  }
+
+  function renderRows(row: TimelineTrack, target: TimelineClip, pixelsPerSecond: number, snap: boolean) {
+    const active = clip?.id === target.id && track?.id === row.id
+    const doc = host.spec.timeline.scenePlacements?.[target.assetId]?.document ?? (active ? scene : undefined)
+    if (!doc) return null
+    const rate = doc.output.fps
+    const start = Math.round(target.sourceIn * rate), end = Math.round(target.sourceOut * rate)
+    const cuts = host.spec.timeline.tracks.filter(t => t.type === 'video' && !t.hidden)
+      .flatMap(t => t.clips.flatMap(c => [c.timelineStart, c.timelineStart + c.sourceOut - c.sourceIn]))
+      .concat(host.spec.timeline.markers?.map(marker => marker.time) ?? [])
+      .map(time => Math.round((target.sourceIn + time - target.timelineStart) * rate))
+      .filter(f => f >= start && f <= end)
+    const readOnly = host.locked || row.locked || Boolean(target.linkGroupId && host.spec.timeline.tracks.some(
+      t => t.locked && t.clips.some(c => c.linkGroupId === target.linkGroupId),
+    ))
+    function activate(id: string) {
+      if (!active) {
+        ticket.current++
+        reset()
+        setLoading(false)
+        setOpen({ trackId: row.id, clipId: target.id })
+      }
+      host.select({ kind: 'clip', trackId: row.id, clipId: target.id })
+      selectLayer(id)
+      setChildSelected(true)
+      const item = doc!.layers.find(value => value.id === id) ?? doc!.groups.find(value => value.id === id)
+      const at = (target.sourceIn + host.time - target.timelineStart) * rate
+      if (item && (at < Math.max(start, item.start) || at >= Math.min(end, item.end))) {
+        host.pause()
+        seek(item.start, target, rate)
+      }
+    }
+    return <LayerTimeline key={target.id} scene={doc} pending={[]} loading={false}
+      frame={sourceFrame(target.sourceIn + host.time - target.timelineStart, doc)}
+      selected={active && childSelected ? layerId : null}
+      expanded={groupExpansion[target.id] ?? new Set(doc.groups.map(item => item.id))}
+      trim={null} timingPreview={active ? timing : null} startFrame={start} endFrame={end} hostCuts={cuts} readOnly={readOnly}
+      inline={{ timelineStart: target.timelineStart, pixelsPerSecond, snap, label: 'Layer ' + row.name }}
+      onSeek={f => seek(f, target, rate)} onSelect={activate} onExpand={id => expand(id, target, doc)}
+      onVisibility={id => change(current => toggleLayerVisibility(current, id), undefined, target, row)}
+      onRetry={noop} onTrimPreview={noop} onTrim={noop}
+      onTimingPreview={next => {
+        setTiming(next)
+        if (next) host.pause()
+      }}
+      onTimingCommit={ranges => {
+        setTiming(null)
+        host.pause()
+        change(current => applyTimelineTiming(current, ranges), undefined, target, row)
+      }} />
   }
   return {
     enter,
+    openPlaced,
     canOpen,
-    rows,
+    timeline: { renderRows, childSelected: !!scene && childSelected,
+      deleteChild: !locked && (layer || group) ? removeSelected : undefined },
+    selectParent: () => setChildSelected(false),
     inspector,
     interaction,
     override,

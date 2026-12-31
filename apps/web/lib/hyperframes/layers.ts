@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Sql, TransactionSql } from 'postgres'
+import { normalizeEditSpec } from '@klipmatic/engine'
 import { ADDABLE_LAYER_KINDS, changedLayerFields, createComposition, FRAME_ID, makeLayer, MAX_COMPOSITION_LAYERS, MAX_LAYERS, mergeComposition, parseComposition, parseLayer, parseLayerGroup, parseSceneTransition, type Composition, type CompositionChanges, type Layer, type PendingLayer, type VisualLayer, type VisualLayerKind } from '../../../../packages/hyperframes/src/layers'
 import { sceneTransitionKey, type SceneTransitionChange } from '../../../../packages/hyperframes/src/scene-transitions'
 import { findLayerStyle, insertLayerStyle } from '../../../../packages/hyperframes/src/layer-styles'
@@ -12,9 +13,10 @@ import { layerAssets } from './layerAssets'
 import { lockProject } from './projects'
 import { finishRequest, reserveRequest } from './requests'
 import type { HyperframeDraft } from './types'
-import { referenceStyleId } from './types'
+import { DEFAULT_DRAFT, referenceStyleId } from './types'
 import { requireVersion, validateDraft } from './validation'
 import { ownedWorkerProgress, recoverOwnedWorkerJob, type WorkerAvailabilitySnapshot } from '../workerJobs'
+import { CLIP_PROMPT_LAYER_KINDS, type ClipLayerPromptReceipt } from '../clipTimelineLayers'
 
 export interface LayerSuggestion { id: string; targetId: string; before: Layer; layer: Layer; applied: boolean }
 export interface LayerGroupChange { before: Layer; layer: Layer; fields: string[] }
@@ -430,6 +432,64 @@ export async function promptLayer(sql: Sql, userId: string, projectId: string, r
     })
     const result = { jobId, layerId: slot.id }
     await finishRequest(tx, receipt.id, projectId, result)
+    return result
+  })
+}
+
+export async function startClipLayerPrompt(
+  sql: Sql, owner: string, clipId: string, input: Record<string, unknown>, duration: HyperframeDraft['output']['duration'],
+): Promise<ClipLayerPromptReceipt> {
+  requireId(clipId)
+  const requestKey = input.requestKey
+  requireId(requestKey)
+  const kind = CLIP_PROMPT_LAYER_KINDS.find(kind => kind === input.kind)
+  const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : ''
+  if (!kind || !prompt || prompt.length > 4000) {
+    throw new HyperframeError('INVALID_PROMPT', 'Pilih jenis layer dan masukkan prompt hingga 4.000 karakter.')
+  }
+  return sql.begin(async tx => {
+    const [clip] = await tx`select c.project_id,c.edit_spec,coalesce(c.origin_revision_id,e.revision_id) as revision_id
+      from clips c join projects p on p.id=c.project_id
+      left join hyperframe_exports e on e.id=c.origin_export_id and e.project_id=p.id
+      where c.id=${clipId} and p.user_id=${owner} for no key update of c`
+    if (!clip) notFound()
+    await tx`insert into profiles (user_id) values (${owner}) on conflict (user_id) do nothing`
+    const receipt = await reserveRequest(tx, owner, requestKey, 'clip-layer-prompt', { clipId, kind, prompt })
+    if (receipt.result) {
+      const { projectId, revisionId, layerId } = receipt.result as ClipLayerPromptReceipt
+      return { projectId, revisionId, layerId }
+    }
+
+    const { width, height, frameRate: fps } = normalizeEditSpec(clip.edit_spec).output
+    const draft = { ...DEFAULT_DRAFT, output: { width, height, fps, duration } }
+    let rootId = clip.revision_id ? String(clip.revision_id) : null
+    let projectId = rootId ? String(clip.project_id) : null
+    if (!projectId) {
+      const [prior] = await tx`select project_id,result->>'rootId' as root_id from hyperframe_requests
+        where user_id=${owner} and action='clip-layer-prompt' and result->>'clipId'=${clipId}
+          and project_id is not null order by created_at limit 1`
+      if (prior) {
+        projectId = String(prior.project_id)
+        rootId = String(prior.root_id)
+      } else {
+        const [project] = await tx`insert into projects (user_id,kind,title) values (${owner},'hyperframes','Layer dari klip') returning id`
+        projectId = String(project!.id)
+        await tx`insert into hyperframe_projects (project_id,draft)
+          values (${projectId},${tx.json(json({ ...draft, clipLayerWorkspace: true }))})`
+      }
+    }
+    await lockProject(tx, owner, projectId)
+    const revisionId = randomUUID()
+    const [version] = await tx`select coalesce(max(number),0)+1 as next from hyperframe_revisions where project_id=${projectId}`
+    await tx`insert into hyperframe_revisions (id,project_id,number,parent_revision_id,input)
+      values (${revisionId},${projectId},${version!.next},${rootId},${tx.json(json({ ...draft, clipLayerFor: clipId }))})`
+    const document = createComposition(draft.output)
+    await tx`insert into hyperframe_layer_scenes (project_id,revision_id,document)
+      values (${projectId},${revisionId},${tx.json(json(document))})`
+    const layer = makeLayer(kind, randomUUID(), 0, Math.min(fps * 5, fps * duration))
+    await enqueueLayerRun(tx, owner, projectId, revisionId, { mode: 'new', prompt, slots: [layer] })
+    const result = { projectId, revisionId, layerId: layer.id }
+    await finishRequest(tx, receipt.id, projectId, { ...result, clipId, rootId: rootId ?? revisionId })
     return result
   })
 }

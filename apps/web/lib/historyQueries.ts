@@ -148,12 +148,14 @@ export async function listHistory(sql: Sql, userId: string, view: HistoryView, a
       join hyperframe_projects h on h.project_id = p.id
       left join lateral (
         select scene.revision_id, scene.updated_at from hyperframe_layer_scenes scene
+        join hyperframe_revisions revision on revision.id = scene.revision_id
         where scene.project_id = p.id and scene.edit_version > 0
+          and not (revision.input ? 'clipLayerFor')
         order by scene.updated_at desc, scene.revision_id desc limit 1
       ) saved on true
       left join lateral (
         select r.id, r.number, r.source_status
-        from hyperframe_revisions r where r.project_id = p.id
+        from hyperframe_revisions r where r.project_id = p.id and not (r.input ? 'clipLayerFor')
         order by (r.id = coalesce(h.active_revision_id,
           case when saved.updated_at > h.updated_at then saved.revision_id end,
           h.selected_revision_id)) desc nulls last, r.number desc
@@ -172,7 +174,7 @@ export async function listHistory(sql: Sql, userId: string, view: HistoryView, a
       ) imported_activity on true
       left join hyperframe_layer_scenes scene on scene.revision_id = r.id and scene.project_id = p.id
       cross join lateral (select coalesce(scene.state, r.source_status) as value) state
-      where ${edits} and p.kind = 'hyperframes'
+      where ${edits} and p.kind = 'hyperframes' and h.draft->>'clipLayerWorkspace' is distinct from 'true'
       union all
       select e.id, p.id, 'video', e.completed_at, e.label, nullif(p.title, 'Untitled motion'),
         null, null, e.revision_id, null, null, e.probe

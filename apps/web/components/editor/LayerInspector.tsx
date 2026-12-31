@@ -11,6 +11,7 @@ import {
 import { Button } from '@/components/ui/button'
 import type { TimelineSelection } from './TimelineEditor'
 import { AssetInspector } from './AssetInspector'
+import { TrackOrderControls } from './TrackOrderControls'
 import { PanelHeader } from './PanelHeader'
 import { TRANSITION_LABELS } from './TransitionLibrary'
 import { TransitionInspector } from './TransitionInspector'
@@ -65,16 +66,24 @@ export function LayerInspector({
   selected,
   onCommand,
   assetNames = {},
+  assetSizes = {},
+  sourceDuration,
   onSelectFirstClip,
   onOpenMedia,
+  playhead,
+  onSeek,
   readOnly = false,
 }: {
   spec: EditSpecV3
   selected: TimelineSelection | null
   onCommand: (command: TimelineCommand) => void
   assetNames?: Record<string, string>
+  assetSizes?: Record<string, { width?: number | null; height?: number | null }>
+  sourceDuration?: (assetId: string) => number
   onSelectFirstClip?: () => void
   onOpenMedia?: () => void
+  playhead?: number
+  onSeek?: (time: number) => void
   readOnly?: boolean
 }) {
   const heading = selectionHeading(spec, selected, assetNames)
@@ -104,22 +113,22 @@ export function LayerInspector({
         <div className="space-y-3 p-5">
           <Film className="size-6 text-muted" aria-hidden="true" />
           <div className="grid gap-2">
-            <Button
+            {onSelectFirstClip && <Button
               type="button"
               variant="secondary"
               aria-label="Pilih clip pertama"
               onClick={() => onSelectFirstClip?.()}
             >
               Pilih clip pertama
-            </Button>
-            <Button
+            </Button>}
+            {onOpenMedia && <Button
               type="button"
               variant="ghost"
               aria-label="Buka Media"
               onClick={() => onOpenMedia?.()}
             >
               Buka Media
-            </Button>
+            </Button>}
           </div>
         </div>
       </>
@@ -127,7 +136,9 @@ export function LayerInspector({
   }
   const finalVideo = track.type === 'video' &&
     spec.timeline.tracks.filter((item) => item.type === 'video').length === 1
-  const clip = selected?.kind === 'clip' ? track.clips.find(item => item.id === selected.clipId) : undefined
+  const clip = selected?.kind === 'clip' ? track.clips.find(item => item.id === selected.clipId)
+    : track.type === 'video' && track.clips.length === 1 ? track.clips[0] : undefined
+  const positionable = track.type === 'video' && !!clip?.transform
   const locked = readOnly || track.locked
   const fps = spec.output.frameRate
   const sourceStart = clip ? Math.round(clip.sourceIn * fps) : 0
@@ -142,6 +153,12 @@ export function LayerInspector({
       <LayerPropertiesHeader kind={TRACK_KIND[track.type]} />
       <div className={styles.inspectorBody} key={clip ? `${track.id}:${clip.id}` : track.id}>
         <h3 className={styles.selectionName}>{heading.title}</h3>
+        <TrackOrderControls tracks={spec.timeline.tracks} track={track} locked={locked} onCommand={onCommand} />
+        {clip && positionable && <fieldset disabled={locked}>
+          <AssetInspector trackId={track.id} clip={clip} onCommand={onCommand}
+            playhead={playhead} onSeek={onSeek} frameRate={fps}
+            primary={track.id === spec.timeline.primaryTrackId} source={assetSizes[clip.assetId]} output={spec.output} />
+        </fieldset>}
         <LayerVisibilityField title="Visibilitas" label={`Tampilkan layer ${track.name}`}
           description={track.hidden ? 'Disembunyikan' : 'Aktif'} visible={!track.hidden} disabled={locked}
           onChange={visible => onCommand({ type: 'setTrackHidden', trackId: track.id, hidden: !visible })} />
@@ -150,14 +167,16 @@ export function LayerInspector({
           <div className={styles.fields}>
             <LayerNumericField label="Awal (frame)" min={0} max={sourceEnd - 1} value={sourceStart} commitOnBlur
               onChange={frame => setTrim('start', frame)} />
-            <LayerNumericField label="Akhir (frame)" min={sourceStart + 1} max={sourceEnd} value={sourceEnd} commitOnBlur
+            <LayerNumericField label="Akhir (frame)" min={sourceStart + 1}
+              max={clip && sourceDuration ? Math.round(sourceDuration(clip.assetId) * fps) : sourceEnd}
+              value={sourceEnd} commitOnBlur
               onChange={frame => setTrim('end', frame)} />
           </div>
         </fieldset>}
-        {clip && track.type !== 'caption' && <details className={styles.inspectorDetails}>
-          <summary>{track.type === 'audio' ? 'Pengaturan audio' : 'Tampilan dan posisi'}</summary>
+        {clip && track.type === 'audio' && <details className={styles.inspectorDetails}>
+          <summary>Pengaturan audio</summary>
           <fieldset disabled={locked} className="min-w-0 pb-3">
-            <AssetInspector trackId={track.id} clip={clip} onCommand={onCommand} />
+            <AssetInspector trackId={track.id} clip={clip} onCommand={onCommand} positionable={positionable} />
           </fieldset>
         </details>}
         <Accordion

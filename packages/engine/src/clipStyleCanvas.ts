@@ -23,6 +23,7 @@ export interface ClipStyleFrame {
   hook: { opacity: number; reveal: number; offset: number }
   speaker: { reveal: number }
   words: ReadonlyMap<number, { reveal: number; emphasis: number }>
+  beat?: { index: number; elapsed: number; phase: number }
 }
 
 export const CLIP_STYLE_SANS = '"Klipmatic Clip Inter", Arial, sans-serif'

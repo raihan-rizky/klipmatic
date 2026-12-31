@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { makeReadyPayload } from './editorFixtures'
 
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -99,6 +100,43 @@ test('locked track disables destructive timeline actions', () => {
 
   expect(screen.getByRole('button', { name: 'Split' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Hapus' })).toBeDisabled()
+})
+
+test('expands scene layers underneath their track on the same ruler and zoom', () => {
+  const spec = makeEditorSpec()
+  const track = spec.timeline.tracks.find(row => row.type === 'video')!
+  const clip = track.clips[0]!
+  const props = propsFor(spec)
+  const renderRows = vi.fn(() => <div key={clip.id}>Lapisan judul</div>)
+  render(<TimelineEditor {...props} assets={[{ ...makeReadyPayload().assets[0]!, id: clip.assetId, url: null, sceneExportId: 'scene' }]}
+    sceneLayers={{ childSelected: false, renderRows }} />)
+  const disclosure = screen.getByRole('button', { name: 'Layer Video' })
+  fireEvent.click(disclosure)
+  expect(screen.getByText('Lapisan judul')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Video, 30.0 detik' })).toBeVisible()
+  expect(screen.getAllByRole('slider', { name: 'Playhead' })).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Perbesar timeline' }))
+  expect(renderRows).toHaveBeenLastCalledWith(track, clip, 48, true)
+  fireEvent.click(disclosure)
+  expect(screen.queryByText('Lapisan judul')).toBeNull()
+})
+
+test('trimming an edge follows the time scale and commits once on release', () => {
+  const props = propsFor(makeEditorSpec())
+  render(<TimelineEditor {...props} />)
+  const handle = screen.getByRole('slider', { name: 'Trim akhir Video' })
+  fireEvent.pointerDown(handle, { pointerId: 4, clientX: 330 })
+  fireEvent.pointerMove(handle, { pointerId: 4, clientX: 258 })
+  expect(handle).toHaveValue('28')
+  fireEvent.pointerCancel(handle, { pointerId: 4 })
+  expect(handle).toHaveValue('30')
+  expect(props.onCommand).not.toHaveBeenCalled()
+  fireEvent.pointerDown(handle, { pointerId: 6, clientX: 330 })
+  fireEvent.pointerUp(handle, { pointerId: 6, clientX: 222 })
+  expect(props.onCommand).toHaveBeenCalledTimes(1)
+  expect(props.onCommand).toHaveBeenCalledWith({
+    type: 'trimClip', trackId: props.selected.trackId, clipId: props.selected.clipId, edge: 'end', sourceTime: 27,
+  })
 })
 
 test('split dispatches selected clip at the current playhead', async () => {

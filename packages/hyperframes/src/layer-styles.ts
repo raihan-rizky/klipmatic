@@ -9,12 +9,17 @@ interface LayerStyle {
   name: string
   description: string
   repository: string
-  source: string
-  license: 'MIT' | 'Apache-2.0'
+  source?: string
+  license?: 'MIT' | 'Apache-2.0'
+  reference?: string
   effect?: LayerEffect
 }
 
 export const LAYER_STYLES: readonly LayerStyle[] = [
+  { id: 'quote-callout', name: 'Quote Callout', description: 'A serif quote card that slides across the upper part of the video.', repository: 'Klipmatic',
+    reference: 'https://www.youtube.com/shorts/_HU37rX4G1U' },
+  { id: 'number-callout', name: 'Number Callout', description: 'An animated number and a short label for a figure or step.', repository: 'Klipmatic',
+    reference: 'https://www.trymacrostudio.com/library/ali-abdaal/5-lessons-from-atomic-habits-in-under-60-seconds' },
   { id: 'swiss-motion', name: 'Swiss Motion Graphics', description: 'Bold type, a precise grid, and a red accent.', repository: 'Lemo OpusCar', source: lemo + 'styles/swiss-motion/demo/film.js', license: 'MIT' },
   { id: 'bauhaus-shapes', name: 'Bauhaus Shapes', description: 'Geometric shapes and primary colors for a title or intro.', repository: 'Lemo OpusCar', source: lemo + 'styles/bauhaus-shapes/demo/film.js', license: 'MIT' },
   { id: 'caption-news', name: 'Caption News', description: 'A headline and caption laid over an image.', repository: 'Lemo OpusCar', source: lemo + 'styles/caption-news/demo/main.js', license: 'MIT' },
@@ -66,6 +71,30 @@ export function insertLayerStyle(
   }
   let layers: Layer[]
   switch (styleId) {
+    case 'quote-callout': {
+      const cardWidth = portrait ? .84 : .6
+      const cardHeight = portrait ? .22 : .29
+      layers = [
+        { ...shape('card', 'Kartu kutipan', 'rectangle', '#151810', .08, .15, cardWidth, cardHeight), opacity: .94 },
+        shape('rule', 'Garis kutipan', 'rectangle', '#d6ff3f', .08, .15, .008, cardHeight),
+        text('quote', 'Kutipan', 'Keputusan kecil mengubah hasil.', .12, .183, cardWidth - .08, .063, '#fff4df', 'Playfair Display'),
+        effect('motion', 'Sapuan kutipan', 'wipe', groupId, .85),
+      ]
+      break
+    }
+    case 'number-callout': {
+      const cardWidth = portrait ? .73 : .5
+      const cardHeight = portrait ? .13 : .185
+      const numberWidth = portrait ? .24 : .16
+      layers = [
+        shape('card', 'Kartu angka', 'rectangle', '#151810', .08, .17, cardWidth, cardHeight),
+        shape('tab', 'Latar angka', 'rectangle', '#d6ff3f', .08, .17, numberWidth, cardHeight),
+        text('number', 'Angka', '03', .103, .185, numberWidth - .04, .112, '#151810', 'Space Grotesk'),
+        text('label', 'Label angka', 'Langkah praktis', .101 + numberWidth, .207, cardWidth - numberWidth - .045, .041, '#fff4df'),
+        effect('motion', 'Angka masuk', 'rise', instance + '-number', .78),
+      ]
+      break
+    }
     case 'swiss-motion':
       layers = [
         backing('#f3f0e8'), { ...shape('grid', 'Kisi', 'grid', '#ada79c', .07, .085, .86, .83), opacity: .53 },

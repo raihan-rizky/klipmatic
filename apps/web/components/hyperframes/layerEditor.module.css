@@ -1,4 +1,4 @@
-.shell, .board, .inlineScene, .styleDialog, .videoDialog {
+.shell, .board, .styleDialog, .videoDialog {
   --panel: #1b1e17;
   --well: #12150f;
   --line: #434939;
@@ -198,8 +198,11 @@
   padding: .4rem .65rem;
   border-bottom: 1px solid var(--line);
 }
-.clipTimelineHeading { grid-area: heading; min-width: 0; }
-.clipTimelineHeading h2 { margin: 0; font-size: .9rem; font-weight: 750; }
+.timelineScope { grid-area: heading; display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .65rem; min-width: 0; }
+.clipTimelineHeading { min-width: 0; }
+.clipTimelineHeading h2 { margin: 0; font-size: .9rem; font-weight: 750; overflow-wrap: anywhere; }
+.snapButton { display: grid; place-items: center; width: 2rem; height: 2.25rem; border-radius: 4px; color: var(--muted); }
+.snapButton[aria-pressed="true"] { color: var(--accent); background: #2d3527; }
 .clipTimelineHeading .timecode { display: block; font-variant-numeric: tabular-nums; }
 .clipTimelineTransport { grid-area: transport; display: flex; flex-wrap: wrap; align-items: center; gap: .12rem; min-width: 0; }
 .timelineToolButton {
@@ -219,7 +222,13 @@
 }
 @media (min-width: 64rem) {
   .clipTimelineHeader { grid-template: 'heading transport layers' auto / auto minmax(0, 1fr) minmax(12.5rem, auto); }
-  .clipTimelineHeading { padding-inline-end: .75rem; border-inline-end: 1px solid var(--line); }
+  .timelineScope { padding-inline-end: .75rem; border-inline-end: 1px solid var(--line); }
+}
+@media (max-width: 40rem) {
+  .clipTimeline { --clip-track-label: clamp(7.5rem, 38vw, 10.5rem); }
+  .clipTimelineHeader { grid-template: 'heading' auto 'transport' auto 'layers' auto / minmax(0, 1fr); }
+  .clipTimelineActions { justify-content: flex-start; }
+  .clipTrack .visibility { width: 1.75rem; min-width: 1.75rem; }
 }
 .clipLayerError { flex-basis: 100%; margin: 0; color: var(--danger); font-size: .78rem; }
 .clipTimelineScroll { overflow: auto; max-height: var(--clip-timeline-max-height, max(13rem, 38dvh)); }
@@ -242,6 +251,14 @@
 .clipTrack .trackLabel { flex-wrap: nowrap; padding-inline: .4rem 0; }
 .clipTrack .trackSelect :is(strong, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .clipTrack .visibility:disabled { opacity: .5; }
+.trackGrip {
+  display: grid; place-items: center; align-self: stretch; flex: 0 0 1.1rem;
+  color: var(--muted); cursor: grab; user-select: none;
+}
+.trackGrip:hover { color: var(--text); background: #353c2e; }
+.trackGrip:active { cursor: grabbing; }
+.clipTrack[data-drop-target] { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.clipTrack[data-drop-target] .trackLabel { background: #394530; }
 .clipBlock {
   --clip-start: 0%;
   --clip-end: 100%;
@@ -250,8 +267,19 @@
   overflow: hidden;
 }
 .clipBlock > .trackHit { touch-action: auto; }
-.clipBlock .clipTrim { width: min(38%, 44px); min-width: 0; }
-.clipBlock:not([data-selected]) .clipTrim { pointer-events: none; }
+.clipBlock .clipTrim {
+  position: absolute; z-index: 10; inset-block: 0; height: 100%; width: min(25%, 16px);
+  min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; appearance: none;
+  background: transparent; box-shadow: none; cursor: ew-resize; touch-action: none;
+}
+.clipTrim[data-edge="start"] { left: 0; }
+.clipTrim[data-edge="end"] { right: 0; }
+.clipTrim::-webkit-slider-runnable-track, .trimHandle::-webkit-slider-runnable-track { appearance: none; background: transparent; border: 0; }
+.clipTrim::-webkit-slider-thumb { appearance: none; width: 1px; height: 1px; background: transparent; border: 0; }
+.clipTrim::-moz-range-thumb, .clipTrim::-moz-range-track, .trimHandle::-moz-range-track { border: 0; background: transparent; }
+.clipBlock .clipTrim:is(:focus-visible, :hover) { background: #c6ee6e38; }
+.shell .clipTrim:focus-visible { outline-offset: -2px; }
+.clipBlock[data-selected] .layerBlock { padding-inline: .78rem; }
 .pendingBlock { border: 1px dashed #9aa487; background: repeating-linear-gradient(135deg, #2b3127 0 4px, #353c2f 4px 7px); }
 .failedBlock { border-color: #bb8e7d; background: #4a2d26; color: #ffdacf; }
 .trimHandle {
@@ -292,12 +320,26 @@
   --danger: #813829;
 }
 .clipProperties[role="dialog"] { padding: 0; }
+.clipProperties[role="dialog"] > button[aria-label] { z-index: 3; }
 .clipProperties[role="dialog"] .panelTop { min-height: 4.25rem; padding-inline-end: 4.5rem; }
-.clipProperties :is(button, input, select, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.clipProperties :is(button, input, select, summary, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .inspectorSkeleton { grid-area: inspector; }
 :is(.inspector, .clipProperties) .panelTop { min-height: 2.75rem; }
 .inspectorBody { min-width: 0; padding: .9rem .8rem; }
 .selectionName { margin: 0 0 .35rem; color: var(--text); font-weight: 750; line-height: 1.15; font-size: 1.24rem; overflow-wrap: anywhere; }
+.trackOrder { min-width: 0; margin-block: .45rem .9rem; }
+.trackOrder legend { margin-bottom: .35rem; font-weight: 750; }
+.stackButtons, .alignButtons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
+.alignButtons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:is(.stackButtons, .alignButtons) button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .3rem; min-width: 0;
+  min-height: 2.75rem; padding: .25rem .35rem; border: 1px solid var(--line); border-radius: 4px;
+  background: #e6e1d0; color: var(--text); font-size: .77rem; font-weight: 650; line-height: 1.2; cursor: pointer;
+}
+.stackButtons button svg { flex: none; }
+:is(.stackButtons, .alignButtons) button:hover:enabled { border-color: var(--accent); background: #dedac6; }
+.stackButtons button[aria-pressed="true"] { background: var(--accent); color: #fffbed; }
+:is(.stackButtons, .alignButtons) button:disabled { opacity: .5; cursor: default; }
 .starterTray { padding: .55rem .8rem .9rem; }
 .starterTrayHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 .45rem; }
 .starterTrayHeader h4 { display: flex; align-items: center; gap: .4rem; margin: 0; font-size: .85rem; font-weight: 750; }
@@ -345,8 +387,8 @@
 .inspectorModes button { min-height: 44px; padding-inline: .52rem; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: .83rem; font-weight: 680; }
 .inspectorModes button:hover { background: #e3decb; }
 .inspectorModes button[aria-pressed="true"] { border-bottom-color: var(--accent); color: var(--text); }
-.inspector .button { background: #e7e1ce; border-color: #9b9b85; color: var(--text); }
-.inspector .button:hover { background: #d8d6bf; }
+:is(.inspector, .clipProperties) .button { background: #e7e1ce; border-color: #9b9b85; color: var(--text); }
+:is(.inspector, .clipProperties) .button:hover { background: #d8d6bf; }
 .inspectorAction { border-color: #363d28; background: #363d28; color: #fffbed; }
 .inspectorAction:hover { background: #4e5938; }
 .inspector .inspectorAction:disabled { border-color: #b9b8a3; background: #dfdcc9; color: #5d6050; }
@@ -506,8 +548,6 @@ textarea.field { min-height: 76px; resize: vertical; }
 .cutGuide span { background: #233118; color: white; padding: 2px 4px; white-space: nowrap; }
 .trackHit { touch-action: none; }
 
-.inlineScene .timeline { --track-label: var(--clip-track-label, 192px); }
-.inlineScene .trackWell { overflow: hidden; }
 .snapToggle { display: inline-flex; align-items: center; gap: .4rem; padding: .4rem .7rem; font-size: .75rem; }
 
 .cutTick { position: absolute; bottom: 0; height: .6rem; border-left: 1px solid var(--accent); pointer-events: none; }
@@ -525,3 +565,22 @@ textarea.field { min-height: 76px; resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   .canvasSkeleton[data-generating="true"], .shelfSkeleton[data-generating="true"], .pendingBlock[data-generating="true"] { animation: none; }
 }
+
+.sceneLayerRow { --handle: 32px; }
+.sceneLayerRow .trackLabel { padding-inline-start: .9rem; background: #20251d; }
+.sceneLayerRow[data-nested="true"] .trackLabel { padding-inline-start: 1.5rem; }
+.sceneLayerRow .trackWell { overflow: clip; }
+.clipTrack .disclosure { flex: 0 0 1.75rem; }
+.clipTrack .visibility { flex: 0 0 1.9rem; }
+@media (pointer: coarse) {
+  .sceneLayerRow { --handle: 44px; }
+}
+.clipName { position: relative; z-index: 1; }
+.mediaStrip { position: absolute; inset: 0; display: flex; pointer-events: none; }
+.mediaStrip img { min-width: 0; flex: 1 1 0; width: 0; height: 100%; object-fit: cover; }
+.layerBlock:has(.mediaStrip) .clipName { padding: 1px 4px; background: #101610cf; border-radius: 2px; color: #fff; }
+.layerBlock:has(.mediaStrip) > span { max-width: 100%; }
+.mediaStrip svg { display: block; width: 100%; height: 100%; color: #98dfc3; }
+.trackRow[data-hidden="true"] .mediaStrip { opacity: .35; }
+
+.layerBlock:has(.mediaStrip[data-media-preview="audio"]) .clipName { display: none; }

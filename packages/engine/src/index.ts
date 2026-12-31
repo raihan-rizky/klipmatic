@@ -1,6 +1,7 @@
 export * from './captions'
 export * from './clipStyle'
 export * from './clipStyleCanvas'
+export { CAPTION_SAFE_INSET } from './clipStyleCaptions'
 export * from './compositor'
 export * from './geometry'
 export * from './reframe'

@@ -1,5 +1,8 @@
+import { captionColorsForPreset } from '../clipStyle'
 import { forkPlacements, linkDuplicatedSceneAudio, placementAssets } from './placements'
-import { normalizeEditSpecV3 } from './normalize'
+import { normalizeEditSpecV3, timelineAssetDuration } from './normalize'
+import { sampleClipTransform, updateTransformKey } from './motion'
+import { removeTimeRanges } from './rangeCuts'
 import { normalizeTransitions, transitionTargetKey } from './transitions'
 import type {
   AssetTimelineCommand,
@@ -140,13 +143,14 @@ function linkedClipIds(spec: EditSpecV3, linkGroupId?: string): Set<string> {
 function trim(
   spec: EditSpecV3,
   command: Extract<TimelineCommand, { type: 'trimClip' }>,
+  context: TimelineContext,
 ): EditSpecV3 {
   const track = findTrack(spec, command.trackId)
   const selected = track && findClip(track, command.clipId)
-  if (!track || !selected || track.locked) return spec
+  if (!track || !selected || track.locked || !Number.isFinite(command.sourceTime)) return spec
   const sourceTime = Math.min(
     Math.max(command.sourceTime, 0),
-    selected.sourceOut,
+    timelineAssetDuration(context.assets[selected.assetId], context.candidateDuration),
   )
   if (
     (command.edge === 'start' && sourceTime >= selected.sourceOut) ||
@@ -393,7 +397,10 @@ function assetCommand(
               ...item,
               clips: item.clips.map((candidate) =>
                 candidate.id === clip.id
-                  ? { ...candidate, transform: command.transform }
+                  ? { ...(candidate.keyframes?.length
+                      ? updateTransformKey(candidate, command.sourceTime ?? candidate.sourceIn, spec.output.frameRate, command.transform)
+                      : { ...candidate, transform: command.transform }), fit: command.fit ?? candidate.fit ??
+                      (track.id === spec.timeline.primaryTrackId ? 'cover' : undefined) }
                   : candidate,
               ),
             }
@@ -499,6 +506,16 @@ function simpleTrackCommand(
   if (command.type === 'setPrimaryTrack' && track?.type === 'video') {
     return replaceTracks(spec, spec.timeline.tracks, track.id)
   }
+  if (command.type === 'reorderTrack' && track) {
+    if (!Number.isFinite(command.order)) return spec
+    const tracks = [...spec.timeline.tracks].sort((a, b) => a.order - b.order)
+    const from = tracks.findIndex(item => item.id === track.id)
+    const to = Math.max(0, Math.min(tracks.length - 1, Math.round(command.order)))
+    if (from === to) return spec
+    tracks.splice(from, 1)
+    tracks.splice(to, 0, track)
+    return replaceTracks(spec, tracks.map((item, order) => ({ ...item, order })))
+  }
   if (command.type === 'duplicateTrack' && track) {
     if (spec.timeline.tracks.some((item) => item.id === command.newTrackId)) return spec
     return replaceTracks(spec, [...spec.timeline.tracks, {
@@ -517,7 +534,6 @@ function simpleTrackCommand(
   const tracks = spec.timeline.tracks.map((item) => {
     if (!track || item.id !== track.id) return item
     if (command.type === 'renameTrack') return { ...item, name: command.name }
-    if (command.type === 'reorderTrack') return { ...item, order: command.order }
     if (command.type === 'setTrackHidden') return { ...item, hidden: command.hidden }
     if (command.type === 'setTrackLocked') return { ...item, locked: command.locked }
     return item
@@ -537,8 +553,11 @@ export function applyTimelineCommand(
     const { duration, fps } = placement.document.output
     if (!Number.isInteger(inFrame) || !Number.isInteger(outFrame) || inFrame < 0 || outFrame > duration * fps || outFrame <= inFrame) return spec
     const withSource = { ...context, assets: { ...context.assets, ...placementAssets({ [placementId]: placement }) } }
-    const inserted = assetCommand(spec, { ...command, type: 'insertAsset', assetId: placementId }, withSource)
+    let inserted = assetCommand(spec, { ...command, type: 'insertAsset', assetId: placementId }, withSource)
     if (inserted === spec) return spec
+    if (command.behindVideo && !findTrack(spec, command.trackId)) {
+      inserted = simpleTrackCommand(inserted, { type: 'reorderTrack', trackId: command.trackId, order: 0 })
+    }
     const tracks = inserted.timeline.tracks.map(track => ({ ...track, clips: track.clips.map(clip =>
       clip.assetId === placementId ? { ...clip, sourceIn: inFrame / fps,
         sourceOut: Math.min(outFrame / fps, inFrame / fps + clip.sourceOut), muted: false } : clip) }))
@@ -561,7 +580,33 @@ export function applyTimelineCommand(
       [id]: { sourceId, document: command.document } } } }, context)
   }
   let changed: EditSpecV3
-  if (command.type === 'trimClip') changed = trim(spec, command)
+  if (command.type === 'removeTimeRanges') changed = removeTimeRanges(spec, command.ranges)
+  else if (command.type === 'setMarker' || command.type === 'deleteMarker') {
+    const markers = spec.timeline.markers ?? []
+    const id = command.type === 'setMarker' ? command.marker.id : command.id
+    const remaining = markers.filter(marker => marker.id !== id)
+    if (command.type === 'setMarker') {
+      if (!command.marker.name.trim() || !Number.isFinite(command.marker.time)) return spec
+      remaining.push({ ...command.marker, time: Math.round(command.marker.time * spec.output.frameRate) / spec.output.frameRate })
+    } else if (remaining.length === markers.length) return spec
+    changed = { ...spec, timeline: { ...spec.timeline, markers: remaining } }
+  } else if (command.type === 'setVisualKey' || command.type === 'setVisualMask') {
+    const track = findTrack(spec, command.trackId)
+    const clip = track && findClip(track, command.clipId)
+    if (!clip || !track || track.type !== 'video' || track.locked) return spec
+    let next: TimelineClip
+    if (command.type === 'setVisualMask') next = { ...clip, mask: command.mask }
+    else {
+      if (!Number.isFinite(command.sourceTime)) return spec
+      const transform = track.id === spec.timeline.primaryTrackId && !clip.fit
+        ? { x: 0, y: 0, width: 1, height: 1 } : sampleClipTransform(clip, command.sourceTime)
+      next = updateTransformKey(clip, command.sourceTime, spec.output.frameRate, command.remove ? undefined : transform)
+      if (track.id === spec.timeline.primaryTrackId) next.fit ??= 'cover'
+    }
+    changed = replaceTracks(spec, spec.timeline.tracks.map(row => row !== track ? row : {
+      ...row, clips: row.clips.map(item => item.id === clip.id ? next : item),
+    }))
+  } else if (command.type === 'trimClip') changed = trim(spec, command, context)
   else if (command.type === 'splitClip') changed = split(spec, command)
   else if (command.type === 'deleteClip') changed = deleteClip(spec, command)
   else if (command.type === 'moveClip') changed = moveClip(spec, command)
@@ -575,7 +620,8 @@ export function applyTimelineCommand(
     changed = { ...spec, captions: { ...spec.captions, ...command.captions } }
   } else if (command.type === 'setClipStyle') {
     const next = normalizeEditSpecV3({ ...spec, clipStyle: command.style }, context)
-    return JSON.stringify(next.clipStyle) === JSON.stringify(spec.clipStyle) ? spec : next
+    if (JSON.stringify(next.clipStyle) === JSON.stringify(spec.clipStyle)) return spec
+    return { ...next, captions: captionColorsForPreset(next.captions, spec.clipStyle?.presetId, next.clipStyle?.presetId) }
   } else if (
     command.type === 'insertAsset' ||
     command.type === 'updateVisualTransform' ||
@@ -593,6 +639,6 @@ export function applyTimelineCommand(
     changed = simpleTrackCommand(spec, command)
   }
   if (command.type === 'duplicateTrack') changed = linkDuplicatedSceneAudio(spec, changed, command.trackId, command.newTrackId)
-  if (command.type === 'duplicateTrack' || command.type === 'splitClip') changed = forkPlacements(spec, changed)
+  if (command.type === 'duplicateTrack' || command.type === 'splitClip' || command.type === 'removeTimeRanges') changed = forkPlacements(spec, changed)
   return changed === spec ? spec : normalizeEditSpecV3(changed, context)
 }

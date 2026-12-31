@@ -1,6 +1,8 @@
 export * from './commands'
 export * from './defaults'
 export * from './mapping'
+export { clipKeyTime, sampleClipTransform } from './motion'
+export { normalizedCutRanges, timeAfterCuts } from './rangeCuts'
 export * from './normalize'
 export * from './transitions'
 export * from './types'

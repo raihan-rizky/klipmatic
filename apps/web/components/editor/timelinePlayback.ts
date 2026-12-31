@@ -48,6 +48,7 @@ type PlaybackOptions = {
   onStall: (message: string) => void
   onStateChange?: (state: TimelinePlaybackState) => void
   onEnded?: () => void
+  playbackEnd?: () => number | undefined
   now?: () => number
   requestFrame?: (callback: FrameRequestCallback) => number
   cancelFrame?: (handle: number) => void
@@ -93,6 +94,7 @@ export function createTimelinePlaybackController({
   onStall,
   onStateChange,
   onEnded,
+  playbackEnd,
   now = () => performance.now(),
   requestFrame = defaultRequestFrame,
   cancelFrame = defaultCancelFrame,
@@ -243,15 +245,17 @@ export function createTimelinePlaybackController({
         ? (decodedTime ?? source.media.currentTime) + source.offset
         : anchor.time + (now() - anchor.at) / 1000
       const boundary = boundaries.find((value) => value > outputTime + SEEK_TOLERANCE_SECONDS)
-      const next = Math.min(duration, boundary ?? duration, Math.max(outputTime, measuredTime))
-      if (next >= duration) {
+      const end = Math.min(duration, playbackEnd?.() ?? duration)
+      const next = Math.min(end, boundary ?? duration, Math.max(outputTime, measuredTime))
+      if (next >= end) {
         wantsPlay = false
         interrupt(true)
-        outputTime = targetTime = duration
+        outputTime = targetTime = end
         requestedSeek = null
-        onTime(duration)
+        onTime(end)
         setState('paused')
         onEnded?.()
+        if (end < duration) void update(end, generation, 'seek').catch(() => undefined)
         return
       }
       void update(next, request, 'advance').catch(() => undefined)
