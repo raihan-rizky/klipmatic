@@ -48,13 +48,15 @@ export async function freshDb(beforeMigration?: string) {
   await sql.unsafe('drop schema if exists auth cascade;')
   await sql.unsafe(readFileSync(join(HERE, '../sql/000_auth_shim.sql'), 'utf8'))
 
-  // Peran yang dipakai Supabase untuk permintaan dari browser. Peran bersifat
-  // cluster-wide, jadi penjaga if-not-exists menangani pemanggilan berulang.
+  // Peran PostgREST dipakai bersama oleh semua database tes dalam satu cluster.
+  // Pembuatan paralel bisa melanggar batas unik sebelum perannya terlihat.
   await sql.unsafe(`
     do $$ begin
       create role authenticated nologin;
-    exception when duplicate_object then
-      null;
+    exception when duplicate_object or unique_violation then
+      if not exists (select 1 from pg_roles where rolname = 'authenticated') then
+        raise;
+      end if;
     end $$;
     grant usage on schema public to authenticated;
   `)
