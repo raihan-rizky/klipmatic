@@ -145,7 +145,10 @@ def fail_job(
             execution_meta=%s::jsonb || jsonb_build_object('updated_at',clock_timestamp()) where id=%s''',
             (decision.status, decision.run_after, code, msg[:2000], json.dumps(meta), job_id))
         if decision.status in ('failed', 'dead'):
-            settle_hyperframe_job_failure(conn, row[2], row[3], code, msg)
+            if row[2] == 'probe_asset':
+                conn.execute('select settle_worker_item(j) from jobs j where j.id = %s', (job_id,))
+            else:
+                settle_hyperframe_job_failure(conn, row[2], row[3], code, msg)
         conn.commit()
         return decision
     except BaseException:

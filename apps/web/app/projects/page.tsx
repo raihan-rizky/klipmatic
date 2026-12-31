@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { currentAppUser } from '@/lib/auth/currentUser'
 import { tierFor } from '@/lib/generation/access'
 import { sql } from '@/lib/db'
-import { HISTORY_VIEWS, historyHref, isHistoryView, type HistoryView } from '@/lib/history'
+import { HISTORY_RETENTION_DAYS, HISTORY_VIEWS, historyHref, isHistoryView, type HistoryView } from '@/lib/history'
 import { listHistory } from '@/lib/historyQueries'
 import styles from './history.module.css'
 
@@ -39,7 +39,7 @@ export default async function HistoryPage({ searchParams }: {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <h1 id="history-title" className="text-3xl font-black sm:text-4xl">Riwayat</h1>
-          <p className="mt-2 text-sm leading-6 text-muted">Cek progres analisis, lanjutkan edit, atau putar video yang sudah disimpan.</p>
+          <p className="mt-2 text-sm leading-6 text-muted">Lihat analisis, draf editor, dan video dari {HISTORY_RETENTION_DAYS} hari terakhir.</p>
         </div>
         <Button asChild className={styles.primaryAction}><Link href="/#url-video">Analisis baru</Link></Button>
       </header>
