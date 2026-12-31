@@ -98,7 +98,7 @@ export function UrlForm() {
       className={styles.form}
       aria-busy={busy}
     >
-      <label htmlFor="url" className={styles.formLabel}>
+      <label htmlFor="url" className="sr-only">
         Link video
       </label>
       <div className={styles.entry}>
@@ -113,7 +113,8 @@ export function UrlForm() {
               setError(null)
               setNeedsLogin(false)
             }}
-            placeholder="https://youtube.com/watch?v=..."
+            placeholder="Tempel link video di sini"
+            aria-invalid={error && !needsLogin && !canRetry ? true : undefined}
             required
             disabled={busy}
             aria-describedby={error ? 'source-help source-error' : 'source-help'}
@@ -138,7 +139,31 @@ export function UrlForm() {
           )}
         </Button>}
       </div>
-      <p id="source-help" className={styles.sourceHelp}>YouTube <span>·</span> TikTok <span>·</span> Google Drive</p>
+      <p id="source-help" className={styles.sourceHelp}>
+        <span>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect fill="#ff3737" x="0" y="4" width="24" height="16" rx="5" />
+            <path fill="white" d="M10 8.5v7l6-3.5z" />
+          </svg>
+          YouTube
+        </span>
+        <span>
+          <svg viewBox="0 0 24 24" fill="none" strokeWidth="3.4" aria-hidden="true">
+            <path stroke="#25f4ee" d="M9 11a4.5 4.5 0 1 0 3 4V2q1 6 7 6" />
+            <path stroke="#fe2c55" d="M11 13a4.5 4.5 0 1 0 3 4V4q1 6 7 6" />
+            <path stroke="white" d="M10 12a4.5 4.5 0 1 0 3 4V3q1 6 7 6" />
+          </svg>
+          TikTok
+        </span>
+        <span>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#37b46b" d="M0 15 8 1h8L4 22z" />
+            <path fill="#ffd050" d="M8 1h8l8 14-4 7z" />
+            <path fill="#528ef6" d="M4 22l4-7h16l-4 7z" />
+          </svg>
+          Google Drive
+        </span>
+      </p>
       {error && (
         <Alert id="source-error" tone="danger" role="alert" className="text-left">
           {error}

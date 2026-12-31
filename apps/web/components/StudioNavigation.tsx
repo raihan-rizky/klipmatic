@@ -2,16 +2,16 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
-import { Menu, X, UserRound } from 'lucide-react'
+import { History, KeyRound, Menu, Scissors, UserRound, X } from 'lucide-react'
 import styles from './studioNavigation.module.css'
 
 const links = [
-  { href: '/#cara-buat-video', label: 'Cara buat video', section: true },
-  { href: '/#cara-kerja', label: 'Cara potong klip', section: true },
-  { href: '/#gaya', label: 'Pustaka gaya', section: true },
-  { href: '/#how-to-use', label: 'How To Use', section: true },
-  { href: '/editor', label: 'Buat dari prompt' }, { href: '/#url-video', label: 'Cari klip' },
-  { href: '/projects', label: 'Riwayat' }, { href: '/settings/keys', label: 'API Key' },
+  { href: '/#url-video', label: 'Klip AI', icon: Scissors },
+  { href: '/editor', label: 'Buat dari prompt' },
+  { href: '/#gaya', label: 'Pustaka gaya' },
+  { href: '/#how-to-use', label: 'Cara kerja' },
+  { href: '/projects', label: 'Riwayat', icon: History },
+  { href: '/settings/keys', label: 'API Key', icon: KeyRound },
 ]
 
 export function StudioNavigation() {
@@ -40,9 +40,12 @@ export function StudioNavigation() {
     <button type="button" ref={toggle} className={styles.toggle} aria-expanded={open} aria-controls="studio-links"
       onClick={() => setOpen(!open)}>{open ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />} Menu</button>
     <div className={styles.links} id="studio-links" data-open={open}>
-      {links.map(link => <a key={link.href} href={link.href} data-section={link.section}
-        aria-current={link.href === path ? 'page' : undefined}
-        onClick={() => setOpen(false)}>{link.label}</a>)}
+      {links.map(({ href, label, icon: Icon }) => {
+        const current = href === '/#url-video' ? path === '/' : href === path
+        return <a key={href} href={href} aria-current={current ? 'page' : undefined} onClick={() => setOpen(false)}>
+          {Icon && <Icon aria-hidden="true" />}{label}
+        </a>
+      })}
       <a href="/login" className={styles.account} aria-label="Akun" onClick={() => setOpen(false)}>
         <UserRound aria-hidden="true" /><span>Akun</span>
       </a>
