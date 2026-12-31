@@ -164,11 +164,11 @@ test('timeline ruler seeks and zooms on the same scale as the clips', async () =
   const clip = screen.getByRole('button', { name: 'Video, 30.0 detik' })
   const playhead = screen.getByLabelText('Playhead 10.0 detik')
   expect(clip.parentElement).toHaveStyle({ width: '1080px' })
-  expect(playhead.style.left).toContain('360px')
+  expect(playhead.style.marginLeft).toBe('360px')
 
   await userEvent.click(screen.getByRole('button', { name: 'Perbesar timeline' }))
   expect(clip.parentElement).toHaveStyle({ width: '1440px' })
-  expect(playhead.style.left).toContain('480px')
+  expect(playhead.style.marginLeft).toBe('480px')
 
   await userEvent.click(screen.getByRole('button', { name: 'Perkecil timeline' }))
   expect(clip.parentElement).toHaveStyle({ width: '1080px' })
