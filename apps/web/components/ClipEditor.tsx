@@ -11,26 +11,42 @@ import {
 } from 'react'
 import {
   applyTimelineCommand,
+  clipKeyTime,
+  mapWordsToTimeline,
+  normalizedCutRanges,
+  recommendClipStyle,
+  sampleClipTransform,
+  timeAfterCuts,
+  timelineAssetDuration,
   type ClipStyle,
+  type ClipVideoLookId,
   type TimelineCommand,
   type TimelineContext,
+  type EditSpecV3,
+  type TimeRange,
   type VisualTransform,
 } from '@klipmatic/engine'
 import { StatePanel } from '@/components/StatePanel'
 import { Button } from '@/components/ui/button'
 import { CaptionControls } from '@/components/editor/CaptionControls'
+import { ClipAnalysisPanel, clipTranscriptRows } from '@/components/editor/ClipAnalysisPanel'
+import { AssetInspector } from '@/components/editor/AssetInspector'
+import { PauseReviewPanel } from '@/components/editor/PauseReviewPanel'
+import { usePauseReview } from '@/components/editor/usePauseReview'
 import { ClipStylePanel } from '@/components/editor/ClipStylePanel'
 import { ClipTimelineLayerActions } from '@/components/editor/ClipTimelineLayerActions'
 import { CropControls } from '@/components/editor/CropControls'
 import { EditorHeader } from '@/components/editor/EditorHeader'
 import { EditorToasts } from '@/components/editor/EditorToasts'
 import { EditorWorkspace } from '@/components/editor/EditorWorkspace'
+import workspace from '@/components/editor/clipWorkspace.module.css'
 import {
   createEditorHistory,
   editorHistoryReducer,
 } from '@/components/editor/editorHistory'
 import { editorViewState } from '@/components/editor/editorViewState'
 import { LayerInspector } from '@/components/editor/LayerInspector'
+import { TrackOrderControls } from '@/components/editor/TrackOrderControls'
 import { SceneSourcePicker, type ScenePin } from '@/components/editor/SceneSourcePicker'
 import { useScenePlacementEditor } from '@/components/editor/ScenePlacementEditor'
 import { sceneMediaAssets } from '@/lib/scenePlacementMedia'
@@ -52,7 +68,7 @@ import { useGlobalShortcuts } from '@/components/editor/useGlobalShortcuts'
 import { useEditorAutosave } from '@/components/editor/useEditorAutosave'
 import { useToasts } from '@/components/editor/useToasts'
 import type { ClipEditorPayload } from '@/lib/clipTypes'
-import type { ClipLayerCommand } from '@/lib/clipTimelineLayers'
+import { CLIP_LAYER_TRACK_PREFIX, createClipLayerCommand, type ClipLayerCommand } from '@/lib/clipTimelineLayers'
 import { createPreviewClip } from '@/lib/candidatePreviewClient'
 import { BUILTIN_MEDIA, getBuiltInAsset } from '@/lib/builtinMedia'
 import { browserExportSupport, exportClipMp4 } from '@/lib/browserExport'
@@ -195,7 +211,7 @@ function ClipEditorSession({ clipId, ownerId, generationEnabled = false, exportM
   }
   return (
     <ReadyClipEditor clipId={clipId} ownerId={ownerId} payload={payload!} mediaUrl={payload!.segment.url!}
-      exportPaused={exportMode === 'paused'}
+      exportPaused={exportMode === 'paused'} generationEnabled={generationEnabled}
       promptPanel={promptPanel ?? (ownerId && payload?.clip.originRevisionId
         ? <SavedEditorPrompt key={payload.clip.projectId} projectId={payload.clip.projectId} ownerId={ownerId} enabled={generationEnabled} exportMode={exportMode} />
         : undefined)} />
@@ -208,6 +224,7 @@ function ReadyClipEditor({
   payload,
   mediaUrl,
   exportPaused,
+  generationEnabled,
   promptPanel,
 }: {
   clipId: string
@@ -215,6 +232,7 @@ function ReadyClipEditor({
   payload: ClipEditorPayload
   mediaUrl: string
   exportPaused: boolean
+  generationEnabled: boolean
   promptPanel?: ReactNode
 }) {
   const [history, historyDispatch] = useReducer(
@@ -296,7 +314,21 @@ function ReadyClipEditor({
   const [playhead, setPlayhead] = useState(() =>
     Math.min(10, payload.clip.editSpec.timeline.duration / 2),
   )
+  const [inspectorTab, setInspectorTab] = useState<'layer' | 'caption' | 'style'>('layer')
+  const [positioningScene, setPositioningScene] = useState<string | null>(null)
   const [playing, setPlaying] = useState(false)
+  const [rangePreview, setRangePreview] = useState<{ end: number; spec: EditSpecV3 } | null>(null)
+  useEffect(() => { if (!playing) setRangePreview(null) }, [playing])
+  function seekPaused(time: number) {
+    setRangePreview(null)
+    setPlaying(false)
+    setPlayhead(time)
+  }
+  function auditionRange(range: TimeRange) {
+    setRangePreview({ end: range.end, spec: history.present })
+    setPlayhead(range.start)
+    setPlaying(true)
+  }
   const [auditionStyle, setAuditionStyle] = useState<ClipStyle | null | undefined>()
   const preAuditionPlayhead = useRef<number | null>(null)
   const { toasts, showToast, dismissToast } = useToasts()
@@ -331,7 +363,7 @@ function ReadyClipEditor({
   const [transitionDragActive, setTransitionDragActive] = useState(false)
   const transportRef = useRef<TimelineTransport | null>(null)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
-  const primaryVideoRef = useRef<HTMLVideoElement | null>(null)
+  const [primaryVideo, setPrimaryVideo] = useState<HTMLVideoElement | null>(null)
   const candidateAssetId = (payload.assets.find((asset) => asset.url === mediaUrl) ?? payload.assets[0]!).id
   const assetsRef = useRef(assets)
   assetsRef.current = assets
@@ -365,6 +397,10 @@ function ReadyClipEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assetMetaKey, candidateAssetId, payload.clip.durationSec, payload.clip.id])
   const placedMedia = useMemo(()=>sceneMediaAssets(clipId,history.present.timeline.scenePlacements),[clipId,history.present.timeline.scenePlacements])
+  function sourceDuration(assetId: string) {
+    return history.present.timeline.scenePlacements?.[assetId]?.document.output.duration
+      ?? timelineAssetDuration(timelineContext.assets[assetId], timelineContext.candidateDuration)
+  }
   const assetNames = useMemo(() => Object.fromEntries([
     ...BUILTIN_MEDIA.map((asset) => [asset.id, asset.name] as const),
     ...[...assets,...placedMedia].map((asset) => [asset.id, asset.name] as const),
@@ -523,6 +559,15 @@ function ReadyClipEditor({
       const continueEdit = Boolean(session && typing.current?.key===session && typing.current.spec===history.present)
       typing.current = session ? {key:session,spec:next} : null
       historyDispatch({ type: 'push', spec: next, continueEdit })
+      if (command.type === 'removeTimeRanges') {
+        const cuts = normalizedCutRanges(command.ranges, history.present.timeline.duration, history.present.output.frameRate)
+        setPlaying(false)
+        setRangePreview(null)
+        setPlayhead(time => Math.min(next.timeline.duration, timeAfterCuts(time, cuts)))
+        if (selected?.kind === 'clip' && !next.timeline.tracks.some(track => track.clips.some(clip => clip.id === selected.clipId))) {
+          setSelected(null)
+        }
+      }
       if (
         (command.type === 'deleteClip' || command.type === 'deleteTrack') &&
         (selected?.kind === 'track' || selected?.kind === 'clip') &&
@@ -549,26 +594,54 @@ function ReadyClipEditor({
     context: timelineContext,
     time: playhead,
     locked: editingLocked,
-    select: setSelected,
+    select: value => { setInspectorTab('layer'); setSelected(value) },
     seek: setPlayhead,
     pause: () => setPlaying(false),
     commit: dispatchCommand,
     endEdit: () => { typing.current = null },
     report: setError,
   })
+
+  function cutRanges(ranges: TimeRange[]) {
+    if (editingLocked) return false
+    const spec = history.present
+    const cuts = normalizedCutRanges(ranges, spec.timeline.duration, spec.output.frameRate)
+    if (!cuts.length) return false
+    const locked = spec.timeline.tracks.find(track => track.locked && track.clips.some(clip =>
+      clip.timelineStart + clip.sourceOut - clip.sourceIn > cuts[0]!.start + 1e-8))
+    if (locked) {
+      showToast('Buka kunci track ' + locked.name + ' untuk memotong bagian ini.', 'warning')
+      return false
+    }
+    if (!dispatchCommand({ type: 'removeTimeRanges', ranges: cuts })) {
+      showToast('Potongan harus menyisakan video utama dan muat dalam batas klip per track.', 'warning')
+      return false
+    }
+    const seconds = cuts.reduce((sum, range) => sum + range.end - range.start, 0)
+    showToast(seconds.toFixed(2) + ' dtk dipotong.', 'success')
+    return true
+  }
   const previewScenes = useMemo(
     () => sceneMediaAssets(clipId, sceneEditor.previewSpec.timeline.scenePlacements),
     [clipId, sceneEditor.previewSpec.timeline.scenePlacements],
   )
 
-  function insertTimelineLayer(command: ClipLayerCommand) {
+  function insertTimelineLayer(command: ClipLayerCommand, focus = true) {
     if (!dispatchCommand(command)) return false
     if (command.type === 'insertAsset') {
       const builtIn = getBuiltInAsset(command.assetId)
       if (builtIn) setAssets(current => current.some(asset => asset.id === builtIn.id) ? current : [...current, builtIn])
     }
-    sceneEditor.cancel()
-    setSelected({ kind: 'clip', trackId: command.trackId, clipId: command.clipId })
+    if (!focus) {
+      showToast('Layer dari prompt ditambahkan ke timeline.', 'success')
+      return true
+    }
+    const spot = { trackId: command.trackId, clipId: command.clipId }
+    if (command.type === 'insertScenePlacement') sceneEditor.openPlaced(spot, command.placement.document)
+    else sceneEditor.cancel()
+    setInspectorTab('layer')
+    setSelected({ kind: 'clip', ...spot })
+    setPlayhead(command.timelineStart)
     setPlaying(false)
     return true
   }
@@ -598,6 +671,7 @@ function ReadyClipEditor({
       linkedAudio: { trackId: audioTrackId, trackName: 'Media audio', clipId: occurrenceId + ':audio' },
     })
     sceneEditor.cancel()
+    setInspectorTab('layer')
     setSelected({ kind: 'clip', trackId, clipId: occurrenceId })
     setPlaying(false)
     showToast(name)
@@ -608,6 +682,7 @@ function ReadyClipEditor({
   const shortcuts = useMemo(() => ({
     onTogglePlay: () => setPlaying((value) => !value),
     onSplit: () => transportRef.current?.split(),
+    onMarker: () => transportRef.current?.marker?.(),
     onDeleteSelected: () => transportRef.current?.remove(),
     onUndo: () => historyDispatch({ type: 'undo' }),
     onRedo: () => historyDispatch({ type: 'redo' }),
@@ -662,46 +737,48 @@ function ReadyClipEditor({
         : {}),
     })
     setSelected({ kind: 'clip', trackId, clipId })
+    setInspectorTab('layer')
     setPlaying(false)
   }, [assets, dispatchCommand, playhead, showToast])
 
+  const captionTracks = history.present.timeline.tracks.filter(track => track.type === 'caption')
+  const captionLocked = captionTracks.length > 0 && captionTracks.every(track => track.locked)
   const canvasSelection = useMemo<CanvasSelection | null>(() => {
-    if (selected?.kind !== 'clip') {
-      return history.present.captions.enabled
-        ? {
-            kind: 'caption',
-            positionX: history.present.captions.positionX,
-            positionY: history.present.captions.positionY,
-          }
-        : null
+    if (editingLocked || playing || inspectorTab === 'style') return null
+    if (inspectorTab === 'caption') {
+      return history.present.captions.enabled && !captionLocked && payload.words.length > 0 ? {
+        kind: 'caption',
+        positionX: history.present.captions.positionX,
+        positionY: history.present.captions.positionY,
+      } : null
     }
+    if (selected?.kind !== 'clip' && selected?.kind !== 'track') return null
     const track = history.present.timeline.tracks.find(
       (item) => item.id === selected.trackId,
     )
-    const clip = track?.clips.find((item) => item.id === selected.clipId)
+    const clip = selected.kind === 'clip'
+      ? track?.clips.find(item => item.id === selected.clipId)
+      : track?.clips.length === 1 ? track.clips[0] : undefined
     if (
       track?.type === 'video' &&
-      (track.id !== history.present.timeline.primaryTrackId || clip?.fit === 'contain') &&
-      clip?.transform
+      !track.locked && !track.hidden && clip?.transform &&
+      playhead >= clip.timelineStart && playhead < clip.timelineStart + clip.sourceOut - clip.sourceIn
     ) {
       const asset = [...assets,...placedMedia].find((item) => item.id === clip.assetId)
       return {
         kind: 'asset',
         trackId: track.id,
         clipId: clip.id,
-        transform: clip.transform,
+        transform: track.id === history.present.timeline.primaryTrackId && !clip.fit
+          ? { x: 0, y: 0, width: 1, height: 1 } : sampleClipTransform(clip, clip.sourceIn + playhead - clip.timelineStart)!,
         aspectRatio:
-          asset?.width && asset.height ? asset.width / asset.height : 1,
+          clip.mask === 'circle' ? 1 : track.id === history.present.timeline.primaryTrackId && clip.fit !== 'contain'
+            ? history.present.output.width / history.present.output.height
+            : asset?.width && asset.height ? asset.width / asset.height : 1,
       }
     }
-    return history.present.captions.enabled
-      ? {
-          kind: 'caption',
-          positionX: history.present.captions.positionX,
-          positionY: history.present.captions.positionY,
-        }
-      : null
-  }, [assets, placedMedia, history.present, selected])
+    return null
+  }, [assets, placedMedia, captionLocked, editingLocked, history.present, inspectorTab, payload.words.length, playing, playhead, selected])
 
   const commitCanvasSelection = useCallback((commit: CanvasSelectionCommit) => {
     if (commit.kind === 'caption') {
@@ -714,16 +791,18 @@ function ReadyClipEditor({
       })
       return
     }
+    const clip = history.present.timeline.tracks.find(track => track.id === commit.trackId)?.clips.find(item => item.id === commit.clipId)
     dispatchCommand({
       type: 'updateVisualTransform',
       trackId: commit.trackId,
       clipId: commit.clipId,
       transform: commit.transform,
+      ...(clip?.keyframes?.length ? { sourceTime: clipKeyTime(clip, playhead, frameRate) } : {}),
     })
-  }, [dispatchCommand])
+  }, [dispatchCommand, frameRate, history.present, playhead])
 
   async function autoFocus(): Promise<void> {
-    const video = primaryVideoRef.current
+    const video = primaryVideo
     if (!video) {
       showToast('Preview belum siap. Coba lagi setelah frame video muncul.', 'warning')
       return
@@ -846,13 +925,33 @@ function ReadyClipEditor({
 
   const support = browserExportSupport(history.present)
   const auditioning = auditionStyle !== undefined
-  const styleSuggestion = payload.clip.styleSuggestion
+  const styleSuggestion = payload.clip.styleSuggestion ?? (payload.clip.originRevisionId ? undefined : {
+    presetId: recommendClipStyle(payload.clip.title, payload.analysis?.hook ?? ''),
+    hook: payload.analysis?.hook ?? '',
+  })
+
+  function insertLookGraphic(lookId: ClipVideoLookId) {
+    const spec = history.present
+    const rows = clipTranscriptRows(spec, spec.captions.transcript ?? payload.words)
+    const row = rows.find(item => item.start <= playhead && item.end > playhead)
+    try {
+      insertTimelineLayer(createClipLayerCommand(spec, playhead, {
+        kind: 'look-graphic', lookId, text: row?.text || payload.clip.title,
+      }, crypto.randomUUID()))
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : 'Kartu belum bisa disisipkan.', 'warning')
+    }
+  }
 
   function previewClipStyle(style: ClipStyle | null) {
     if (preAuditionPlayhead.current === null) {
       preAuditionPlayhead.current = playhead
       setPlaying(false)
-      setPlayhead(0)
+      if (!style?.lookId) {
+        const words = mapWordsToTimeline(payload.words, history.present)
+        const word = words.find(word => word.start <= playhead && playhead < word.end) ?? words[0]
+        setPlayhead(word ? word.start + (word.end - word.start) * 0.45 : 0)
+      } else if (playhead >= history.present.timeline.duration) setPlayhead(0)
     }
     setAuditionStyle(style)
   }
@@ -890,6 +989,7 @@ function ReadyClipEditor({
     [previewAssetsKey, mediaUrl, candidateAssetId, previewScenes],
   )
   const expiringAssets = useMemo(() => uploadedAssets.filter((asset) => asset.expiresSoon), [uploadedAssets])
+  const pauseReview = usePauseReview(history.present, previewAssets)
   const expiredAssets = useMemo(() => uploadedAssets.filter((asset) => asset.status === 'expired'), [uploadedAssets])
   const currentExpiredMediaError = expiredAssets.length > 0
     ? `Media kedaluwarsa: ${expiredAssets.map((asset) => asset.name).join(', ')}. Gunakan Ganti di Media Library untuk memulihkan clip terkait.`
@@ -914,15 +1014,38 @@ function ReadyClipEditor({
   const showGeneralControls = !selected || selected.kind === 'track' || selected.kind === 'clip'
   const selectedTrack = selected?.kind === 'track' || selected?.kind === 'clip'
     ? history.present.timeline.tracks.find(track => track.id === selected.trackId) : undefined
-  const inspector = (
+  const positioningPlacement = !!sceneEditor.clip && positioningScene === sceneEditor.clip.id && !sceneEditor.timeline.childSelected
+  const layerInspector = sceneEditor.inspector && sceneEditor.track ? <>
+    <div className={workspace.sceneOrder}>
+      <TrackOrderControls tracks={history.present.timeline.tracks} track={sceneEditor.track}
+        locked={editingLocked} onCommand={dispatchCommand} />
+    </div>
+    {sceneEditor.clip && <details className={workspace.scenePlacementControls} key={sceneEditor.clip.id} open={positioningPlacement}
+      onToggle={event => {
+        if (event.currentTarget.open) sceneEditor.selectParent()
+        setPositioningScene(event.currentTarget.open ? sceneEditor.clip!.id : null)
+      }}>
+      <summary>Posisi adegan dan keyframe</summary>
+      <fieldset disabled={editingLocked || sceneEditor.track.locked}>
+        <AssetInspector clip={sceneEditor.clip} trackId={sceneEditor.track.id} onCommand={dispatchCommand}
+          playhead={playhead} onSeek={seekPaused} frameRate={frameRate} output={history.present.output}
+          source={history.present.timeline.scenePlacements?.[sceneEditor.clip.assetId]?.document.output}
+          primary={sceneEditor.track.id === history.present.timeline.primaryTrackId} />
+      </fieldset>
+    </details>}
+    {sceneEditor.inspector}
+  </> : (
     <div className="divide-y divide-border">
       {selected?.kind==='clip' && sceneEditor.canOpen(selected) && !sceneEditor.isOpen && <Button type="button" disabled={sceneEditor.loading}
         onClick={()=>void sceneEditor.enter(selected)}>{sceneEditor.loading?'Opening scene…':'Edit scene'}</Button>}
       <LayerInspector
         spec={history.present}
+        playhead={playhead} onSeek={seekPaused}
         selected={selected}
         onCommand={dispatchCommand}
         assetNames={assetNames}
+        assetSizes={timelineContext.assets}
+        sourceDuration={sourceDuration}
         readOnly={editingLocked}
         onSelectFirstClip={selectFirstClip}
       />
@@ -935,11 +1058,52 @@ function ReadyClipEditor({
           trackingPending={trackingPending}
         />
       </div> : null}
-      {showGeneralControls && (!selectedTrack || selectedTrack.type === 'caption') && !payload.clip.originRevisionId ? <div className="p-4">
-        <CaptionControls spec={history.present} onCommand={dispatchCommand} />
-      </div> : null}
     </div>
   )
+  const canEditCaptions = !payload.clip.originRevisionId
+  const inspector = <>
+    <div className={workspace.inspectorTabs} role="group" aria-label="Pengaturan klip">
+      <button type="button" aria-pressed={inspectorTab === 'layer'} onClick={() => setInspectorTab('layer')}>Layer</button>
+      {canEditCaptions && <button type="button" aria-pressed={inspectorTab === 'caption'} onClick={() => setInspectorTab('caption')}>Caption</button>}
+      {styleSuggestion && <button type="button" aria-pressed={inspectorTab === 'style'} onClick={() => setInspectorTab('style')}>Gaya</button>}
+    </div>
+    {inspectorTab === 'layer' && layerInspector}
+    {inspectorTab === 'caption' && <CaptionControls spec={history.present} onCommand={dispatchCommand}
+      onEndEdit={() => { typing.current = null }} readOnly={editingLocked || captionLocked} />}
+    {styleSuggestion && <div hidden={inspectorTab !== 'style'}>
+      <ClipStylePanel
+        embedded
+        visible={inspectorTab === 'style'}
+        video={primaryVideo}
+        spec={history.present}
+        onInsertGraphic={insertLookGraphic}
+        suggestion={styleSuggestion}
+        applied={history.present.clipStyle}
+        duration={history.present.timeline.duration}
+        auditioning={auditioning}
+        auditionStyle={auditionStyle}
+        disabled={editingLocked || exportPhase !== null}
+        onPreview={previewClipStyle}
+        onCancel={cancelClipStylePreview}
+        onApply={applyClipStyle}
+      />
+    </div>}
+  </>
+
+  function selectTimeline(next: TimelineSelection | null) {
+    if (next?.kind === 'clip' && next.clipId === sceneEditor.clip?.id) {
+      sceneEditor.selectParent()
+      setInspectorTab('layer')
+      setSelected(next)
+      return
+    }
+    sceneEditor.cancel()
+    const track = next?.kind === 'clip' || next?.kind === 'track'
+      ? history.present.timeline.tracks.find(item => item.id === next.trackId) : undefined
+    setInspectorTab(track?.type === 'caption' && canEditCaptions ? 'caption' : 'layer')
+    setSelected(next)
+    if (next?.kind === 'clip' && track?.id.startsWith(CLIP_LAYER_TRACK_PREFIX)) void sceneEditor.enter(next)
+  }
 
   if (appendPending) return <section role={appendWorking ? 'status' : 'alert'} aria-busy={appendWorking} className="mx-auto max-w-lg space-y-4 rounded-lg border border-border bg-surface p-6">
     <h2 className="text-lg font-bold">Tambahkan versi ke timeline</h2>
@@ -955,6 +1119,13 @@ function ReadyClipEditor({
       <ShortcutHelpDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <EditorWorkspace
         promptPanel={promptPanel}
+        inspectorKey={JSON.stringify([inspectorTab, selected])}
+        analysis={(payload.analysis || payload.words.length > 0 || pauseReview.audioTracks.length > 0) && <ClipAnalysisPanel analysis={payload.analysis} spec={history.present}
+          pausePanel={<PauseReviewPanel review={pauseReview} disabled={editingLocked} onCut={cutRanges}
+            onPreview={range => auditionRange({ start: Math.max(0, range.start - .3), end: Math.min(timelineDuration, range.end + .3) })} />}
+          onCut={editingLocked ? undefined : cutRanges} onPreview={auditionRange}
+          onEdit={editingLocked || captionLocked ? undefined : transcript => dispatchCommand({ type: 'updateCaptions', captions: { transcript } })}
+          words={payload.words} playhead={playhead} onSeek={seekPaused} />}
         header={
           <EditorHeader
             title={payload.clip.title}
@@ -1005,19 +1176,18 @@ function ReadyClipEditor({
             </section>)}
             <TimelinePreview
               spec={sceneEditor.previewSpec}
-              sceneSelection={sceneEditor.interaction && sceneEditor.clip && sceneEditor.track ? {interaction:sceneEditor.interaction,clip:sceneEditor.clip,primary:sceneEditor.track.id===history.present.timeline.primaryTrackId} : undefined}
+              sceneSelection={!positioningPlacement && inspectorTab === 'layer' && sceneEditor.interaction && sceneEditor.clip && sceneEditor.track ? {interaction:sceneEditor.interaction,clip:sceneEditor.clip,primary:sceneEditor.track.id===history.present.timeline.primaryTrackId} : undefined}
               sceneOverride={sceneEditor.override}
               assets={previewAssets}
               words={payload.words}
               playhead={playhead}
               playing={playing}
+              auditionEnd={playing && rangePreview?.spec === history.present ? rangePreview.end : undefined}
               auditionStyle={auditionStyle}
               onPlayheadChange={setPlayhead}
               onPlayingChange={setPlaying}
-              onPrimaryVideoChange={(video) => {
-                primaryVideoRef.current = video
-              }}
-              canvasSelection={sceneEditor.isOpen ? null : canvasSelection}
+              onPrimaryVideoChange={setPrimaryVideo}
+              canvasSelection={sceneEditor.isOpen && !positioningPlacement && inspectorTab === 'layer' ? null : canvasSelection}
               onCanvasCommit={commitCanvasSelection}
               onAssetDrop={insertAsset}
               errorBanner={visibleError ? (
@@ -1041,18 +1211,10 @@ function ReadyClipEditor({
                 </div>
               ) : null}
             />
-            {styleSuggestion && (
-              <ClipStylePanel
-                suggestion={styleSuggestion}
-                applied={history.present.clipStyle}
-                duration={history.present.timeline.duration}
-                auditioning={auditioning}
-                disabled={exportPhase !== null}
-                onPreview={previewClipStyle}
-                onCancel={cancelClipStylePreview}
-                onApply={applyClipStyle}
-              />
-            )}
+            {auditioning && <div role="status" className="flex items-center justify-between gap-2 border-t border-border bg-surface px-3 text-xs">
+              <span>Pratinjau gaya</span>
+              <Button type="button" variant="ghost" onClick={cancelClipStylePreview}>Batalkan</Button>
+            </div>}
             <EditorToasts toasts={toasts} onDismiss={dismissToast} />
           </div>
         }
@@ -1102,23 +1264,24 @@ function ReadyClipEditor({
           />
           </div>
         }
-        inspector={sceneEditor.inspector ?? inspector}
+        inspector={inspector}
         timeline={
           <TimelineEditor
-            onEditScene={(trackId,clipId)=>void sceneEditor.enter({trackId,clipId})} sceneRows={sceneEditor.rows}
+            pauses={pauseReview.pauses.filter(pause => pause.selected)}
+            onEditScene={(trackId, clipId) => { setInspectorTab('layer'); void sceneEditor.enter({ trackId, clipId }) }}
+            sceneLayers={sceneEditor.timeline}
+            assets={previewAssets}
             spec={history.present}
-            layerActions={<ClipTimelineLayerActions spec={history.present} playhead={playhead} assets={assets}
-              disabled={editingLocked} onInsert={insertTimelineLayer} />}
+            layerActions={<ClipTimelineLayerActions clipId={clipId} ownerId={ownerId} spec={history.present}
+              playhead={playhead} assets={assets} disabled={editingLocked} generationEnabled={generationEnabled} onInsert={insertTimelineLayer} />}
             assetNames={assetNames}
             readOnly={editingLocked}
             candidateDuration={payload.clip.durationSec}
+            sourceDuration={sourceDuration}
             playhead={playhead}
             selected={selected}
-            onPlayheadChange={time => { setPlaying(false); setPlayhead(time) }}
-            onSelectionChange={next=>{
-              if (next?.kind!=='clip' || next.clipId!==sceneEditor.clip?.id) sceneEditor.cancel()
-              setSelected(next)
-            }}
+            onPlayheadChange={seekPaused}
+            onSelectionChange={selectTimeline}
             onCommand={dispatchCommand}
             canUndo={!editingLocked && history.past.length > 0}
             canRedo={!editingLocked && history.future.length > 0}

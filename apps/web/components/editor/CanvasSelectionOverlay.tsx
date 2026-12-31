@@ -1,7 +1,9 @@
 'use client'
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import type { VisualTransform } from '@klipmatic/engine'
+import { Move } from 'lucide-react'
+import { CAPTION_SAFE_INSET, type VisualTransform } from '@klipmatic/engine'
+import styles from './clipWorkspace.module.css'
 import { moveTransform, resizeTransform, type ResizeCorner } from './canvasGeometry'
 
 type Bounds = { width: number; height: number }
@@ -32,15 +34,19 @@ const round = (value: number) => Math.round(value * 1_000_000) / 1_000_000
 export function CanvasSelectionOverlay({
   selection,
   bounds,
+  captionSize,
   onCommit,
 }: {
   selection: CanvasSelection | null
   bounds?: Bounds
+  captionSize?: Bounds
   onCommit: (commit: CanvasSelectionCommit) => void
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
   const cleanupGesture = useRef<(() => void) | null>(null)
   const [display, setDisplay] = useState(selection)
+  const minX = Math.min(.5, Math.max(.05, CAPTION_SAFE_INSET + (captionSize?.width ?? 0) / 2))
+  const minY = Math.min(.5, Math.max(.05, CAPTION_SAFE_INSET + (captionSize?.height ?? 0) / 2))
 
   useEffect(() => setDisplay(selection), [selection])
   useEffect(() => () => cleanupGesture.current?.(), [])
@@ -49,7 +55,7 @@ export function CanvasSelectionOverlay({
     event: ReactPointerEvent<HTMLElement>,
     mode: 'move' | ResizeCorner,
   ) {
-    if (!display) return
+    if (!display || event.button !== 0) return
     event.preventDefault()
     event.stopPropagation()
     event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -74,14 +80,12 @@ export function CanvasSelectionOverlay({
         current = {
           kind: 'caption',
           positionX: round(clamp(
-            startSelection.positionX + delta.x / gestureBounds.width,
-            0.05,
-            0.95,
+            clamp(startSelection.positionX, minX, 1 - minX) + delta.x / gestureBounds.width,
+            minX, 1 - minX,
           )),
           positionY: round(clamp(
-            startSelection.positionY + delta.y / gestureBounds.height,
-            0.05,
-            0.95,
+            clamp(startSelection.positionY, minY, 1 - minY) + delta.y / gestureBounds.height,
+            minY, 1 - minY,
           )),
         }
       } else {
@@ -124,7 +128,7 @@ export function CanvasSelectionOverlay({
     const cancel = (pointer: PointerEvent) => {
       if (pointer.pointerId !== pointerId) return
       cleanup()
-      commitCurrent()
+      setDisplay(startSelection)
     }
     cleanupGesture.current = cleanup
     window.addEventListener('pointermove', update)
@@ -135,15 +139,35 @@ export function CanvasSelectionOverlay({
   if (!display) return null
 
   if (display.kind === 'caption') {
+    const x = clamp(display.positionX, minX, 1 - minX)
+    const y = clamp(display.positionY, minY, 1 - minY)
     return (
       <div ref={rootRef} className="pointer-events-none absolute inset-0">
         <button
           type="button"
           aria-label="Pindahkan caption"
-          className="pointer-events-auto absolute h-20 w-4/5 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-lg border-2 border-dashed border-primary bg-primary/10 touch-none"
-          style={{ left: `${display.positionX * 100}%`, top: `${display.positionY * 100}%` }}
+          title="Geser caption. Gunakan tombol panah untuk penyesuaian kecil."
+          className={styles.captionHandle}
+          style={{ left: x * 100 + '%', top: y * 100 + '%',
+            width: captionSize ? captionSize.width * 100 + '%' : 44,
+            height: captionSize ? captionSize.height * 100 + '%' : 44 }}
           onPointerDown={(event) => beginGesture(event, 'move')}
-        />
+          onKeyDown={event => {
+            const directions: Record<string, [number, number]> = {
+              ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+            }
+            const direction = directions[event.key]
+            if (!direction) return
+            event.preventDefault()
+            event.stopPropagation()
+            const step = event.shiftKey ? 0.05 : 0.01
+            onCommit({
+              kind: 'caption',
+              positionX: round(clamp(x + direction[0] * step, minX, 1 - minX)),
+              positionY: round(clamp(y + direction[1] * step, minY, 1 - minY)),
+            })
+          }}
+        ><Move size={17} aria-hidden="true" /></button>
       </div>
     )
   }
@@ -156,9 +180,9 @@ export function CanvasSelectionOverlay({
   ] as const
 
   return (
-    <div ref={rootRef} className="pointer-events-none absolute inset-0">
+    <div ref={rootRef} className="pointer-events-none absolute inset-0 overflow-hidden">
       <div
-        className="pointer-events-auto absolute cursor-move border-2 border-primary bg-primary/5 touch-none"
+        className="pointer-events-auto absolute cursor-move border border-primary touch-none"
         style={{
           left: `${display.transform.x * 100}%`,
           top: `${display.transform.y * 100}%`,
@@ -173,7 +197,7 @@ export function CanvasSelectionOverlay({
             key={corner}
             type="button"
             aria-label={`Resize dari ${label}`}
-            className={`absolute size-11 rounded-full border-2 border-white bg-primary shadow-lg touch-none ${position}`}
+            className={`absolute grid size-11 place-items-center touch-none after:size-2 after:border after:border-black after:bg-primary focus-visible:outline-2 ${position}`}
             onPointerDown={(event) => beginGesture(event, corner)}
           />
         ))}

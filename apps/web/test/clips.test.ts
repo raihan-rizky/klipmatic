@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import type postgres from 'postgres'
 import { createClipStyle, DEFAULT_EDIT_SPEC } from '@klipmatic/engine'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
 import { ClipEditConflictError, ClipEditVersionError } from '../lib/clipEditWrites'
+import { getLayerScene, startClipLayerPrompt } from '../lib/hyperframes/layers'
+import { listHistory } from '../lib/historyQueries'
 
 const r2 = vi.hoisted(() => ({
   signed: vi.fn(async (key: string) => `https://media.test/${key}`),
@@ -105,11 +108,31 @@ test('klik berulang memakai draft dan job aktif yang sama', async () => {
 
 test('loads a candidate editing style recommendation for the owner', async () => {
   const candidateClip = await createClipFromCandidate(sql, alice, candidateId)
-  const { clip } = await loadClipEditor(sql, alice, candidateClip.clipId)
+  const { clip, analysis } = await loadClipEditor(sql, alice, candidateClip.clipId)
   expect(clip.styleSuggestion).toEqual({
     presetId: 'word-wipe',
     hook: 'Begini cara membuat klip',
   })
+  expect(analysis).toMatchObject({ startSec: 10, endSec: 80, score: 0.9, hook: clip.styleSuggestion!.hook })
+})
+
+test('queues one editable overlay per prompt and keeps worker drafts out of clip history', async () => {
+  const input = { requestKey: randomUUID(), kind: 'text', prompt: 'Judul pembuka di bagian atas' }
+  await expect(startClipLayerPrompt(sql, bob, clipId, input, 15)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  const [first, repeated] = await Promise.all([
+    startClipLayerPrompt(sql, alice, clipId, input, 15),
+    startClipLayerPrompt(sql, alice, clipId, input, 15),
+  ])
+  expect(repeated).toEqual(first)
+  expect((await getLayerScene(sql, alice, first.projectId, first.revisionId)).pending).toMatchObject([
+    { id: first.layerId, kind: 'text', start: 0, end: 150, status: 'pending' },
+  ])
+  expect(await sql`select type from jobs where project_id = ${first.projectId}`).toEqual([{ type: 'hyperframes_layers' }])
+  await sql`update hyperframe_layer_runs set status = 'done' where revision_id = ${first.revisionId}`
+  const second = await startClipLayerPrompt(sql, alice, clipId, { ...input, requestKey: randomUUID(), kind: 'shape' }, 15)
+  expect(second.projectId).toBe(first.projectId)
+  expect(second.revisionId).not.toBe(first.revisionId)
+  expect((await listHistory(sql, alice, 'semua')).items.some(item => item.projectId === first.projectId)).toBe(false)
 })
 
 test('parallel create requests reuse one clip and active job', async () => {

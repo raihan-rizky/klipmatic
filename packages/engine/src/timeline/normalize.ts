@@ -12,6 +12,9 @@ import type {
   TimelineClipV2,
   TimelineContext,
   TimelineContextV2,
+  TimelineMarker,
+  TransformKeyframe,
+  VisualTransform,
   TimelineTrack,
   TrackType,
 } from './types'
@@ -165,7 +168,7 @@ function isVersionThree(input: unknown): boolean {
   return record(input).version === 3
 }
 
-function normalizeTransform(value: unknown): TimelineClip['transform'] {
+function normalizeTransform(value: unknown): VisualTransform {
   const transform = record(value)
   return {
     x: clamp(finite(transform.x, 0), -1, 1),
@@ -173,6 +176,28 @@ function normalizeTransform(value: unknown): TimelineClip['transform'] {
     width: clamp(finite(transform.width, 1), 0.05, 2),
     height: clamp(finite(transform.height, 1), 0.05, 2),
   }
+}
+
+function readKeys(value: unknown, duration: number): TransformKeyframe[] {
+  if (!Array.isArray(value)) return []
+  const keys = new Map<number, VisualTransform>()
+  for (const entry of value) {
+    const { sourceTime, transform } = record(entry)
+    if (typeof sourceTime === 'number' && Number.isFinite(sourceTime) && transform && typeof transform === 'object') {
+      keys.set(clamp(sourceTime, 0, duration), normalizeTransform(transform))
+    }
+  }
+  return [...keys].sort(([left], [right]) => left - right).map(([sourceTime, transform]) => ({ sourceTime, transform }))
+}
+
+function readMarkers(value: unknown, duration: number): TimelineMarker[] {
+  if (!Array.isArray(value)) return []
+  const used = new Set<string>()
+  return value.flatMap(entry => {
+    const { id, time, name } = record(entry)
+    if (typeof time !== 'number' || !Number.isFinite(time) || typeof name !== 'string' || !name.trim()) return []
+    return [{ id: safeId(id, 'marker-' + (used.size + 1), used), time: clamp(time, 0, duration), name: name.trim().slice(0, 80) }]
+  }).sort((a, b) => a.time - b.time)
 }
 
 function safeV3Context(context: TimelineContext): TimelineContext {
@@ -196,12 +221,12 @@ function safeV3Context(context: TimelineContext): TimelineContext {
   return { sourceId, candidateDuration, candidateAssetId, assets }
 }
 
-function assetDuration(
-  asset: TimelineAssetContext,
-  context: TimelineContext,
+export function timelineAssetDuration(
+  asset: TimelineAssetContext | undefined,
+  fallback: number,
 ): number {
-  if (asset.mediaType === 'image') return 5
-  return Math.max(1 / 30, finite(asset.duration, context.candidateDuration))
+  if (asset?.mediaType === 'image') return 5
+  return Math.max(1 / 30, finite(asset?.duration, fallback))
 }
 
 function assetAllowedOnTrack(
@@ -234,14 +259,15 @@ function normalizeClipsV3(
         : ''
     const asset = context.assets[assetId]
     if (!asset || !assetAllowedOnTrack(asset, trackType)) return []
-    const maximumDuration = assetDuration(asset, context)
+    const maximumDuration = timelineAssetDuration(asset, context.candidateDuration)
     const sourceIn = clamp(finite(clip.sourceIn, 0), 0, maximumDuration)
     const sourceOut = clamp(
       finite(clip.sourceOut, maximumDuration),
       0,
       maximumDuration,
     )
-    if (sourceOut - sourceIn < minimumDuration) return []
+    if (sourceOut - sourceIn < minimumDuration - 1e-9) return []
+    const keyframes = trackType === 'video' ? readKeys(clip.keyframes, maximumDuration) : []
     const linkGroupId =
       typeof clip.linkGroupId === 'string' && clip.linkGroupId.trim()
         ? clip.linkGroupId.trim().slice(0, 120)
@@ -254,7 +280,9 @@ function normalizeClipsV3(
       sourceIn,
       sourceOut,
       muted: clip.muted === true,
-      ...(trackType === 'video' && clip.fit === 'contain' ? { fit: 'contain' as const } : {}),
+      ...(keyframes.length ? { keyframes } : {}),
+      ...(trackType === 'video' && (clip.mask === 'circle' || clip.mask === 'rounded') ? { mask: clip.mask } : {}),
+      ...(trackType === 'video' && (clip.fit === 'contain' || clip.fit === 'cover') ? { fit: clip.fit } : {}),
       ...(trackType === 'video'
         ? { transform: normalizeTransform(clip.transform) }
         : {}),
@@ -336,6 +364,7 @@ export function normalizeEditSpecV3(
   )
   const styling = normalizeEditSpec(input)
   const rawCaptions = record(root.captions)
+  const transcript = rawCaptions.transcript
   const clipStyle = context.allowClipStyle === false ? undefined : normalizeClipStyle(root.clipStyle)
   const rawReframe = record(root.reframe)
   const reframeAssetId = typeof rawReframe.assetId === 'string' ? rawReframe.assetId : ''
@@ -346,6 +375,7 @@ export function normalizeEditSpecV3(
 
   const used = new Set(tracks.flatMap(track => track.clips.map(clip => clip.assetId)))
   const retained = Object.entries(placements).filter(([id]) => used.has(id))
+  const markers = readMarkers(timeline.markers, duration)
   const normalized: EditSpecV3 = {
     version: 3,
     output: styling.output,
@@ -354,6 +384,10 @@ export function normalizeEditSpecV3(
     ...(clipStyle ? { clipStyle } : {}),
     captions: {
       ...styling.captions,
+      ...(Array.isArray(transcript) && transcript.every(word =>
+        word && typeof word.text === 'string' && word.text.trim() &&
+        Number.isFinite(word.start) && Number.isFinite(word.end) && word.end > word.start,
+      ) ? { transcript: transcript.map(({ text, start, end }) => ({ text: text.trim(), start, end })) } : {}),
       positionX: clamp(finite(rawCaptions.positionX, 0.5), 0.05, 0.95),
       positionY: clamp(
         finite(rawCaptions.positionY, styling.captions.positionY),
@@ -366,6 +400,7 @@ export function normalizeEditSpecV3(
       duration,
       tracks,
       ...(retained.length ? { scenePlacements: Object.fromEntries(retained) } : {}),
+      ...(markers.length ? { markers } : {}),
       transitions: [],
     },
   }

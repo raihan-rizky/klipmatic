@@ -182,13 +182,13 @@ interface InspectorProps {
   onVisibility: (id: string) => void; onEditPending: () => void; onRetry: (runId: string) => void
   onPromptChange: (value: string) => void; onSendPrompt: () => void
   onAcceptSuggestion: (suggestion: LayerSuggestion) => void; onCopySuggestion: (suggestion: LayerSuggestion) => void
-  onImage?: (file: File) => void; busy: boolean; generationEnabled: boolean
+  onImage?: (file: File) => void; busy: boolean; generationEnabled: boolean; openLayout?: boolean
 }
 
 export default function LayerInspector({ scene, layer, group, waiting, images, pending, prompt, suggestion, starterSuggestion, onApplyStarterPrompt, generation,
   generationObservedAt, reconnecting = false, dependencyName, onLayer, onGroup,
   onGroupShift, onEndEdit, onMove, onRemove, onDetach, onSelect, onVisibility, onEditPending, onRetry,
-  onPromptChange, onSendPrompt, onAcceptSuggestion, onCopySuggestion, onImage, busy, generationEnabled }: InspectorProps) {
+  onPromptChange, onSendPrompt, onAcceptSuggestion, onCopySuggestion, onImage, busy, generationEnabled, openLayout }: InspectorProps) {
   const [mode, setMode] = useState<'manual' | 'prompt'>('manual')
   const availability = useBalance()
   const [nameDraft, setNameDraft] = useState<string | null>(null)
@@ -261,6 +261,35 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
   const layerRun = pending.find(candidate => candidate.id === layer?.id)
   const canPrompt = (!!layer || members.some(member => member.kind !== 'sound')) && generationEnabled
   const showingPrompt = canPrompt && mode === 'prompt'
+  const positionFields = <div className={styles.fields}>
+    <Numeric label="X position (%)" min={-200} max={200} value={Math.round(item.x * 100)} commitOnBlur={openLayout}
+      onChange={x => edit({ x: x / 100 })} />
+    <Numeric label="Y position (%)" min={-200} max={200} value={Math.round(item.y * 100)} commitOnBlur={openLayout}
+      onChange={y => edit({ y: y / 100 })} />
+    {layer && <>
+      <Numeric label="Width (%)" min={1} max={200} value={Math.round(layer.width * 100)} commitOnBlur={openLayout}
+        onChange={width => edit({ width: width / 100 })} />
+      <Numeric label="Height (%)" min={1} max={200} value={Math.round(layer.height * 100)} commitOnBlur={openLayout}
+        onChange={height => edit({ height: height / 100 })} />
+    </>}
+    {group && <Numeric label="Scale (%)" min={5} max={400} value={Math.round(group.scale * 100)}
+      onChange={scale => edit({ scale: scale / 100 })} />}
+    <Numeric label="Opacity (%)" min={0} max={100} value={Math.round(item.opacity * 100)}
+      onChange={opacity => edit({ opacity: opacity / 100 })} />
+  </div>
+  const typography = layer?.kind === 'text' && <>
+    <label className={styles.label}>Font<select className={styles.field} value={layer.font}
+      onChange={event => edit({ font: event.target.value })}>
+      {LAYER_FONTS.map(font => <option key={font}>{font}</option>)}
+    </select></label>
+    <div className={styles.fields}>
+      <Numeric label="Size (%)" min={1} max={45} value={Math.round(layer.size * 100)} onChange={size => edit({ size: size / 100 })} />
+      <label className={styles.label}>Alignment<select className={styles.field} value={layer.align}
+        onChange={event => edit({ align: event.target.value as typeof layer.align })}>
+        <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+      </select></label>
+    </div>
+  </>
 
   return <aside id="layer-properties" tabIndex={-1} className={styles.inspector} aria-label="Layer properties">
     <LayerPropertiesHeader kind={layer ? layerNames[layer.kind] : group?.scene ? 'Scene' : 'Style group'} />
@@ -301,10 +330,23 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
             </div>
           </div>)}
       </> : <>
+        {openLayout && (group || (layer?.kind !== 'effect' || layer.effect === 'particles')) && <fieldset className={styles.timingFields}>
+          <legend>Position and size</legend>
+          {positionFields}
+          {layer && <div className={styles.actions}>
+            {([['Top', 0.06], ['Center', 0.5], ['Bottom', 0.94]] as const).map(([label, anchor]) =>
+              <button className={styles.button} type="button" key={label} onClick={() => edit({
+                x: (1 - layer.width) / 2,
+                y: Math.max(0, 1 - layer.height) * anchor,
+              })}>{label}</button>
+            )}
+          </div>}
+        </fieldset>}
         {layer?.kind === 'text' && <label className={styles.label}>On-screen text
           <textarea className={styles.field} rows={3} maxLength={1200} value={layer.text}
             onChange={event => edit({ text: event.target.value }, textSession)} onBlur={() => onEndEdit(textSession)} />
         </label>}
+        {openLayout && typography}
         {layer?.kind === 'text' && <label className={styles.label}>Subtitle animation
           <select className={styles.field} value={layer.subtitleAnimation ?? 'none'} onChange={event => {
             const subtitleAnimation = SUBTITLE_ANIMATIONS.find(value => value === event.target.value)
@@ -354,17 +396,7 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
         <details className={styles.inspectorDetails}>
           <summary>Appearance and layout</summary>
           {nameField}
-          {layer?.kind === 'text' && <>
-            <label className={styles.label}>Font<select className={styles.field} value={layer.font} onChange={event => edit({ font: event.target.value })}>
-              {LAYER_FONTS.map(font => <option key={font}>{font}</option>)}
-            </select></label>
-            <div className={styles.fields}>
-              <Numeric label="Size (%)" min={1} max={45} value={Math.round(layer.size * 100)} onChange={size => edit({ size: size / 100 })} />
-              <label className={styles.label}>Alignment<select className={styles.field} value={layer.align} onChange={event => edit({ align: event.target.value as typeof layer.align })}>
-                <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
-              </select></label>
-            </div>
-          </>}
+          {!openLayout && typography}
           {layer && 'color' in layer && (layer.kind !== 'shape' || (!layer.figure && !layer.model && !layer.painting && !layer.drawing?.every(path => path.color))) &&
             <label className={styles.label}>Color<input className={styles.field} type="color" value={layer.color} onChange={event => edit({ color: event.target.value })} /></label>}
           {layer?.kind === 'shape' && layer.drawing?.map((path, index, paths) => path.color &&
@@ -437,14 +469,7 @@ export default function LayerInspector({ scene, layer, group, waiting, images, p
               max={group.start + limit - Math.max(group.end, ...members.map(member => member.end))} onChange={onGroupShift} />
             {groupPending && <p className={styles.inspectorNote}>You can move the group when its layers finish generating.</p>}
           </>}
-          <div className={styles.fields}>
-            <Numeric label="X position (%)" min={-200} max={200} value={Math.round(item.x * 100)} onChange={x => edit({ x: x / 100 })} />
-            <Numeric label="Y position (%)" min={-200} max={200} value={Math.round(item.y * 100)} onChange={y => edit({ y: y / 100 })} />
-            {layer && <><Numeric label="Width (%)" min={1} max={200} value={Math.round(layer.width * 100)} onChange={width => edit({ width: width / 100 })} />
-              <Numeric label="Height (%)" min={1} max={200} value={Math.round(layer.height * 100)} onChange={height => edit({ height: height / 100 })} /></>}
-            {group && <Numeric label="Scale (%)" min={5} max={400} value={Math.round(group.scale * 100)} onChange={scale => edit({ scale: scale / 100 })} />}
-            <Numeric label="Opacity (%)" min={0} max={100} value={Math.round(item.opacity * 100)} onChange={opacity => edit({ opacity: opacity / 100 })} />
-          </div>
+          {(!openLayout || (layer?.kind === 'effect' && layer.effect !== 'particles')) && positionFields}
           <div className={styles.actions}>
             <button type="button" className={styles.button} onClick={() => onMove(1)}>Move up</button>
             <button type="button" className={styles.button} onClick={() => onMove(-1)}>Move down</button>

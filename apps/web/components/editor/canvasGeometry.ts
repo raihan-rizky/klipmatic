@@ -17,8 +17,8 @@ export function moveTransform(
   const height = Math.max(bounds.height, 1)
   return {
     ...start,
-    x: round(clamp(start.x + delta.x / width, 0, 1 - start.width)),
-    y: round(clamp(start.y + delta.y / height, 0, 1 - start.height)),
+    x: round(clamp(start.x + delta.x / width, Math.min(0, .05 - start.width), .95)),
+    y: round(clamp(start.y + delta.y / height, Math.min(0, .05 - start.height), .95)),
   }
 }
 

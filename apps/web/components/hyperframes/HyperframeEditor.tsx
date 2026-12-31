@@ -127,7 +127,7 @@ export function HyperframeEditor({ ownerId: initialOwner, initialBalance, initia
       state.restore(revision)
     })()} />
   if (clipId) return <BalanceContext.Provider value={availability}>
-    <ClipEditor key={clipId} ownerId={ownerId} clipId={clipId} exportMode={exportMode} promptPanel={panel} />
+    <ClipEditor key={clipId} ownerId={ownerId} clipId={clipId} exportMode={exportMode} promptPanel={panel} generationEnabled={generationEnabled} />
   </BalanceContext.Provider>
   return <BalanceContext.Provider value={availability}><section aria-label="Video editor" className={`editor-workspace rounded-lg border border-border ${layerStyles.shell}`}>
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">

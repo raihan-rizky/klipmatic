@@ -14,6 +14,31 @@ import type { ResolvedMediaAsset } from '@/lib/clipTypes'
 
 afterEach(cleanup)
 
+test('fits older captions to the video by default and allows a saved opt-out', () => {
+  const spec = makeEditorSpec()
+  const change = vi.fn()
+  const { rerender } = render(<CaptionControls spec={{ ...spec, captions: { ...spec.captions, fitToVideo: undefined } }} onCommand={change} />)
+  const toggle = screen.getByRole('checkbox', { name: /Pas otomatis ke video/ })
+  expect(toggle).toBeChecked()
+  fireEvent.click(toggle)
+  expect(change).toHaveBeenCalledWith({ type: 'updateCaptions', captions: { fitToVideo: false } })
+  rerender(<CaptionControls spec={{ ...spec, captions: { ...spec.captions, fitToVideo: false } }} onCommand={change} readOnly />)
+  expect(toggle).not.toBeChecked()
+  expect(toggle).toBeDisabled()
+})
+
+test('caption background color and opacity can be changed independently', () => {
+  const spec = makeEditorSpec()
+  const change = vi.fn()
+  render(<CaptionControls spec={spec} onCommand={change} />)
+  fireEvent.change(screen.getByLabelText('Warna latar'), { target: { value: '#778833' } })
+  expect(change.mock.lastCall?.[0].captions.backgroundColor.toLowerCase()).toBe('#778833b3')
+  const opacity = screen.getByLabelText('Opasitas latar (%)')
+  fireEvent.change(opacity, { target: { value: '0' } })
+  fireEvent.blur(opacity)
+  expect(change.mock.lastCall?.[0].captions.backgroundColor).toBe('#00000000')
+})
+
 test('crop panel exposes manual and face focus controls', () => {
   render(
     <CropControls
@@ -45,13 +70,13 @@ test('following a saved face path keeps the manual focus available after switchi
   expect(screen.getByLabelText('Fokus horizontal')).toHaveValue(String(spec.crop.focusX))
 })
 
-test('caption panel can disable karaoke captions', async () => {
+test('caption panel can disable captions', async () => {
   const user = userEvent.setup()
   const onCommand = vi.fn()
   render(<CaptionControls spec={makeEditorSpec()} onCommand={onCommand} />)
 
   await user.click(
-    screen.getByRole('checkbox', { name: 'Tampilkan caption karaoke' }),
+    screen.getByRole('checkbox', { name: 'Tampilkan caption' }),
   )
 
   expect(onCommand).toHaveBeenCalledWith({
@@ -64,14 +89,25 @@ test('caption panel updates global horizontal position', () => {
   const onCommand = vi.fn()
   render(<CaptionControls spec={makeEditorSpec()} onCommand={onCommand} />)
 
-  fireEvent.change(screen.getByLabelText('Posisi horizontal'), {
-    target: { value: '0.3' },
-  })
+  const x = screen.getByRole('spinbutton', { name: 'X (%)' })
+  fireEvent.change(x, { target: { value: '30' } })
+  fireEvent.blur(x)
 
   expect(onCommand).toHaveBeenCalledWith({
     type: 'updateCaptions',
     captions: { positionX: 0.3 },
   })
+})
+
+test('caption panel changes the font and line limits independently', () => {
+  const onCommand = vi.fn()
+  render(<CaptionControls spec={makeEditorSpec()} onCommand={onCommand} />)
+  fireEvent.change(screen.getByLabelText('Font caption'), { target: { value: '"Playfair Display", Georgia, serif' } })
+  fireEvent.change(screen.getByLabelText('Batas baris'), { target: { value: '3' } })
+  expect(onCommand.mock.calls).toEqual([
+    [{ type: 'updateCaptions', captions: { fontFamily: '"Playfair Display", Georgia, serif' } }],
+    [{ type: 'updateCaptions', captions: { wrap: { width: 0.88, lines: 3 } } }],
+  ])
 })
 
 test('asset inspector edits transform and clip mute', async () => {
@@ -92,7 +128,9 @@ test('asset inspector edits transform and clip mute', async () => {
     />,
   )
 
-  fireEvent.change(screen.getByLabelText('Posisi X'), { target: { value: '0.3' } })
+  const x = screen.getByLabelText('Posisi X (%)')
+  fireEvent.change(x, { target: { value: '30' } })
+  fireEvent.blur(x)
   expect(onCommand).toHaveBeenCalledWith({
     type: 'updateVisualTransform',
     trackId: 'overlay-track',

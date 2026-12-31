@@ -51,6 +51,7 @@ function ToolButton({
 export function TimelineToolbar({
   playing,
   canEdit,
+  canDelete = canEdit,
   canUndo,
   canRedo,
   fitted,
@@ -64,6 +65,7 @@ export function TimelineToolbar({
   onFit,
   onShowShortcuts,
 }: {
+  canDelete?: boolean
   playing: boolean
   canEdit: boolean
   canUndo: boolean
@@ -89,7 +91,7 @@ export function TimelineToolbar({
           <Scissors className="size-4" />
           <span className="hidden sm:inline">Split</span>
         </ToolButton>
-        <ToolButton label="Hapus" keys="Del" size="sm" className="min-h-11 min-w-11" variant="ghost" aria-label="Hapus" disabled={!canEdit} onClick={onDelete}>
+        <ToolButton label="Hapus" keys="Del" size="sm" className="min-h-11 min-w-11" variant="ghost" aria-label="Hapus" disabled={!canDelete} onClick={onDelete}>
           <Trash2 className="size-4" />
           <span className="hidden sm:inline">Hapus</span>
         </ToolButton>
