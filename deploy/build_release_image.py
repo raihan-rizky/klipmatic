@@ -67,6 +67,7 @@ WORKER_FILES = {
         'app/ffmpeg.py',
         'app/handlers/analyze.py',
         'app/handlers/fetch_segments.py',
+        'app/handlers/probe_asset.py',
         'app/handlers/render_previews.py',
         'app/handlers/transcribe.py',
         'app/prompts/highlights_v2.py',
