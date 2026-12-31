@@ -19,6 +19,22 @@ const headline = { ...makeLayer('text', 'headline', 30, 180), name: 'Headline' }
 const later: WaitingLayer = { id: 'caption', kind: 'text', name: 'Caption', status: 'pending', start: 30, end: 210, runId: 'caption-run', before: ['headline'] }
 const preset: LayerGroup = { id: 'preset', name: 'Preset', styleId: 'preset', start: 20, end: 220, presentation: 'grouped', x: 0, y: 0, scale: 1, opacity: 1, hidden: false }
 
+test('inline layers share the host scale, clip source window and zoom without adding a ruler', () => {
+  const scene = { ...createComposition(DEFAULT_OUTPUT), layers: [headline] }
+  const rows = (pixelsPerSecond: number) => <LayerTimeline scene={scene} pending={[]} loading={false}
+    frame={60} selected={headline.id} expanded={new Set()} trim={null} startFrame={30} endFrame={150}
+    inline={{ timelineStart: 8, pixelsPerSecond, snap: true, label: 'Scene layers' }}
+    onSeek={vi.fn()} onSelect={vi.fn()} onExpand={vi.fn()} onVisibility={vi.fn()} onTrimPreview={vi.fn()} onTrim={vi.fn()} onRetry={vi.fn()} />
+  const { rerender } = render(rows(36))
+  const well = () => screen.getByRole('button', { name: 'Select Headline on timeline' }).parentElement!
+  expect(well().style.getPropertyValue('--clip-start')).toBe('288px')
+  expect(well().style.getPropertyValue('--clip-end')).toBe((8 + 120 / scene.output.fps) * 36 + 'px')
+  expect(screen.queryByRole('slider', { name: 'Playhead' })).toBeNull()
+  expect(screen.queryByRole('slider', { name: 'Trim end of Headline' })).toBeNull()
+  rerender(rows(72))
+  expect(well().style.getPropertyValue('--clip-start')).toBe('576px')
+})
+
 test('a returned style suggestion preserves a manual keyframe change after a server round trip', () => {
   const before = makeLayer('shape', 'dial', 0, 90)
   before.keyframes = [[0, 0, 0, 1, 0, 1, 1], [100, .2, 0, 1, 0, 1, 1]]

@@ -1,12 +1,13 @@
 import { currentAppUser } from './auth/currentUser'
 import { sql } from './db'
-import { clipAllowed, privateHeaders, sameOrigin } from './generation/access'
+import { clipAllowed, networkAdmission, policyFailure, privateHeaders, sameOrigin } from './generation/access'
+import { asCreator, type Creator } from './generation/creator'
 import { HyperframeError } from './hyperframes/errors'
 
 export async function sceneResponse(
   request: Request,
-  action: 'manual' | 'preview',
-  run: (owner: string) => Promise<Response>,
+  action: 'manual' | 'preview' | 'generate',
+  run: (owner: string, account: Creator) => Promise<Response>,
 ) {
   try {
     const account = await currentAppUser()
@@ -15,14 +16,16 @@ export async function sceneResponse(
       throw new HyperframeError('ORIGIN_DENIED', 'Use the editor to insert a scene.', 403)
     if (!account.operator && !(await clipAllowed(sql, account.guest, action)))
       throw new HyperframeError('ACTION_PAUSED', 'This editor action is paused.', 403)
-    const result = await run(account.id)
+    if (action === 'generate' && !account.operator && !(await networkAdmission(sql, request, 'networkBurst')))
+      throw new HyperframeError('BURST_LIMIT', 'Terlalu banyak permintaan. Coba lagi dalam satu menit.', 429)
+    const result = await asCreator(account, () => run(account.id, account))
     result.headers.set('Cache-Control', privateHeaders['Cache-Control'])
     return result
   } catch (error) {
     const problem =
       error instanceof HyperframeError
         ? error
-        : new HyperframeError('SCENE_UNAVAILABLE', 'The scene could not be loaded. Try again.', 503)
+        : policyFailure(error) ?? new HyperframeError('SCENE_UNAVAILABLE', 'The scene could not be loaded. Try again.', 503)
     return Response.json(
       { error: { code: problem.code, message: problem.message } },
       { status: problem.status, headers: privateHeaders },

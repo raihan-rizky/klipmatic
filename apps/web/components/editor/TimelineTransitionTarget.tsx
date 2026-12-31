@@ -23,7 +23,8 @@ export function TimelineTransitionTarget({
     <button
       type="button"
       aria-label={ariaLabel}
-      className={`absolute inset-y-0 z-20 w-11 -translate-x-1/2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+      tabIndex={visible ? 0 : -1}
+      className={`absolute top-0 z-20 h-1/2 w-11 -translate-x-1/2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
         visible ? 'cursor-copy' : 'pointer-events-none opacity-0'
       }`}
       style={{ left }}

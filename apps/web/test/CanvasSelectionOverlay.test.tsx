@@ -79,3 +79,12 @@ test('visual selection has four touch-sized resize handles', () => {
     expect(screen.getByLabelText(`Resize dari ${corner}`)).toHaveClass('size-11')
   }
 })
+
+test('moves the fitted caption from its visible edge with the keyboard', () => {
+  const onCommit = vi.fn()
+  render(<CanvasSelectionOverlay selection={{ kind: 'caption', positionX: .95, positionY: .05 }}
+    captionSize={{ width: .8, height: .2 }} bounds={{ width: 400, height: 110 }} onCommit={onCommit} />)
+  const handle = screen.getByLabelText('Pindahkan caption')
+  fireEvent.keyDown(handle, { key: 'ArrowLeft' })
+  expect(onCommit).toHaveBeenCalledWith({ kind: 'caption', positionX: .55, positionY: .14 })
+})

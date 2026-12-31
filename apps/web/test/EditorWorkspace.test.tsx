@@ -289,6 +289,7 @@ test('inserted image starts at playhead and autosaves V3', async () => {
   fireEvent.change(screen.getByLabelText('Posisi playhead'), {
     target: { value: '8' },
   })
+  await userEvent.click(within(screen.getByRole('group', { name: 'Panel kiri' })).getByRole('button', { name: 'Media' }))
   await userEvent.click(screen.getByRole('button', { name: 'Tambahkan logo.png' }))
 
   await waitFor(() => {
@@ -328,6 +329,7 @@ test('built-in sticker inserts with its preset transform and autosaves V3', asyn
 
   render(<ClipEditor clipId="clip-1" />)
   await screen.findByLabelText('Preview video vertikal')
+  await userEvent.click(within(screen.getByRole('group', { name: 'Panel kiri' })).getByRole('button', { name: 'Media' }))
   await userEvent.click(screen.getByRole('tab', { name: 'Stickers' }))
   await userEvent.click(screen.getByRole('button', { name: 'Tambahkan Red arrow' }))
 
@@ -367,6 +369,7 @@ test('built-in sticker reaches the same asset map used by export', async () => {
 
   render(<ClipEditor clipId="clip-1" />)
   await screen.findByLabelText('Preview video vertikal')
+  await userEvent.click(within(screen.getByRole('group', { name: 'Panel kiri' })).getByRole('button', { name: 'Media' }))
   await userEvent.click(screen.getByRole('tab', { name: 'Stickers' }))
   await userEvent.click(screen.getByRole('button', { name: 'Tambahkan Red arrow' }))
   await waitFor(() => {

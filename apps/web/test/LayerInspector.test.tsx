@@ -121,6 +121,22 @@ test('empty state menawarkan aksi cepat', async () => {
   expect(onOpenMedia).toHaveBeenCalledOnce()
 })
 
+test('the video row exposes size and top alignment in canvas percentages', () => {
+  const spec = makeEditorSpec()
+  const onCommand = vi.fn()
+  render(<LayerInspector spec={spec} selected={{ kind: 'track', trackId: spec.timeline.primaryTrackId }}
+    assetSizes={{ 'asset-candidate': { width: 1920, height: 1080 } }} onCommand={onCommand} />)
+  expect(screen.getByRole('spinbutton', { name: 'Lebar (%)' })).toHaveValue(100)
+  fireEvent.click(screen.getByRole('button', { name: 'Paskan video' }))
+  expect(onCommand).toHaveBeenLastCalledWith(expect.objectContaining({
+    fit: 'contain', transform: { x: 0, y: .341796875, width: 1, height: .31640625 },
+  }))
+  fireEvent.click(screen.getByRole('button', { name: 'Atas' }))
+  expect(onCommand).toHaveBeenLastCalledWith(expect.objectContaining({
+    fit: 'contain', transform: { x: 0, y: 0, width: 1, height: .31640625 },
+  }))
+})
+
 test('seleksi track membuka accordion layer settings secara default', () => {
   const spec = makeEditorSpec()
   render(

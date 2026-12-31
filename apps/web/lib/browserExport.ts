@@ -12,7 +12,7 @@ import {
   type TranscriptWord,
 } from '@klipmatic/engine'
 import type { ResolvedMediaAsset } from './clipTypes'
-import { createClipStyleSampler, type ClipStyleSampler } from './clipStyle/runtime'
+import { createClipStyleSampler, prepareCaptionFont, type ClipStyleSampler } from './clipStyle/runtime'
 import { openScenePlacement } from './scenePlacementMedia'
 import { openBrowserMp4 } from './browserMp4'
 
@@ -151,6 +151,7 @@ export function createTimelineExporter(runtime: TimelineExportRuntime) {
     let outputFinished = false
     try {
       const mappedWords = mapWordsToTimeline(words, spec)
+      if (spec.captions.enabled && mappedWords.length) await prepareCaptionFont(spec.captions.fontFamily)
       if (spec.clipStyle) {
         const createStyle = runtime.createStyle ?? createClipStyleSampler
         styleSampler = await createStyle(spec.clipStyle, spec, mappedWords)
@@ -172,6 +173,7 @@ export function createTimelineExporter(runtime: TimelineExportRuntime) {
             assetId: item.assetId,
             sourceTime: item.sourceTime,
             transform: item.transform,
+            mask: item.mask,
             fit: item.fit,
             opacity: 1,
             primary:

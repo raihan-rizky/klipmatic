@@ -10,6 +10,14 @@ import {
 } from './timelineFixtures'
 
 describe('applyTimelineCommand', () => {
+  test('extends a trimmed end only as far as the source allows', () => {
+    const end = { type: 'trimClip', edge: 'end', trackId: primaryTrack.id, clipId: primaryClip.id } as const
+    const trimmed = applyTimelineCommand(spec, { ...end, sourceTime: 12 }, context)
+    const extended = applyTimelineCommand(trimmed, { ...end, sourceTime: 35 }, context)
+    expect(extended.timeline.tracks.map(track => track.clips[0]?.sourceOut)).toEqual([30, 30, 30])
+    expect(extended.timeline.duration).toBe(30)
+  })
+
   test('trims a linked primary range non-destructively', () => {
     const result = applyTimelineCommand(
       spec,

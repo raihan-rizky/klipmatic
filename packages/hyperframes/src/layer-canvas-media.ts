@@ -13,21 +13,21 @@ type LoadedImage = { source: CanvasImageSource; bytes: number; close(): void }
 const decodedBudget = 128 * 1024 * 1024
 const fonts = new Map<string, Promise<void>>()
 
-async function prepareFonts(scene: Composition) {
+export async function prepareCanvasFont(family: string, weight: number) {
+  const key = `${family}:${weight}`
   const fontSet = (typeof document === 'undefined'
     ? (globalThis as unknown as { fonts: FontFaceSet }).fonts : document.fonts) as FontFaceSet & { add(font: FontFace): void }
-  const needed = new Set(scene.layers.flatMap(layer => layer.kind === 'text' ? [`${layer.font}:${layer.weight}`] : []))
-  await Promise.all([...needed].map(key => {
-    const font = fontManifest.find(face => `${face.family}:${face.weight}` === key)
-    if (!font || !fontSet) throw new Error('A project font is unavailable on this device.')
-    let pending = fonts.get(key)
-    if (!pending) {
-      pending = new FontFace(font.family, `url(/hyperframes-fonts/${font.path.slice(6)})`, { weight: String(font.weight) })
-        .load().then(face => { fontSet.add(face) }).catch(error => { fonts.delete(key); throw error })
-      fonts.set(key, pending)
-    }
-    return pending
-  }))
+  let pending = fonts.get(key)
+  if (!pending) {
+    const font = fontManifest.filter(face => face.family === family)
+      .reduce<(typeof fontManifest)[number] | undefined>((best, face) =>
+        !best || Math.abs(face.weight - weight) < Math.abs(best.weight - weight) ? face : best, undefined)
+    if (!font || !fontSet || typeof FontFace === 'undefined') throw new Error('A project font is unavailable on this device.')
+    pending = new FontFace(font.family, `url(/hyperframes-fonts/${font.path.slice(6)})`, { weight: String(font.weight) })
+      .load().then(face => { fontSet.add(face) }).catch(error => { fonts.delete(key); throw error })
+    fonts.set(key, pending)
+  }
+  return pending
 }
 
 async function decode(blob: Blob, scene: Composition, assetId: string, signal: AbortSignal): Promise<LoadedImage> {
@@ -65,7 +65,7 @@ async function decode(blob: Blob, scene: Composition, assetId: string, signal: A
 }
 
 export async function prepareLayerCanvasMedia(scene: Composition, urls: Readonly<Record<string, string>>, signal: AbortSignal): Promise<LayerCanvasMedia> {
-  await prepareFonts(scene)
+  await Promise.all(scene.layers.flatMap(layer => layer.kind === 'text' ? [prepareCanvasFont(layer.font, layer.weight)] : []))
   signal.throwIfAborted()
   const cache = new Map<string, LoadedImage>()
   let bytes = 0

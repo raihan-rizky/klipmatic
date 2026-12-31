@@ -29,6 +29,9 @@ export function clipStyleMotionKey(style: ClipStyle, edit: EditSpecV3, words: Tr
   return JSON.stringify({
     output: edit.output,
     duration: edit.timeline.duration,
+    look: style.lookId,
+    lookMotion: style.lookMotion,
+    cuts: style.lookId ? primaryCuts(edit) : undefined,
     preset: style.presetId,
     captionMotion: style.captionMotion,
     words: words.map(word => [word.start, word.end]),
@@ -36,6 +39,44 @@ export function clipStyleMotionKey(style: ClipStyle, edit: EditSpecV3, words: Tr
     hookDuration: style.hook ? style.hookDuration : 0,
     speaker: style.speaker.name ? [style.speaker.start, style.speaker.duration] : null,
   })
+}
+
+function primaryCuts(edit: EditSpecV3) {
+  return edit.timeline.tracks.find(track => track.id === edit.timeline.primaryTrackId && !track.hidden)
+    ?.clips.map(clip => clip.timelineStart) ?? []
+}
+
+function visualCues(edit: EditSpecV3, words: TranscriptWord[]) {
+  const duration = edit.timeline.duration
+  const cuts = new Set(primaryCuts(edit))
+  const candidates = new Set(cuts)
+  words.forEach((word, index) => {
+    if (!index || word.start - words[index - 1]!.end >= .65) candidates.add(word.start)
+  })
+  const cues = [0]
+  for (const next of [...candidates, duration].sort((a, b) => a - b)) {
+    if (next <= 0 || next > duration) continue
+    let previous = cues[cues.length - 1]!
+    while (next - previous > 6) {
+      previous += 4.5
+      cues.push(previous)
+    }
+    if (next < duration && (cuts.has(next) || next - previous >= 1.5)) cues.push(next)
+  }
+  return cues
+}
+
+function beatAt(cues: number[], time: number, duration: number) {
+  let start = 0
+  let end = cues.length
+  while (start + 1 < end) {
+    const middle = Math.floor((start + end) / 2)
+    if (cues[middle]! <= time) start = middle
+    else end = middle
+  }
+  const elapsed = Math.max(0, time - cues[start]!)
+  const length = (cues[start + 1] ?? duration) - cues[start]!
+  return { index: start, elapsed, phase: Math.min(1, elapsed / Math.max(.001, length)) }
 }
 
 function addPunchIns(
@@ -47,7 +88,7 @@ function addPunchIns(
 ): void {
   const ranges = punchInRanges(style, edit)
   if (ranges.length === 0) return
-  const amount = style.presetId === 'word-highlight' ? 0.115 : style.presetId === 'word-wipe' ? 0.075 : 0.048
+  const amount = style.presetId === 'word-highlight' || style.presetId === 'karaoke-pop' ? 0.115 : style.presetId === 'word-wipe' ? 0.075 : 0.048
   let next = 0.35
   for (const word of words) {
     if (word.start < next) continue
@@ -72,6 +113,7 @@ export function createClipStyleMotion(
 ): { timeline: ClipMotionTimeline; readFrame: (time: number) => ClipStyleFrame } {
   const duration = edit.timeline.duration
   const timeline = gsap.timeline({ paused: true })
+  const cues = style.lookId && style.lookMotion !== false ? visualCues(edit, words) : undefined
   const clock = { time: 0 }
   timeline.to(clock, { time: duration, duration, ease: 'none' }, 0)
   const zoom = { value: 1 }
@@ -102,7 +144,7 @@ export function createClipStyleMotion(
       if (style.presetId === 'word-highlight') {
         timeline.to(values, { emphasis: 1, duration: Math.min(0.15, length), ease: 'power2.out' }, word.start)
       } else {
-        const entry = style.presetId === 'word-wipe' ? 0.3 : 0.22
+        const entry = style.presetId === 'word-wipe' ? 0.3 : style.presetId === 'karaoke-pop' ? 0.18 : 0.22
         timeline.to(values, { reveal: 1, duration: Math.min(entry, length), ease: 'power2.out' }, word.start)
       }
     }
@@ -120,6 +162,7 @@ export function createClipStyleMotion(
       hook,
       speaker,
       words: captions,
+      ...(cues ? { beat: beatAt(cues, time, duration) } : {}),
     }),
   }
 }

@@ -7,6 +7,7 @@ import type {
   TimelineContext,
 } from './types'
 import { transitionWindow } from './transitions'
+import { sampleClipTransform } from './motion'
 
 export function mapOutputTime(
   spec: EditSpecV3,
@@ -33,7 +34,8 @@ export function mapOutputTime(
           sourceTime: clip.sourceIn + outputTime - clip.timelineStart,
           order: track.order,
           muted: clip.muted,
-          ...(clip.transform ? { transform: clip.transform } : {}),
+          ...(clip.transform || clip.keyframes?.length ? { transform: sampleClipTransform(clip, clip.sourceIn + outputTime - clip.timelineStart) } : {}),
+          ...(clip.mask ? { mask: clip.mask } : {}),
           ...(clip.fit ? { fit: clip.fit } : {}),
         }]
       }),
@@ -76,7 +78,8 @@ export function mapOutputTime(
         order: track.order,
         muted: clip.muted,
         transitionParticipant: true,
-        ...(clip.transform ? { transform: clip.transform } : {}),
+        ...(clip.transform || clip.keyframes?.length ? { transform: sampleClipTransform(clip, Math.min(Math.max(linearSourceTime, 0), assetDuration)) } : {}),
+        ...(clip.mask ? { mask: clip.mask } : {}),
         ...(clip.fit ? { fit: clip.fit } : {}),
       })
     }
@@ -123,8 +126,14 @@ export function mapWordsToTimeline(
   words: TranscriptWord[],
   spec: EditSpecV3,
 ): TranscriptWord[] {
+  return mapSourceWords(spec.captions.transcript ?? words, spec)
+}
+
+export function mapSourceWords<T extends TranscriptWord>(
+  words: T[], spec: EditSpecV3, includeHidden = false,
+): T[] {
   return spec.timeline.tracks
-    .filter((track) => track.type === 'caption' && !track.hidden)
+    .filter((track) => track.type === 'caption' && (includeHidden || !track.hidden))
     .flatMap((track) =>
       track.clips.flatMap((clip) =>
         words.flatMap((word) => {
@@ -132,7 +141,7 @@ export function mapWordsToTimeline(
           const end = Math.min(word.end, clip.sourceOut)
           if (end <= start) return []
           return [{
-            text: word.text,
+            ...word,
             start: clip.timelineStart + start - clip.sourceIn,
             end: clip.timelineStart + end - clip.sourceIn,
           }]

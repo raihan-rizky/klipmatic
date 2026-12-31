@@ -46,7 +46,11 @@ const graphemes = (text: string) => Array.from(graphemeSegmenter.segment(text), 
 function wrap(text: string, max: number, measure: (text: string) => number): Piece[][] {
   const lines: Piece[][] = [[]]
   let width = 0, word = 0, letter = 0
-  const newline = () => { lines.push([]); width = 0 }
+  const trimEnd = () => {
+    const line = lines.at(-1)!
+    while (line.at(-1)?.word === -1) line.pop()
+  }
+  const newline = () => { trimEnd(); lines.push([]); width = 0 }
   const add = (value: string, wordIndex: number, firstLetter: number) => {
     const size = measure(value)
     if (width && width + size > max && /\S/u.test(value)) newline()
@@ -65,6 +69,7 @@ function wrap(text: string, max: number, measure: (text: string) => number): Pie
     }
     word++
   }
+  trimEnd()
   return lines
 }
 
@@ -89,7 +94,7 @@ export function createLayerCanvasRenderer(
   const groups = new Map(scene.groups.map(group => [group.id, group]))
   const sceneCuts = findSceneCuts(scene)
   const illustration = referencePainter(drawFlatFigure, modelGeometry, modelWorld, paintingStudio)
-  const textLayouts = new Map<string, Piece[][]>()
+  const textLayouts = new Map<string, { lines: Piece[][]; size: number }>()
   const fittedText = new Map<string, GeneratedTextLayout>()
   let groupSurface: LayerCanvasContext | undefined
   let grain: LayerCanvasContext | undefined
@@ -151,16 +156,37 @@ export function createLayerCanvasRenderer(
         { ...canvasTimingFor(layer, timing), frame, fps: scene.output.fps })
       return
     }
-    const fontSize = layer.size * unit
-    ctx.font = `${layer.weight} ${fontSize}px "${layer.font}", sans-serif`
+    const setFont = (size: number) => { ctx.font = `${layer.weight} ${size}px "${layer.font}", sans-serif` }
+    let layout = textLayouts.get(layer.id)
+    if (!layout) {
+      const atSize = (size: number) => {
+        setFont(size)
+        return wrap(layer.text, w, value => ctx.measureText(value).width)
+      }
+      const fits = (lines: Piece[][], size: number) => lines.length * size * 1.08 <= h &&
+        lines.every(line => line.reduce((total, piece) => total + piece.width, 0) <= w)
+      let size = layer.size * unit
+      let lines = atSize(size)
+      if (!fits(lines, size)) {
+        let low = 0
+        let high = size
+        for (let step = 0; step < 12; step++) {
+          const middle = (low + high) / 2
+          if (fits(atSize(middle), middle)) low = middle
+          else high = middle
+        }
+        size = low
+        lines = size > 0 ? atSize(size) : []
+      }
+      layout = { lines, size }
+      textLayouts.set(layer.id, layout)
+    }
+    const { lines, size: fontSize } = layout
+    if (!lines.length) return
+    setFont(fontSize)
     ctx.textAlign = 'left'
     ctx.textBaseline = 'alphabetic'
     ctx.fillStyle = layer.color
-    let lines = textLayouts.get(layer.id)
-    if (!lines) {
-      lines = wrap(layer.text, w, value => ctx.measureText(value).width)
-      textLayouts.set(layer.id, lines)
-    }
     const wordCount = lines.flat().reduce((max, piece) => Math.max(max, piece.word + 1), 1)
     const letterCount = lines.flat().reduce((max, piece) => Math.max(max, piece.firstLetter + graphemes(piece.text).length), 1)
     const phase = (effect: Effect, i: number, total: number) => ease((progress(effect, frame, timing) - .48 * i / total) / .52)

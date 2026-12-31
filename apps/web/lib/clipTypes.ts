@@ -18,6 +18,14 @@ export interface ClipPreviewStatus {
   prerendered: boolean
 }
 
+export interface ClipAnalysis {
+  startSec: number
+  endSec: number
+  score: number
+  hook: string
+  reason: string | null
+}
+
 export interface ClipEditorPayload {
   manualEditing?: boolean
   clip: ClipEditRevision & {
@@ -32,6 +40,7 @@ export interface ClipEditorPayload {
     styleSuggestion?: { presetId: ClipStylePresetId; hook: string }
     timingPrecision: 'word' | 'estimated'
   }
+  analysis?: ClipAnalysis
   words: TranscriptWord[]
   reframeSuggestion?: NonNullable<EditSpecV3['reframe']>
   trackingPending?: boolean

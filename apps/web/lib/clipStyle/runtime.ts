@@ -1,6 +1,7 @@
 'use client'
 
-import type { ClipStyle, ClipStyleFrame, EditSpecV3, TranscriptWord } from '@klipmatic/engine'
+import { CAPTION_FONTS, type ClipStyle, type ClipStyleFrame, type EditSpecV3, type TranscriptWord } from '@klipmatic/engine'
+import { prepareCanvasFont } from '../../../../packages/hyperframes/src/layer-canvas-media'
 import { createClipStyleMotion, type ClipMotionTimeline } from './motion'
 
 export interface ClipStyleSampler {
@@ -21,6 +22,14 @@ const runtimePath = '/hyperframes-clip-runtime/'
 const compositionId = 'klipmatic-clip-style'
 const loadError = 'Gaya klip gagal dimuat.'
 let fontsReady: Promise<void> | undefined
+
+export async function prepareCaptionFont(value: string) {
+  const font = CAPTION_FONTS.find(item => item.value === value)
+  if (font && 'weight' in font) {
+    try { await prepareCanvasFont(font.label, font.weight) }
+    catch { throw new Error(`Font caption ${font.label} belum bisa dimuat. Coba lagi atau pilih font lain.`) }
+  }
+}
 
 function loadFonts(): Promise<void> {
   fontsReady ??= Promise.all([

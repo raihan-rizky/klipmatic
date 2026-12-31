@@ -42,7 +42,7 @@ export async function getHyperframeProject(sql: Sql, userId: string, projectId: 
     left join projects imported_owner on imported_owner.id = imported_clip.project_id
       and imported_owner.user_id = ${userId} and imported_owner.kind = 'clipper'
       and imported_clip.candidate_id is not null
-    left join hyperframe_layer_scenes s on s.revision_id=r.id where r.project_id = ${projectId} order by r.number desc`
+    left join hyperframe_layer_scenes s on s.revision_id=r.id where r.project_id = ${projectId} and not (r.input ? 'clipLayerFor') order by r.number desc`
   const workerProgress = row.active_revision_id ? await ownedWorkerProgress(sql, userId, projectId, 'revision_id',
     String(row.active_revision_id), ['hyperframes_generate', 'hyperframes_layers', 'hyperframes_validate', 'hyperframes_render']) : null
   return {
