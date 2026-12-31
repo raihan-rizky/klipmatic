@@ -3,6 +3,8 @@ import type { PublicJob } from './projectJobs'
 export const HISTORY_VIEWS = ['semua', 'analisis', 'editor', 'video'] as const
 export type HistoryView = (typeof HISTORY_VIEWS)[number]
 export const HISTORY_PAGE_SIZE = 20
+export const HISTORY_RETENTION_DAYS = 3
+export const HISTORY_RETENTION_MS = HISTORY_RETENTION_DAYS * 24 * 60 * 60 * 1000
 
 export function isHistoryView(value: unknown): value is HistoryView {
   return typeof value === 'string' && HISTORY_VIEWS.some(view => view === value)
