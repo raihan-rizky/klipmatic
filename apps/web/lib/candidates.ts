@@ -37,6 +37,23 @@ export class CandidateNotFoundError extends Error {}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+export function savedCandidateDrafts(sql: Sql, userId: string) {
+  const seed = sql.json(JSON.parse(JSON.stringify(DEFAULT_EDIT_SPEC)))
+  return sql`
+    select * from (
+      select cl.id, cl.project_id, cl.candidate_id,
+        greatest(editor_asset.created_at, case
+          when cl.edit_version > 0 or cl.edit_spec not in ('{}'::jsonb, ${seed}::jsonb)
+          then coalesce(cl.updated_at, cl.created_at)
+        end) as saved_at
+      from clips cl
+      join projects p on p.id = cl.project_id and p.kind = 'clipper' and p.user_id = ${userId}
+      left join media_assets editor_asset on editor_asset.candidate_clip_id = cl.id
+        and editor_asset.source = 'candidate' and editor_asset.project_id = p.id and editor_asset.user_id = p.user_id
+      where cl.candidate_id is not null
+    ) draft where saved_at is not null`
+}
+
 /**
  * Filter kepemilikan ditulis eksplisit lewat join ke projects. Route ini
  * memakai koneksi pemilik tabel yang melewati RLS, jadi RLS tidak boleh
@@ -72,10 +89,9 @@ export async function listCandidates(
         order by (j.status in ('queued','running')) desc, j.created_at desc, j.id desc limit 1
       ) preview on true
       left join lateral (
-        select cl.id from clips cl
-        where cl.project_id = p.id and cl.candidate_id = c.id
-          and cl.edit_spec not in ('{}'::jsonb, ${sql.json(JSON.parse(JSON.stringify(DEFAULT_EDIT_SPEC)))}::jsonb)
-        order by coalesce(cl.updated_at, cl.created_at) desc, cl.id desc limit 1
+        select draft.id from (${savedCandidateDrafts(sql, userId)}) draft
+        where draft.project_id = p.id and draft.candidate_id = c.id
+        order by draft.saved_at desc, draft.id desc limit 1
       ) saved on true
      where c.project_id = ${projectId} and p.user_id = ${userId}
      order by c.score desc, c.start_sec asc, c.id

@@ -162,6 +162,9 @@ export async function reserveTimelineUpload(
     if (receipt.result) {
       const row = await ownedTimelineUpload(tx, userId, projectId, exportId)
       if (row.status === 'ready') return { exportId, uploadUrl: null }
+      if (row.status === 'failed') {
+        await tx`update hyperframe_exports set status='uploading', error_message=null where id=${exportId}`
+      }
       if (row.staging_key) {
         const staging = await refreshMp4Staging(tx, String(row.staging_key))
         const plan = staging && await planMp4Upload(staging, exportId, Number(bytes))

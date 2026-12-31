@@ -1,9 +1,9 @@
-import { DEFAULT_EDIT_SPEC } from '@klipmatic/engine'
 import type { Sql } from 'postgres'
+import { savedCandidateDrafts } from './candidates'
 import { editorClipHref, editorHref } from './hyperframes/editorLocation'
 import { UUID } from './hyperframes/errors'
 import { MAX_QUEUE_WAIT_MS, PIPELINE_TYPES } from './projectJobs'
-import { HISTORY_PAGE_SIZE, VIDEO_PLATFORMS, type AnalysisProgress, type HistoryEntry, type HistoryPage, type HistoryView } from './history'
+import { HISTORY_PAGE_SIZE, HISTORY_RETENTION_MS, VIDEO_PLATFORMS, type AnalysisProgress, type HistoryEntry, type HistoryPage, type HistoryView } from './history'
 
 const ENTRY_KINDS = ['analysis', 'clip', 'editor', 'video', 'legacy_video'] as const
 type EntryKind = (typeof ENTRY_KINDS)[number]
@@ -37,6 +37,10 @@ function readCursor(value?: string): Cursor | null {
   } catch {
     return null
   }
+}
+
+function historyCutoff(sql: Sql) {
+  return sql`statement_timestamp() - ${HISTORY_RETENTION_MS} * interval '1 millisecond'`
 }
 
 export async function readAnalysisProgress(sql: Sql, userId: string, projectIds: string[]): Promise<AnalysisProgress[]> {
@@ -87,6 +91,7 @@ export async function readAnalysisProgress(sql: Sql, userId: string, projectIds:
     ) candidates
     where p.id = any(${sql.array(projectIds)}::uuid[]) and p.kind = 'clipper' and p.user_id = ${userId}
       and (s.is_public or s.owner_user_id = p.user_id)
+      and p.created_at > ${historyCutoff(sql)}
   `
   return rows.map(row => ({
     projectId: row.project_id,
@@ -107,7 +112,6 @@ export async function listHistory(sql: Sql, userId: string, view: HistoryView, a
   const analyses = view === 'semua' || view === 'analisis'
   const edits = view === 'semua' || view === 'editor'
   const videos = view === 'semua' || view === 'video'
-  const seed = sql.json(JSON.parse(JSON.stringify(DEFAULT_EDIT_SPEC)))
   const rows = await sql<EntryRow[]>`
     with owned as (
       select p.id, p.kind, p.title, p.created_at,
@@ -124,18 +128,20 @@ export async function listHistory(sql: Sql, userId: string, view: HistoryView, a
         null::text as editor_status, null::jsonb as probe
       from owned p where ${analyses} and p.kind = 'clipper'
       union all
-      select cl.id, p.id, 'clip', coalesce(cl.updated_at, cl.created_at), coalesce(c.title, 'Timeline HyperFrames'),
-        case when p.kind = 'clipper' then p.source_title else nullif(p.title, 'Untitled motion') end,
+      select draft.id, p.id, 'clip', draft.saved_at, c.title, p.source_title,
         p.platform, c.id, null, null, null, null
       from owned p
+      join (${savedCandidateDrafts(sql, userId)}) draft on draft.project_id = p.id
+      join clip_candidates c on c.id = draft.candidate_id and c.project_id = p.id
+      where ${edits}
+        and not exists (select 1 from hyperframe_revisions imported where imported.imported_clip_id = draft.id)
+      union all
+      select cl.id, p.id, 'clip', cl.updated_at, 'Timeline HyperFrames', nullif(p.title, 'Untitled motion'),
+        null, null, null, null, null, null
+      from owned p
       join clips cl on cl.project_id = p.id
-      left join clip_candidates c on c.id = cl.candidate_id and c.project_id = p.id
-      where ${edits} and (
-        (p.kind = 'clipper' and c.id is not null and cl.edit_spec not in ('{}'::jsonb, ${seed}::jsonb)
-          and not exists (select 1 from hyperframe_revisions imported where imported.imported_clip_id = cl.id))
-        or (p.kind = 'hyperframes' and (cl.origin_revision_id is not null or cl.origin_export_id is not null)
-          and cl.updated_at > cl.created_at)
-      )
+      where ${edits} and p.kind = 'hyperframes' and (cl.origin_revision_id is not null or cl.origin_export_id is not null)
+        and cl.updated_at > cl.created_at
       union all
       select p.id, p.id, 'editor', greatest(h.updated_at, saved.updated_at, imported_revision_activity.updated_at, imported_activity.updated_at),
         coalesce(nullif(p.title, 'Untitled motion'), left(h.draft->>'prompt', 150)), null, null, null,
@@ -188,7 +194,8 @@ export async function listHistory(sql: Sql, userId: string, view: HistoryView, a
     )
     select entries.*, to_char(activity_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_time
     from entries
-    where ${cursor ? sql`(activity_at, kind, id) < (${cursor[0]}::text::timestamptz, ${cursor[1]}, ${cursor[2]}::uuid)` : sql`true`}
+    where activity_at > ${historyCutoff(sql)}
+      ${cursor ? sql`and (activity_at, kind, id) < (${cursor[0]}::text::timestamptz, ${cursor[1]}, ${cursor[2]}::uuid)` : sql``}
     order by activity_at desc, kind desc, id desc
     limit ${HISTORY_PAGE_SIZE + 1}
   `

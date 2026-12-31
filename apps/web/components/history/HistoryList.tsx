@@ -1,12 +1,12 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { Clapperboard, Film, ListVideo, Video } from 'lucide-react'
 import { CreateClipButton } from '@/components/CreateClipButton'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
-import { ANALYSIS_STAGE_LABELS, analysisInProgress, historyHref, type AnalysisProgress, type HistoryEntry, type HistoryView } from '@/lib/history'
+import { ANALYSIS_STAGE_LABELS, HISTORY_RETENTION_MS, analysisInProgress, historyHref, type AnalysisProgress, type HistoryEntry, type HistoryView } from '@/lib/history'
 import { useHistoryProgress } from './useHistoryProgress'
 
 const date = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' })
@@ -58,11 +58,36 @@ function AnalysisRow({ item, progress }: { item: Extract<HistoryEntry, { kind: '
   </>
 }
 
+function useRecentHistory(items: HistoryEntry[]) {
+  const [cutoff, setCutoff] = useState(-Infinity)
+  useEffect(() => {
+    const times = items.map(item => Date.parse(item.activityAt))
+    let timer: number | undefined
+    function update() {
+      window.clearTimeout(timer)
+      const oldestAllowed = Date.now() - HISTORY_RETENTION_MS
+      setCutoff(oldestAllowed)
+      const next = Math.min(...times.filter(time => time > oldestAllowed))
+      if (Number.isFinite(next)) timer = window.setTimeout(update, Math.min(next - oldestAllowed, HISTORY_RETENTION_MS))
+    }
+    update()
+    document.addEventListener('visibilitychange', update)
+    window.addEventListener('pageshow', update)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', update)
+      window.removeEventListener('pageshow', update)
+    }
+  }, [items])
+  return items.filter(item => Date.parse(item.activityAt) > cutoff)
+}
+
 export function HistoryList({ items, view }: { items: HistoryEntry[]; view: HistoryView }) {
-  const { progress, connection } = useHistoryProgress(items)
+  const recentItems = useRecentHistory(items)
+  const { progress, connection } = useHistoryProgress(recentItems)
   const [player, setPlayer] = useState<string | null>(null)
   const [videoError, setVideoError] = useState(false)
-  if (!items.length) {
+  if (!recentItems.length) {
     const [title, description, action, href] = EMPTY[view]
     return <div className="space-y-3 border-t border-border py-6">
       <h2 className="font-bold">{title}</h2>
@@ -78,7 +103,7 @@ export function HistoryList({ items, view }: { items: HistoryEntry[]; view: Hist
       <Link className="underline" href={'/login?' + new URLSearchParams({ returnTo: historyHref(view) })}>Masuk lagi</Link> untuk memperbarui progres.
     </p>}
     <ol className="divide-y divide-border border-y border-border bg-surface/85">
-      {items.map(item => {
+      {recentItems.map(item => {
         const Icon = ICON[item.kind]
         const key = (item.kind === 'video' && item.legacy ? 'legacy' : item.kind) + '-' + item.id
         const analysis = item.kind === 'analysis' ? progress.get(item.id) ?? item.progress : null

@@ -81,15 +81,6 @@ def handle_probe_asset(
             ),
         )
         conn.commit()
-    except JobError:
-        if job.worker_id:
-            lock_attempt(conn, job)
-        conn.execute(
-            "update media_assets set status = 'failed', updated_at = now() where id = %s and status = 'uploading'",
-            (asset_id,),
-        )
-        conn.commit()
-        raise
     finally:
         local_path.unlink(missing_ok=True)
         if owns_temp:

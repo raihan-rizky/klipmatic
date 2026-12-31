@@ -1,9 +1,15 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { needsProgressRefresh, type AnalysisProgress, type HistoryEntry } from '@/lib/history'
 
+const POLL_INTERVAL_MS = 3500
+
 export function useHistoryProgress(items: HistoryEntry[]) {
+  const router = useRouter()
+  const hasWorkingEditor = items.some(item => item.kind === 'editor' && item.status === 'working')
+  const [refreshingPage, startTransition] = useTransition()
   const analyses = items.filter(item => item.kind === 'analysis')
   const ids = analyses.map(item => item.id).join(',')
   const activeOnLoad = analyses.some(item => needsProgressRefresh(item.progress))
@@ -11,6 +17,26 @@ export function useHistoryProgress(items: HistoryEntry[]) {
   const [connection, setConnection] = useState<'live' | 'reconnecting' | 'sign-in'>('live')
 
   useEffect(() => {
+    if (!hasWorkingEditor || refreshingPage) return
+    const refresh = () => {
+      if (!document.hidden) startTransition(() => router.refresh())
+    }
+    const timer = window.setInterval(refresh, POLL_INTERVAL_MS)
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [hasWorkingEditor, refreshingPage, router, startTransition])
+
+  useEffect(() => {
+    if (hasWorkingEditor) {
+      setProgress(previous => previous.size ? new Map() : previous)
+      setConnection('live')
+      return
+    }
     if (!ids) return
     const query = new URLSearchParams(ids.split(',').map(id => ['project', id]))
     const cancelled = new AbortController()
@@ -45,12 +71,12 @@ export function useHistoryProgress(items: HistoryEntry[]) {
       } finally {
         running = false
         if (pollAgain && !signedOut && !cancelled.signal.aborted && !document.hidden) {
-          timer = setTimeout(refresh, 3500)
+          timer = setTimeout(refresh, POLL_INTERVAL_MS)
         }
       }
     }
 
-    if (activeOnLoad) timer = setTimeout(refresh, 3500)
+    if (activeOnLoad) timer = setTimeout(refresh, POLL_INTERVAL_MS)
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('focus', refresh)
     return () => {
@@ -59,7 +85,7 @@ export function useHistoryProgress(items: HistoryEntry[]) {
       document.removeEventListener('visibilitychange', refresh)
       window.removeEventListener('focus', refresh)
     }
-  }, [ids, activeOnLoad])
+  }, [ids, activeOnLoad, hasWorkingEditor])
 
   return { progress, connection }
 }

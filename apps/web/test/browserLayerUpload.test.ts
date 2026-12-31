@@ -4,6 +4,8 @@ import { BufferSource, BufferTarget, EncodedPacketSink, EncodedVideoPacketSource
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Sql } from 'postgres'
 import { freshDb, makeUser } from '../../../packages/db/test/helpers'
+import { cleanArtifacts } from '../../hyperframes-worker/src/cleanup'
+import { listProjectUploads } from '../lib/mediaAssets'
 import { createComposition, makeLayer, makeSoundLayer } from '../../../packages/hyperframes/src/layers'
 import { BROWSER_LAYER_MULTIPART_THRESHOLD, BROWSER_LAYER_PART_BYTES } from '../lib/hyperframes/browserExportTypes'
 import { beginBrowserLayerExport, resumeBrowserLayerSave } from '../lib/hyperframes/browserLayerExports'
@@ -22,6 +24,42 @@ let sql: Sql
 beforeAll(async () => { sql = await freshDb() }, 120_000)
 afterAll(async () => { await sql?.end() })
 beforeEach(() => vi.resetAllMocks())
+
+test.each(['expired', 'already cleaned'] as const)('releases quota after timeline staging is %s and rechecks it on resume', async reason => {
+  const owner = await makeUser(sql, `quota-${reason.replace(' ', '-')}@example.test`)
+  const { projectId } = await createHyperframeProject(sql, owner, randomUUID())
+  const { revisionId } = await createBlankLayerScene(sql, owner, projectId, DEFAULT_DRAFT, randomUUID())
+  const [clip] = await sql`insert into clips (project_id, origin_revision_id) values (${projectId}, ${revisionId}) returning id`
+  const mib = 1024 * 1024
+  const payload = { bytes: 200 * mib, clipId: clip!.id, requestKey: randomUUID(), sha256: '1'.repeat(64), snapshot: {} }
+  const abandoned = await reserveTimelineUpload(sql, owner, projectId, payload)
+  const [row] = await sql`select staging_key from hyperframe_exports where id=${abandoned.exportId}`
+  const key = String(row!.staging_key)
+  if (reason === 'expired') await sql`update hyperframe_artifact_gc set delete_after=now() where object_key=${key}`
+  else await sql`delete from hyperframe_artifact_gc where object_key=${key}`
+  const cleaner = { abortMultipart: vi.fn(), delete: vi.fn() }
+  if (reason === 'already cleaned') {
+    await sql.begin(async tx => {
+      await tx`select id from hyperframe_exports where id=${abandoned.exportId} for update`
+      await cleanArtifacts(sql, cleaner)
+      expect((await listProjectUploads(sql, owner, projectId)).usage.usedBytes).toBe(200 * mib)
+    })
+  }
+  await cleanArtifacts(sql, cleaner)
+  expect((await listProjectUploads(sql, owner, projectId)).usage.usedBytes).toBe(0)
+
+  const next = await reserveTimelineUpload(sql, owner, projectId, { ...payload, bytes: 101 * mib, requestKey: randomUUID() })
+  await cleanArtifacts(sql, cleaner)
+  expect((await listProjectUploads(sql, owner, projectId)).usage.usedBytes).toBe(101 * mib)
+  await expect(reserveTimelineUpload(sql, owner, projectId, payload)).rejects.toThrow('STORAGE_LIMIT')
+  await sql`update hyperframe_artifact_gc set delete_after=now() where object_key=(select staging_key from hyperframe_exports where id=${next.exportId})`
+  await cleanArtifacts(sql, cleaner)
+  const resumed = await reserveTimelineUpload(sql, owner, projectId, payload)
+  expect(resumed.exportId).toBe(abandoned.exportId)
+  expect((await listProjectUploads(sql, owner, projectId)).usage.usedBytes).toBe(200 * mib)
+  expect(await sql`select status, staging_key <> ${key} as fresh from hyperframe_exports where id=${resumed.exportId}`)
+    .toEqual([{ status: 'uploading', fresh: true }])
+})
 
 test('timeline retries reuse the same export and request only the missing MP4 parts', async () => {
   const owner = await makeUser(sql, 'timeline-resumable@example.test')
