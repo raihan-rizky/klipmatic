@@ -1,0 +1,339 @@
+.edit {
+  --duration: 9s;
+  --light: #d9ff49;
+  --glow: #6494ff;
+  --subject: 53%;
+  --lift: 27%;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  color: white;
+  background: #040817;
+  container-type: inline-size;
+  pointer-events: none;
+}
+.edit[data-shot="aurora"] {
+  --light: #8affd8;
+  --glow: #974dff;
+  --lift: 54%;
+}
+.edit[data-shot="artemis"] {
+  --light: #ffca55;
+  --glow: #ff6a2d;
+  --subject: 42%;
+  --lift: 36%;
+}
+.edit *, .edit ::before, .edit ::after {
+  animation-duration: var(--duration);
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-play-state: paused;
+}
+.edit[data-playing="true"] *, .edit[data-playing="true"] ::before, .edit[data-playing="true"] ::after {
+  animation-play-state: running;
+}
+.opening, .space, .horizon, .titles, .stars, .warp {
+  position: absolute;
+  inset: 0;
+}
+
+.opening {
+  transform-origin: var(--subject) var(--lift);
+  animation-name: liftOff;
+}
+.opening img { filter: contrast(1.14) saturate(1.35); }
+.opening::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at var(--subject) var(--lift), transparent 18%, #08102759 66%, #010817ad),
+    linear-gradient(#03195278, transparent 35%, #040b1566 80%);
+}
+@keyframes liftOff {
+  0%, 100% { transform: translateY(4%) rotate(-6deg) scale(1.36); }
+  6% { transform: translateY(2%) rotate(-2deg) scale(1.16); }
+  26% { transform: translateY(0) rotate(4deg) scale(1.43); }
+  29% { transform: translateY(-1%) rotate(5deg) scale(1.48); }
+  34% { transform: translateY(24%) rotate(24deg) scale(2.9); }
+  35%, 94% { transform: scale(1.1); }
+}
+.helix {
+  position: absolute;
+  z-index: 1;
+  left: var(--subject);
+  top: var(--lift);
+  width: 52%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -40%) rotate(-17deg);
+  animation-name: spiral;
+}
+.helix i, .orbit {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  transform: scaleY(.3);
+}
+.helix i:first-child { inset: 14%; translate: 0 -34%; }
+.helix i:last-child { inset: -12%; translate: 0 24%; }
+.helix i::before, .orbit i {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(transparent 20%, var(--light) 87%, white, transparent 94%);
+  mask-image: radial-gradient(closest-side, transparent 94%, #000 97% 98%, transparent);
+  animation-name: trace;
+}
+.helix i:first-child::before { animation-delay: -1s; }
+.helix i:last-child::before { animation-delay: -2s; }
+@keyframes trace { to { transform: rotate(4turn); } }
+@keyframes spiral {
+  0%, 100% { transform: translate(-50%, -35%) rotate(-16deg); }
+  11% { transform: translate(-50%, -17%) rotate(-24deg); }
+  27% { transform: translate(-50%, -53%) rotate(-10deg); }
+  32%, 94% { transform: translate(-50%, -78%) rotate(16deg); opacity: 0; }
+  0%, 27%, 100% { opacity: 1; }
+}
+
+/* The leading edge of the orbital scene follows the diagonal stripes. */
+.space {
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--glow) 40%, #090c1e), #050a18 47%, #03050b 80%);
+  animation-name: revealOrbit;
+}
+.wipe {
+  position: absolute;
+  inset: -30% -10%;
+  background: linear-gradient(transparent 42%, white 42% 42.6%, transparent 42.6% 44%,
+    var(--light) 44% 51%, #040610 51% 52%, white 52% 53%, transparent 53%);
+  animation-name: slash;
+  z-index: 1;
+}
+@keyframes revealOrbit {
+  0%, 29%, 71%, 100% { clip-path: polygon(0 136%, 100% 100%, 100% 100%, 0 136%); }
+  35%, 70% { clip-path: polygon(0 0, 100% -36%, 100% 100%, 0 136%); }
+}
+@keyframes slash {
+  0%, 29% { transform: translateY(50%) skewY(-32deg); }
+  35%, 100% { transform: translateY(-50%) skewY(-32deg); }
+}
+.globe {
+  position: absolute;
+  left: 21%;
+  top: 19%;
+  width: 58%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 28% 15%, var(--glow), #111e39 43%, #040619 75%);
+  box-shadow: inset 0 0 4cqi var(--glow), 0 0 9cqi color-mix(in srgb, var(--glow) 50%, transparent);
+  animation-name: orbitCamera;
+}
+.globe::before, .globe::after {
+  position: absolute;
+  content: "";
+  inset: -13%;
+  border-radius: 50%;
+  border: 1px dashed #ffffff6b;
+}
+.globe::after {
+  inset: -24%;
+  border: 0;
+  background: repeating-conic-gradient(#ffffff8a 0 1deg, transparent 1deg 6deg);
+  mask-image: radial-gradient(closest-side, transparent 96%, black 97% 99%, transparent);
+  animation-name: trace;
+  animation-direction: reverse;
+}
+.grid, .grid i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid #ceefff8c;
+}
+.grid {
+  transform-style: preserve-3d;
+  animation-name: turn;
+}
+.orbit {
+  inset: -27%;
+  transform: rotate(-28deg) scaleY(.32);
+  border: 1px solid #fff8;
+}
+.orbit::before {
+  content: "";
+  position: absolute;
+  top: 45%;
+  left: -2.5%;
+  width: 5%;
+  height: 9%;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 4cqi var(--light);
+}
+.orbit:last-child { transform: rotate(32deg) scaleY(.5); }
+.orbit:last-child i { animation-direction: reverse; }
+@keyframes turn {
+  from { transform: rotateZ(-20deg) rotateX(18deg) rotateY(0); }
+  to { transform: rotateZ(-20deg) rotateX(18deg) rotateY(1turn); }
+}
+@keyframes orbitCamera {
+  0%, 29% { transform: translateY(95%) scale(.4) rotate(-80deg); }
+  37% { transform: scale(1.06) rotate(-12deg); }
+  43% { transform: scale(.91) rotate(0); }
+  61% { transform: scale(1.04) rotate(24deg); }
+  66% { transform: translateY(19%) scale(2.6) rotate(67deg); opacity: 1; }
+  68%, 100% { transform: translateY(25%) scale(3.2) rotate(86deg); opacity: 0; }
+  0%, 61% { opacity: 1; }
+}
+
+.horizon { background: #02030b; animation-name: cutToSun; }
+.horizon img { animation-name: bank; }
+.flare {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 72% 1.5% at 50% 50%, white, #ffb05080 42%, transparent 80%),
+    radial-gradient(circle at 50% 50%, #fffed7, #ff873379 7%, transparent 28%);
+  animation-name: bank;
+}
+@keyframes cutToSun {
+  0%, 64% { opacity: 0; }
+  68%, 94% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes bank {
+  0%, 64% { transform: scale(3) rotate(62deg); }
+  72% { transform: translate(3%, -7%) scale(1.64) rotate(-15deg); }
+  94% { transform: translate(-4%, -9%) scale(1.35) rotate(6deg); }
+  100% { transform: scale(2.1) rotate(20deg); }
+}
+.stars {
+  background:
+    radial-gradient(1px 1px at 19% 70%, #fff, transparent) 0 0 / 13% 11%,
+    radial-gradient(1.2px 1.2px at 63% 40%, #fff, transparent) 0 0 / 23% 17%,
+    radial-gradient(1px 1px at 45% 10%, var(--light), transparent) 0 0 / 11% 19%;
+  animation-name: drift;
+}
+.warp {
+  background: repeating-conic-gradient(from 4deg, #f9fdff 0deg .4deg, transparent .6deg 8deg,
+    var(--light) 8.1deg 8.6deg, transparent 9deg 21deg);
+  mask-image: radial-gradient(circle, transparent 8%, black 25%, transparent 52%);
+  animation-name: warp;
+}
+@keyframes drift {
+  0%, 100% { transform: scale(1) rotate(0); opacity: .3; }
+  29% { transform: translateY(18%) scale(1.45) rotate(6deg); opacity: .6; }
+  61% { transform: scale(1.05) rotate(-24deg); opacity: .9; }
+  67% { transform: scale(3.1) rotate(-10deg); opacity: 0; }
+  68% { transform: scale(1.5) rotate(-12deg); opacity: 0; }
+  85% { opacity: .6; }
+}
+@keyframes warp {
+  0%, 61% { opacity: 0; transform: scale(.28); }
+  65% { opacity: .9; transform: scale(1.1); }
+  70%, 100% { opacity: 0; transform: scale(3); }
+}
+
+.titles {
+  background: linear-gradient(transparent 45%, #02040b5c 62%, #020409dd 100%);
+}
+.caption {
+  position: absolute;
+  inset: auto 0 16%;
+  text-transform: uppercase;
+  font: 900 12cqi/.96 var(--headline);
+  letter-spacing: -.025em;
+  text-align: center;
+  text-shadow: 0 2px 3px #000b;
+  transform: rotate(-4deg) skewX(-7deg);
+  animation-name: hook;
+}
+.caption span, .caption b { display: block; }
+.caption b {
+  width: max-content;
+  padding: .04em .2em .09em;
+  margin: .08em auto 0;
+  font-weight: inherit;
+  font-size: 1.1em;
+  color: #0c1003;
+  background: var(--primary);
+  text-shadow: none;
+  border-radius: .11em;
+}
+.caption:first-child b { animation-name: punch; }
+.caption:nth-child(2) {
+  font-size: 10.5cqi;
+  transform: none;
+  animation-name: rise;
+}
+.edit[data-shot="shuttle"] .caption:nth-child(2) span { font-size: 23cqi; line-height: .88; }
+.caption:nth-child(2) b {
+  color: var(--light);
+  background: none;
+  letter-spacing: -.035em;
+}
+.caption:last-child { font-size: 10.5cqi; animation-name: lockup; }
+.caption:last-child b { font-size: 1.55em; }
+@keyframes hook {
+  0%, 100% { opacity: 1; translate: 0 0; }
+  28% { opacity: 1; translate: 0 -8%; }
+  31%, 96% { opacity: 0; translate: 80% -65%; }
+  97% { opacity: 0; translate: -35% 10%; }
+}
+@keyframes punch {
+  0%, 100% { transform: scale(1); }
+  6% { transform: scale(1.15); }
+  9%, 96% { transform: scale(1); }
+}
+@keyframes rise {
+  0%, 33% { opacity: 0; translate: 0 70%; }
+  37% { opacity: 1; translate: 0 -5%; }
+  40%, 61% { opacity: 1; translate: 0 0; }
+  65%, 100% { opacity: 0; translate: 0 90%; }
+}
+@keyframes lockup {
+  0%, 67% { opacity: 0; scale: 1.6; }
+  71% { opacity: 1; scale: .93; }
+  74%, 94% { opacity: 1; scale: 1; }
+  97%, 100% { opacity: 0; scale: .6; }
+}
+.playback {
+  position: absolute;
+  inset: auto 7% 4.6%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4cqi;
+  font: 500 clamp(10px, 4.5cqi, 13px)/1 var(--mono);
+}
+.playback svg { height: clamp(14px, 6.8cqi, 19px); width: auto; fill: currentColor; }
+.progress {
+  flex: 1;
+  height: 3px;
+  background: #ffffff66;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.progress::after {
+  content: "";
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: var(--primary);
+  animation-name: elapsed;
+}
+@keyframes elapsed { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .opening, .edit .opening *, .edit .opening ::before, .edit .space *, .edit .space ::after,
+  .edit .horizon *, .edit .caption b, .stars { animation-name: none; }
+  .warp, .wipe { display: none; }
+  .grid { transform: rotateZ(-20deg) rotateX(18deg); }
+  .space, .horizon, .caption { animation-timing-function: steps(1); }
+  .space, .caption:nth-child(2) { animation-name: middle; }
+  .horizon, .caption:last-child { animation-name: end; }
+  .caption:first-child { animation-name: start; }
+  .progress::after { animation-name: elapsed; animation-timing-function: steps(9); }
+  @keyframes start { 0%, 100% { opacity: 1; } 33%, 67% { opacity: 0; } }
+  @keyframes middle { 0%, 67%, 100% { opacity: 0; } 33% { opacity: 1; } }
+  @keyframes end { 0%, 100% { opacity: 0; } 67% { opacity: 1; } }
+}
