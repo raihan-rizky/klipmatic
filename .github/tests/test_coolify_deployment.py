@@ -89,6 +89,18 @@ class CoolifyDeploymentTests(unittest.TestCase):
         self.assertEqual([line for line in recipe.splitlines() if line.startswith('COPY ')],
                          [f'COPY {source} /work/{source}'])
 
+    def test_upload_probe_fix_reuses_the_pinned_worker_layers(self):
+        sources = {'apps/downloader/app/handlers/probe_asset.py', 'apps/downloader/app/queue.py'}
+        patched = build_release_image.patch_live_worker(sources)
+
+        self.assertIsNotNone(patched)
+        recipe, layers = patched
+        self.assertEqual(layers, len(sources))
+        self.assertEqual(recipe.splitlines()[0],
+                         f'FROM {trigger.IMAGE_PREFIX}worker@{build_release_image.LIVE_WORKER_PATCH_BASE[1]}')
+        self.assertCountEqual([line for line in recipe.splitlines() if line.startswith('COPY ')],
+                              [f'COPY {source} /work/{source}' for source in sources])
+
     def test_vector_contract_update_rebuilds_the_painter_on_the_same_worker_layers(self):
         contract = 'packages/hyperframes/src/layer-art.ts'
         planner = 'apps/downloader/app/hyperframes/brief_art.py'
