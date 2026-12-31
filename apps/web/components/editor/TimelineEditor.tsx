@@ -293,7 +293,7 @@ export function TimelineEditor(props: TimelineEditorProps) {
             ref={playheadRef}
             aria-label={`Playhead ${position.toFixed(1)} detik`}
             className={styles.playhead}
-            style={{ left: `calc(var(--track-label) + ${position * pixelsPerSecond}px)` }}
+            style={{ marginLeft: position * pixelsPerSecond }}
           />
           {displayedTracks.map(track => {
             const placements = scene && track.type === 'video' ? track.clips.filter(clip =>

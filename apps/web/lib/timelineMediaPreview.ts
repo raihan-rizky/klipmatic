@@ -104,6 +104,7 @@ async function sampleAudio(url: string, start: number, end: number, signal: Abor
     }
   }
   signal.throwIfAborted()
+  if (typeof OfflineAudioContext === 'undefined') throw new Error('Decoder audio tidak tersedia')
   const response = await fetch(url, { signal })
   if (!response.ok) throw new Error('Audio tidak tersedia')
   const context = new OfflineAudioContext(1, 1, 16000)
